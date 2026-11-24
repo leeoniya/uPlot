@@ -200,7 +200,10 @@ export class DateZoned extends Date {
 			this.#str = UTC_STAMP;
 		else {
 			let str = getFormatter(tz)(this);
-			this.#str = str.endsWith('GMT') ? str + '+00:00' : str;
+			// before standard time, many zones used local mean time, whose offset has seconds
+			// (Europe/Berlin before 1893 is GMT+00:53:28); drop them to keep the fields at the
+			// fixed offsets the getters read
+			this.#str = str.endsWith('GMT') ? str + '+00:00' : str.at(-6) == ':' ? str.slice(0, -3) : str;
 		}
 	}
 
