@@ -127,6 +127,26 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 		checkCells(u, [[20, 21, 15, 18, 'navy'], [20, 21, 18, 21, 'gold'], [21, 22, 12, 15, 'navy']], hovered);
 	});
 
+	it('reads clipped drawing bounds and reordered counts from the current frame', async t => {
+		let firstCell;
+		const instance = plugin({fields: ['count', 'yMax', 'xMin', 'yMin'], onColorScale: () => { firstCell = instance.cellAt(0); }});
+		const {u, apply} = await mount(t, instance, false, {
+			scales: {x: {time: false, range: [0, 6]}, y: {range: [.5, 8]}},
+		});
+		// The producer clipped the open ends to .25 and 64. The viewport clips them further.
+		const raw = [null, [[2, 9], [1, 64], [0, 4], [.25, 4]]];
+		const y = {edges: [.25, 1, 4, 64]};
+		await apply({data: raw, grid: {x: {step: 2}, y}});
+		assert.deepEqual(firstCell, {xMin: 0, xMax: 2, yMin: .25, yMax: 1, count: 2});
+		assert.deepEqual(instance.cellAt(hover(u, 5, 6)), {xMin: 4, xMax: 6, yMin: 4, yMax: 64, count: 9});
+		assert.equal(instance.cellAt(hover(u, 3, 6)), null);
+		await apply({data: raw, grid: {x: {step: 1}, y}});
+		assert.deepEqual(instance.cellAt(1), {xMin: 4, xMax: 5, yMin: 4, yMax: 64, count: 9});
+		await apply({data: [null, [[], [], [], []]], grid: {y}});
+		assert.equal(firstCell, null);
+		assert.equal(instance.cellAt(1), null);
+	});
+
 	for (const distr of [1, 3, 4]) {
 		it(`draws and hits explicit Y edges on display distribution ${distr}`, async t => {
 			const hovered = [];
@@ -201,7 +221,8 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 	});
 
 	it('labels numeric ordinal centers, including categories with no cells', async t => {
-		const { u, apply } = await mount(t, plugin({ fields: ['x', 'y', 'count'] }), true);
+		const instance = plugin({ fields: ['x', 'y', 'count'] });
+		const { u, apply } = await mount(t, instance, true);
 		const raw = data([0, 2], [1, 0], [4, 9]);
 		for (const [xs, ys] of [
 			[['East', 'West', 'North'], ['Open', 'Closed']],
@@ -217,6 +238,7 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 			assert.equal(hover(u, 0, 1), 0);
 			assert.equal(hover(u, 1, 0), null);
 			assert.equal(hover(u, 2, 0), 1);
+			assert.deepEqual(instance.cellAt(1), {xMin: 1.5, xMax: 2.5, yMin: -.5, yMax: .5, count: 9});
 		}
 		await apply({data: raw, grid: {x: {step: 1}, y: {step: 1}}});
 		checkScales(u, [-.5, 2.5], [-.5, 1.5]);

@@ -1,6 +1,8 @@
 import { prepareHeatmapColorScale } from './heatmapColorLut.js';
 import { compileHeatmapFields, heatmapRunEnd, maxHeatmapCells, onLogGrid } from './heatmapFrame.js';
 
+const optionValue = (option, u) => typeof option == 'function' ? option(u) : option;
+
 // Mode 2. The producer supplies ascending X runs, strictly ascending rows in each run,
 // aligned buckets, and finite positive counts. Omit empty buckets.
 // Named frames use uniform linear geometry unless grid.y.edges supplies ascending finite edges.
@@ -24,7 +26,8 @@ import { compileHeatmapFields, heatmapRunEnd, maxHeatmapCells, onLogGrid } from 
 // Both options accept values or (u) => value. Return a new colors array when its contents change.
 // colorDomain: [min, max]. Each null endpoint uses the counts from the last setData.
 // onColorScale({min, max, scale, stops}) reports [fraction, color] stops on a linear count axis.
-// onHover receives the original source index or null.
+// onHover receives the original source index or null. cellAt(i) returns data-space drawing bounds
+// and count for that index, or null. On a category axis, the midpoint is the label index.
 // onPrepare receives (u, minY, maxY, asinhThreshold, zeroMin, zeroMax). Empty data has null extrema.
 // zeroMin and zeroMax are the source bounds of the straddling bucket, or undefined if absent.
 // asinhThreshold is the smallest nonzero absolute edge of a regular Y bucket, with fallback 1.
@@ -52,8 +55,8 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 	let colors, lookupColor, domainMin, domainMax, preparedScale;
 
 	function updateColors(u, min, max) {
-		const next = typeof colorOption == 'function' ? colorOption(u) : colorOption;
-		const scale = typeof colorScale == 'function' ? colorScale(u) : colorScale;
+		const next = optionValue(colorOption, u);
+		const scale = optionValue(colorScale, u);
 		if (next === colors && scale === preparedScale && min === domainMin && max === domainMax) return;
 		const { lookup, stops } = prepareHeatmapColorScale(next, scale, min, max);
 		colors = next;
@@ -111,7 +114,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		return logStep == null ? splits : splits.map(v => onLogGrid(v, logOrigin, logStep) ? v : null);
 	}
 
-	let exponent = 0, positiveStart = 1, zeroRow = -1, zeroSpan;
+	let exponent = 0, positiveStart = 1, zeroRow = -1;
 	if (signed) {
 		// When a zero bucket is present, coordinates 1 and 2 are its edges; positive rows start at 3.
 		// Subtract exponents rather than dividing values, which can overflow at tiny edges.
@@ -152,12 +155,16 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		queryX = queryY = NaN;
 	}
 
+	function clearGrid() {
+		x.count = y.count = 0;
+		x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = heights.length = 0;
+	}
+
 	function prepare(u) {
 		invalidate();
 		// Constructor data has no grid metadata. Later named updates resolve geometry in setFrame.
 		if (resolve && !geometry) geometry = resolve({data: u.data});
 		cells = geometry?.cells ?? u.data[1];
-		prepareColors(u);
 		const [xs, yMin, yMax] = cells;
 		const n = xs.length;
 		rowIds.clear();
@@ -165,8 +172,8 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 		if (n == 0) {
 			if (!resolve && !signed) setLogGrid(u);
-			x.count = y.count = 0;
-			x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = heights.length = 0;
+			clearGrid();
+			prepareColors(u);
 			onPrepare?.(u, null, null, 1);
 			return;
 		}
@@ -176,8 +183,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		x.origin = x.fwd(xs[0]) - x.step;
 		x.count = Math.round((x.fwd(xs[n - 1]) - x.origin) * x.invStep);
 		// Supplied extents bound the scale, not these arrays derived from occupied cells.
-		x.values.length = x.count + 1;
-		starts.length = x.count + 1;
+		x.values.length = starts.length = x.count + 1;
 		x.values[0] = x.bwd(x.origin);
 
 		// Ascending Y within each run makes its endpoints sufficient for the full grid extent.
@@ -229,7 +235,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 			y.origin = y.fwd(minY);
 			y.step = geometry?.ySize ?? (y.fwd(yMax[0]) - y.fwd(yMin[0]));
 			y.invStep = 1 / y.step;
-			if (!resolve && y.fwd === Math.log) setLogGrid(u, y.origin, y.step);
+
 			y.count = Math.round((y.fwd(maxY) - y.origin) * y.invStep);
 		}
 
@@ -268,27 +274,28 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 			cellRows[i] = row;
 		}
 
+		if (!resolve && y.fwd === Math.log) {
+			// A single interval supplies a drawing width, but not evidence of a progression.
+			if (rowIds.size > 1) setLogGrid(u, y.origin, y.step);
+			else setLogGrid(u);
+		}
+		prepareColors(u);
 		onPrepare?.(u, minY, maxY, minAbsEdge == Infinity ? 1 : minAbsEdge, zeroMin, zeroMax);
 	}
 
-	function project(u, axis, key, offset, size) {
-		const { values, pixels } = axis;
-		const end = offset + size;
-
-		let previous, minSize = Infinity;
-		for (let i = 0; i < values.length; i++) {
+	// Clip for painting, but measure the full span of each intersecting bucket.
+	function projectEdges(u, axis, start, end, from = 0, to = axis.values.length) {
+		const { values, pixels } = axis, key = axis === x ? 'x' : 'y';
+		let previous, minSpan = Infinity;
+		for (let i = from; i < to; i++) {
 			const pixel = u.valToPos(values[i], key, true);
-			pixels[i] = Math.max(offset, Math.min(end, pixel));
-			// The zero row can expand after projection; its two spacer rows have no cells.
-			if (axis == y && zeroRow >= 0 && i >= zeroRow && i <= zeroRow + 2) {
-				if (i == zeroRow + 1) zeroSpan = pixels[i] != pixels[i - 1] ? previous - pixel : Infinity;
-			}
-			else if (i > 0 && pixels[i] != pixels[i - 1])
-				minSize = Math.min(minSize, Math.abs(pixel - previous));
+			pixels[i] = Math.max(start, Math.min(end, pixel));
+			if (i > from && pixels[i] != pixels[i - 1])
+				minSpan = Math.min(minSpan, Math.abs(pixel - previous));
 			previous = pixel;
 		}
-		pixels.length = values.length;
-		return minSize;
+		if (to === values.length) pixels.length = to;
+		return minSpan;
 	}
 
 	function snapEdges(pixels, start, end, from = 0, to = pixels.length) {
@@ -299,15 +306,55 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		}
 	}
 
-	function projectZero(u, row) {
+	function expandZero(u, row) {
 		const p = y.pixels, top = p[row + 1], bottom = p[row];
 		const actual = bottom - top;
-		const height = (typeof zeroHeight == 'function' ? zeroHeight(u) : zeroHeight) * cssToCanY;
+		const height = optionValue(zeroHeight, u) * cssToCanY;
 		if (height <= actual || u.scales.y.min > 0 || u.scales.y.max < 0) return;
 		const center = u.valToPos(0, 'y', true);
 		p[row + 1] = Math.max(p[row + 2] ?? u.bbox.top, Math.min(top, center - height / 2));
 		p[row] = Math.min(p[row - 1] ?? (u.bbox.top + u.bbox.height), Math.max(bottom, center + height / 2));
 		return true;
+	}
+
+	// Finalize the shared paint and hover edges, and return the gap they can accommodate.
+	function projectGrid(u, gap) {
+		const { left, top, width, height } = u.bbox, right = left + width, bottom = top + height;
+		const minWidth = projectEdges(u, x, left, right);
+		let minHeight, snapY, expandedZero = false;
+		if (zeroRow < 0) {
+			minHeight = projectEdges(u, y, top, bottom);
+			snapY = minHeight >= 1;
+		}
+		else {
+			// Measure the three ranges separately: the spacers next to the marker contain no cells.
+			const below = projectEdges(u, y, top, bottom, 0, zeroRow);
+			const marker = projectEdges(u, y, top, bottom, zeroRow, zeroRow + 2);
+			const above = projectEdges(u, y, top, bottom, zeroRow + 2);
+			minHeight = Math.min(below, above);
+			expandedZero = expandZero(u, zeroRow);
+			snapY = minHeight >= 1 && (expandedZero || marker >= 1);
+			if (gap > 0 && y.values[zeroRow] >= u.scales.y.min && y.values[zeroRow + 1] <= u.scales.y.max) {
+				const markerHeight = y.pixels[zeroRow] - y.pixels[zeroRow + 1];
+				if (markerHeight > 0) minHeight = Math.min(minHeight, markerHeight);
+			}
+		}
+		if (gap > 0) {
+			const w = minWidth - gap * cssToCanX, h = minHeight - gap * cssToCanY;
+			if (minWidth < Infinity && minHeight < Infinity && w > 0 && h > 0 && w * h >= .9 * minWidth * minHeight)
+				return gap;
+		}
+
+		if (minWidth >= 1) snapEdges(x.pixels, left, right);
+		if (snapY) {
+			if (expandedZero) {
+				// Keep the marker's exact height. Neither neighbor may round across it.
+				snapEdges(y.pixels, y.pixels[zeroRow], bottom, 0, zeroRow);
+				snapEdges(y.pixels, top, y.pixels[zeroRow + 1], zeroRow + 2);
+			}
+			else snapEdges(y.pixels, top, bottom);
+		}
+		return 0;
 	}
 
 	// Search drawing bounds directly, including collapsed edges. Y pixels descend as values increase.
@@ -319,6 +366,17 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		const end = starts[col + 1];
 		const i = bisect(cellRows, row, starts[col], end);
 		return i < end && cellRows[i] == row ? i : -1;
+	}
+
+	function cellAt(i) {
+		if (!Number.isInteger(i) || i < 0 || i >= (starts[x.count] ?? 0)) return null;
+		// Empty columns repeat the next run's start; the last equal offset owns the cell.
+		const col = bisect(starts, i, 0, x.count, false, true) - 1;
+		const row = cellRows[i];
+		return {
+			xMin: x.values[col], xMax: x.values[col + 1],
+			yMin: y.values[row], yMax: y.values[row + 1], count: cells[3][i],
+		};
 	}
 
 	function lookup(u) {
@@ -388,8 +446,8 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 	function draw(u) {
 		if (dynamicColors) updateColors(u, domainMin, domainMax);
-		const { ctx, bbox } = u;
-		cellGap = typeof gapOption == 'function' ? gapOption(u) : gapOption;
+		const { ctx } = u;
+		const gap = optionValue(gapOption, u);
 		// Match the rounded canvas dimensions and the overlay's CSS origin, not nominal DPR.
 		cssToCanX = Math.round(u.width * u.pxRatio) / u.width;
 		cssToCanY = Math.round(u.height * u.pxRatio) / u.height;
@@ -397,32 +455,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		cssTop = parseFloat(u.over.style.top);
 		invalidate();
 		if (x.count > 0 && u.series[1].show) {
-			const minWidth = project(u, x, 'x', bbox.left, bbox.width);
-			const regularHeight = project(u, y, 'y', bbox.top, bbox.height);
-			const expandedZero = zeroRow >= 0 && projectZero(u, zeroRow);
-			if (cellGap > 0) {
-				let minHeight = regularHeight;
-				if (zeroRow >= 0 && y.values[zeroRow] >= u.scales.y.min && y.values[zeroRow + 1] <= u.scales.y.max) {
-					const height = y.pixels[zeroRow] - y.pixels[zeroRow + 1];
-					if (height > 0) minHeight = Math.min(minHeight, height);
-				}
-				const gapX = cellGap * cssToCanX, gapY = cellGap * cssToCanY;
-				if (minWidth == Infinity || minHeight == Infinity || minWidth <= gapX || minHeight <= gapY ||
-					(minWidth - gapX) * (minHeight - gapY) < .9 * minWidth * minHeight)
-					cellGap = 0;
-			}
-			if (cellGap == 0) {
-				if (minWidth >= 1) snapEdges(x.pixels, bbox.left, bbox.left + bbox.width);
-				if (regularHeight >= 1) {
-					if (expandedZero) {
-						// Neither side can round across the explicitly sized zero row.
-						snapEdges(y.pixels, y.pixels[zeroRow], bbox.top + bbox.height, 0, zeroRow);
-						snapEdges(y.pixels, bbox.top, y.pixels[zeroRow + 1], zeroRow + 2);
-					}
-					else if (zeroRow < 0 || zeroSpan >= 1)
-						snapEdges(y.pixels, bbox.top, bbox.top + bbox.height);
-				}
-			}
+			cellGap = projectGrid(u, gap);
 			heights.length = y.count;
 			for (let row = 0; row < y.count; row++)
 				heights[row] = y.pixels[row] - y.pixels[row + 1];
@@ -502,6 +535,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 	return {
 		...(resolve && {setFrame}),
+		cellAt,
 		filterLogSplits,
 		get yEdges() { return geometry?.yEdges ?? y.values; },
 		opts: (u, opts) => {
@@ -545,7 +579,8 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 				over = plot = geometry = categories = cells = null;
 				cellRows = new Uint32Array(0);
 				rowIds.clear();
-				x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = heights.length = paths.length = 0;
+				clearGrid();
+				paths.length = 0;
 				pointerInside = false;
 				invalidate();
 			},

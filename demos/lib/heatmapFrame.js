@@ -1,10 +1,8 @@
 // Cap spare row-buffer capacity at the largest supported named grid.
 export const maxHeatmapCells = 2 ** 24;
 
-function axisFields(fields, name) {
-	const center = fields.indexOf(name), min = fields.indexOf(name + 'Min'), max = fields.indexOf(name + 'Max');
-	return {name, center, min, max, anchor: center >= 0 ? center : min >= 0 ? min : max};
-}
+export const cellFields = Object.freeze(['xMax', 'yMin', 'yMax', 'count']);
+export const isCanonical = fields => fields.length === cellFields.length && cellFields.every((name, i) => fields[i] === name);
 
 // Bracket the next distinct X, then bisect. Long runs need only logarithmic reads.
 export function heatmapRunEnd(xs, start) {
@@ -32,29 +30,6 @@ function occupiedRange(values, ends, xs) {
 	return [min, max];
 }
 
-// Only width inference needs global Y order. Y can decrease only between X runs.
-function orderedRows(xs, ys) {
-	const cuts = [0];
-	for (let end = 0; end < xs.length;) {
-		end = heatmapRunEnd(xs, end);
-		if (end < xs.length && ys[end] < ys[end - 1]) cuts.push(end);
-	}
-	if (cuts.length === 1) return ys;
-	cuts.push(ys.length);
-	return merge(0, cuts.length - 1);
-
-	function merge(lo, hi) {
-		if (hi - lo === 1) return ys.slice(cuts[lo], cuts[hi]);
-		const mid = (lo + hi) >>> 1;
-		const a = merge(lo, mid), b = merge(mid, hi), rows = [];
-		let i = 0, j = 0;
-		while (i < a.length || j < b.length) {
-			const value = j === b.length || (i < a.length && a[i] <= b[j]) ? a[i++] : b[j++];
-			if (rows.length === 0 || value !== rows[rows.length - 1]) rows.push(value);
-		}
-		return rows;
-	}
-}
 
 // Use an observed width, not a common divisor that could turn jitter into a fine grid.
 export function smallestGap(values, xRuns) {
@@ -92,73 +67,29 @@ export function inferLogGrid(edges) {
 	return {origin, step};
 }
 
-function precision(values) {
-	switch (Object.prototype.toString.call(values)) {
-		case '[object Float16Array]': return 2 ** -10;
-		case '[object Float32Array]': return 2 ** -23;
-		default: return Number.EPSILON;
-	}
-}
 
-// A longer baseline can recover bits lost to cancellation in an observed cell width.
-// Never adjust a supplied step or accept a correction larger than the measurement error.
-function refineStep(step, span, intervals, tolerance, widthError) {
-	if (intervals > 1 && Math.abs(span - intervals * step) > tolerance) {
-		const fitted = span / intervals;
-		if (Math.abs(fitted - step) <= widthError) return fitted;
-	}
-	return step;
-}
-
-function prepareAxis({name, center, min, max, anchor}, columns, xs, {step, extent, categories} = {}) {
-	const both = min >= 0 && max >= 0;
-	const values = columns[anchor], highs = columns[max];
-	if (categories !== undefined) {
-		if (categories.length) extent = [0, categories.length - 1];
-		step = 1;
-	}
-
-	let observed;
-	const occupied = () => observed ??= occupiedRange(values, both ? highs : values, xs);
-	const [first, last] = extent ?? (values.length ? occupied() : []);
-	if (step === undefined && values.length) {
-		const ascending = () => name === 'x' ? values : orderedRows(xs, values);
-		let anchors, measuredScale;
-		if (both) {
-			const lo = values[0], hi = highs[0];
-			step = hi - lo;
-			measuredScale = Math.max(Math.abs(lo), Math.abs(hi));
+export function compileHeatmapAxis(fields, name) {
+	const center = fields.indexOf(name), min = fields.indexOf(name + 'Min'), max = fields.indexOf(name + 'Max');
+	const anchor = center >= 0 ? center : min >= 0 ? min : max;
+	return (columns, {step, extent, categories, edges} = {}, xs = columns[anchor]) => {
+		const values = columns[anchor], low = columns[min], high = columns[max];
+		if (edges) return {low, high, range: [edges[0] ?? null, edges.at(-1) ?? null]};
+		if (categories) {
+			if (categories.length) extent = [0, categories.length - 1];
+			step = 1;
 		}
-		else {
-			anchors = ascending();
-			step = smallestGap(anchors, name === 'x');
-			measuredScale = Math.max(Math.abs(anchors[0]), Math.abs(anchors[anchors.length - 1]));
+		else if (low && high && values.length) step = high[0] - low[0];
+		else if (step == null) {
+			// Y restarts at every X. Order only the distinct levels, never the cells.
+			step = !values.length ? 1 : name === 'x' ? smallestGap(values, true) : smallestGap([...new Set(values)].sort((a, b) => a - b));
+			if (step === Infinity) throw new RangeError(`A single ${name} anchor needs an explicit step`);
 		}
-
-		const span = last - first;
-		const magnitude = Math.max(Math.abs(first), Math.abs(last), span, step);
-		const epsilon = 4 * Math.max(precision(values), precision(highs));
-		const tolerance = Math.min(step / 16, epsilon * magnitude);
-		// Use the precision of the measurement, not that of a distant declared extent.
-		let widthError = Math.min(step / 16, epsilon * Math.max(measuredScale, step));
-		if (Math.round(span / step) * widthError >= step / 2) {
-			// Cancellation can make the rounded bin count ambiguous. Count shorter gaps instead.
-			const ordered = anchors ?? ascending();
-			let intervals = both ? 1 : 0;
-			for (let i = 1; i < ordered.length; i++)
-				intervals += Math.round((ordered[i] - ordered[i - 1]) / step);
-			const [low, high] = occupied();
-			step = refineStep(step, high - low, intervals, widthError, widthError);
-			widthError /= intervals;
-		}
-		step = refineStep(step, span, Math.round(span / step), tolerance, widthError);
-	}
-	// Empty bounds have no measured width. The neutral size is never used to place a cell.
-	step ??= 1;
-	const lowOffset = min >= 0 ? 0 : center >= 0 ? -step / 2 : -step;
-	const highOffset = max >= 0 ? 0 : center >= 0 ? step / 2 : step;
-	const range = first === undefined ? [null, null] : [first + lowOffset, last + highOffset];
-	return {step, range, lowOffset, highOffset};
+		const [first, last] = extent ?? (values.length ? occupiedRange(values, high ?? values, xs) : []);
+		const lowOffset = low ? 0 : center >= 0 ? -step / 2 : -step;
+		const highOffset = high ? 0 : center >= 0 ? step / 2 : step;
+		return {step, range: first === undefined ? [null, null] : [first + lowOffset, last + highOffset],
+			low: low ?? (name === 'y' ? shiftEdges(values, lowOffset) : null), high: high ?? shiftEdges(values, highOffset)};
+	};
 }
 
 function shiftEdges(values, offset) {
@@ -169,24 +100,14 @@ function shiftEdges(values, offset) {
 
 // Compile column positions once. Frame-specific geometry never survives a call to resolve.
 export function compileHeatmapFields(fields) {
-	const xFields = axisFields(fields, 'x'), yFields = axisFields(fields, 'y');
+	const resolveX = compileHeatmapAxis(fields, 'x'), resolveY = compileHeatmapAxis(fields, 'y');
 	const count = fields.indexOf('count');
-	const canonical = fields.length === 4 && xFields.max === 0 && yFields.min === 1 && yFields.max === 2 && count === 3;
+	const canonical = isCanonical(fields);
 
 	return function resolve({data, grid = {}}) {
 		const columns = data[1];
-		const xs = columns[xFields.anchor], ys = columns[yFields.anchor];
-		const x = prepareAxis(xFields, columns, xs, grid.x);
-		const yEdges = grid.y?.edges;
-		// Explicit rows already supply both cell bounds; no width or occupied extent to infer.
-		const y = yEdges ? null : prepareAxis(yFields, columns, xs, grid.y);
-
-		const cells = canonical ? columns : [
-			columns[xFields.max] ?? shiftEdges(xs, x.highOffset),
-			columns[yFields.min] ?? shiftEdges(ys, y.lowOffset),
-			columns[yFields.max] ?? shiftEdges(ys, y.highOffset), columns[count],
-		];
-		if (yEdges) return {cells, xSize: x.step, xRange: x.range, yEdges, yRange: [yEdges[0] ?? null, yEdges.at(-1) ?? null]};
-		return {cells, xSize: x.step, ySize: y.step, xRange: x.range, yRange: y.range};
+		const x = resolveX(columns, grid.x), y = resolveY(columns, grid.y, x.high);
+		const cells = canonical ? columns : [x.high, y.low, y.high, columns[count]];
+		return {cells, xSize: x.step, xRange: x.range, yRange: y.range, ...(grid.y?.edges ? {yEdges: grid.y.edges} : {ySize: y.step})};
 	};
 }

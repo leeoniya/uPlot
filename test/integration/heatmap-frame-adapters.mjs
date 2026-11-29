@@ -2,7 +2,7 @@ import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {snapshot1, snapshot2} from '../../demos/data/heatmap-snapshots.js';
-import {heatmapCells, heatmapRows, heatmapTimeSeries} from '../../demos/lib/heatmapFrameAdapters.js';
+import {adaptHeatmapFrame, heatmapCells, heatmapRows, heatmapTimeSeries} from '../../demos/lib/heatmapFrameAdapters.js';
 import {compileHeatmapFields} from '../../demos/lib/heatmapFrame.js';
 
 function resolve(result) {
@@ -199,7 +199,7 @@ describe('numeric heatmapCells', () => {
 		const occupied = counts.flatMap((n, i) => n > 0 ? [i] : []);
 		assert.equal(occupied.length, 12);
 		assert.deepEqual(r, {
-			time: false, xSize: 40, ySize: 40, fields,
+			time: false, xSize: 40, ySize: 40, fields, canLog: false,
 			data: [null, [occupied.map(i => xs[i] + 40), occupied.map(i => ys[i]), occupied.map(i => ys[i] + 40), occupied.map(i => counts[i])]],
 			grid: {x: {step: 40, extent: [40, 800]}, y: {distr: 1, extent: [0, 800]}},
 		});
@@ -250,6 +250,38 @@ describe('numeric heatmapCells', () => {
 	});
 });
 
+describe('single-cell frame bounds', () => {
+	const bounds = {xMin: 1000, xMax: 1250, yMin: 2, yMax: 8, count: 0.125};
+	const variants = axis => [[axis + 'Min'], [axis + 'Max'], [axis + 'Min', axis + 'Max']];
+	for (const type of ['number', 'time']) {
+		it(`resolves independent lower, upper, and paired bounds on ${type} X`, () => {
+			for (const x of variants('x')) for (const y of variants('y')) {
+				// Paired edges give the width even if interval metadata differs.
+				const fields = [...y.map(name => ({name, config: {interval: y.length === 1 ? 6 : 99}})),
+					{name: 'count'}, ...x.map(name => ({name, type, config: {interval: x.length === 1 ? 250 : 99}}))];
+				const f = frame(fields, fields.map(({name}) => [bounds[name]]));
+				const r = adaptHeatmapFrame(f), scale = type === 'time' ? 1000 : 1;
+				assert.equal(r.xSize, 250 / scale);
+				assert.deepEqual(r.data[1].map(c => [...c]), [[1250 / scale], [2], [8], [0.125]]);
+				assert.strictEqual(r.data[1][3], f.data.values[y.length]);
+				if (r.fields) {
+					const {xRange, yRange} = resolve(r);
+					assert.deepEqual(xRange, [1000 / scale, 1250 / scale]);
+					assert.deepEqual(yRange, [2, 8]);
+				}
+			}
+		});
+	}
+
+	it('infers single-bound time and Y widths across sparse runs when no interval is supplied', () => {
+		const f = frame([{name: 'xMin', type: 'time'}, {name: 'yMax'}, {name: 'count'}],
+			[[1000, 1000, 1500, 1750], [4, 8, 6, 8], [1, 2, 3, 4]]);
+		const r = adaptHeatmapFrame(f);
+		assert.deepEqual([r.xSize, r.ySize], [0.25, 2]);
+		assert.deepEqual(r.data[1].map(c => [...c]), [[1.25, 1.25, 1.75, 2], [2, 6, 4, 6], [4, 8, 6, 8], [1, 2, 3, 4]]);
+	});
+});
+
 describe('heatmap X interval', () => {
 	for (const kind of ['cells', 'ordinal cells', 'rows']) {
 		const rows = kind === 'rows';
@@ -275,7 +307,7 @@ describe('heatmap X interval', () => {
 
 		it(`${kind}: needs an explicit interval for a single distinct timestamp`, () => {
 			const times = rows ? [125] : [125, 125];
-			assert.equal(adapt(times).xSize, Infinity);
+			assert.throws(() => adapt(times), /single.*(step|interval)/i);
 			const r = adapt(times, {interval: 250});
 			assert.equal(r.xSize, 0.25);
 			assert.deepEqual(r.data[1][0], times.map(t => t / 1000));
@@ -352,19 +384,6 @@ describe('heatmapRows', () => {
 			assert.deepEqual(r.axes[1], {splits: [0, 1, 2, 3, 4], align: kind === 'le' ? -1 : 1, values: edges});
 			assert.deepEqual(f, before);
 		});
-
-		it(`lets display options center or reverse ${kind} tick alignment without reordering rows`, () => {
-			const values = ['first', 'empty', 'third', 'last'];
-			const centered = heatmapRows(f, {x: {values: ['column']}, y: {align: 0, values}});
-			assert.deepEqual(centered.grid, {x: {categories: ['column']}, y: {categories: values}});
-			assert.deepEqual(centered.data[1], [[0, 0, 0], [0, 2, 3], [1.25, 3.25, 2.25]]);
-
-			const align = kind === 'le' ? 1 : -1;
-			const reversed = heatmapRows(f, {y: {align, values, outerValue: 'outer'}});
-			assert.deepEqual(reversed.axes[1], {splits: [0, 1, 2, 3, 4], align,
-				values: align === 1 ? [...values, 'outer'] : ['outer', ...values]});
-			assert.deepEqual(reversed.data, heatmapRows(f).data);
-		});
 	}
 
 	it('centers categories in declared order and includes empty columns and rows in the domain', () => {
@@ -381,61 +400,16 @@ describe('heatmapRows', () => {
 		});
 	});
 
-	it('accepts all edge labels or n labels plus an outer value without moving ordinal cells', () => {
-		const options = {x: {align: 1, values: ['N', 'E', 'S', 'W'], outerValue: 'end'}, y: {align: -1, values: [0, 10, 20, 30]}};
-		const before = structuredClone(options);
-		const r = heatmapRows(categories, options);
-		assert.deepEqual(r.axes, [
-			{splits: [0, 1, 2, 3, 4], values: ['N', 'E', 'S', 'W', 'end'], align: 1},
-			{splits: [0, 1, 2, 3], values: ['0', '10', '20', '30'], align: -1},
-		]);
-		assert.deepEqual(heatmapRows(categories, {y: {align: -1, outerValue: 'start'}}).axes[1].values, ['start', 'Warn', 'OK', 'Unknown']);
-		assert.deepEqual(options, before);
-		assert.deepEqual(r.fields, ['xMax', 'yMin', 'yMax', 'count']);
-		assert.equal(r.time, false);
-		assert.deepEqual(resolve(r).xRange, [0, 4]);
-		assert.deepEqual(r.data, [null, [[2, 2], [0, 1], [1, 2], [0.125, 4.5]]]);
-	});
-
-	it('shifts time anchors to right edges and retains empty endpoints and skipped intervals', () => {
-		const f = timed([125, 375, 1125], [null, 0.125, 0]);
-		for (const [align, range, right] of [[-1, [-0.125, 1.125], 0.375], [0, [0, 1.25], 0.5], [1, [0.125, 1.375], 0.625]]) {
-			const r = heatmapRows(f, {x: {align}});
-			assert.equal(r.xSize, 0.25);
-			assert.equal(r.axes[0], null);
-			assert.equal(r.time, true);
-			assert.deepEqual(resolve(r).xRange, range);
-			assert.deepEqual(r.fields, ['xMax', 'y', 'count']);
-			assert.deepEqual(r.grid.y, {categories: ['OK']});
-			assert.deepEqual(r.data, [null, [[right], [0], [0.125]]]);
-		}
-		assert.deepEqual(heatmapRows(f), heatmapRows(f, {x: {align: -1}}));
+	it('retains empty time endpoints and skipped intervals', () => {
+		const r = heatmapRows(timed([125, 375, 1125], [null, 0.125, 0]));
+		assert.equal(r.xSize, 0.25);
+		assert.deepEqual(resolve(r).xRange, [-0.125, 1.125]);
+		assert.deepEqual(r.data, [null, [[0.375], [0], [0.125]]]);
 		const empty = heatmapRows(timed([125, 375], [0, null]));
 		assert.deepEqual(empty.data, [null, [[], [], []]]);
 		const {xRange, yRange} = resolve(empty);
 		assert.deepEqual(xRange, [-0.125, 0.375]);
 		assert.deepEqual(yRange, [-0.5, 0.5]);
-
-	});
-
-	it('places explicit time labels at source timestamps and both interval edges', () => {
-		const f = timed([125, 375], [0, 1]);
-		for (const [x, splits, values] of [
-			[{align: -1, values: ['A', 'B'], outerValue: 'start'}, [-0.125, 0.125, 0.375], ['start', 'A', 'B']],
-			[{align: 0, values: ['A', 'B']}, [0.125, 0.375], ['A', 'B']],
-			[{align: 1, values: ['A', 'B'], outerValue: 'end'}, [0.125, 0.375, 0.625], ['A', 'B', 'end']],
-			[{align: 1, values: ['A', 'B', 'end']}, [0.125, 0.375, 0.625], ['A', 'B', 'end']],
-		]) {
-			const {axes, time} = heatmapRows(f, {x});
-			assert.deepEqual(axes[0], {align: x.align, splits, values});
-			assert.equal(time, true);
-		}
-	});
-
-	it('places center labels at their timestamps across time gaps', () => {
-		const f = timed([125, 625], [1, 1]);
-		const values = ['A', 'B'];
-		assert.deepEqual(heatmapRows(f, {x: {align: 0, values}}).axes[0], {align: 0, splits: [0.125, 0.625], values});
 	});
 });
 
@@ -446,11 +420,11 @@ describe('numeric heatmapRows', () => {
 
 	it('clips both open le ends and keeps empty bins and aligned time endpoints', () => {
 		const f = rows('le', ['1.0', '8.0', '+Inf'], [[125, 375, 1125], [0, 1.25, 0], [0, null, 0], [0, 0.5, 0]]);
-		const r = heatmapRows(f, {x: {align: 1}, y: {drawBounds: [0, 16], values: ['small', 'medium', 'large']}});
+		const r = heatmapRows(f, {y: {drawBounds: [0, 16]}});
 		assert.deepEqual(r, {
 			fields: ['xMax', 'yMin', 'yMax', 'count'], time: true, xSize: 0.25,
-			data: [null, [[0.625, 0.625], [0, 8], [1, 16], [1.25, 0.5]]],
-			grid: {x: {step: 0.25, extent: [0.375, 1.375]}, y: {edges: [0, 1, 8, 16]}},
+			data: [null, [[0.375, 0.375], [0, 8], [1, 16], [1.25, 0.5]]],
+			grid: {x: {step: 0.25, extent: [0.125, 1.125]}, y: {edges: [0, 1, 8, 16]}},
 			axes: [null, null],
 			yBucketLabels: new Map([[0, '(-Inf, 1.0]'], [1, '(1.0, 8.0]'], [8, '(8.0, +Inf]']]),
 		});
@@ -460,7 +434,7 @@ describe('numeric heatmapRows', () => {
 		const f = rows('ge', ['0.000000', '1.000000', '4.000000'], [[1000], [7], [0], [2]]);
 		const r = heatmapRows(f, {y: {drawBounds: [0.25, 16]}});
 		assert.deepEqual(r.grid.y.edges, [0.25, 1, 4, 16]);
-				assert.equal(r.grid.y.logGrid, undefined, 'two positive declared edges are not enough');
+		assert.equal(r.grid.y.logGrid, undefined, 'two positive declared edges are not enough');
 		assert.deepEqual(r.data[1], [[1, 1], [0.25, 4], [1, 16], [7, 2]]);
 		assert.deepEqual(r.yBucketLabels, new Map([
 			[0.25, '[0.000000, 1.000000)'], [1, '[1.000000, 4.000000)'], [4, '[4.000000, +Inf)'],
@@ -475,8 +449,8 @@ describe('numeric heatmapRows', () => {
 		assert.deepEqual(r.grid.y.edges, edges);
 		assert.deepEqual(r.data[1], [[1, 1, 1, 1], edges.slice(0, -1), edges.slice(1), [2, 3, 1, 7]]);
 		assert.equal(r.yBucketLabels.get(edges[3]), '[3981071705.534992, +Inf)');
-				assert.equal(r.grid.y.logGrid.origin, Math.log(edges[0]));
-				assert.ok(Math.abs(r.grid.y.logGrid.step - Math.LN10 / 10) < 1e-12, 'drawing limits do not affect the inferred log spacing');
+		assert.equal(r.grid.y.logGrid.origin, Math.log(edges[0]));
+		assert.ok(Math.abs(r.grid.y.logGrid.step - Math.LN10 / 10) < 1e-12, 'drawing limits do not affect the inferred log spacing');
 	});
 });
 
@@ -510,5 +484,153 @@ describe('heatmapTimeSeries', () => {
 		const result = heatmapTimeSeries(f);
 		assert.deepEqual(result.data, [null, [[], [], []]]);
 		assert.deepEqual(result.grid, {x: {step: 0.25, extent: [0.125, 2.375]}, y: {categories: ['Idle']}});
+	});
+});
+
+describe('adaptHeatmapFrame', () => {
+	function typed(type, f) {
+		f.schema.meta = {type};
+		return f;
+	}
+	function fixture(name) {
+		return JSON.parse(readFileSync(new URL(`../../demos/data/heatmap-${name}.json`, import.meta.url), 'utf8'))[0];
+	}
+	function rows(kind, labels) {
+		return typed('heatmap-rows', frame([{name: 'Time', config: {interval: 250}}, ...labels.map(v => ({labels: {[kind]: v}}))],
+			[[500], ...labels.map((_, i) => [i + 1])]));
+	}
+	function sparse(lo, hi, counts = lo.map(() => 1)) {
+		return typed('heatmap-cells', cells([lo.map((_, i) => 125 * (i + 1)), lo, hi, counts]));
+	}
+
+	it('projects source bounds, not display text or occupied ranks, on both numeric scales', () => {
+		const f = rows('ge', ['0.0', '3.00', '12', '48']);
+		f.data.values[2][0] = null;
+		const r = adaptHeatmapFrame(f);
+		assert.equal(r.time, true);
+		assert.deepEqual(r.axes[1].values, ['0.0', '3.00', '12', '48', '+Inf']);
+		assert.equal(r.yBucketLabels.get(0), '[0.0, 3.00)');
+		assert.equal(r.logFloor, 0.75);
+		for (const log of [false, true]) {
+			const v = r.numeric(log), min = log ? 0.75 : 0;
+			assert.deepEqual(resolve(v).yEdges, [min, 3, 12, 48, 192]);
+			assert.deepEqual(v.data[1].slice(1, 3), [[min, 12, 48], [3, 48, 192]]);
+			for (const i of [0, 3]) assert.strictEqual(v.data[1][i], r.data[1][i]);
+			assert.equal(v.yBucketLabels.get(min), '[0.0, 3.00)');
+			assert.equal(v.grid.y.logGrid.origin, Math.log(3));
+		}
+		const offGrid = rows('ge', ['0.5', '2', '4']);
+		assert.equal(heatmapRows(offGrid, {y: {drawBounds: [1, 8]}}).grid.y.logGrid, undefined);
+	});
+
+	it('keeps open ends ordinal without a finite neighbor or explicit drawBounds', () => {
+		const f = rows('le', ['5', '+Inf']), c = sparse([null, 5], [5, null]);
+		for (const source of [f, c]) {
+			const r = adaptHeatmapFrame(source);
+			assert.deepEqual(r.axes[1].values, ['-Inf', '5', '+Inf']);
+			assert.equal(r.numeric, undefined);
+			assert.equal(r.canLog, false);
+		}
+		for (const r of [heatmapRows(f, {y: {drawBounds: [-2, 7]}}), heatmapCells(c, {ordinal: true, y: {drawBounds: [-2, 7]}})]) {
+			assert.deepEqual(r.grid.y.edges, [-2, 5, 7]);
+			assert.equal(r.yBucketLabels.get(-2), '(-Inf, 5]');
+		}
+	});
+
+	it('adapts classic and NHCB from their declarations, including closure, units, and empty bins', () => {
+		const f = fixture('otel-nhcb'), classic = adaptHeatmapFrame(fixture('otel-classic'));
+		f.schema.fields.find(v => v.name === 'yMax').config.unit = 'bytes';
+		f.schema.fields.find(v => v.name === 'count').config.unit = 'reqps';
+		const r = adaptHeatmapFrame(f), v = r.numeric(false);
+		assert.deepEqual(r.yBucketLabels, classic.yBucketLabels);
+		assert.deepEqual(r.axes, classic.axes);
+		assert.deepEqual(v.yBucketLabels, classic.numeric(false).yBucketLabels);
+		assert.deepEqual(resolve(v).yEdges, [0.1, 1, 10, 100, 1000, 10000, 100000, 1000000]);
+		assert.deepEqual([r.yUnit, r.valueUnit, v.yUnit, v.valueUnit], ['bytes', 'reqps', 'bytes', 'reqps']);
+		assert.strictEqual(v.data[1][3], f.data.values[3]);
+		const caddy = adaptHeatmapFrame(fixture('caddy'));
+		assert.equal(caddy.valueUnit, 'reqps');
+		assert.equal(caddy.yUnit, undefined);
+		assert.equal(caddy.numeric(true).grid.y.logGrid, undefined);
+	});
+
+	it('keeps a single repeated bin raw without declaring a tick progression', () => {
+		for (const [low, mirror] of [[2, true], [3, false]]) {
+			const f = sparse([low, low], [2 * low, 2 * low]), r = adaptHeatmapFrame(f);
+			assert.equal(r.fields, undefined, 'still accepts legacy setData');
+			assert.equal(r.factor, 2, 'one measured drawing width');
+			assert.equal(r.canMirror, mirror);
+			assert.strictEqual(r.data[1][1], f.data.values[1]);
+		}
+	});
+
+	it('keeps sparse geometric rows and checks the origin for mirroring', () => {
+		const f = sparse([2, 16], [4, 32]), r = adaptHeatmapFrame(f);
+		assert.equal(r.fields, undefined);
+		assert.equal(r.factor, 2);
+		assert.equal(r.canMirror, true);
+		for (const i of [1, 2, 3]) assert.strictEqual(r.data[1][i], f.data.values[i]);
+		const shifted = adaptHeatmapFrame(sparse([3, 24], [6, 48]));
+		assert.equal(shifted.factor, 2);
+		assert.equal(shifted.canMirror, false);
+	});
+
+	it('uses the signed grid for mirrored rows or a shared straddling bucket', () => {
+		for (const [f, zero] of [[snapshot1, true], [snapshot2, true],
+			[sparse([-16, 2], [-8, 4]), false], [sparse([-4, -0.5, 2], [-2, 0.5, 4]), true]]) {
+			const r = adaptHeatmapFrame(f);
+			assert.equal(r.fields, undefined);
+			assert.deepEqual(r.grid.y, {distr: 3, factor: r.factor});
+			assert.equal(r.canLog, false);
+			assert.equal(r.hasZeroBucket, zero);
+		}
+	});
+
+	it('takes log capability from the full numeric XY range, before compaction', () => {
+		for (const [name, anchors, canLog] of [['yMin', [-1, 1], false], ['yMax', [2, 4], false],
+			['y', [1, 3], false], ['yMax', [3, 5], true]]) {
+			const f = frame([{name: 'xMax', type: 'number', config: {interval: 1}}, {name}, {name: 'count'}], [[1, 2], anchors, [0, 1]]);
+			const r = adaptHeatmapFrame(f);
+			assert.equal(r.canLog, canLog, `${name} ${anchors}`);
+			assert.equal(r.data[1][3].length, 1);
+		}
+		for (const min of [-1, 0, 1]) {
+			const f = sparse([min, min + 1], [min + 1, min + 2], [0, 1]);
+			f.schema.fields[0].type = 'number';
+			assert.equal(adaptHeatmapFrame(f).canLog, min > 0);
+		}
+	});
+
+	it('draws a lone straddling bucket at its actual bounds without a geometric factor', () => {
+		const r = adaptHeatmapFrame(sparse([-0.5], [0.5], [7]));
+		assert.equal(r.factor, undefined);
+		assert.equal(r.canLog, false);
+		assert.deepEqual(resolve(r).yRange, [-0.5, 0.5]);
+	});
+
+	it('keeps a lone open row ordinal unless the caller supplies its drawing limits', () => {
+		for (const kind of ['le', 'ge']) {
+			const f = rows(kind, ['5.0']);
+			assert.equal(adaptHeatmapFrame(f).numeric, undefined);
+			const v = heatmapRows(f, {y: {drawBounds: kind === 'le' ? [1, 5] : [5, 10]}});
+			assert.deepEqual(v.data[1].slice(1), kind === 'le' ? [[1], [5], [1]] : [[5], [10], [1]]);
+			assert.equal(v.grid.y.logGrid, undefined);
+		}
+	});
+
+	it('dispatches untyped aligned time series by metadata without mistaking histogram labels for rows', () => {
+		const series = ['A', 'B'].map((name, i) => typed('timeseries-multi', frame([{name: 'T', config: {interval: 250}},
+			{name, labels: {le: String(i)}, config: {unit: 'kW'}}], [[250, 500], [0, i + 1]])));
+		const r = adaptHeatmapFrame(...series);
+		assert.equal(r.time, true);
+		assert.equal(r.valueUnit, 'kW');
+		assert.deepEqual(r.grid.y, {categories: ['A', 'B']});
+		assert.deepEqual(r.data[1], [[0.5, 0.5], [0, 1], [1, 2]]);
+		assert.deepEqual(adaptHeatmapFrame(categories), heatmapRows(categories));
+		const codes = typed('heatmap-rows', frame([{name: 'Code'}, {name: 'Volume'}], [[10, 20], [3, 4]]));
+		assert.equal(adaptHeatmapFrame(codes).time, false);
+		assert.deepEqual(adaptHeatmapFrame(codes).grid.x.categories, ['10', '20']);
+		const wide = fixture('timeseries');
+		assert.deepEqual(adaptHeatmapFrame(wide), heatmapTimeSeries(wide));
 	});
 });

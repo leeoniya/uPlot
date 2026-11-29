@@ -630,6 +630,13 @@ describe('heatmapPlugin uniform grid', () => {
 			plugin.hooks.draw(u);
 			assert.deepEqual(drawn.map(pathRects), [[[.25, 80, 12.75, 19.75]], []]);
 			pixelQuery(u, 12.875, 80.125, 3);
+
+			// Rounding these fractional clip limits inward would leave a strip of unpainted canvas.
+			u.bbox = { left: .75, top: .75, width: 98.5, height: 98.5 };
+			u.valToPos = (v, key) => (key == 'x' ? [-10, 50.25, 110] : [110, 50.75, -10])[v];
+			drawn.length = 0;
+			plugin.hooks.draw(u);
+			checkTiles(drawn, [.75, 50, 99.25], [99.25, 51, .75]);
 		}
 		finally { plugin.hooks.destroy(); }
 	});
@@ -966,6 +973,23 @@ describe('heatmapPlugin uniform grid', () => {
 			[x, lo, hi, lo < 0 && hi > 0 ? 2 : 1].forEach((v, i) => data[1][i].push(v));
 		return data;
 	}
+
+	it('returns prepared log X and signed Y bounds by source index, even before draw', () => {
+		const x1 = Math.exp(1), x4 = Math.exp(4);
+		const {u, plugin} = isolated({xSize: 1, grid: {x: {distr: 3}, y: {distr: 3, factor: 2}}},
+			zeroBucketData([[x1, -8, -4], [x1, -.125, .125], [x4, 4, 8], [x4, 16, 32]]));
+		try {
+			assert.equal(plugin.cellAt(0), null);
+			plugin.hooks.setData(u);
+			assert.deepEqual(plugin.cellAt(0), {xMin: 1, xMax: x1, yMin: -8, yMax: -4, count: 1});
+			assert.deepEqual(plugin.cellAt(1), {xMin: 1, xMax: x1, yMin: -.125, yMax: .125, count: 2});
+			assert.deepEqual(plugin.cellAt(2), {xMin: Math.exp(3), xMax: x4, yMin: 4, yMax: 8, count: 1});
+			assert.deepEqual(plugin.cellAt(3), {xMin: Math.exp(3), xMax: x4, yMin: 16, yMax: 32, count: 1});
+			for (const i of [null, undefined, -1, .5, 4, NaN]) assert.equal(plugin.cellAt(i), null);
+		}
+		finally { plugin.hooks.destroy(); }
+		assert.equal(plugin.cellAt(0), null);
+	});
 
 	it('reports source extrema but excludes the signed straddling bucket from the threshold', () => {
 		const prepared = [];
@@ -2223,6 +2247,8 @@ describe('heatmap cells demo integration', () => {
 			const color = root.querySelector('#color-scale');
 			assert.ok(signed, 'the signed-data checkbox exists');
 			const frames = framesFor([[60000, 60000, 120000, 240000, 240000], [1, 4, 2, 1, 2], [2, 8, 4, 2, 4], [1, 2, 3, 4, 2]]);
+			for (const f of frames[0].schema.fields)
+				if (f.name === 'yMin' || f.name === 'yMax') f.config = {unit: 's'};
 			const snapshot = JSON.stringify(frames), threshold = 1;
 			let demo;
 			try {

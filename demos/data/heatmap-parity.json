@@ -12,11 +12,17 @@
         },
         {
           "name": "yMin",
-          "type": "number"
+          "type": "number",
+          "config": {
+            "unit": "s"
+          }
         },
         {
           "name": "yMax",
-          "type": "number"
+          "type": "number",
+          "config": {
+            "unit": "s"
+          }
         },
         {
           "name": "count",

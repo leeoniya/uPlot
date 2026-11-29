@@ -1,5 +1,6 @@
 import uPlot from '../src/uPlot.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
+import { cellFields } from './lib/heatmapFrame.js';
 import { aggregateHeatmap, getSampleBounds } from './lib/heatmapAggregation.js';
 import { bindBucketControls } from './lib/heatmapBucketControls.js';
 import { generatePoints } from './lib/heatmapSamples.js';
@@ -11,11 +12,11 @@ const colors = ['#b6e4db', '#8dd3c7', '#62bfbd', '#3ba6b3', '#25889f', '#1e6b89'
 const colorRamp = $('color-ramp'), colorScale = $('color-scale');
 const colorMin = $('color-min'), colorMax = $('color-max');
 let selected = samplers.querySelector('[aria-pressed="true"]');
-let points, bounds, seed, xStep;
+let points, bounds, seed;
 
 const fmt = v => Number(v.toPrecision(5));
 const heatmap = heatmapPlugin({
-	fields: ['xMax', 'yMin', 'yMax', 'count'],
+	fields: cellFields,
 	colors, colorScale: () => colorScale.value,
 	onColorScale({min, max, stops}) {
 		colorMin.textContent = min.toLocaleString();
@@ -41,10 +42,9 @@ const plot = new uPlot({
 	series: [{}, {
 		label: 'Cell',
 		values(u, si, i) {
-			// The tooltip requests its field names before the first frame is installed.
-			if (u.data == null || i == null) return {X: '', Y: '', Count: ''};
-			const [xs, lo, hi, counts] = u.data[si];
-			return {X: `${fmt(xs[i] - xStep)} to ${fmt(xs[i])}`, Y: `${fmt(lo[i])} to ${fmt(hi[i])}`, Count: counts[i]};
+			const cell = heatmap.cellAt(i);
+			if (!cell) return {X: '', Y: '', Count: ''};
+			return {X: `${fmt(cell.xMin)} to ${fmt(cell.xMax)}`, Y: `${fmt(cell.yMin)} to ${fmt(cell.yMax)}`, Count: cell.count};
 		},
 	}],
 	plugins: [heatmap],
@@ -75,7 +75,7 @@ function run(button) {
 		const result = aggregateHeatmap(...points, nx, ny, bounds);
 		const aggregateMs = performance.now() - start;
 		const occupied = result.data[1][3].length;
-		xStep = result.grid.x.step;
+
 		heatmap.setFrame(result);
 		status.textContent = `${occupied.toLocaleString()} occupied (${(100 * occupied / (nx * ny)).toFixed(2)}%)` +
 			` · aggregation: ${aggregateMs.toFixed(2)} ms`;

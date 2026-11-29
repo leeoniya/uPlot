@@ -156,6 +156,20 @@ describe('heatmap cells demo', () => {
 		select.dispatchEvent(new Event('change'));
 	}
 
+	async function selectYScale(root, value) {
+		const select = root.querySelector('#y-scale');
+		assert.equal(select.disabled, false);
+		assert.equal(select.querySelector(`option[value="${value}"]`).disabled, false);
+		select.value = value;
+		select.dispatchEvent(new Event('change'));
+		await settleLayout();
+	}
+
+	function hoverText(root, u, x, y) {
+		u.setCursor({left: u.valToPos(x, 'x'), top: u.valToPos(y, 'y')});
+		return root.querySelector('#hover').textContent;
+	}
+
 	function assertOrdinalUnavailable(root) {
 		const scale = root.querySelector('#y-scale'), ordinal = scale.querySelector('option[value="ordinal"]');
 		assert.notEqual(scale.value, 'ordinal');
@@ -445,7 +459,8 @@ describe('heatmap cells demo', () => {
 					assert.deepEqual(axis.values(u, [280, 300], i, 0, 20), ['280', '300']);
 				assertOrdinalUnavailable(root);
 				assert.equal(scale.value, 'linear');
-				assert.equal(scale.disabled, true);
+				assert.equal(scale.disabled, false);
+				for (const option of scale.querySelectorAll('option[value^="log"]')) assert.equal(option.disabled, dense);
 				assert.equal(signed.disabled, true);
 				assert.equal(signed.checked, false);
 				assert.doesNotMatch(root.querySelector('#status').textContent, /ordinal/i);
@@ -460,6 +475,15 @@ describe('heatmap cells demo', () => {
 				assert.deepEqual([x.min, x.max, y.min, y.max], [240, 360, 380, 500]);
 				if (inferred) assert.equal(hover(270, 450), peak);
 				else assert.doesNotMatch(hover(270, 450), /Count:/);
+
+				for (const mode of dense ? ['asinh', 'linear'] : ['asinh', 'log', 'log10', 'linear']) {
+					await selectYScale(root, mode);
+					const {y} = demo.plot.scales;
+					assert.equal(y.distr, mode === 'linear' ? 1 : mode === 'asinh' ? 4 : 3);
+					if (mode.startsWith('log')) assert.equal(y.log, mode === 'log' ? 2 : 10);
+					assert.deepEqual([y.min, y.max], dense ? [0, 800] : [120, 620]);
+					assert.equal(hover(290, 450), peak, `${source} on ${mode}`);
+				}
 			}
 
 			selectDataset(root, 'synthetic');
@@ -501,6 +525,152 @@ describe('heatmap cells demo', () => {
 			finally { demo.destroy(); root.remove(); }
 		});
 	}
+
+	it('infers geometric, irregular, and ordinal-only row views for unseen source IDs', async () => {
+		function rows(kind, labels) {
+			return {
+				schema: {meta: {type: 'heatmap-rows'}, fields: [
+					{name: 'Time', type: 'time', config: {interval: 60000}},
+					...labels.map(v => ({name: 'Value', type: 'number', labels: {[kind]: v}})),
+				]},
+				data: {values: [[60000], ...labels.map((_, i) => [11 + i])]},
+			};
+		}
+		const sources = {
+			rack17: rows('ge', ['1.00', '4.0', '16.00']),
+			rack23: rows('le', ['1.00', '3.5', '8.0', '+Inf']),
+			rack31: rows('le', ['5.00', '+Inf']),
+		};
+		sources.replica = structuredClone(sources.rack17);
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), sources);
+		const scale = root.querySelector('#y-scale');
+		const geometric = [['1.00', '4.0', '16.00', '+Inf'], 2, 32, '[16.00, +Inf)', atEdges([1, 4])];
+		try {
+			for (const [id, labels, rank, y, interval, keep] of [
+				['rack17', ...geometric],
+				['rack23', ['-Inf', '1.00', '3.5', '8.0', '+Inf'], 0, .75, '(-Inf, 1.00]', () => true],
+				['rack31', ['-Inf', '5.00', '+Inf'], 1, null, '(5.00, +Inf]'],
+				['replica', ...geometric], // Identical schema and data under an unrelated selector ID.
+			]) {
+				assert.equal(root.querySelector(`#dataset option[value="${id}"]`)?.disabled, false, id);
+				selectDataset(root, id);
+				await settleLayout();
+				assert.equal(scale.value, 'ordinal');
+				assert.deepEqual(demo.plot.axes[1]._values, labels);
+				const suffix = `Y: ${interval} · Count: ${11 + rank}`;
+				assert.ok(hoverText(root, demo.plot, 30, rank + .5).endsWith(suffix), `ordinal ${id}: ${suffix}`);
+				if (y == null) {
+					// A single finite edge gives no width for either open bucket.
+					assert.ok(scale.disabled || Array.from(scale.options).every(o => o.value === 'ordinal' || o.disabled || o.hidden));
+					continue;
+				}
+				await selectYScale(root, 'log');
+				const u = demo.plot;
+				assert.equal(u.scales.y.distr, 3);
+				assert.ok(hoverText(root, u, 30, y).endsWith(suffix), `numeric ${id}: ${suffix}`);
+				u.setScale('y', {min: 1, max: 4});
+				await settleLayout();
+				assert.ok(u.axes[1]._splits.includes(2), 'a native candidate inside a geometric bucket');
+				assertLogMask(u, keep);
+			}
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('distinguishes finite geometric cells from open ordinal cells with the same schema', async () => {
+		const schema = {meta: {type: 'heatmap-cells'}, fields: [
+			{name: 'xMax', type: 'time', config: {interval: 60000}},
+			...['yMin', 'yMax', 'count', 'yLayout'].map(name => ({name, type: 'number'})),
+		]};
+		const frame = (lo, hi, layout) => ({schema, data: {values: [lo.map(() => 60000), lo, hi, lo.map((_, i) => i + 1), layout]}});
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {
+			batch5: frame([1, 4], [2, 8], [0, 0]),
+			batch8: frame([null, 1, 4, 16], [1, 4, 16, null], [3, 0, 0, 0]),
+		});
+		try {
+			selectDataset(root, 'batch5');
+			await settleLayout();
+			assertOrdinalUnavailable(root);
+			assert.equal(demo.plot.scales.y.distr, 3);
+			assert.equal(root.querySelector('#signed-data').disabled, false);
+			selectDataset(root, 'batch8');
+			await settleLayout();
+			assert.equal(root.querySelector('#y-scale').value, 'ordinal');
+			for (const mode of ['ordinal', 'linear']) {
+				if (mode === 'linear') await selectYScale(root, mode);
+				for (const [i, y, interval] of [[0, .5, '(-Inf, 1]'], [1, 2, '(1, 4]'], [2, 8, '(4, 16]'], [3, 32, '(16, +Inf]']]) {
+					const text = hoverText(root, demo.plot, 30, mode === 'ordinal' ? i + .5 : y);
+					assert.ok(text.endsWith(`Y: ${interval} · Count: ${i + 1}`), `${mode}: ${text}`);
+				}
+			}
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('draws and hovers one cell with only a lower X bound and an upper Y bound', async () => {
+		const frame = {schema: {fields: [{name: 'xMin', type: 'number', config: {interval: 4}},
+			{name: 'yMax', config: {interval: 3}}, {name: 'count'}]}, data: {values: [[10], [5], [7]]}};
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {single: frame});
+		try {
+			selectDataset(root, 'single');
+			await settleLayout();
+			const u = demo.plot;
+			assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], [10, 14, 2, 5]);
+			assert.equal(hoverText(root, u, 12, 3.5), '10–14 · Y: 2–5 · Count: 7');
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('formats time X independently of the bucket unit and count unit', async () => {
+		const frame = {schema: {meta: {type: 'heatmap-cells'}, fields: [
+			{name: 'xMax', type: 'time', config: {interval: 60000}}, {name: 'yMin'}, {name: 'yMax'},
+			{name: 'count', config: {unit: 'reqps'}},
+		]}, data: {values: [[60000, 60000], [.25, .5], [.5, 1], [7, 8]]}};
+		const mass = structuredClone(frame);
+		for (const field of mass.schema.fields.slice(1, 3)) field.config = {unit: 'kg'};
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {meterA: frame, meterB: mass});
+		try {
+			for (const [id, lo, hi] of [['meterA', '0.25', '0.5'], ['meterB', '0.25 kg', '0.5 kg']]) {
+				selectDataset(root, id);
+				await settleLayout();
+				const u = demo.plot;
+				assertNativeTimeLabels(u);
+				assert.ok(u.axes[1]._values.includes(lo) && u.axes[1]._values.includes(hi), `${id}: ${u.axes[1]._values}`);
+				assert.equal(root.querySelector('#color-scale-label').textContent, 'Requests/s · linear scale');
+				assert.equal(hoverText(root, u, 30, .375), `12:00am 1/1/70–12:01am UTC · Y: ${lo}–${hi} · Requests/s: 7`);
+			}
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('keeps log and mirroring unavailable when a signed time frame has no minimum zero-marker height', async () => {
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {zeroHeight: 0});
+		try {
+			selectDataset(root, 'snapshot2');
+			await settleLayout();
+			const scale = root.querySelector('#y-scale'), mirror = root.querySelector('#signed-data');
+			assert.equal(scale.value, 'asinh');
+			for (const mode of ['asinh', 'linear']) {
+				if (mode === 'linear') await selectYScale(root, mode);
+				const u = demo.plot;
+				for (const log of ['log', 'log10']) assert.equal(scale.querySelector(`option[value="${log}"]`).disabled, true);
+				assert.deepEqual([mirror.disabled, mirror.checked], [true, false]);
+				u.setScale('y', {min: -2, max: 2});
+				await settleLayout();
+				assert.ok(u.data[1][1].includes(-1e-128), 'the straddling source bucket is present');
+				assert.match(hoverText(root, u, firstTime - 30, -(firstPositive + 1) / 2), /Count: 0\.58333$/);
+				// One CSS pixel from zero is inside the default 4px marker, but outside the actual bucket.
+				u.setCursor({left: u.valToPos(firstTime - 30, 'x'), top: u.valToPos(0, 'y') + 1});
+				assert.equal(u.cursor.idxs[1], null);
+			}
+			// No negative regular rows: the straddling bucket alone still rules out log and mirroring.
+			selectDataset(root, 'snapshot1');
+			await settleLayout();
+			assert.equal(mirror.disabled, true);
+			for (const log of ['log', 'log10']) assert.equal(scale.querySelector(`option[value="${log}"]`).disabled, true);
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
 
 	it('shows Caddy interval rates in ascending classic buckets', async () => {
 		const frame = fixtureFrame('caddy');
@@ -1193,7 +1363,7 @@ describe('heatmap cells demo', () => {
 		it(`labels ${seconds}-second intervals accurately`, async () => {
 			const frames = [{ schema: { meta: { type: 'heatmap-cells' }, fields: [
 				{ name: 'xMax', config: { interval: seconds * 1000 } },
-				{ name: 'yMin' }, { name: 'yMax' }, { name: 'count' },
+				{ name: 'yMin', config: {unit: 's'} }, { name: 'yMax', config: {unit: 's'} }, { name: 'count' },
 			] }, data: { values: [[seconds * 1000, seconds * 2000], [1, 1], [2, 2], [3, 4]] } }];
 			const root = createDemoRoot();
 			let demo;
@@ -1244,6 +1414,9 @@ describe('heatmap cells demo', () => {
 			u.setData([null, [[60, 60], [shifted[0], shifted[2]], [shifted[1], shifted[3]], [5, 8]]]);
 			await settleLayout();
 			check(shifted); // Same step, but this origin matches the half-octave candidates.
+						u.setData([null, [[60], [2], [32], [5]]]);
+						await settleLayout();
+						check(splits); // One interval still has a width, but no longer establishes a progression.
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1255,7 +1428,7 @@ describe('heatmap cells demo', () => {
 		root.querySelector('#color-scale').value = 'sqrt';
 		const frames = [{ schema: { meta: { type: 'heatmap-cells' }, fields: [
 			{ name: 'xMax', config: { interval: 60000 } },
-			{ name: 'yMin' }, { name: 'yMax' }, { name: 'count' },
+			{ name: 'yMin', config: {unit: 's'} }, { name: 'yMax', config: {unit: 's'} }, { name: 'count' },
 		] }, data: { values: [[60000, 60000], [.125, 8], [.25, 16], [3, 4]] } }];
 		let demo;
 		try {
@@ -1401,10 +1574,11 @@ describe('heatmap cells demo', () => {
 	});
 
 	it('refreshes the active range and formats hover bounds across units and mirrored data', async () => {
+		const low = 2 ** -10, high = 2 ** -9, middle = (low + high) / 2;
 		const frames = [{ schema: { meta: { type: 'heatmap-cells' }, fields: [
 			{ name: 'xMax', config: { interval: 60000 } },
-			{ name: 'yMin' }, { name: 'yMax' }, { name: 'count' },
-		] }, data: { values: [[60000], [.0005], [.001], [3]] } }];
+			{ name: 'yMin', config: {unit: 's'} }, { name: 'yMax', config: {unit: 's'} }, { name: 'count' },
+		] }, data: { values: [[60000], [low], [high], [3]] } }];
 		const root = createDemoRoot();
 		let demo;
 		try {
@@ -1434,17 +1608,17 @@ describe('heatmap cells demo', () => {
 			root.querySelector('#signed-data').click();
 			await Promise.resolve();
 			assert.equal(select.value, 'asinh');
-			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeAsinh(-.001, .001, 2, true));
+			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeAsinh(-high, high, 2, true));
 			assert.equal(rectangles(demo.plot).length, 2);
-			hover(-.00075, '-1 ms–-500 µs');
-			hover(.00075, '500 µs–1 ms');
+			hover(-middle, '-1.95 ms–-977 µs');
+			hover(middle, '977 µs–1.95 ms');
 			root.querySelector('#signed-data').click();
 			await Promise.resolve();
 			select.value = 'log';
 			select.dispatchEvent(new Event('change'));
 			await Promise.resolve();
-			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeLog(.0005, .001, 2, true));
-			hover(.00075, '500 µs–1 ms');
+			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeLog(low, high, 2, true));
+			hover(middle, '977 µs–1.95 ms');
 		}
 		finally { demo?.destroy(); root.remove(); }
 	});

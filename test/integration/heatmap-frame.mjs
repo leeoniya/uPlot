@@ -112,6 +112,16 @@ describe('linear heatmap frame geometry', () => {
 		assert.equal(a.cells[0], columns[4]);
 	});
 
+	it('requires a width only on the axis with a single unpaired anchor', () => {
+		for (const [axis, xs, ys] of [['x', [2, 2], [3, 4]], ['y', [1, 2], [3, 3]]]) {
+			const resolve = compileHeatmapFields(['xMin', 'yMax', 'count']);
+			const columns = [xs, ys, [1, 2]];
+			assert.throws(() => resolve(frame(columns)), new RegExp(`single ${axis} anchor`));
+			const {xSize, ySize} = resolve(frame(columns, {[axis]: {step: 5}}));
+			assert.deepEqual([xSize, ySize], axis === 'x' ? [5, 1] : [1, 5]);
+		}
+	});
+
 	it('infers the smallest distinct gap even when the closest Y anchors are interior to different sparse runs', () => {
 		const xs = [0, 0, 0, 9, 9, 9, 12, 12, 12];
 		const ys = [0, 8, 24, 0, 10, 24, 4, 16, 24];
@@ -162,26 +172,6 @@ describe('linear heatmap frame geometry', () => {
 			assert.equal(a.xRange[1], agg.xRange[1]);
 			assert.deepEqual(a.yRange, agg.yRange);
 		}
-	});
-
-	it('does not accumulate a rounded local width across many bins at a large offset', () => {
-		const v = Array.from({length: 2048}, (_, i) => 1.7e12 + 6.54321 * i / 2047);
-		const agg = aggregateHeatmap(v, v, 1024, 1024);
-		for (const f of [agg, {data: agg.data}]) {
-			const a = canonical(f);
-			assert.equal(a.cells, agg.data[1]);
-			assert.ok(Math.abs(a.xSize - agg.xSize) < 1e-6);
-			assert.ok(Math.abs(a.ySize - agg.xSize) < 1e-6);
-			assert.deepEqual(a.yRange, agg.yRange);
-		}
-	});
-
-	it('refines a rounded measured width using distant unoccupied extent edges', () => {
-		const resolve = compileHeatmapFields(['xMin', 'xMax', 'yMin', 'yMax', 'count']);
-		const grid = {x: {extent: [1e12, 1e12 + 100]}};
-		const a = resolve(frame([[1e12], [1e12 + 0.1], [0], [1], [2]], grid));
-		assert.equal(a.xSize, 0.1);
-		assert.deepEqual(a.xRange, grid.x.extent);
 	});
 
 	it('accepts single-precision inputs and double-precision roundoff near epoch-sized coordinates', () => {
