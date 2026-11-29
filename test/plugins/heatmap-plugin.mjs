@@ -2024,9 +2024,16 @@ describe('heatmap cells demo integration', () => {
 					assert.deepEqual(mask(seen.grid), mask(seen.labels), 'grid follows visible labels');
 					assert.deepEqual(mask(seen.ticks), mask(seen.labels), 'ticks follow visible labels');
 					const visible = seen.grid.filter(v => v != null);
-					assert.ok(visible.length > 1, 'multiple labels remain visible');
-					if (select.value != 'linear')
-						assert.ok(visible.length < seen.raw.length, 'log/asinh density is reduced');
+					if (select.value === 'log10')
+											assert.deepEqual(visible, [1], 'only 1 aligns the base-10 splits with the power-of-two buckets');
+										else
+											assert.ok(visible.length > 1, 'multiple labels remain visible');
+					if (select.value.startsWith('log')) {
+						assert.ok(visible.length < lo.length + 1, 'crowded bucket edges are omitted');
+						assert.ok(visible.every((v, i) => i === 0 || Math.abs(u.valToPos(v, 'y') - u.valToPos(visible[i-1], 'y')) >= axis._space));
+					}
+					else if (select.value === 'asinh')
+						assert.ok(visible.length < seen.raw.length, 'asinh density is reduced');
 					if (signed.checked && select.value == 'asinh') {
 						assert.ok(visible.some(v => v < 0) && visible.some(v => v > 0), 'both signed halves have labels');
 						assert.ok(visible.includes(0), 'zero stays visible');
@@ -2071,7 +2078,7 @@ describe('heatmap cells demo integration', () => {
 		assert.ok(signed, 'the signed-data checkbox exists');
 		assert.equal(signed.type, 'checkbox');
 		assert.equal(signed.checked, false);
-		assert.deepEqual(Array.from(select.options, o => o.value), ['log', 'log10', 'linear', 'asinh']);
+		assert.deepEqual(Array.from(select.options).filter(o => !o.disabled).map(o => o.value), ['log', 'log10', 'linear', 'asinh']);
 		assert.equal(select.value, 'log');
 		assert.ok(height.disabled && button.disabled && select.disabled && signed.disabled && color.disabled);
 		const registrations = [], removals = [], restore = [];

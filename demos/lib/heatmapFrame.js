@@ -69,6 +69,29 @@ export function smallestGap(values, xRuns) {
 	return gap;
 }
 
+// Measure the error in bucket widths, not in the units or magnitude of the Y values.
+export function onLogGrid(value, origin, step, index) {
+	const row = (Math.log(value) - origin) / step;
+	return Math.abs(row - (index ?? Math.round(row))) <= 1e-7;
+}
+
+export function inferLogGrid(edges) {
+	// Open ends and an initial zero are not evidence for a ratio. Never use drawing bounds here.
+	let lo = 0, hi = edges.length - 1;
+	if (!Number.isFinite(edges[lo])) lo++;
+	if (edges[lo] === 0) lo++;
+	if (!Number.isFinite(edges[hi])) hi--;
+	if (hi - lo < 2 || !(edges[lo] > 0)) return;
+
+	const origin = Math.log(edges[lo]);
+	const step = (Math.log(edges[hi]) - origin) / (hi - lo);
+	if (!(step > 0)) return;
+	for (let i = lo + 1; i < hi; i++) {
+		if (!onLogGrid(edges[i], origin, step, i - lo)) return;
+	}
+	return {origin, step};
+}
+
 function precision(values) {
 	switch (Object.prototype.toString.call(values)) {
 		case '[object Float16Array]': return 2 ** -10;
@@ -153,13 +176,17 @@ export function compileHeatmapFields(fields) {
 	return function resolve({data, grid = {}}) {
 		const columns = data[1];
 		const xs = columns[xFields.anchor], ys = columns[yFields.anchor];
-		const x = prepareAxis(xFields, columns, xs, grid.x), y = prepareAxis(yFields, columns, xs, grid.y);
+		const x = prepareAxis(xFields, columns, xs, grid.x);
+		const yEdges = grid.y?.edges;
+		// Explicit rows already supply both cell bounds; no width or occupied extent to infer.
+		const y = yEdges ? null : prepareAxis(yFields, columns, xs, grid.y);
 
 		const cells = canonical ? columns : [
 			columns[xFields.max] ?? shiftEdges(xs, x.highOffset),
 			columns[yFields.min] ?? shiftEdges(ys, y.lowOffset),
 			columns[yFields.max] ?? shiftEdges(ys, y.highOffset), columns[count],
 		];
+		if (yEdges) return {cells, xSize: x.step, xRange: x.range, yEdges, yRange: [yEdges[0] ?? null, yEdges.at(-1) ?? null]};
 		return {cells, xSize: x.step, ySize: y.step, xRange: x.range, yRange: y.range};
 	};
 }

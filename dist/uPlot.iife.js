@@ -850,6 +850,11 @@ var uPlot = (function() {
 	const oneIncrs = genIncrs(10, 0, 32, allMults);
 	const wholeIncrs = oneIncrs.filter(onlyWhole);
 	const numIncrs = decIncrs.concat(oneIncrs);
+	const log10ExpIncrs = genIncrs(10, -32, 32, [
+		1,
+		2,
+		5
+	]);
 	const NL = "\n";
 	const yyyy = "{YYYY}";
 	const NLyyyy = NL + yyyy;
@@ -1079,7 +1084,7 @@ var uPlot = (function() {
 	}
 	const [timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs] = genTimeStuffs(1);
 	const [timeIncrsS, _timeAxisStampsS, timeAxisSplitsS] = genTimeStuffs(.001);
-	genIncrs(2, -53, 53, [1]);
+	const binIncrs = genIncrs(2, -53, 53, [1]);
 	function timeAxisStamps(stampCfg, fmtDate) {
 		return stampCfg.map((s) => s.map((v, i) => i == 0 || i == 8 || v == null ? v : fmtDate(i == 1 || s[8] == 0 ? v : s[1] + v)));
 	}
@@ -1323,7 +1328,18 @@ var uPlot = (function() {
 	function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 		if (!isFinite$1(scaleMin) || !isFinite$1(scaleMax) || scaleMin <= 0 || scaleMin > scaleMax) return [];
 		const splits = [];
-		const logBase = self.scales[self.axes[axisIdx].scale].log;
+		const axis = self.axes[axisIdx];
+		const logBase = self.scales[axis.scale].log;
+		if (axis._log) {
+			const lo = axis._log(scaleMin);
+			const hi = incrRoundDn(axis._log(scaleMax), foundIncr);
+			for (const exp of numAxisSplits(self, axisIdx, lo, hi, foundIncr, foundSpace)) {
+				const val = logBase == 10 && Number.isInteger(exp) ? +`1e${exp}` : pow(logBase, exp);
+				const split = clamp(val, scaleMin, scaleMax);
+				if (isFinite$1(val) && val > 0 && split > (splits.at(-1) ?? 0)) splits.push(split);
+			}
+			return splits;
+		}
 		const exp = floor((logBase == 10 ? log10 : log2)(scaleMin));
 		foundIncr = pow(logBase, exp);
 		if (logBase == 10) foundIncr = numIncrs[closestIdx(foundIncr, numIncrs)];
@@ -3868,7 +3884,8 @@ var uPlot = (function() {
 				if (isArr(axis.incrs)) axis.incrs.forEach((incr) => {
 					!fixedDec.has(incr) && fixedDec.set(incr, guessDec(incr));
 				});
-				axis.incrs = fnOrSelf(axis.incrs || (sc.distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : numIncrs));
+				let logExp = axis._log = sc.distr == 3 && axis.logExp && (sc.log == 2 ? log2 : log10);
+				axis.incrs = fnOrSelf(axis.incrs || (logExp ? sc.log == 2 ? binIncrs : log10ExpIncrs : sc.distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : numIncrs));
 				axis.splits = fnOrSelf(axis.splits || (isTime && sc.distr == 1 ? _timeAxisSplits : sc.distr == 3 ? logAxisSplits : sc.distr == 4 ? asinhAxisSplits : numAxisSplits));
 				axis.stroke = fnOrSelf(axis.stroke);
 				axis.grid.stroke = fnOrSelf(axis.grid.stroke);
@@ -3876,7 +3893,7 @@ var uPlot = (function() {
 				axis.border.stroke = fnOrSelf(axis.border.stroke);
 				let av = axis.values;
 				axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, av) : av || _timeAxisVals : av || numAxisVals;
-				axis.filter = fnOrSelf(axis.filter || (sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt : (sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
+				axis.filter = fnOrSelf(axis.filter || (logExp ? retArg1 : sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt : (sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
 				axis.font = pxRatioFont(axis.font, pxRatio$1);
 				axis.labelFont = pxRatioFont(axis.labelFont, pxRatio$1);
 				axis.labelGap ??= isVt ? 8 : 0;
@@ -4437,7 +4454,13 @@ var uPlot = (function() {
 			} else if (fullDim <= 0) incrSpace = [0, 0];
 			else {
 				let minSpace = axis._space = axis.space(self, axisIdx, min, max, fullDim);
-				incrSpace = findIncr(min, max, axis._incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace), fullDim, minSpace);
+				let incrs = axis._incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
+				if (axis._log) {
+					min = axis._log(min);
+					max = axis._log(max);
+					if (minSpace <= 0) minSpace = 1;
+				}
+				incrSpace = axis._log && !(min < max) ? [0, 0] : findIncr(min, max, incrs, fullDim, minSpace);
 			}
 			return axis._found = incrSpace;
 		}

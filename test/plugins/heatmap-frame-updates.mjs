@@ -127,6 +127,52 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 		checkCells(u, [[20, 21, 15, 18, 'navy'], [20, 21, 18, 21, 'gold'], [21, 22, 12, 15, 'navy']], hovered);
 	});
 
+	for (const distr of [1, 3, 4]) {
+		it(`draws and hits explicit Y edges on display distribution ${distr}`, async t => {
+			const hovered = [];
+			const {u, apply} = await mount(t, plugin({fields: ['count', 'yMax', 'xMin', 'yMin'], onHover: (u, i) => hovered.push(i)}), false, {
+				scales: {x: {time: false, range: exactRange}, y: {distr, asinh: 3, range: exactRange}},
+			});
+			const x = {step: 1}, edges = Float64Array.of(1, 2, 11, 12, 13, 25, 64);
+			const raw = [null, [[2, 9, 2, 9], [11, 12, 25, 11], [0, 0, 0, 1], [2, 11, 13, 2]]];
+			await apply({data: raw, grid: {x, y: {edges}}});
+			checkScales(u, [0, 2], [1, 64]);
+			checkCells(u, [[0, 1, 2, 11, 'navy'], [0, 1, 11, 12, 'gold'], [0, 1, 13, 25, 'navy'], [1, 2, 2, 11, 'gold']], hovered);
+			const seam = paintedEdge(u, 'y', 11) - u.bbox.top;
+			for (const [delta, id] of [[-.25, 1], [0, 1], [.25, 0]]) {
+				u.setCursor({left: u.valToPos(.5, 'x'), top: seam + delta});
+				assert.equal(u.cursor.dataIdx(u, 1), id, 'hit follows the painted edge');
+			}
+			for (const y of [1.5, 12.5, 35]) assert.equal(hover(u, .5, y), null, `empty row at ${y}`);
+
+			await apply({data: [null, [[], [], [], []]], grid: {x, y: {edges: [2, 7, 30]}}});
+			assert.deepEqual(u.scales.y.scan(u, 'y'), [2, 30]);
+			assert.deepEqual(painted(u), []);
+
+			await apply({data: [null, [[2, 9], [4, 7], [0, 0], [1, 4]]], grid: {x}});
+			checkScales(u, [0, 1], [1, 7]);
+			checkCells(u, [[0, 1, 1, 4, 'navy'], [0, 1, 4, 7, 'gold']], hovered);
+		});
+	}
+
+	it('refreshes log labels when a frame changes its declared grid but not its bounds', async t => {
+		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count']});
+		const {u, apply} = await mount(t, instance, true, {
+			axes: [{}, {logExp: true, filter: instance.filterLogSplits}],
+			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
+		});
+		const raw = [null, [[1], [1], [2], [5]]];
+		const x = {step: 1};
+		const labels = () => u.axes[1]._splits.filter((_, i) => u.axes[1]._values[i]);
+		await apply({data: raw, grid: {x, y: {edges: [1, 2, 4], logGrid: {origin: 0, step: Math.LN2}}}});
+		assert.deepEqual(labels(), [1, 2, 4]);
+		const native = u.axes[1]._splits.slice();
+		assert.ok(native.length > 3);
+		// The occupied cell and outer bounds stay the same. Only an empty row becomes irregular.
+		await apply({data: raw, grid: {x, y: {edges: [1, 2, 3, 4]}}});
+		assert.deepEqual(labels(), native);
+	});
+
 	it('paints two occupied cells on opposite corners of a 4096 × 4096 grid', async t => {
 		const instance = plugin({ fields: ['xMax', 'yMin', 'yMax', 'count'] });
 		const { u, apply } = await mount(t, instance);

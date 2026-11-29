@@ -1,9 +1,10 @@
 import { prepareHeatmapColorScale } from './heatmapColorLut.js';
-import { compileHeatmapFields, heatmapRunEnd, maxHeatmapCells } from './heatmapFrame.js';
+import { compileHeatmapFields, heatmapRunEnd, maxHeatmapCells, onLogGrid } from './heatmapFrame.js';
 
 // Mode 2. The producer supplies ascending X runs, strictly ascending rows in each run,
-// aligned uniform buckets, and finite positive counts. Omit empty buckets.
-// With fields, setFrame({data, grid}) supplies uniform linear geometry. See heatmapPlugin.md.
+// aligned buckets, and finite positive counts. Omit empty buckets.
+// Named frames use uniform linear geometry unless grid.y.edges supplies ascending finite edges.
+// With explicit edges, each yMin/yMax pair must name adjacent edges.
 // Without fields, data is [null, [xMax, yMin, yMax, count]]. The following grid options are legacy:
 // grid uses distr: 1 (linear), 3 (log), or 4 (asinh, with a fixed numeric threshold).
 // Explicit grid.y {distr: 3, factor: >1} instead uses signed exponential rows:
@@ -35,6 +36,8 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 	function setFrame(frame) {
 		// Resolve metadata before any setData hook or scale scanner sees the new raw columns.
 		geometry = resolve(frame);
+		const logGrid = frame.grid?.y?.logGrid;
+		setLogGrid(plot, logGrid?.origin, logGrid?.step);
 		const x = frame.grid?.x?.categories, y = frame.grid?.y?.categories;
 		// A label-only change needs a new axis layout even when both numeric bounds stay the same.
 		if (categories || x || y) {
@@ -94,6 +97,20 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 	const signed = grid.y?.distr == 3 && grid.y.factor != null;
 	const factor = grid.y?.factor;
 	const logFactor = signed ? Math.log(factor) : 0;
+	let logOrigin = signed ? 0 : undefined, logStep = signed ? logFactor : undefined, filterUsed = false;
+
+	function setLogGrid(u, origin, step) {
+		// A new progression can change the labels without changing either scale range.
+		if (filterUsed && (origin !== logOrigin || step !== logStep)) u.redraw(false, true);
+		logOrigin = origin;
+		logStep = step;
+	}
+
+	function filterLogSplits(u, splits) {
+		filterUsed = true;
+		return logStep == null ? splits : splits.map(v => onLogGrid(v, logOrigin, logStep) ? v : null);
+	}
+
 	let exponent = 0, positiveStart = 1, zeroRow = -1, zeroSpan;
 	if (signed) {
 		// When a zero bucket is present, coordinates 1 and 2 are its edges; positive rows start at 3.
@@ -147,6 +164,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		zeroRow = -1;
 
 		if (n == 0) {
+			if (!resolve && !signed) setLogGrid(u);
 			x.count = y.count = 0;
 			x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = heights.length = 0;
 			onPrepare?.(u, null, null, 1);
@@ -197,7 +215,10 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		}
 		starts[x.count] = n;
 
-		if (signed) {
+		const yEdges = geometry?.yEdges;
+		if (yEdges)
+			y.count = yEdges.length - 1;
+		else if (signed) {
 			positiveStart = zeroMin == null ? 1 : 3;
 			exponent = minAbsEdge == Infinity ? 0 : Math.round(Math.log(minAbsEdge) / logFactor);
 			y.origin = minY === zeroMin ? 1 : Math.round(y.fwd(minY));
@@ -208,12 +229,13 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 			y.origin = y.fwd(minY);
 			y.step = geometry?.ySize ?? (y.fwd(yMax[0]) - y.fwd(yMin[0]));
 			y.invStep = 1 / y.step;
+			if (!resolve && y.fwd === Math.log) setLogGrid(u, y.origin, y.step);
 			y.count = Math.round((y.fwd(maxY) - y.origin) * y.invStep);
 		}
 
 		y.values.length = y.count + 1;
 		for (let row = 0; row <= y.count; row++)
-			y.values[row] = y.bwd(y.origin + row * y.step);
+			y.values[row] = yEdges ? yEdges[row] : y.bwd(y.origin + row * y.step);
 		if (zeroMin != null) {
 			zeroRow = 1 - y.origin;
 			rowIds.set(zeroMin, zeroRow);
@@ -229,7 +251,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 			const bottom = yMin[i];
 			let row = rowIds.get(bottom);
 			if (row == null) {
-				row = Math.round((y.fwd(bottom) - y.origin) * y.invStep);
+				row = yEdges ? bisect(yEdges, bottom, 0, y.count) : Math.round((y.fwd(bottom) - y.origin) * y.invStep);
 				rowIds.set(bottom, row);
 				// Preserve exact source edges and collect the display threshold once per distinct row.
 				const top = yMax[i];
@@ -480,6 +502,8 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 	return {
 		...(resolve && {setFrame}),
+		filterLogSplits,
+		get yEdges() { return geometry?.yEdges ?? y.values; },
 		opts: (u, opts) => {
 			if (resolve) {
 				opts.data ??= [null, Array.from({length: fieldCount}, () => [])];

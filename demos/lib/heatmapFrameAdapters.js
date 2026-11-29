@@ -1,4 +1,4 @@
-import { compileHeatmapFields, smallestGap } from './heatmapFrame.js';
+import { compileHeatmapFields, inferLogGrid, smallestGap } from './heatmapFrame.js';
 
 // For a known geometric grid, one regular bucket suffices, even if intervening rows are missing.
 function bucketFactor(lo, hi) {
@@ -111,6 +111,19 @@ function ordinalAxis(labels, options, defaultAlign, defaultOuter) {
 	return align === 0 ? {categories: values} : {splits: values.map((_, i) => i), values, align};
 }
 
+function numericRowBuckets(rowLabels, kind, [min, max]) {
+	const le = kind === 'le';
+	const labels = le ? ['-Inf', ...rowLabels] : [...rowLabels, '+Inf'];
+	// Clip only the drawing coordinates; the source intervals still describe the counts.
+	const declared = labels.map(Number);
+		const edges = [min, ...declared.slice(1, -1), max];
+	const yBucketLabels = new Map();
+	for (let i = 0; i < rowLabels.length; i++)
+		yBucketLabels.set(edges[i], le ? `(${labels[i]}, ${labels[i+1]}]` : `[${labels[i]}, ${labels[i+1]})`);
+	const logGrid = inferLogGrid(declared);
+		return {gridY: logGrid ? {edges, logGrid} : {edges}, yBucketLabels};
+}
+
 // align is the direction a cell extends from its source value in axis coordinates:
 // -1 from the upper edge, +1 from the lower edge, or 0 around the center.
 // Time anchors are converted to upper edges; centered categories keep their zero-based IDs.
@@ -147,18 +160,21 @@ export function heatmapRows(frame, {x = {}, y = {}} = {}) {
 
 	const labels = fields[0].labels;
 	const kind = labels?.le != null ? 'le' : labels?.ge != null ? 'ge' : null;
-	const rowLabels = kind ? fields.map(f => f.labels[kind]) : fields.map(f => f.name);
-	const yAxis = ordinalAxis(rowLabels, y, kind === 'le' ? -1 : kind === 'ge' ? 1 : 0, kind === 'le' ? '-Inf' : '+Inf');
+	const numeric = y.drawBounds !== undefined;
 
-	const centeredX = xAxis?.categories != null, centeredY = yAxis.categories != null;
+	const rowLabels = kind ? fields.map(f => f.labels[kind]) : fields.map(f => f.name);
+	const {gridY, yBucketLabels} = numeric ? numericRowBuckets(rowLabels, kind, y.drawBounds) : {};
+	const yAxis = numeric ? null : ordinalAxis(rowLabels, y, kind === 'le' ? -1 : kind === 'ge' ? 1 : 0, kind === 'le' ? '-Inf' : '+Inf');
+
+	const centeredX = xAxis?.categories != null, centeredY = yAxis?.categories != null;
 	const xs = [], ys = [], hi = centeredY ? null : [], counts = [];
 	for (let col = 0; col < domain.length; col++) {
 		for (let row = 0; row < fields.length; row++) {
 			const count = columns[row+1][col];
 			if (!(count > 0)) continue;
 			xs.push(centeredX ? col : rightEdges[col]);
-			ys.push(row);
-			hi?.push(row + 1);
+			ys.push(numeric ? gridY.edges[row] : row);
+			hi?.push(numeric ? gridY.edges[row+1] : row + 1);
 			counts.push(count);
 		}
 	}
@@ -168,10 +184,11 @@ export function heatmapRows(frame, {x = {}, y = {}} = {}) {
 		data: [null, centeredY ? [xs, ys, counts] : [xs, ys, hi, counts]], xSize, time,
 		grid: {
 			x: centeredX ? xAxis : xMaxGrid(xSize, rightEdges[0], rightEdges.at(-1)),
-			y: centeredY ? yAxis : {distr: 1, extent: [0, fields.length]},
+			y: numeric ? gridY : centeredY ? yAxis : {distr: 1, extent: [0, fields.length]},
 		},
 
 		axes: [centeredX ? null : xAxis, centeredY ? null : yAxis],
+		...(numeric && {yBucketLabels}),
 	};
 }
 

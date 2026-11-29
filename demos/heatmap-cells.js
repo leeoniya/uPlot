@@ -2,6 +2,7 @@ import uPlot from '../src/uPlot.js';
 import { rangeY } from '../src/rangeY.js';
 import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
 import { heatmapCells, heatmapRows, heatmapTimeSeries } from './lib/heatmapFrameAdapters.js';
+import { inferLogGrid } from './lib/heatmapFrame.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 
 
@@ -34,16 +35,49 @@ function bucketEdgeLabels(axis) {
 	};
 }
 
+
 const format = value => Number(value.toPrecision(5)).toString();
 const geometricCells = frame => heatmapCells(frame, { geometric: true });
 const snapshotDataset = frame => ({ ...geometricCells(frame), zeroHeight: 4, formatY: format });
 
-export function createDemo(root, frames, { otelClassic, otelNhcb, parity, parityZero, numericXY = [] } = {}) {
+// For drawing only, extend each open end using the ratio of the two nearest finite positive edges.
+function bucketViews(ordinal) {
+	const axis = ordinal.axes[1];
+	const edges = axis.values.map(Number);
+		const logGrid = inferLogGrid(edges);
+	const below = edges[1] * (edges[1] / edges[2]);
+	const above = edges.at(-2) * (edges.at(-2) / edges.at(-3));
+	const min = Number.isFinite(edges[0]) ? edges[0] : below;
+	const max = Number.isFinite(edges.at(-1)) ? edges.at(-1) : above;
+	return {
+		...ordinal,
+		logFloor: min === 0 ? below : null,
+		numeric(isLog) {
+			const drawEdges = [isLog && min === 0 ? below : min, ...edges.slice(1, -1), max];
+			const [xs, lo, hi, counts] = ordinal.data[1];
+			const atRank = rank => drawEdges[rank];
+			const {cell} = bucketEdgeLabels(axis);
+			return {
+				...ordinal,
+				axes: [ordinal.axes[0], null],
+				grid: {...ordinal.grid, y: {edges: drawEdges, logGrid}},
+				data: [null, [xs, lo.map(atRank), hi.map(atRank), counts]],
+				yBucketLabels: new Map(drawEdges.slice(0, -1).map((v, i) => [v, cell(i, i + 1)])),
+			};
+		},
+	};
+}
+
+export function createDemo(root, frames, { caddy, classicLog, classicMemory, otelClassic, otelNhcb, parity, parityZero, numericXY = [] } = {}) {
 	const frame = type => frames.find(f => f.schema.meta?.type == type);
+	const classicRows = f => bucketViews(heatmapRows(f));
 	const sources = {
-			classic: [frame('heatmap-rows'), heatmapRows],
-			otelClassic: [otelClassic, heatmapRows],
-			otelNhcb: [otelNhcb, f => heatmapCells(f, { ordinal: true })],
+			classic: [frame('heatmap-rows'), classicRows],
+			caddy: [caddy, f => ({ ...classicRows(f), valueLabel: 'Requests/s' })],
+			classicLog: [classicLog, classicRows],
+			classicMemory: [classicMemory, classicRows],
+			otelClassic: [otelClassic, classicRows],
+			otelNhcb: [otelNhcb, f => bucketViews(heatmapCells(f, { ordinal: true }))],
 			parity: [parity, geometricCells],
 			parityZero: [parityZero, f => ({ ...geometricCells(f), zeroHeight: 4 })],
 			timeseries: [frame('timeseries-wide'), f => ({ ...heatmapTimeSeries(f), valueLabel: 'Value' })],
@@ -87,12 +121,12 @@ export function createDemo(root, frames, { otelClassic, otelNhcb, parity, parity
 }
 
 function createView(root, dataset) {
-	const { fields, grid, xSize, ySize = 1, time = true, data: sourceData, axes, zeroHeight = 0,
+	const { fields, grid, xSize, ySize = 1, time = true, data: sourceData, numeric, zeroHeight = 0,
 		formatY = time ? formatSeconds : format, valueLabel = 'Count' } = dataset;
 	const hasZeroBucket = zeroHeight > 0;
-	const labeledY = bucketEdgeLabels(axes?.[1]);
+
 	const centeredX = grid?.x?.categories != null, centeredY = grid?.y?.categories != null;
-	const ordinalY = centeredY || !!labeledY;
+
 	const intervalLabel = xSize == 60 ? 'one-minute' : xSize % 60 == 0 ? `${xSize / 60}-minute` : `${xSize}-second`;
 
 
@@ -112,7 +146,7 @@ function createView(root, dataset) {
 	updatePalette();
 	const xRange = [0, xSize];
 
-	let data = sourceData;
+	let data = sourceData, activeFrame = dataset;
 	let signedData, heatmap;
 
 
@@ -168,14 +202,23 @@ function createView(root, dataset) {
 	const logOptions = yScale.querySelectorAll('option[value^="log"]');
 	if (hasZeroBucket || fields) signed.checked = false;
 	const previousScale = yScale.value;
-	if (fields) yScale.value = 'linear';
+	yScale.querySelector('option[value="ordinal"]').disabled = !numeric;
+	if (fields) yScale.value = numeric ? 'ordinal' : 'linear';
 	if (signed.checked) data = mirroredData();
 	heightValue.data = `${height.value}px`;
 
 	function applyFrame(u) {
-		heatmap.setFrame(dataset);
+		heatmap.setFrame(activeFrame);
 		const [x0, x1] = u.scales.x.scan(u, 'x'), [y0, y1] = u.scales.y.scan(u, 'y');
-		status.textContent = `${u.data[1][0].length.toLocaleString()} cells · ${Math.round((x1 - x0) / xSize)} columns · ${Math.round((y1 - y0) / ySize)} ${ordinalY ? 'ordinal rows' : 'rows'}`;
+		const edges = activeFrame.grid.y.edges;
+		const rows = edges ? edges.length - 1 : Math.round((y1 - y0) / ySize);
+		const ordinal = centeredY || activeFrame.axes?.[1];
+		status.textContent = `${u.data[1][0].length.toLocaleString()} cells · ${Math.round((x1 - x0) / xSize)} columns · ${rows} ${ordinal ? 'ordinal rows' : 'rows'}`;
+		if (edges) {
+			const [min, max] = u.scales.y.range(u, y0, y1, 'y');
+			status.textContent += ` · Y auto range: ${format(min)}–${format(max)}`;
+			if (dataset.logFloor != null && yScale.value.startsWith('log')) status.textContent += ` (zero clipped to ${dataset.logFloor} on log)`;
+		}
 	}
 
 	function createPlot(width, plotHeight = height.valueAsNumber) {
@@ -185,11 +228,15 @@ function createView(root, dataset) {
 		const mode = yScale.value;
 		const isLog = mode.startsWith('log');
 		const logBase = mode == 'log10' ? 10 : 2;
+		activeFrame = numeric && mode !== 'ordinal' ? numeric(isLog) : dataset;
+		const labeledY = bucketEdgeLabels(activeFrame.axes?.[1]);
+		const edges = activeFrame.grid?.y?.edges;
+		const distr = isLog ? 3 : mode == 'asinh' ? 4 : 1;
 		const yRange = isLog ? [1, logBase] : [0, 1];
 		const scaleLabel = isLog ? (logBase == 10 ? 'log₁₀' : 'log₂') : mode;
 		let asinhThreshold = 1;
 
-		let zeroEdge = 0, autoBounds;
+		let zeroEdge = 0, autoBounds, occupiedMax;
 
 		function zeroBucketRange(u) {
 			const { height } = u.bbox;
@@ -223,12 +270,15 @@ function createView(root, dataset) {
 			cursor: { drag: { x: true, y: true } },
 			scales: fields ? {
 				x: { time, range: exactRange },
-				y: { range: exactRange },
+				y: {
+					distr, log: logBase, asinh: edges?.find(v => v > 0),
+					range: numeric && mode == 'linear' ? (u, min, max) => [min, occupiedMax ?? max] : exactRange,
+				},
 			} : {
 				// Legacy transformed grids supply their own display bounds and adaptive threshold.
 				x: { scan: false, range: () => xRange },
 				y: {
-					distr: isLog ? 3 : mode == 'asinh' ? 4 : 1,
+					distr,
 					log: logBase,
 					asinh: () => asinhThreshold,
 					axis: !hasZeroBucket && mode == 'linear' ? 1 : undefined,
@@ -244,8 +294,10 @@ function createView(root, dataset) {
 					stroke: '#b7bdc5',
 					grid: { ...axisLines, filter: filterAxisSplits },
 					ticks: { ...axisLines, filter: filterAxisSplits },
-					size: 85,
-					...(ordinalY ? labeledY?.opts : {values: (u, splits) => splits.map(v => v == null ? null : formatY(v))}),
+					size: labeledY || edges ? uPlot.autoAxisSize : 85,
+					...labeledY?.opts,
+
+					...(!labeledY && !centeredY && !edges && {values: (u, splits) => splits.map(v => v == null ? null : formatY(v))}),
 				},
 			],
 			hooks: hasZeroBucket ? { setSize: [u => {
@@ -272,7 +324,10 @@ function createView(root, dataset) {
 				},
 				onPrepare(u, minY, maxY, threshold, zeroMin, zeroMax) {
 					hoverIdx = undefined;
-					if (fields) return;
+					if (fields) {
+						occupiedMax = maxY;
+						return;
+					}
 					data = u.data;
 					asinhThreshold = threshold;
 					const xs = data[1][0];
@@ -303,12 +358,13 @@ function createView(root, dataset) {
 						u.axes[0].values(u, [xVal - xSize, xVal], 0, 0, xSize).join('–').replace(/\n/g, ' ') + ' UTC' :
 						`${format(xVal - xSize)}–${format(xVal)}`;
 					const y = centeredY ? u.axes[1].values(u, [yVal], 1, 0, 1)[0] : labeledY ? labeledY.cell(yVal, cols[2][i]) :
-						`${formatY(yVal)}–${formatY(cols[2][i])}`;
+						activeFrame.yBucketLabels?.get(yVal) ?? `${formatY(yVal)}–${formatY(cols[2][i])}`;
 					readoutText.data = `${x} · Y: ${y} · ${valueLabel}: ${format(cols.at(-1)[i])}`;
 				},
 			})],
 		};
-		const plot = new uPlot(opts, fields ? null : data, host);
+		if (isLog) Object.assign(opts.axes[1], {logExp: true, filter: heatmap.filterLogSplits});
+				const plot = new uPlot(opts, fields ? null : data, host);
 		if (fields) applyFrame(plot);
 		return plot;
 	}
@@ -354,7 +410,7 @@ function createView(root, dataset) {
 	window.addEventListener('resize', resize);
 	height.disabled = setDataButton.disabled = yScale.disabled = colorScale.disabled = colorCountInput.disabled = cellGap.disabled = false;
 	signed.disabled = hasZeroBucket || !!fields;
-	yScale.disabled = !!fields;
+	yScale.disabled = !!fields && !numeric;
 
 	return {
 		get plot() { return plot; },

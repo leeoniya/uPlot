@@ -1440,6 +1440,13 @@ declare namespace uPlot {
 		/** enforces the dimension/ramp-derived interval count for tick-aware Y ranging */
 		exact?: boolean; // false
 
+		/**
+		 * On a log scale (distr: 3), space ticks uniformly in exponent space.
+		 * With this option, incrs and foundIncr are exponent steps. Bounds and splits remain in data units.
+		 * Default exponent steps are powers of 2 for log2, and 1, 2, or 5 times a power of 10 for log10.
+		 */
+		logExp?: boolean; // false
+
 		/** available divisors for axis ticks, values, grid */
 		incrs?: Axis.Incrs;
 

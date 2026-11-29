@@ -439,6 +439,47 @@ describe('heatmapRows', () => {
 	});
 });
 
+describe('numeric heatmapRows', () => {
+	function rows(kind, labels, columns) {
+		return frame([{type: 'time', config: {interval: 250}}, ...labels.map(label => ({labels: {[kind]: label}}))], columns);
+	}
+
+	it('clips both open le ends and keeps empty bins and aligned time endpoints', () => {
+		const f = rows('le', ['1.0', '8.0', '+Inf'], [[125, 375, 1125], [0, 1.25, 0], [0, null, 0], [0, 0.5, 0]]);
+		const r = heatmapRows(f, {x: {align: 1}, y: {drawBounds: [0, 16], values: ['small', 'medium', 'large']}});
+		assert.deepEqual(r, {
+			fields: ['xMax', 'yMin', 'yMax', 'count'], time: true, xSize: 0.25,
+			data: [null, [[0.625, 0.625], [0, 8], [1, 16], [1.25, 0.5]]],
+			grid: {x: {step: 0.25, extent: [0.375, 1.375]}, y: {edges: [0, 1, 8, 16]}},
+			axes: [null, null],
+			yBucketLabels: new Map([[0, '(-Inf, 1.0]'], [1, '(1.0, 8.0]'], [8, '(8.0, +Inf]']]),
+		});
+	});
+
+	it('clips a finite ge zero for log drawing without changing the interval labels', () => {
+		const f = rows('ge', ['0.000000', '1.000000', '4.000000'], [[1000], [7], [0], [2]]);
+		const r = heatmapRows(f, {y: {drawBounds: [0.25, 16]}});
+		assert.deepEqual(r.grid.y.edges, [0.25, 1, 4, 16]);
+				assert.equal(r.grid.y.logGrid, undefined, 'two positive declared edges are not enough');
+		assert.deepEqual(r.data[1], [[1, 1], [0.25, 4], [1, 16], [7, 2]]);
+		assert.deepEqual(r.yBucketLabels, new Map([
+			[0.25, '[0.000000, 1.000000)'], [1, '[1.000000, 4.000000)'], [4, '[4.000000, +Inf)'],
+		]));
+	});
+
+	it('keeps the exact finite memory bucket edges rather than fitting a geometric progression', () => {
+		const labels = ['1995262314.968889', '2511886431.509593', '3162277660.168395', '3981071705.534992'];
+		const f = rows('ge', labels, [[1000], [2], [3], [1], [7]]);
+		const edges = [1995262314.968889, 2511886431.509593, 3162277660.168395, 3981071705.534992, 5e9];
+		const r = heatmapRows(f, {y: {drawBounds: [edges[0], 5e9]}});
+		assert.deepEqual(r.grid.y.edges, edges);
+		assert.deepEqual(r.data[1], [[1, 1, 1, 1], edges.slice(0, -1), edges.slice(1), [2, 3, 1, 7]]);
+		assert.equal(r.yBucketLabels.get(edges[3]), '[3981071705.534992, +Inf)');
+				assert.equal(r.grid.y.logGrid.origin, Math.log(edges[0]));
+				assert.ok(Math.abs(r.grid.y.logGrid.step - Math.LN10 / 10) < 1e-12, 'drawing limits do not affect the inferred log spacing');
+	});
+});
+
 describe('heatmapTimeSeries', () => {
 	it('preserves sample values, gaps, and series order for wide and aligned multi frames', () => {
 		const time = {type: 'time', config: {interval: 250}};

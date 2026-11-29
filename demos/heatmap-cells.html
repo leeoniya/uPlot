@@ -30,6 +30,9 @@
 					<option value="snapshot1">Snapshot 1 · zero and positive buckets</option>
 					<option value="snapshot2">Snapshot 2 · negative, zero and positive buckets</option>
 					<option value="classic">Prometheus classic · le buckets</option>
+					<option value="caddy">Caddy HTTP request duration (s) · classic le buckets</option>
+					<option value="classicLog">Classic latency · ge buckets</option>
+					<option value="classicMemory">Task memory working set · ge buckets</option>
 					<option value="otelClassic">OTel → classic · histogram rows</option>
 					<option value="otelNhcb">OTel → NHCB · native histogram with custom buckets</option>
 					<option value="parity">Sparse parity · positive duration buckets</option>
@@ -47,8 +50,9 @@
 			<div class="controls">
 				<label for="y-scale">Y display scale</label>
 				<select id="y-scale" disabled>
-					<option value="log" selected>Log₂</option>
-											<option value="log10">Log₁₀</option>
+					<option value="ordinal" disabled>Ordinal</option>
+						<option value="log" selected>Log₂</option>
+						<option value="log10">Log₁₀</option>
 					<option value="linear">Linear</option>
 					<option value="asinh">Asinh</option>
 				</select>
@@ -84,14 +88,14 @@
 			import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 
 			try {
-				const [[classic], [otelClassic], [otelNhcb], [parity], [parityZero], [timeseries], numericXY] = await Promise.all(
-					['classic', 'otel-classic', 'otel-nhcb', 'parity', 'parity-zero', 'timeseries', 'numeric-xy'].map(async name => {
+				const [[classic], [caddy], [classicLog], [classicMemory], [otelClassic], [otelNhcb], [parity], [parityZero], [timeseries], numericXY] = await Promise.all(
+					['classic', 'caddy', 'classic-log', 'classic-memory', 'otel-classic', 'otel-nhcb', 'parity', 'parity-zero', 'timeseries', 'numeric-xy'].map(async name => {
 						const response = await fetch(`./data/heatmap-${name}.json`);
 						if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
 						return response.json();
 					}));
 				const frames = generateHeatmapCells({ xGapProbability: 0.02 });
-				createDemo(document.querySelector('#demo'), [...frames, classic, timeseries], { otelClassic, otelNhcb, parity, parityZero, numericXY });
+				createDemo(document.querySelector('#demo'), [...frames, classic, timeseries], { caddy, classicLog, classicMemory, otelClassic, otelNhcb, parity, parityZero, numericXY });
 			}
 			catch (error) {
 				document.querySelector('#status').textContent = `Cannot load heatmap: ${error.message}. Serve the repository root over HTTP.`;

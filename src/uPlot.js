@@ -36,6 +36,7 @@ import {
 	asinh,
 	sinh,
 	log10,
+	log2,
 	closestIdx,
 	getMinMax,
 	getMinMaxAsinh,
@@ -153,6 +154,8 @@ import {
 
 	wholeIncrs,
 	numIncrs,
+	binIncrs,
+	log10ExpIncrs,
 	timeAxisVal,
 	timeAxisVals,
 	numAxisVals,
@@ -1581,7 +1584,10 @@ export default function uPlot(opts, data, then) {
 				});
 			}
 
-			axis.incrs  = fnOrSelf(axis.incrs  || (          sc.distr == 2 ? wholeIncrs : (isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs)));
+			let logExp = axis._log = sc.distr == 3 && axis.logExp && (sc.log == 2 ? log2 : log10);
+
+			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (sc.log == 2 ? binIncrs : log10ExpIncrs) :
+				sc.distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
 			axis.splits = fnOrSelf(axis.splits || (isTime && sc.distr == 1 ? _timeAxisSplits : sc.distr == 3 ? logAxisSplits : sc.distr == 4 ? asinhAxisSplits : numAxisSplits));
 
 			axis.stroke        = fnOrSelf(axis.stroke);
@@ -1606,7 +1612,9 @@ export default function uPlot(opts, data, then) {
 				) : av || numAxisVals
 			);
 
-			axis.filter = fnOrSelf(axis.filter || (          sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt : (sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
+			axis.filter = fnOrSelf(axis.filter || (logExp ? retArg1 :
+				sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt :
+				(sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
 
 			axis.font      = pxRatioFont(axis.font, pxRatio);
 			axis.labelFont = pxRatioFont(axis.labelFont, pxRatio);
@@ -2490,7 +2498,15 @@ export default function uPlot(opts, data, then) {
 		else {
 			let minSpace = axis._space = axis.space(self, axisIdx, min, max, fullDim);
 			let incrs    = axis._incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
-			incrSpace    = findIncr(min, max, incrs, fullDim, minSpace);
+			// Callbacks see the data bounds. Only increment selection uses exponents.
+			if (axis._log) {
+				min = axis._log(min);
+				max = axis._log(max);
+				// With zero requested space, do not generate more than one log split per pixel.
+				if (minSpace <= 0)
+					minSpace = 1;
+			}
+			incrSpace = axis._log && !(min < max) ? [0, 0] : findIncr(min, max, incrs, fullDim, minSpace);
 		}
 
 		return (axis._found = incrSpace);

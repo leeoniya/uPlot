@@ -8,6 +8,7 @@ import {
 	abs,
 	min,
 	max,
+	clamp,
 
 	inf,
 	isFinite,
@@ -17,6 +18,7 @@ import {
 	genIncrs,
 	round,
 	incrRoundUp,
+	incrRoundDn,
 	roundDec,
 	floor,
 	fmtNum,
@@ -63,6 +65,7 @@ export const oneIncrs = genIncrs(10, 0, 32, allMults);
 export const wholeIncrs = oneIncrs.filter(onlyWhole);
 
 export const numIncrs = decIncrs.concat(oneIncrs);
+export const log10ExpIncrs = genIncrs(10, -32, 32, [1,2,5]);
 
 const NL = "\n";
 
@@ -310,7 +313,7 @@ export const [ timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs ] = FEAT_TIME &&
 export const [ timeIncrsS,  _timeAxisStampsS,  timeAxisSplitsS  ] = FEAT_TIME && genTimeStuffs(1e-3);
 
 // base 2
-const binIncrs = genIncrs(2, -53, 53, [1]);
+export const binIncrs = genIncrs(2, -53, 53, [1]);
 
 /*
 console.log({
@@ -664,7 +667,21 @@ export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 
 	const splits = [];
 
-	const logBase = self.scales[self.axes[axisIdx].scale].log;
+	const axis = self.axes[axisIdx];
+	const logBase = self.scales[axis.scale].log;
+
+	if (axis._log) {
+		const lo = axis._log(scaleMin);
+		const hi = incrRoundDn(axis._log(scaleMax), foundIncr);
+		for (const exp of numAxisSplits(self, axisIdx, lo, hi, foundIncr, foundSpace)) {
+			const val = logBase == 10 && Number.isInteger(exp) ? +`1e${exp}` : pow(logBase, exp);
+			// A round trip through log/pow can cross an endpoint or repeat a subnormal value.
+			const split = clamp(val, scaleMin, scaleMax);
+			if (isFinite(val) && val > 0 && split > (splits.at(-1) ?? 0))
+				splits.push(split);
+		}
+		return splits;
+	}
 
 	const logFn = logBase == 10 ? log10 : log2;
 

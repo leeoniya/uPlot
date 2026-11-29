@@ -36,6 +36,18 @@ The plugin and adapters trust the producer to meet the contracts below. Validate
 - **Time series:** `heatmapTimeSeries(frame)` accepts a `timeseries-wide` frame with one time field followed by numeric fields. `heatmapTimeSeries(...frames)` also accepts `timeseries-multi` frames with identical timestamp columns. Each series name labels a centered row. Each positive sample supplies the cell color. Null and nonpositive samples leave gaps. The adapter does not resample the series or count observations.
 - **Ordinal cells:** Each bucket spans adjacent edges from a common set. Bounds represent `(lo, hi]`, with `null` for an open end. This requires `yLayout` 0, or 3 with an open lower end, if the frame includes `yLayout`. The adapter collects distinct edges across all timestamps, even from empty cells, before it assigns row indices.
 
+The [classic latency fixture](../data/heatmap-classic-log.json) uses ten ordinal rows. Each `ge` label marks the lower edge of a row. The fixture keeps one column per consecutive run of identical counts from `classic-heatmap-log.json`, in chronological order. It uses a one-minute grid for all 399 columns, so the final half-minute changes span a full minute each.
+
+The [Caddy fixture](../data/heatmap-caddy.json) contains HTTP request duration buckets from the [public Prometheus server](https://prometheus.demo.prometheus.io/). The query evaluates a five-minute rate every 15 seconds, matching the Caddy scrape interval. At each timestamp, the fixture subtracts adjacent cumulative rates in ascending `le` order. Each cell gives requests per second for one duration interval, not a cumulative rate or a request count. The frame metadata includes the query URL with the exact capture window.
+
+The [task memory fixture](../data/heatmap-classic-memory.json) keeps the four `ge` bounds from `another.json`. Each minute uses the counts from its identical five-second samples. Consecutive minutes with identical counts remain separate. Only the partial first and last minutes extend beyond the source time range.
+
+For time-based `le` or `ge` rows, `heatmapRows(frame, {y: {drawBounds: [min, max]}})` uses numeric Y coordinates instead of row indices. Supply two finite drawing limits. The adapter takes each interior edge from its field label. The `yBucketLabels` map gives the original interval for each numeric lower edge.
+
+The demo extends open ends by one geometric step for the classic and OTel NHCB datasets. Both OTel fixtures use `0.1` and `1000000` as drawing limits. Hover shows the original open intervals. Linear and asinh keep latency’s lower edge at zero. Log clips it to `0.25`. Hover still shows `[0.000000, 1.000000)` and the full count.
+
+For classic and OTel NHCB buckets, the linear Y axis ends at the upper edge of the highest occupied bucket in the loaded frame. If all buckets are empty, the axis uses the full drawing range. The ordinal, log, and asinh views keep all bucket edges.
+
 In raw row and ordinal-cell frames, only positive counts produce cells. Zero and `null` counts leave gaps. Neither the adapters nor `setFrame()` sort cells or check each cell for order and alignment.
 
 Row and ordinal-cell adapters return `time` for the X scale, not a `scales` object. After `setFrame()`, the plot's scale scanners return the outer bucket bounds. A raw `grid.x.extent` can describe anchors rather than outer bounds.
@@ -44,9 +56,9 @@ Row and ordinal-cell adapters return `time` for the X scale, not a `scales` obje
 
 Each axis takes a center (`x` or `y`), a lower edge (`xMin` or `yMin`), an upper edge (`xMax` or `yMax`), or both edges. The axes can use different forms. For example, `['count', 'yMax', 'xMin']` supplies counts, upper Y edges, and lower X edges in that order. `count` is mandatory. Supply `frame.data` as `[null, columns]`. All columns must have the same length. Cells in one X run have exactly equal X anchors. X increases between runs, and Y increases strictly within each run. Each grid location has at most one cell. Missing rows and empty columns are valid. Every coordinate and count must be a finite JavaScript number. Counts must be positive. Both ordinary arrays of numbers and number-valued typed arrays are valid. To represent a gap, omit the cell instead of supplying `null`, `undefined`, `NaN`, or an array hole.
 
-With `fields`, supply grid geometry on the frame, not in the plugin options. Both axes must have uniform, positive steps with finite reciprocals and distinct, finite outer edges. Extents must align to the grid and contain the occupied cells. The full grid, including empty bins, must fit within `2**24` cells.
+With `fields`, supply grid geometry on the frame, not in the plugin options. Unless the frame supplies `grid.y.edges`, both axes use uniform, positive steps with finite reciprocals and distinct, finite outer edges. Extents must align to the grid and contain the occupied cells. The full grid, including empty bins, must fit within `2**24` cells.
 
-`grid.x` and `grid.y` describe **this frame only**. Omitted metadata never carries over from the previous frame. Without an extent or categories, the plugin uses the occupied range. It reads the X endpoints and the first and last Y bucket in each X run. An empty axis without an extent returns `[null, null]`. The scale ranges use outer cell edges:
+`grid.x` and `grid.y` describe **this frame only**. Omitted metadata never carries over from the previous frame. Without an extent, categories, or explicit edges, the plugin uses the occupied range. It reads the X endpoints and the first and last Y bucket in each X run. An empty axis without an extent returns `[null, null]`. For uniform buckets, the scale ranges use outer cell edges:
 
 | Fields on one axis | Cell width | Meaning of `extent` |
 | --- | --- | --- |
@@ -57,7 +69,13 @@ In the example, the first possible `xMax` is `10`, so the X scan returns `[8, 18
 
 On a numeric axis, a single distinct anchor needs an explicit `step`, even with an extent. Without a Y step, the plugin must combine anchors from different X runs to find the smallest observed gap. Sparse anchors can hide a smaller step, and observations cannot reveal missing bins at either end. For a known sparse grid, supply `step` for each single-anchor axis and `extent` for missing end bins. For a centered category axis, `categories` supplies the ordered string labels instead of an extent. Coordinates are zero-based label indices with unit width. The plugin places ticks at these indices and updates their labels. Explicit axis splits and label formatters take precedence.
 
-Frames support uniform linear grids only. For log, asinh, or signed exponential buckets, use the [legacy plugin options](../heatmap-cells.js) (`xSize` and `grid`, without `fields`). The [aggregation example](../heatmap-aggregation.js) passes the result of `aggregateHeatmap()` directly to `setFrame()`.
+For rows of unequal height, supply `grid.y.edges` in strictly increasing order. Each cell must supply `yMin` and `yMax` from adjacent entries in that array. The first and last edges set the Y range, even when outer rows are empty. The plot projects these edges on its chosen display scale. The [legacy plugin options](../heatmap-cells.js) also support inferred log, asinh, and signed exponential grids. The [aggregation example](../heatmap-aggregation.js) passes the result of `aggregateHeatmap()` directly to `setFrame()`.
+
+The [heatmap demo](../heatmap-cells.js) sets `axis.logExp: true` on its log₂ and log₁₀ Y axes. uPlot chooses candidate positions and spacing. The demo uses `heatmap.filterLogSplits` for the labels, tick marks, and grid lines.
+
+For numeric rows, the adapter needs at least three finite positive edges with equal log spacing. It ignores zero and open ends before it measures the spacing. `grid.y.logGrid` stores the natural log of the first positive edge (`origin`) and the log spacing (`step`). Legacy log grids already supply this information through their cell geometry.
+
+On a geometric grid, the filter keeps only candidates on the progression, even between empty rows. For example, cells at 2–4 and 16–32 permit a tick at 8. The filter never adds a tick. A zoom inside one bucket or an incompatible log base can leave no visible ticks. Irregular buckets, such as Caddy’s, keep all native candidates.
 
 ## Display options
 
