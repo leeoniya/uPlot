@@ -5,10 +5,12 @@ import {snapshot1, snapshot2} from '../../demos/data/heatmap-snapshots.js';
 import {adaptHeatmapFrame, heatmapCells, heatmapRows, heatmapTimeSeries} from '../../demos/lib/heatmapFrameAdapters.js';
 import {compileHeatmapFields} from '../../demos/lib/heatmapFrame.js';
 
+const xWidth = r => r.fields ? r.grid.x.step ?? 1 : r.xSize;
+
 function resolve(result) {
 	const geometry = compileHeatmapFields(result.fields)(result);
 	assert.strictEqual(geometry.cells[3], result.data[1].at(-1));
-	assert.equal(geometry.xSize, result.xSize);
+	assert.equal(geometry.xSize, xWidth(result));
 	return geometry;
 }
 
@@ -84,13 +86,13 @@ describe('heatmapCells', () => {
 		const rows = heatmapRows(classic);
 		const cells = heatmapCells(nhcb, {ordinal: true});
 		const labels = ['-Inf', '1', '10', '100', '1000', '10000', '100000', '+Inf'];
-		assert.deepEqual(cells.axes, [null, {splits: [0, 1, 2, 3, 4, 5, 6, 7], values: labels, align: -1}]);
+		assert.deepEqual(cells.axes, [null, {values: labels, align: -1}]);
 		assert.equal(cells.time, true);
 		const {xRange, yRange} = resolve(cells);
 		assert.deepEqual(xRange, [1779282780, 1779283740]);
 		assert.deepEqual(yRange, [0, 7]);
-		assert.equal(cells.xSize, 60);
-		for (const key of ['fields', 'axes', 'time', 'grid', 'xSize']) assert.deepEqual(rows[key], cells[key]);
+		assert.equal(cells.grid.x.step, 60);
+		for (const key of ['fields', 'axes', 'time', 'grid']) assert.deepEqual(rows[key], cells[key]);
 
 		const [xs, lo, hi, counts] = cells.data[1];
 		const [ts, lower, upper, rates] = nhcb.data.values;
@@ -199,9 +201,9 @@ describe('numeric heatmapCells', () => {
 		const occupied = counts.flatMap((n, i) => n > 0 ? [i] : []);
 		assert.equal(occupied.length, 12);
 		assert.deepEqual(r, {
-			time: false, xSize: 40, ySize: 40, fields, canLog: false,
+			time: false, ySize: 40, fields, canLog: false,
 			data: [null, [occupied.map(i => xs[i] + 40), occupied.map(i => ys[i]), occupied.map(i => ys[i] + 40), occupied.map(i => counts[i])]],
-			grid: {x: {step: 40, extent: [40, 800]}, y: {distr: 1, extent: [0, 800]}},
+			grid: {x: {step: 40, extent: [40, 800]}, y: {extent: [0, 800]}},
 		});
 		const {xRange, yRange} = resolve(r);
 		assert.deepEqual(xRange, [0, 800]);
@@ -217,7 +219,7 @@ describe('numeric heatmapCells', () => {
 			assert.strictEqual(r.data[1], f.data.values);
 			assert.equal(r.time, false);
 			assert.deepEqual(r.fields, fields);
-			assert.equal(r.xSize, interval ?? 40);
+			assert.equal(r.grid.x.step, interval ?? 40);
 			assert.equal(r.ySize, 20);
 			const {xRange, yRange} = resolve(r);
 			assert.deepEqual(xRange, [interval === undefined ? 100 : 120, 620]);
@@ -230,7 +232,7 @@ describe('numeric heatmapCells', () => {
 		const f = frame(order.map(i => ({...paired.schema.fields[i], config: {interval: 80}})), order.map(i => paired.data.values[i]));
 		const r = heatmapCells(f);
 		assert.deepEqual(r.fields, fields);
-		assert.equal(r.xSize, 20);
+		assert.equal(r.grid.x.step, 20);
 		assert.equal(r.ySize, 20);
 		const {cells, xRange, yRange} = resolve(r);
 		assert.deepEqual(xRange, [120, 620]);
@@ -261,7 +263,7 @@ describe('single-cell frame bounds', () => {
 					{name: 'count'}, ...x.map(name => ({name, type, config: {interval: x.length === 1 ? 250 : 99}}))];
 				const f = frame(fields, fields.map(({name}) => [bounds[name]]));
 				const r = adaptHeatmapFrame(f), scale = type === 'time' ? 1000 : 1;
-				assert.equal(r.xSize, 250 / scale);
+				assert.equal(xWidth(r), 250 / scale);
 				assert.deepEqual(r.data[1].map(c => [...c]), [[1250 / scale], [2], [8], [0.125]]);
 				assert.strictEqual(r.data[1][3], f.data.values[y.length]);
 				if (r.fields) {
@@ -277,7 +279,7 @@ describe('single-cell frame bounds', () => {
 		const f = frame([{name: 'xMin', type: 'time'}, {name: 'yMax'}, {name: 'count'}],
 			[[1000, 1000, 1500, 1750], [4, 8, 6, 8], [1, 2, 3, 4]]);
 		const r = adaptHeatmapFrame(f);
-		assert.deepEqual([r.xSize, r.ySize], [0.25, 2]);
+		assert.deepEqual([r.grid.x.step, r.ySize], [0.25, 2]);
 		assert.deepEqual(r.data[1].map(c => [...c]), [[1.25, 1.25, 1.75, 2], [2, 6, 4, 6], [4, 8, 6, 8], [1, 2, 3, 4]]);
 	});
 });
@@ -298,7 +300,7 @@ describe('heatmap X interval', () => {
 			const times = rows ? [125, 3125, 4125, 6125] : [125, 125, 3125, 4125, 4125, 6125];
 			for (const config of [undefined, {interval: undefined}]) {
 				const r = adapt(times, config);
-				assert.equal(r.xSize, 1);
+				assert.equal(xWidth(r), 1);
 				assert.deepEqual(r.data[1][0], times.map(t => t / 1000));
 				if (kind !== 'cells')
 					assert.deepEqual(resolve(r).xRange, [-0.875, 6.125]);
@@ -309,7 +311,7 @@ describe('heatmap X interval', () => {
 			const times = rows ? [125] : [125, 125];
 			assert.throws(() => adapt(times), /single.*(step|interval)/i);
 			const r = adapt(times, {interval: 250});
-			assert.equal(r.xSize, 0.25);
+			assert.equal(xWidth(r), 0.25);
 			assert.deepEqual(r.data[1][0], times.map(t => t / 1000));
 		});
 
@@ -317,7 +319,7 @@ describe('heatmap X interval', () => {
 			const times = [125, 1125, 3125, 4125];
 			const reads = [1, 2].map(i => trackReads(times, i));
 			const r = adapt(times, {interval: 250});
-			assert.equal(r.xSize, 0.25);
+			assert.equal(xWidth(r), 0.25);
 			assert.deepEqual(r.data[1][0], [0.125, 1.125, 3.125, 4.125]);
 			for (const readCount of reads) assert.equal(readCount(), 1);
 		});
@@ -351,12 +353,12 @@ describe('heatmapRows', () => {
 	it('adapts every populated cell from heatmap-classic.json without differencing cumulative bounds', () => {
 		const [f] = JSON.parse(readFileSync(new URL('../../demos/data/heatmap-classic.json', import.meta.url), 'utf8'));
 		const result = heatmapRows(f);
-		assert.equal(result.xSize, 300);
+		assert.equal(result.grid.x.step, 300);
 		const {xRange, yRange} = resolve(result);
 		assert.deepEqual(xRange, [1789840200, 1790727900]);
 		assert.deepEqual(yRange, [0, 5]);
 		assert.equal(result.time, true);
-		assert.deepEqual(result.axes, [null, {splits: [0, 1, 2, 3, 4, 5], values: ['-Inf', '1.0', '2.0', '4.0', '8.0', '+Inf'], align: -1}]);
+		assert.deepEqual(result.axes, [null, {values: ['-Inf', '1.0', '2.0', '4.0', '8.0', '+Inf'], align: -1}]);
 		const [ts, ...series] = f.data.values;
 		const [xs, lo, hi, counts] = result.data[1];
 		assert.equal(counts.length, 3494);
@@ -381,7 +383,7 @@ describe('heatmapRows', () => {
 			assert.deepEqual(r.fields, ['x', 'yMin', 'yMax', 'count']);
 			assert.deepEqual(r.grid.x, {categories: ['a']});
 			assert.deepEqual(r.data, [null, [[0, 0, 0], [0, 2, 3], [1, 3, 4], [1.25, 3.25, 2.25]]]);
-			assert.deepEqual(r.axes[1], {splits: [0, 1, 2, 3, 4], align: kind === 'le' ? -1 : 1, values: edges});
+			assert.deepEqual(r.axes[1], {align: kind === 'le' ? -1 : 1, values: edges});
 			assert.deepEqual(f, before);
 		});
 	}
@@ -393,16 +395,15 @@ describe('heatmapRows', () => {
 		assert.deepEqual(yRange, [-0.5, 2.5]);
 		assert.deepEqual(r, {
 			fields: ['x', 'y', 'count'],
-			data: [null, [[1, 1], [0, 1], [0.125, 4.5]]], xSize: 1,
+			data: [null, [[1, 1], [0, 1], [0.125, 4.5]]],
 			grid: {x: {categories: ['north', 'east', 'south', 'west']}, y: {categories: ['Warn', 'OK', 'Unknown']}},
 			time: false,
-			axes: [null, null],
 		});
 	});
 
 	it('retains empty time endpoints and skipped intervals', () => {
 		const r = heatmapRows(timed([125, 375, 1125], [null, 0.125, 0]));
-		assert.equal(r.xSize, 0.25);
+		assert.equal(r.grid.x.step, 0.25);
 		assert.deepEqual(resolve(r).xRange, [-0.125, 1.125]);
 		assert.deepEqual(r.data, [null, [[0.375], [0], [0.125]]]);
 		const empty = heatmapRows(timed([125, 375], [0, null]));
@@ -422,10 +423,9 @@ describe('numeric heatmapRows', () => {
 		const f = rows('le', ['1.0', '8.0', '+Inf'], [[125, 375, 1125], [0, 1.25, 0], [0, null, 0], [0, 0.5, 0]]);
 		const r = heatmapRows(f, {y: {drawBounds: [0, 16]}});
 		assert.deepEqual(r, {
-			fields: ['xMax', 'yMin', 'yMax', 'count'], time: true, xSize: 0.25,
+			fields: ['xMax', 'yMin', 'yMax', 'count'], time: true,
 			data: [null, [[0.375, 0.375], [0, 8], [1, 16], [1.25, 0.5]]],
 			grid: {x: {step: 0.25, extent: [0.125, 1.125]}, y: {edges: [0, 1, 8, 16]}},
-			axes: [null, null],
 			yBucketLabels: new Map([[0, '(-Inf, 1.0]'], [1, '(1.0, 8.0]'], [8, '(8.0, +Inf]']]),
 		});
 	});
@@ -470,9 +470,8 @@ describe('heatmapTimeSeries', () => {
 
 		const result = heatmapTimeSeries(wide);
 		assert.deepEqual(result, {
-			fields: ['xMax', 'y', 'count'], xSize: 0.25, time: true,
+			fields: ['xMax', 'y', 'count'], time: true,
 			grid: {x: {step: 0.25, extent: [0.1255, 3.1255]}, y: {categories: ['West', 'East', 'North']}},
-			axes: [null, null],
 			data: [null, [[0.1255, 0.1255, 0.6255, 2.6255, 2.6255], [0, 1, 2, 0, 2], [8.125, 3.75, 1.625, 6.25, 14.5]]],
 		});
 		assert.deepEqual(heatmapTimeSeries(...multi), result);
@@ -554,25 +553,60 @@ describe('adaptHeatmapFrame', () => {
 		assert.equal(caddy.numeric(true).grid.y.logGrid, undefined);
 	});
 
+	for (const type of ['time', 'number']) {
+		it(`selects Y geometry from the bounds with ${type} X`, () => {
+			const source = (lo, hi, counts) => frame([{name: 'xMin', type, config: {interval: 250}},
+				{name: 'yMin'}, {name: 'yMax'}, {name: 'count'}], [[1000, 1250], lo, hi, counts]);
+			const time = type === 'time', xs = time ? [1.25, 1.5] : [1250, 1500];
+			const uniform = source([1, 2], [2, 3], [0, 7]);
+			const linear = adaptHeatmapFrame(uniform);
+			assert.equal(linear.time, time);
+			const {xRange, yRange} = resolve(linear);
+			assert.deepEqual(yRange, [1, 3]);
+			assert.deepEqual(xRange, [time ? 1 : 1000, xs[1]]);
+			assert.deepEqual(linear.data[1], [[xs[1]], [2], [3], [7]]);
+
+			const sparse = source([2, 8], [4, 16], [3, 7]);
+			for (const r of [adaptHeatmapFrame(sparse), heatmapCells(sparse, {geometric: true})]) {
+				assert.equal(r.time, time);
+				assert.equal(r.factor, 2);
+				assert.deepEqual([...r.data[1][0]], xs);
+				for (const i of [1, 2, 3]) assert.strictEqual(r.data[1][i], sparse.data.values[i]);
+			}
+
+			const open = source([null, 5], [5, null], [3, 7]);
+			for (const r of [adaptHeatmapFrame(open), heatmapCells(open, {ordinal: true})]) {
+				assert.equal(r.time, time);
+				assert.deepEqual([...r.data[1][0]], xs);
+				assert.deepEqual(r.data[1].slice(1), [[0, 1], [1, 2], [3, 7]]);
+				assert.deepEqual(r.axes[1].values, ['-Inf', '5', '+Inf']);
+			}
+		});
+	}
+
 	it('keeps a single repeated bin raw without declaring a tick progression', () => {
-		for (const [low, mirror] of [[2, true], [3, false]]) {
+		for (const low of [2, 3]) {
 			const f = sparse([low, low], [2 * low, 2 * low]), r = adaptHeatmapFrame(f);
 			assert.equal(r.fields, undefined, 'still accepts legacy setData');
 			assert.equal(r.factor, 2, 'one measured drawing width');
-			assert.equal(r.canMirror, mirror);
+
 			assert.strictEqual(r.data[1][1], f.data.values[1]);
 		}
 	});
 
-	it('keeps sparse geometric rows and checks the origin for mirroring', () => {
+	it('retains an empty X column when the same Y bucket repeats', () => {
+		const r = adaptHeatmapFrame(sparse([2, 2], [4, 4], [0, 7]));
+		assert.deepEqual(resolve(r).xRange, [0, 0.25]);
+		assert.deepEqual(r.data[1], [[0.25], [2], [4], [7]]);
+	});
+
+	it('keeps sparse geometric rows and reuses their source columns', () => {
 		const f = sparse([2, 16], [4, 32]), r = adaptHeatmapFrame(f);
 		assert.equal(r.fields, undefined);
 		assert.equal(r.factor, 2);
-		assert.equal(r.canMirror, true);
+
 		for (const i of [1, 2, 3]) assert.strictEqual(r.data[1][i], f.data.values[i]);
-		const shifted = adaptHeatmapFrame(sparse([3, 24], [6, 48]));
-		assert.equal(shifted.factor, 2);
-		assert.equal(shifted.canMirror, false);
+
 	});
 
 	it('uses the signed grid for mirrored rows or a shared straddling bucket', () => {
@@ -580,7 +614,8 @@ describe('adaptHeatmapFrame', () => {
 			[sparse([-16, 2], [-8, 4]), false], [sparse([-4, -0.5, 2], [-2, 0.5, 4]), true]]) {
 			const r = adaptHeatmapFrame(f);
 			assert.equal(r.fields, undefined);
-			assert.deepEqual(r.grid.y, {distr: 3, factor: r.factor});
+			assert.equal(r.factor, undefined);
+						assert.deepEqual(r.grid.y, {distr: 3, factor: heatmapCells(f, {geometric: true}).factor});
 			assert.equal(r.canLog, false);
 			assert.equal(r.hasZeroBucket, zero);
 		}

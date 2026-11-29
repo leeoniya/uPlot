@@ -553,11 +553,11 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 				points: { show: false },
 			});
 			opts.cursor = {
-				...opts.cursor,
 				x: false,
 				y: false,
+				...opts.cursor,
 				dataIdx: lookup,
-				points: { bbox: () => hit == null ? emptyBox : box, fill: 'transparent', stroke: 'white', width: 1 },
+				points: { fill: 'transparent', stroke: 'white', width: 1, ...opts.cursor?.points, bbox: () => hit == null ? emptyBox : box },
 			};
 		},
 		hooks: {

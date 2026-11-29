@@ -39,17 +39,23 @@ const heatmap = heatmapPlugin(view.fields ? {fields: view.fields} : {xSize: view
 
 For named fields, pass `view` to `heatmap.setFrame()` after plot creation. For a legacy geometric grid, pass `view.data` to the plot instead. `yUnit` describes bucket coordinates. `valueUnit` describes cell values. A time field on X does not assign seconds to Y.
 
-**Bucket views.** Ordinal views use bucket ranks. Numeric views use the declared edges, even for irregular histograms such as Caddy. `numeric(false)` supplies finite drawing coordinates for linear or asinh display. A lone open bucket stays ordinal because it has no finite neighbor to establish its width. For explicit limits, pass `y.drawBounds` to `heatmapRows()` or `heatmapCells()`. In either view, `yBucketLabels` maps each lower drawing edge to its original interval label.
+For named frames with time or numeric X, `grid.x.step` gives the column width. Category columns have width `1`. Raw frames keep `xSize`. For inferred signed grids, `grid.y.factor` holds the geometric ratio. Positive geometric grids keep `factor` on the frame.
+
+**Bucket views.** Only ordinal bucket views return `axes`. Each index in `axes[1].values` is the split position for that edge label. Numeric views use the declared edges, even for irregular histograms such as Caddy. `numeric(false)` supplies finite drawing coordinates for linear or asinh display. A lone open bucket stays ordinal because it has no finite neighbor to establish its width. For explicit limits, pass `y.drawBounds` to `heatmapRows()` or `heatmapCells()`. In either view, `yBucketLabels` maps each lower drawing edge to its original interval label.
 
 **Cell order.** The adapter expects increasing X and strictly increasing Y within each X run. A run can omit buckets. The adapter neither sorts cells nor checks for overlap.
 
 **Cell widths.** Each axis independently accepts a lower edge, an upper edge, a center, or both edges. Paired edges give the width directly, even for one cell. For a uniform axis with one bound per cell, the adapter uses the field’s `config.interval` or the smallest gap between distinct anchors. If the axis has only one distinct anchor, supply `config.interval`. Use source units for each interval: milliseconds for time X, and Y units for Y.
 
 - **Rows:** X contains time intervals by their right edges or categories by their centers. Each time interval uses `config.interval` in milliseconds or the smallest gap between timestamps. The Y fields define the row order, including empty rows. For numeric bounds, use `le` throughout for upper edges or `ge` throughout for lower edges. Both use increasing numeric order. By default, `le` adds `-Inf` before the first label, and `ge` adds `+Inf` after the last. Without bound labels, the adapter uses field names as centered categories.
-- **Time cells:** The adapter converts X to right edges in seconds. A single Y bound describes a uniform linear grid. For paired finite Y bounds, the automatic adapter expects a geometric grid and positive counts. One same-sign bucket gives the ratio, even across gaps. A lone bucket that touches or spans zero uses its actual edges without a ratio.
-- **Numeric XY cells:** Both axes use uniform linear buckets in their original units. The adapter measures the full grid before it omits empty cells. The [demo fixture](../data/heatmap-numeric-xy.json) contains the three [Grafana examples](https://github.com/grafana/grafana/issues/126213#issuecomment-4808887049), with zeros in place of null counts.
+- **Cell X coordinates:** The adapter converts time fields from milliseconds to seconds and keeps numeric fields in their original units. For compatibility, an X field without a type uses milliseconds. Each output X coordinate is a right edge.
+- **Cell Y coordinates:** `adaptHeatmapFrame()` selects the grid from the Y bounds, independent of X. A single anchor or equal-width buckets use a uniform grid. The adapter measures this grid before it omits empty cells. For geometric buckets, supply positive counts and omit empty cells. A same-sign edge pair gives the ratio, even across gaps. A single occupied same-sign bucket can use its ratio for drawing but does not establish a tick progression.
 - **Time series:** `heatmapTimeSeries(frame)` accepts a `timeseries-wide` frame with one time field followed by numeric fields. `heatmapTimeSeries(...frames)` also accepts `timeseries-multi` frames with identical timestamp columns. Each series name labels a centered row. Each positive sample supplies the cell color. Null and nonpositive samples leave gaps. The adapter does not resample the series or count observations.
-- **Ordinal cells:** A `null` bound denotes an open end. The adapter ranks distinct edges across all timestamps, including empty cells. It uses the NHCB interval convention `(lo, hi]`. It does not interpret mixed `yLayout` values.
+- **Ordinal cells:** A `null` bound denotes an open end. The adapter ranks distinct edges across all X values, including empty cells. It uses the NHCB interval convention `(lo, hi]`. It does not interpret mixed `yLayout` values.
+
+For a known grid, `heatmapCells()` accepts `{linear: true}`, `{geometric: true}`, or `{ordinal: true}` with either X type. With paired Y bounds and time X, its default returns raw columns without inspecting Y or the counts. Use `adaptHeatmapFrame()` for automatic selection on either X type.
+
+The [numeric XY fixture](../data/heatmap-numeric-xy.json) contains three [Grafana examples](https://github.com/grafana/grafana/issues/126213#issuecomment-4808887049). It uses zeros in place of null counts.
 
 The [classic latency fixture](../data/heatmap-classic-log.json) uses ten ordinal rows. Each `ge` label marks the lower edge of a row. The fixture keeps one column per consecutive run of identical counts from `classic-heatmap-log.json`, in chronological order. It uses a one-minute grid for all 399 columns, so the final half-minute changes span a full minute each.
 
@@ -94,6 +100,7 @@ On a geometric grid, the filter keeps only candidates on the progression, even b
 
 ## Display options
 
+- The plugin hides crosshairs and uses a white outline for the hovered cell by default. Use `cursor.x`, `cursor.y`, and `cursor.points` to change their appearance. The plugin supplies `cursor.dataIdx` and `cursor.points.bbox` for cell lookup and placement.
 - `cellGap` and `zeroHeight` take finite, nonnegative sizes in CSS pixels. Each accepts a number or a function of the plot that returns a number.
 - `colors` takes a nonempty array of CSS color strings. `colorScale` takes `linear`, `sqrt`, `cbrt`, or `log`. Both options also accept a function of the plot. Return a new array when the colors change.
 - `colorDomain` takes `[min, max]`. Use finite endpoints in ascending order, or `null` to infer an endpoint from the counts. Equal endpoints or a single color produce a solid legend.

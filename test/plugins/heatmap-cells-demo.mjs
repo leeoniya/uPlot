@@ -621,6 +621,26 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
+	it('keeps numeric X on a geometric Y grid and only offers mirroring on an unshifted grid', async () => {
+		const source = lo => ({schema: {fields: [{name: 'xMax', type: 'number', config: {interval: 60}},
+			{name: 'yMin'}, {name: 'yMax'}, {name: 'count'}]}, data: {values: [[60, 120], lo, lo.map(v => 2 * v), [3, 7]]}});
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {base: source([2, 8]), shifted: source([3, 12])});
+		try {
+			for (const [id, lo] of [['base', 2], ['shifted', 3]]) {
+				selectDataset(root, id);
+				await settleLayout();
+				const u = demo.plot;
+				assert.equal(u.scales.x.time, false);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 120]);
+				assert.equal(u.scales.y.distr, 3);
+				assert.equal(root.querySelector('#signed-data').disabled, id === 'shifted');
+				assert.match(root.querySelector('#status').textContent, /2 columns/);
+				assert.equal(hoverText(root, u, 30, lo * 1.5), `0–60 · Y: ${lo}–${lo * 2} · Count: 3`);
+			}
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
 	it('formats time X independently of the bucket unit and count unit', async () => {
 		const frame = {schema: {meta: {type: 'heatmap-cells'}, fields: [
 			{name: 'xMax', type: 'time', config: {interval: 60000}}, {name: 'yMin'}, {name: 'yMax'},

@@ -440,6 +440,18 @@ describe('heatmapPlugin uniform grid', () => {
 	}
 
 
+	it('keeps caller cursor styling and uses the heatmap for hit testing', () => {
+		const plugin = heatmapPlugin({xSize: 1});
+		const opts = {series: [{}, {}], cursor: {x: true, points: {stroke: 'red', width: 3}}};
+		plugin.opts(null, opts);
+		assert.equal(opts.cursor.x, true);
+		assert.equal(opts.cursor.y, false);
+		assert.equal(opts.cursor.points.stroke, 'red');
+		assert.equal(opts.cursor.points.width, 3);
+		assert.equal(opts.cursor.dataIdx({}), null);
+		assert.equal(opts.cursor.points.bbox().width, 0);
+	});
+
 	it('reads a dynamic cellGap once per draw, not during hover', () => {
 		const f = fixture({ nx: 1, ny: 2, y: { distr: 1 }, ySize: 1, include: () => true });
 		let gap = 0, calls = 0;

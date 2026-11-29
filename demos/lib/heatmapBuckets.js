@@ -4,12 +4,12 @@ export const edgeLabel = v => v === -Infinity ? '-Inf' : v === Infinity ? '+Inf'
 export const edgeValue = s => s === '-Inf' ? -Infinity : s === '+Inf' || s === 'Inf' ? Infinity : Number(s);
 
 // Ordinal ranks and numeric views share the producer's labels, even at clipped open ends.
-export function bucketViews({time, xSize, x, cells}, edges, labels, le, drawBounds) {
+export function bucketViews({time, x, cells}, edges, labels, le, drawBounds) {
 	const fields = x.categories ? ['x', 'yMin', 'yMax', 'count'] : cellFields;
 	const intervals = labels.slice(1).map((hi, i) => le ? `(${labels[i]}, ${hi}]` : `[${labels[i]}, ${hi})`);
-	function view(columns, y, axis, positions) {
-		return {time, xSize, fields, data: [null, columns], grid: {x, y}, axes: [null, axis],
-			yBucketLabels: new Map(intervals.map((label, i) => [positions[i], label]))};
+	function view(columns, y) {
+		return {time, fields, data: [null, columns], grid: {x, y},
+			yBucketLabels: new Map(intervals.map((label, i) => [y.edges?.[i] ?? i, label]))};
 	}
 	const logGrid = inferLogGrid(edges);
 	function project([min, max]) {
@@ -17,7 +17,7 @@ export function bucketViews({time, xSize, x, cells}, edges, labels, le, drawBoun
 		draw[0] = min;
 		draw[draw.length - 1] = max;
 		const [xs, lo, hi, counts] = cells, atRank = i => draw[i];
-		return view([xs, lo.map(atRank), hi.map(atRank), counts], logGrid ? {edges: draw, logGrid} : {edges: draw}, null, draw);
+		return view([xs, lo.map(atRank), hi.map(atRank), counts], logGrid ? {edges: draw, logGrid} : {edges: draw});
 	}
 	if (drawBounds) return project(drawBounds);
 
@@ -27,8 +27,8 @@ export function bucketViews({time, xSize, x, cells}, edges, labels, le, drawBoun
 	const below = extend(edges[1], edges[2]);
 	const min = first === -Infinity ? below : first;
 	const max = last === Infinity ? extend(edges.at(-2), edges.at(-3)) : last;
-	const ranks = labels.map((_, i) => i);
-	const result = view(cells, {distr: 1, extent: [0, edges.length - 1]}, {splits: ranks, values: labels, align: le ? -1 : 1}, ranks);
+	const result = view(cells, {extent: [0, edges.length - 1]});
+	result.axes = [null, {values: labels, align: le ? -1 : 1}];
 	result.canLog = false;
 	if (Number.isFinite(min) && Number.isFinite(max) && min < max) {
 		result.logFloor = first === 0 && below > 0 ? below : null;

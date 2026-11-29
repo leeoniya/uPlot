@@ -1,7 +1,7 @@
 import uPlot from '../src/uPlot.js';
 import { rangeY } from '../src/rangeY.js';
 import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
-import { heatmapRunEnd } from './lib/heatmapFrame.js';
+import { heatmapRunEnd, onLogGrid } from './lib/heatmapFrame.js';
 import { adaptHeatmapFrame } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 
@@ -25,9 +25,13 @@ function formatSeconds(seconds) {
 // Each Y split is an edge rank, even after zoom hides earlier ticks.
 function bucketEdgeLabels(axis) {
 	if (!axis) return;
-	const { splits, values } = axis;
+	const { values } = axis;
 	return {
-		splits: (u, idx, min, max) => splits.slice(Math.max(0, Math.ceil(min)), Math.max(0, Math.floor(max) + 1)),
+		splits: (u, idx, min, max) => {
+			const ranks = [];
+			for (let i = Math.max(0, Math.ceil(min)); i <= max && i < values.length; i++) ranks.push(i);
+			return ranks;
+		},
 		values: (u, visible) => visible.map(v => v == null ? null : values[v]),
 	};
 }
@@ -85,14 +89,16 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 }
 
 function createView(root, dataset, valueLabel, zeroHeight) {
-	const { fields, grid, xSize, ySize = 1, time = true, data: sourceData, numeric, yUnit, hasZeroBucket, canMirror } = dataset;
+	const { fields, grid, ySize = 1, time, data: sourceData, numeric, yUnit, hasZeroBucket, factor } = dataset;
+		const xSize = fields ? grid.x.step ?? 1 : dataset.xSize;
 	const formatY = yUnit === 's' ? formatSeconds : yUnit ? v => `${format(v)} ${yUnit}` : format;
 	const ordinalY = dataset.axes?.[1] != null;
 
 	const centeredX = grid?.x?.categories != null, centeredY = grid?.y?.categories != null;
 
-	const intervalLabel = xSize == 60 ? 'one-minute' : xSize % 60 == 0 ? `${xSize / 60}-minute` : `${xSize}-second`;
-
+	const canMirror = dataset.canLog && factor != null && onLogGrid(sourceData[1][1][0], 0, Math.log(factor));
+	const columnLabel = !time ? 'columns' : xSize % 60 !== 0 ? `${xSize}-second intervals` :
+		`${xSize === 60 ? 'one' : xSize / 60}-minute intervals`;
 
 	const colorCountInput = root.querySelector('#color-count');
 	const colorCountValue = root.querySelector('#color-count-value').firstChild;
@@ -222,7 +228,7 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 		}
 
 		const geometry = fields ? {fields} : {
-			xSize, grid: signed.checked ? {y: {distr: 3, factor: dataset.factor}} : grid,
+			xSize, grid: signed.checked ? {y: {distr: 3, factor}} : grid,
 		};
 		const opts = {
 			mode: 2,
@@ -239,7 +245,7 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 				},
 			} : {
 				// Legacy transformed grids supply their own display bounds and adaptive threshold.
-				x: { scan: false, range: () => xRange },
+				x: { time, scan: false, range: () => xRange },
 				y: {
 					distr,
 					log: logBase,
@@ -308,7 +314,7 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 						}
 					}
 					const intervals = xs.length == 0 ? 0 : Math.round((xRange[1] - xRange[0]) / xSize);
-					status.textContent = `${xs.length.toLocaleString()} cells · ${intervals} ${intervalLabel} intervals · ${scaleLabel} Y · uniform-grid hover · ${signed.checked ? 'mirrored example' : 'no densification or exemplars'}`;
+					status.textContent = `${xs.length.toLocaleString()} cells · ${intervals} ${columnLabel} · ${scaleLabel} Y · uniform-grid hover · ${signed.checked ? 'mirrored example' : 'no densification or exemplars'}`;
 				},
 				onHover(u, i) {
 					if (i === hoverIdx)

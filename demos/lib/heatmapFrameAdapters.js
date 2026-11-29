@@ -1,4 +1,4 @@
-import { cellFields, compileHeatmapAxis, isCanonical, onLogGrid, smallestGap } from './heatmapFrame.js';
+import { cellFields, compileHeatmapAxis, isCanonical, smallestGap } from './heatmapFrame.js';
 import { bucketViews, edgeLabel, edgeValue } from './heatmapBuckets.js';
 
 const isX = field => /^x(Min|Max)?$/.test(field.name);
@@ -22,7 +22,7 @@ function positiveCells(cells) {
 }
 
 
-function rankedCells(xs, lo, hi, counts, xSize, drawBounds) {
+function rankedCells([xs, lo, hi, counts], xSize, time, drawBounds) {
 	const distinct = new Set();
 	for (let i = 0; i < lo.length; i++) {
 		distinct.add(lo[i] ?? -Infinity);
@@ -31,7 +31,7 @@ function rankedCells(xs, lo, hi, counts, xSize, drawBounds) {
 	const edges = [...distinct].sort((a, b) => a - b), labels = edges.map(edgeLabel);
 	const ranks = new Map(edges.map((v, i) => [v, i]));
 	const cells = positiveCells([xs, lo.map(v => ranks.get(v ?? -Infinity)), hi.map(v => ranks.get(v ?? Infinity)), counts]);
-	return bucketViews({time: true, xSize, x: xMaxGrid(xSize, xs), cells}, edges, labels, true, drawBounds);
+	return bucketViews({time, x: xMaxGrid(xSize, xs), cells}, edges, labels, true, drawBounds);
 }
 
 // A regular cell gives the factor directly, even when its neighbors are missing.
@@ -42,6 +42,17 @@ function bucketFactor(lo, hi) {
 	}
 }
 
+function inferCellFactor(lo, hi, counts) {
+	const a = lo[0], b = hi[0], width = b - a;
+	for (let i = 1; i < lo.length; i++) {
+		// A repeated row or its reflection has the same width on either grid.
+		if (lo[i] === a || (lo[i] === -b && hi[i] === -a)) continue;
+		return Math.abs((hi[i] - lo[i]) - width) <= width * 1e-7 ? undefined : bucketFactor(lo, hi);
+	}
+	// One occupied row can use its ratio. Keep empty columns on the uniform grid.
+	if (counts.every(v => v > 0)) return bucketFactor(lo, hi);
+}
+
 export function heatmapCells({schema: {fields}, data: {values}}, {auto, ordinal, geometric, linear, y = {}} = {}) {
 	const names = fields.map(f => f.name);
 	const xField = fields.find(isX), time = xField.type !== 'number';
@@ -49,28 +60,31 @@ export function heatmapCells({schema: {fields}, data: {values}}, {auto, ordinal,
 	const xs = time ? x.high.map(seconds) : x.high, xSize = time ? seconds(x.step) : x.step;
 	const col = name => values[names.indexOf(name)];
 	const lo = col('yMin'), hi = col('yMax'), counts = col('count');
-	if (time && lo && hi && !linear) {
-		if (ordinal || y.drawBounds || (auto && (lo.includes(null) || hi.includes(null))))
-			return rankedCells(xs, lo, hi, counts, xSize, y.drawBounds);
+	if (lo && hi && !linear) {
+		const cells = [xs, lo, hi, counts];
+		// Only the legacy time-cell default skips inference. adaptHeatmapFrame always requests it.
+		auto ??= !time;
+		if (ordinal || y.drawBounds || (auto && !geometric && (lo.includes(null) || hi.includes(null))))
+			return rankedCells(cells, xSize, time, y.drawBounds);
 
-		const raw = {data: [null, [xs, lo, hi, counts]], xSize};
-		if (!auto) return geometric ? {...raw, factor: bucketFactor(lo, hi)} : raw;
-		const factor = bucketFactor(lo, hi);
+		const raw = {data: [null, cells], xSize};
+		if (geometric) return {...raw, time, factor: bucketFactor(lo, hi)};
+		if (!auto) return raw;
+		const factor = inferCellFactor(lo, hi, counts);
 		if (factor != null) {
 			const signed = lo.some(v => v < 0);
 			const hasZeroBucket = signed && lo.some((v, i) => v < 0 && hi[i] > 0);
-			return {...raw, time, factor, hasZeroBucket, canLog: !signed,
-				canMirror: !signed && onLogGrid(lo[0], 0, Math.log(factor)), ...(signed && {grid: {y: {distr: 3, factor}}})};
+			return {...raw, time, hasZeroBucket, canLog: !signed,
+				...(signed ? {grid: {y: {distr: 3, factor}}} : {factor})};
 		}
-		// A lone zero bucket has finite bounds but no geometric ratio.
 	}
 
 	// Measure the uniform grid before dropping empty cells, including empty outer buckets.
 	const yField = fields.find(isY);
 	const row = compileHeatmapAxis(names, 'y')(values, {step: yField.config?.interval}, xs);
 	const cells = !time && isCanonical(names) ? values : [xs, row.low, row.high, counts];
-	return {time, xSize, ySize: row.step, fields: cellFields, data: [null, positiveCells(cells)],
-		grid: {x: xMaxGrid(xSize, xs), y: xs.length ? {distr: 1, extent: row.range} : {distr: 1}}, canLog: row.range[0] > 0};
+	return {time, ySize: row.step, fields: cellFields, data: [null, positiveCells(cells)],
+		grid: {x: xMaxGrid(xSize, xs), y: xs.length ? {extent: row.range} : {}}, canLog: row.range[0] > 0};
 }
 
 function rowsFromColumns([xField, ...rows], [domain, ...series], timeSeries, drawBounds) {
@@ -93,11 +107,11 @@ function rowsFromColumns([xField, ...rows], [domain, ...series], timeSeries, dra
 		}
 	}
 	const x = time ? xMaxGrid(xSize, rightEdges) : {categories: domain.map(String)};
-	if (!kind) return {time, xSize, fields: [time ? 'xMax' : 'x', 'y', 'count'], data: [null, [xs, lo, counts]],
-		axes: [null, null], grid: {x, y: {categories: rows.map(f => f.name)}}};
+	if (!kind) return {time, fields: [time ? 'xMax' : 'x', 'y', 'count'], data: [null, [xs, lo, counts]],
+		grid: {x, y: {categories: rows.map(f => f.name)}}};
 	const le = kind === 'le', labels = rows.map(f => String(f.labels[kind]));
 	if (le) labels.unshift('-Inf'); else labels.push('+Inf');
-	return bucketViews({time, xSize, x, cells: [xs, lo, hi, counts]}, labels.map(edgeValue), labels, le, drawBounds);
+	return bucketViews({time, x, cells: [xs, lo, hi, counts]}, labels.map(edgeValue), labels, le, drawBounds);
 }
 
 export function heatmapRows({schema, data}, {y} = {}) {
