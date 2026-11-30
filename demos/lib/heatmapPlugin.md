@@ -92,11 +92,17 @@ On a numeric axis, a single distinct anchor needs an explicit `step`, even with 
 
 For rows of unequal height, supply `grid.y.edges` in strictly increasing order. Each cell must supply `yMin` and `yMax` from adjacent entries in that array. The first and last edges set the Y range, even when outer rows are empty. The plot projects these edges on its chosen display scale. The [legacy plugin options](../heatmap-cells.js) also support inferred log, asinh, and signed exponential grids. The [aggregation example](../heatmap-aggregation.js) passes the result of `aggregateHeatmap()` directly to `setFrame()`.
 
-The [heatmap demo](../heatmap-cells.js) sets `axis.logExp: true` on its log₂ and log₁₀ Y axes. uPlot chooses candidate positions and spacing. The demo uses `heatmap.filterLogSplits` for the labels, tick marks, and grid lines.
+The [heatmap demo](../heatmap-cells.js) uses `axis.logExp: true` on its log₂ and log₁₀ axes. uPlot selects the candidate ticks and their spacing. `heatmap.filterLogSplits` masks the same candidates for labels, tick marks, and grid lines. It never adds or moves a tick.
 
-For numeric rows, the adapter needs at least three finite positive edges with equal log spacing. It ignores zero and open ends before it measures the spacing. `grid.y.logGrid` stores the natural log of the first positive edge (`origin`) and the log spacing (`step`). For implicit log grids, the plugin checks that the frame contains at least two distinct rows before it filters ticks.
+For numeric rows, the adapter needs at least three finite positive edges with equal log spacing. It ignores zero and open ends before it measures the spacing. `grid.y.logGrid` stores the natural log of the first positive edge (`origin`) and the log spacing (`step`). For implicit log grids, the plugin needs at least two distinct rows to infer a progression.
 
-On a geometric grid, the filter keeps only candidates on the progression, even between empty rows. For example, cells at 2–4 and 16–32 permit a tick at 8. The filter never adds a tick. A zoom inside one bucket or an incompatible log base can leave no visible ticks. Irregular buckets, such as Caddy’s, keep all native candidates.
+If native ticks are closer together than the geometric bucket edges, the filter keeps only ticks on the bucket progression. For example, factor-four buckets on log₂ keep `16`, `64`, and `256`, but not `32` or `128`. At wider or equal tick spacing, the filter also keeps whole powers of the display base. Without a known progression, it keeps only whole powers. Empty rows do not affect these checks.
+
+On log scales, a leading zero bucket uses one extra geometric step below the first positive bucket. The marker starts at the lower visible edge of this interval and extends upward by at most `zeroHeight` CSS pixels. The axis shows no labels, ticks, or grid lines below the upper edge of this interval. In the demo, a drag cannot extend the scale below the lower edge. A zoom into regular buckets hides the marker.
+
+Hover shows the source interval and count, not the display bounds. A zero height hides the marker on log scales. A regular negative bucket rules out log display. A lone zero bucket uses its positive upper edge and one step of the selected log base.
+
+On linear and asinh scales, the demo uses zero as the endpoint when all regular buckets lie on one side of a zero bucket. The marker extends into the plot from that endpoint. Hover includes both sides of the source interval. With regular buckets on both sides, the marker stays centered on zero.
 
 ## Display options
 

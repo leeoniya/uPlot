@@ -104,24 +104,25 @@ function assertNativeTimeLabels(u) {
 
 const atEdges = edges => v => edges.some(edge => near(v, edge));
 
-function assertLogMask(u, keep) {
+function assertLogMask(u, onGrid, factor = 1, minTick = 0) {
 	const axis = u.axes[1], { min, max, log } = u.scales.y;
 	assert.equal(axis.logExp, true);
-	// Select the native density from the view, independently of the demo's chosen increment.
 	const exponent = log === 2 ? Math.log2 : Math.log10;
 	const span = exponent(max) - exponent(min), height = u.bbox.height / u.pxRatio;
 	const [incr, space] = axis._found;
-	assert.equal(incr, (log === 2 ? binIncrs : log10ExpIncrs).find(step => height * step / span >= yAxisOpts.space), 'native log increment');
+	assert.equal(incr, (log === 2 ? binIncrs : log10ExpIncrs).find(step => height * step / span >= yAxisOpts.space), 'proposed exponent increment');
 	const splits = logAxisSplits(u, 1, min, max, incr, space);
-	assert.ok(splits.length > 1, 'view has native log candidates');
 	assert.deepEqual(axis._splits, splits, 'native log split positions and density');
-	const mask = splits.map(v => keep(v) ? v : null);
+	const wholePower = v => Math.abs(v / log ** Math.round(exponent(v)) - 1) < 1e-12;
+	const tickRatio = log ** incr;
+	const keepWhole = tickRatio > factor || near(tickRatio, factor);
+	const mask = splits.map(v => v >= minTick && ((keepWhole && wholePower(v)) || onGrid?.(v)) ? v : null);
 	assert.deepEqual(axis._values.map((v, i) => v == null || v === '' ? null : splits[i]), mask, 'visible labels');
 	for (const key of ['ticks', 'grid'])
 		assert.deepEqual(axis[key].filter(u, axis._splits, 1, space, incr), mask, `${key} mask`);
 }
 
-function numericYTicks(u, keepLogTick) {
+function numericYTicks(u, edges) {
 	const { _splits, _values } = u.axes[1], ticks = [];
 	for (const [i, split] of _splits.entries()) {
 		const label = _values[i];
@@ -132,7 +133,7 @@ function numericYTicks(u, keepLogTick) {
 		assert.ok(split >= u.scales.y.min && split <= u.scales.y.max, `Y tick ${split} is outside the visible range`);
 		ticks.push(split);
 	}
-	if (keepLogTick) assertLogMask(u, keepLogTick);
+	if (u.scales.y.distr === 3) assertLogMask(u, atEdges(edges), edges[2] / edges[1]);
 	else assert.ok(ticks.length > 0, 'numeric Y axis has visible labels');
 	return ticks;
 }
@@ -142,10 +143,19 @@ describe('heatmap cells demo', () => {
 	const times = Array.from({ length: 31 }, (_, i) => firstTime + i * 60);
 	const firstPositive = 0.9576032806985735;
 
-	// Initial layout and resize can queue a second uPlot commit once the bbox is known.
+
 	async function settleLayout() {
 		await Promise.resolve();
 		await Promise.resolve();
+	}
+
+	function dragPastBottom(u, x0, x1, yMax) {
+		const bottom = u.valToPos(u.scales.y.min, 'y') + 15;
+		for (const [type, x, y] of [['mousedown', x0, u.valToPos(yMax, 'y')], ['mousemove', x1, bottom], ['mouseup', x1, bottom]]) {
+			const e = new MouseEvent(type, {bubbles: true, button: 0, clientX: u.rect.left + u.valToPos(x, 'x'), clientY: u.rect.top + y});
+			if (type === 'mousemove') Object.defineProperty(e, 'movementY', {value: 1});
+			(type === 'mousedown' ? u.over : document).dispatchEvent(e);
+		}
 	}
 
 	function selectDataset(root, value) {
@@ -170,6 +180,12 @@ describe('heatmap cells demo', () => {
 		return root.querySelector('#hover').textContent;
 	}
 
+	function hoverBottom(root, u, x) {
+		const sy = u.root.querySelector('canvas').height / u.height;
+		u.setCursor({left: u.valToPos(x, 'x'), top: (u.bbox.top + u.bbox.height) / sy - parseFloat(u.over.style.top) - 1});
+		return root.querySelector('#hover').textContent;
+	}
+
 	function assertOrdinalUnavailable(root) {
 		const scale = root.querySelector('#y-scale'), ordinal = scale.querySelector('option[value="ordinal"]');
 		assert.notEqual(scale.value, 'ordinal');
@@ -183,6 +199,12 @@ describe('heatmap cells demo', () => {
 	const fixtureFrame = name => fixtureFrames(name)[0];
 	const xyDatasets = ['xyDense', 'xySparse', 'xyBounds'];
 
+	function oneColumn(lo, hi, unit) {
+		return {schema: {meta: {type: 'heatmap-cells'}, fields: [
+			{name: 'xMax', config: {interval: 60000}}, {name: 'yMin', config: {unit}}, {name: 'yMax', config: {unit}}, {name: 'count'},
+		]}, data: {values: [lo.map(() => 60000), lo, hi, lo.map(() => 3)]}};
+	}
+
 	function demoFrames() {
 		return [...generateHeatmapCells({ columns: 2 }), fixtureFrame('classic')];
 	}
@@ -191,7 +213,6 @@ describe('heatmap cells demo', () => {
 		const root = createDemoRoot();
 		const frames = demoFrames();
 		const select = root.querySelector('#dataset');
-		const signed = root.querySelector('#signed-data');
 
 		const scale = root.querySelector('#y-scale');
 		const logOptions = scale.querySelectorAll('option[value^="log"]');
@@ -207,7 +228,6 @@ describe('heatmap cells demo', () => {
 			assert.equal(scale.value, 'log');
 			assertOrdinalUnavailable(root);
 			const original = demo.plot.data[1];
-			assert.equal(signed.disabled, false);
 
 			let positiveRows;
 			for (const [source, size] of [['snapshot1', 204], ['snapshot2', 377]]) {
@@ -234,18 +254,15 @@ describe('heatmap cells demo', () => {
 				}
 				await settleLayout(); // Only layout is asynchronous; the data above changed synchronously.
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [firstTime - 60, times.at(-1)]);
-				assert.equal(scale.value, 'asinh');
+				assert.equal(scale.value, source === 'snapshot1' ? 'log' : 'asinh');
 				assertOrdinalUnavailable(root);
-				assert.equal(u.scales.y._asinh, Math.min(...positive.map(row => row[1])), 'the straddling bucket does not set the threshold');
-				for (const option of logOptions) assert.equal(option.disabled, true);
-				assert.equal(signed.disabled, true);
-				assert.equal(signed.checked, false);
+				if (source === 'snapshot2') assert.equal(u.scales.y._asinh, Math.min(...positive.map(row => row[1])), 'the straddling bucket does not set the threshold');
+				for (const option of logOptions) assert.equal(option.disabled, source === 'snapshot2');
 
 				assert.equal(root.querySelectorAll('#plot canvas').length, 1);
 			}
 			selectDataset(root, 'synthetic');
 			assert.deepEqual(demo.plot.data[1], original);
-			assert.equal(signed.disabled, false);
 
 			for (const option of logOptions) assert.equal(option.disabled, false);
 			await Promise.resolve();
@@ -261,7 +278,6 @@ describe('heatmap cells demo', () => {
 	it('keeps classic bucket edges and centered categories aligned through zoom, reset, and dataset changes', async () => {
 		const root = createDemoRoot();
 		const scale = root.querySelector('#y-scale');
-		const signed = root.querySelector('#signed-data');
 		let demo;
 		try {
 			scale.value = 'log10';
@@ -298,7 +314,6 @@ describe('heatmap cells demo', () => {
 				assert.equal(scale.disabled, centered);
 				assert.equal(scale.value, centered ? 'linear' : 'ordinal');
 				if (centered) assertOrdinalUnavailable(root);
-				assert.equal(signed.disabled, true);
 				assert.equal(root.querySelector('#color-scale-label').textContent, 'Count · √ scale');
 				for (const id of ['dataset', 'set-data', 'color-scale', 'color-count', 'cell-gap', 'height'])
 					assert.equal(root.querySelector(`#${id}`).disabled, false, id);
@@ -381,7 +396,6 @@ describe('heatmap cells demo', () => {
 			assert.equal(scale.disabled, false);
 			assert.equal(scale.value, 'log10');
 			assertOrdinalUnavailable(root);
-			assert.equal(signed.disabled, false);
 			await switchToOrdinal('classic', 300);
 			checkClassic();
 		}
@@ -435,7 +449,7 @@ describe('heatmap cells demo', () => {
 		const numericXY = fixtureFrames('numeric-xy');
 		const [xMin, xMax, yMin, yMax, counts] = numericXY[2].data.values.map(col => col.slice());
 		const root = createDemoRoot();
-		const scale = root.querySelector('#y-scale'), signed = root.querySelector('#signed-data');
+		const scale = root.querySelector('#y-scale');
 		scale.value = 'log10';
 		const demo = createDemo(root, demoFrames(), { numericXY });
 		function hover(x, y) {
@@ -461,8 +475,6 @@ describe('heatmap cells demo', () => {
 				assert.equal(scale.value, 'linear');
 				assert.equal(scale.disabled, false);
 				for (const option of scale.querySelectorAll('option[value^="log"]')) assert.equal(option.disabled, dense);
-				assert.equal(signed.disabled, true);
-				assert.equal(signed.checked, false);
 				assert.doesNotMatch(root.querySelector('#status').textContent, /ordinal/i);
 
 				const peak = `${inferred ? 260 : 280}–${dense ? 320 : 300} · Y: 440–${dense ? 480 : 460} · Count: 81319`;
@@ -490,7 +502,6 @@ describe('heatmap cells demo', () => {
 			await settleLayout();
 			assert.equal(scale.disabled, false);
 			assert.equal(scale.value, 'log10');
-			assert.equal(signed.disabled, false);
 			assertNativeTimeLabels(demo.plot);
 			assert.deepEqual(demo.plot.axes[1].values(demo.plot, [.001, 1]), ['1 ms', '1 s']);
 		}
@@ -544,11 +555,11 @@ describe('heatmap cells demo', () => {
 		sources.replica = structuredClone(sources.rack17);
 		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), sources);
 		const scale = root.querySelector('#y-scale');
-		const geometric = [['1.00', '4.0', '16.00', '+Inf'], 2, 32, '[16.00, +Inf)', atEdges([1, 4])];
+		const geometric = [['1.00', '4.0', '16.00', '+Inf'], 2, 32, '[16.00, +Inf)'];
 		try {
-			for (const [id, labels, rank, y, interval, keep] of [
+			for (const [id, labels, rank, y, interval] of [
 				['rack17', ...geometric],
-				['rack23', ['-Inf', '1.00', '3.5', '8.0', '+Inf'], 0, .75, '(-Inf, 1.00]', () => true],
+				['rack23', ['-Inf', '1.00', '3.5', '8.0', '+Inf'], 0, .75, '(-Inf, 1.00]'],
 				['rack31', ['-Inf', '5.00', '+Inf'], 1, null, '(5.00, +Inf]'],
 				['replica', ...geometric], // Identical schema and data under an unrelated selector ID.
 			]) {
@@ -570,8 +581,9 @@ describe('heatmap cells demo', () => {
 				assert.ok(hoverText(root, u, 30, y).endsWith(suffix), `numeric ${id}: ${suffix}`);
 				u.setScale('y', {min: 1, max: 4});
 				await settleLayout();
-				assert.ok(u.axes[1]._splits.includes(2), 'a native candidate inside a geometric bucket');
-				assertLogMask(u, keep);
+				assert.ok(u.axes[1]._splits.includes(2), 'a native candidate inside a bucket');
+				if (id === 'rack23') assertLogMask(u); // No geometric progression.
+				else assertLogMask(u, atEdges([1, 4]), 4);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -592,7 +604,6 @@ describe('heatmap cells demo', () => {
 			await settleLayout();
 			assertOrdinalUnavailable(root);
 			assert.equal(demo.plot.scales.y.distr, 3);
-			assert.equal(root.querySelector('#signed-data').disabled, false);
 			selectDataset(root, 'batch8');
 			await settleLayout();
 			assert.equal(root.querySelector('#y-scale').value, 'ordinal');
@@ -621,7 +632,7 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
-	it('keeps numeric X on a geometric Y grid and only offers mirroring on an unshifted grid', async () => {
+	it('keeps numeric X on shifted and unshifted geometric Y grids', async () => {
 		const source = lo => ({schema: {fields: [{name: 'xMax', type: 'number', config: {interval: 60}},
 			{name: 'yMin'}, {name: 'yMax'}, {name: 'count'}]}, data: {values: [[60, 120], lo, lo.map(v => 2 * v), [3, 7]]}});
 		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {base: source([2, 8]), shifted: source([3, 12])});
@@ -633,7 +644,6 @@ describe('heatmap cells demo', () => {
 				assert.equal(u.scales.x.time, false);
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 120]);
 				assert.equal(u.scales.y.distr, 3);
-				assert.equal(root.querySelector('#signed-data').disabled, id === 'shifted');
 				assert.match(root.querySelector('#status').textContent, /2 columns/);
 				assert.equal(hoverText(root, u, 30, lo * 1.5), `0–60 · Y: ${lo}–${lo * 2} · Count: 3`);
 			}
@@ -663,18 +673,17 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
-	it('keeps log and mirroring unavailable when a signed time frame has no minimum zero-marker height', async () => {
+	it('keeps log unavailable for negative rows even with no minimum zero-marker height', async () => {
 		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {zeroHeight: 0});
 		try {
 			selectDataset(root, 'snapshot2');
 			await settleLayout();
-			const scale = root.querySelector('#y-scale'), mirror = root.querySelector('#signed-data');
+			const scale = root.querySelector('#y-scale');
 			assert.equal(scale.value, 'asinh');
 			for (const mode of ['asinh', 'linear']) {
 				if (mode === 'linear') await selectYScale(root, mode);
 				const u = demo.plot;
 				for (const log of ['log', 'log10']) assert.equal(scale.querySelector(`option[value="${log}"]`).disabled, true);
-				assert.deepEqual([mirror.disabled, mirror.checked], [true, false]);
 				u.setScale('y', {min: -2, max: 2});
 				await settleLayout();
 				assert.ok(u.data[1][1].includes(-1e-128), 'the straddling source bucket is present');
@@ -683,11 +692,16 @@ describe('heatmap cells demo', () => {
 				u.setCursor({left: u.valToPos(firstTime - 30, 'x'), top: u.valToPos(0, 'y') + 1});
 				assert.equal(u.cursor.idxs[1], null);
 			}
-			// No negative regular rows: the straddling bucket alone still rules out log and mirroring.
+			// Eligibility depends on the regular rows, not on the marker height.
 			selectDataset(root, 'snapshot1');
 			await settleLayout();
-			assert.equal(mirror.disabled, true);
-			for (const log of ['log', 'log10']) assert.equal(scale.querySelector(`option[value="${log}"]`).disabled, true);
+			for (const log of ['log', 'log10']) {
+				await selectYScale(root, log);
+				const u = demo.plot;
+				hoverBottom(root, u, firstTime - 30);
+				assert.equal(u.cursor.idxs[1], null, 'zero height hides the log marker');
+				assert.ok(rectangles(u).every(([, y, , h]) => y + h < u.bbox.top + u.bbox.height));
+			}
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -728,12 +742,14 @@ describe('heatmap cells demo', () => {
 			linear.setScale('x', {min: (times[0] - stepMs) / 1000, max: times[0] / 1000});
 			await settleLayout();
 			assert.equal(linear.scales.y.max, 2.5, 'X zoom keeps the full-frame occupied maximum');
+			assert.deepEqual(linear.cursor.drag.setRange(linear, 'y', .01, 10), [.01, 2.5], 'use the displayed extent, not unoccupied upper rows');
 			const u = await show('log10');
 			assert.equal(u.scales.y.max, 20);
-			assertLogMask(u, () => true);
+			assertLogMask(u);
 			u.setScale('y', {min: .005, max: .01});
 			await settleLayout();
-			assertLogMask(u, () => true); // Irregular declared edges do not mask ticks inside a bucket.
+			assertLogMask(u);
+			assert.deepEqual(u.axes[1]._splits.filter((v, i) => u.axes[1]._values[i]), [.01]);
 			u.setCursor({left: u.valToPos((times[0] - stepMs / 2) / 1000, 'x'), top: u.valToPos(.0075, 'y')});
 			assert.match(root.querySelector('#hover').textContent, /Y: \(0\.005, 0\.01\] · Requests\/s: 0\.010526$/);
 			assert.deepEqual((await show('ordinal')).axes[1]._values, ['-Inf', ...bounds]);
@@ -758,7 +774,7 @@ describe('heatmap cells demo', () => {
 	});
 
 	for (const n of [2, 3]) {
-		it(`uses ${n === 2 ? 'all' : 'only aligned'} log candidates with ${n} positive finite classic edges`, async () => {
+		it(`filters classic log ticks with ${n} finite positive edges`, async () => {
 			const frame = fixtureFrame('classic-log');
 			// Keep time, zero, and the first n positive edges. The projected open ends are not evidence.
 			frame.schema.fields.length = frame.data.values.length = n + 2;
@@ -771,11 +787,31 @@ describe('heatmap cells demo', () => {
 				await settleLayout();
 				demo.plot.setScale('y', {min: 1, max: 4});
 				await settleLayout();
-				assertLogMask(demo.plot, n === 2 ? () => true : atEdges([1, 4]));
+				assertLogMask(demo.plot, atEdges([1, 4]), n === 3 ? 4 : 1);
 			}
 			finally { demo.destroy(); root.remove(); }
 		});
 	}
+
+	it('does not subdivide Classic latency’s factor-four buckets with whole log₂ ticks', async () => {
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {classicLog: fixtureFrame('classic-log')});
+		try {
+			selectDataset(root, 'classicLog');
+			await selectYScale(root, 'log');
+			const u = demo.plot, axis = u.axes[1];
+			u.setSize({width: u.width, height: 900});
+			await settleLayout();
+			const visible = () => axis._splits.filter((_, i) => axis._values[i]);
+			assert.equal(axis._found[0], 1, 'one octave per native tick');
+			assert.ok(axis._splits.includes(32));
+			assert.deepEqual(visible(), Array.from({length: 11}, (_, i) => 4 ** (i - 1)));
+			u.setScale('y', {min: 16, max: 256});
+			await settleLayout();
+			assert.ok(axis._found[0] < 1, 'zoom also proposes fractional powers');
+			assert.deepEqual(visible(), [16, 64, 256]);
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
 
 	const memoryLast = 3981071705.534992;
 	for (const [id, name, min, max, probes] of [
@@ -814,7 +850,6 @@ describe('heatmap cells demo', () => {
 					assert.equal(y.distr, distr, mode);
 					if (distr === 3) assert.equal(y.log, mode === 'log' ? 2 : 10);
 					assert.equal(/\b0\.25\b/.test(status.textContent), latencyFloor, `${mode}: ${status.textContent}`);
-					assert.equal(root.querySelector('#signed-data').disabled, true);
 					const [x, lo, hi, numericCounts] = u.data[1];
 					assert.deepEqual(x, xs);
 					assert.deepEqual(numericCounts, counts);
@@ -823,9 +858,7 @@ describe('heatmap cells demo', () => {
 					assertNear(Math.max(...hi), max);
 					assert.ok(ranks.every((row, i) => near(lo[i], edges[row]) && near(hi[i], edges[row + 1])), 'finite bucket edges');
 					assert.ok((y.min <= low || near(y.min, low)) && (y.max >= max || near(y.max, max)), 'axis includes both draw limits');
-					assert.equal(u.axes[1].logExp === true, distr === 3);
-					const keepLogTick = distr === 3 ? atEdges(edges) : null;
-					numericYTicks(u, keepLogTick);
+					numericYTicks(u, edges);
 					const boxes = rectangles(u);
 					// Shared canvas edges may snap by half a device pixel.
 					assert.ok(Math.abs(Math.min(...boxes.map(r => r[1])) - u.valToPos(max, 'y', true)) <= .501, 'painted upper edge');
@@ -839,7 +872,7 @@ describe('heatmap cells demo', () => {
 						u.setScale('y', { min: yMin, max: yMax });
 						await settleLayout();
 						assert.deepEqual([y.min, y.max], [yMin, yMax]);
-						const ticks = numericYTicks(u, keepLogTick);
+						const ticks = numericYTicks(u, edges);
 						if (mode === 'linear')
 							assert.ok(ticks.some(v => v > yMin && v < yMax && !edges.includes(v)), 'zoom has numeric ticks between bucket edges');
 						u.setCursor({ left: u.valToPos(t - step / 2, 'x'), top: u.valToPos((edges[row] + edges[row + 1]) / 2, 'y') });
@@ -851,7 +884,7 @@ describe('heatmap cells demo', () => {
 					if (id === 'classicMemory' && distr === 3) {
 						u.setScale('y', { min: 2.1e9, max: 2.2e9 });
 						await settleLayout();
-						assertLogMask(u, () => false);
+						numericYTicks(u, edges);
 					}
 				}
 
@@ -923,8 +956,7 @@ describe('heatmap cells demo', () => {
 					const plot = demo.plot;
 					assert.deepEqual(plot.data[1], [xs, lo.map(i => drawEdges[i]), hi.map(i => drawEdges[i]), counts]);
 					assert.deepEqual([plot.scales.y.min, plot.scales.y.max], [.1, 1e6]);
-					assert.equal(plot.axes[1].logExp === true, mode.startsWith('log'));
-					if (mode.startsWith('log')) assertLogMask(plot, atEdges(drawEdges));
+					if (mode.startsWith('log')) assertLogMask(plot, atEdges(drawEdges), 10);
 					if (mode !== 'log10') continue;
 					for (const [x, y, label] of [[first + step, .5, '(-Inf, 1]'], [first, 5e5, '(100000, +Inf]']]) {
 						plot.setCursor({left: plot.valToPos(x - step / 2, 'x'), top: plot.valToPos(y, 'y')});
@@ -932,7 +964,9 @@ describe('heatmap cells demo', () => {
 					}
 					plot.setScale('y', {min: 2, max: 8});
 					await settleLayout();
-					assertLogMask(plot, () => false);
+					assertLogMask(plot);
+					assert.ok(plot.axes[1]._splits.length > 0);
+					assert.ok(plot.axes[1]._values.every(v => !v), 'no whole decade in view; do not add replacement ticks');
 				}
 			}
 			selectDataset(root, 'synthetic');
@@ -946,9 +980,9 @@ describe('heatmap cells demo', () => {
 		const root = createDemoRoot();
 		const demo = createDemo(root, demoFrames(), { parity: fixtureFrame('parity'), parityZero: fixtureFrame('parity-zero') });
 		try {
-			for (const [name, size, scale, hover] of [
-				['parity', 1076, 'log', 'Y: 43.2 µs–51.3 µs · Count: 1'],
-				['parityZero', 1116, 'asinh', 'Y: -1.6 µs–1.6 µs · Count: 400'],
+			for (const [name, size, hover] of [
+				['parity', 1076, 'Y: 43.2 µs–51.3 µs · Count: 1'],
+				['parityZero', 1116, 'Y: -1.6 µs–1.6 µs · Count: 400'],
 			]) {
 				selectDataset(root, name);
 				await settleLayout();
@@ -957,15 +991,103 @@ describe('heatmap cells demo', () => {
 				assert.equal(xs.length, size);
 				assert.equal(u.scales.x.min, xs[0] - 30);
 				assertOrdinalUnavailable(root);
-				assert.equal(root.querySelector('#y-scale').value, scale);
+				assert.equal(root.querySelector('#y-scale').value, 'log');
 				assert.deepEqual(u.axes[1].values(u, [0.001, 1]), ['1 ms', '1 s']);
-				u.setCursor({ left: u.valToPos(xs[0] - 15, 'x'), top: u.valToPos((lo[0] + hi[0]) / 2, 'y') });
-				assert.ok(root.querySelector('#hover').textContent.endsWith(hover));
+				const text = name === 'parityZero' ? hoverBottom(root, u, xs[0] - 15) : hoverText(root, u, xs[0] - 15, (lo[0] + hi[0]) / 2);
+				assert.ok(text.endsWith(hover));
 				if (name === 'parity') {
 					u.setScale('y', {min: 2 ** -14, max: 2 ** -13});
 					await settleLayout();
 					assertLogMask(u, atEdges(Array.from({length: 5}, (_, i) => 2 ** (-14 + i / 4))));
 				}
+			}
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	for (const mode of ['log', 'log10']) {
+		it(`keeps the snapshot1 zero marker flush with the bottom through a ${mode} drag and reset`, async () => {
+			const root = createDemoRoot(), demo = createDemo(root, demoFrames());
+			try {
+				selectDataset(root, 'snapshot1');
+				await selectYScale(root, mode);
+				const u = demo.plot, factor = 2 ** (1/16);
+				const floor = firstPositive / factor;
+				const onGrid = v => near(v, 2 ** (Math.round(Math.log2(v) * 16) / 16));
+				if (mode === 'log') assert.ok(u.axes[1]._splits.includes(2 ** 3.5), 'the 1/16-octave progression includes half-octave ticks');
+				function checkMarker(gap = 0) {
+					assertLogMask(u, onGrid, factor, firstPositive);
+					const canvas = u.root.querySelector('canvas');
+					const sx = canvas.width / u.width, sy = canvas.height / u.height;
+					const x = paintedEdge(u, 'x', firstTime - 60, !gap), w = paintedEdge(u, 'x', firstTime, !gap) - x;
+					const bottom = u.bbox.top + u.bbox.height;
+					const h = Math.min(4 * sy, bottom - paintedEdge(u, 'y', firstPositive, false)) - gap * sy / 2;
+					const box = [x + gap * sx / 2, bottom - h, w - gap * sx, h];
+					assert.ok(rectangles(u).some(rect => rect.every((v, i) => near(v, box[i]))), `missing bottom strip ${box}`);
+					assert.match(hoverBottom(root, u, firstTime - 30), /Y: -1e-128–1e-128 · Count: 0\.90556$/);
+					assertHoverBox(u, box);
+				}
+				assertNear(u.scales.y.min, floor);
+				checkMarker();
+				// Drag from the first time interval past the plot bottom, as in the reported zoom.
+				dragPastBottom(u, firstTime - 60, firstTime + 25, 3.45);
+				await settleLayout();
+				assertNear(u.scales.y.min, floor);
+				assertNear(u.scales.y.max, 3.45);
+				assertNear(u.scales.x.max - u.scales.x.min, 85);
+				checkMarker();
+				u.setSize({width: u.width, height: 720});
+				u.setPxRatio(1.25);
+				await settleLayout();
+				checkMarker();
+				// A drag across the lower extent must preserve the reserved log interval, not the source zero edge.
+				const clamp = u.cursor.drag.setRange;
+				const [min, max] = clamp(u, 'y', floor / 2, 1.2);
+				u.setRange('y', min, max);
+				await settleLayout();
+				assert.equal(u.scales.y.max, 1.2);
+				assertNear(u.scales.y.min, floor);
+				if (mode === 'log') assert.ok(u.axes[1]._splits.some(v => near(v, floor)), 'native ticks include the floor before filtering');
+				const gap = root.querySelector('#cell-gap');
+				gap.value = '.25';
+				gap.dispatchEvent(new Event('input'));
+				await settleLayout();
+				checkMarker(.25);
+				gap.value = '0';
+				gap.dispatchEvent(new Event('input'));
+				assert.equal(clamp(u, 'y', floor / 4, floor / 2), null);
+				assert.deepEqual(clamp(u, 'y', 1, 4), [1, 4], 'the frame, not the current zoom, sets the limit');
+				const x0 = firstTime - 60, x1 = times.at(-1);
+				assert.deepEqual(clamp(u, 'x', x0 - 60, x1 + 60), [x0, x1]);
+				u.setScale('y', {min: (floor + firstPositive) / 2, max: firstPositive});
+				await settleLayout();
+				checkMarker(); // Only part of the reserved interval remains visible.
+				u.setScale('y', {min: firstPositive, max: 1});
+				await settleLayout();
+				assert.match(hoverBottom(root, u, firstTime - 30), /Count: 0\.58333$/, 'no zero marker over the first positive bucket');
+				u.over.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, button: 0}));
+				await settleLayout();
+				assertNear(u.scales.y.min, floor);
+				assert.equal(u.scales.x.max, x1);
+				checkMarker();
+			}
+			finally { demo.destroy(); root.remove(); }
+		});
+	}
+
+	it('can show a lone zero bucket without claiming a geometric progression', async () => {
+		const source = {schema: {fields: [{name: 'xMax', type: 'number', config: {interval: 1}},
+			{name: 'yMin'}, {name: 'yMax'}, {name: 'count'}]}, data: {values: [[1], [-0.5], [0.5], [7]]}};
+		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {singleZero: source});
+		try {
+			selectDataset(root, 'singleZero');
+			for (const [mode, base] of [['log', 2], ['log10', 10]]) {
+				await selectYScale(root, mode);
+				const u = demo.plot;
+				assert.deepEqual([u.scales.y.min, u.scales.y.max], [0.5 / base, 0.5]);
+				assert.deepEqual(u.cursor.drag.setRange(u, 'y', -0.5, 1), [0.5 / base, 0.5]);
+				assertLogMask(u, null, 1, 0.5);
+				assert.equal(hoverBottom(root, u, 0.5), '0–1 · Y: -0.5–0.5 · Count: 7');
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -1005,9 +1127,38 @@ describe('heatmap cells demo', () => {
 		});
 	}
 
+	for (const mode of ['linear', 'asinh', 'log', 'log10']) {
+		it(`paints Snapshot 1 once per update on ${mode}`, async () => {
+			const root = createDemoRoot();
+			root.querySelector('#y-scale').value = mode;
+			const demo = createDemo(root, []), u = demo.plot;
+			let draws = 0;
+			async function oneDraw(action) {
+				await settleLayout();
+				const clears = u.ctx.log.reduce((n, entry) => n + (entry[0] === 'clearRect' ? entry.length - 1 : 0), 0);
+				assert.equal(clears, ++draws, action);
+			}
+			try {
+				await oneDraw('initial layout');
+				dragPastBottom(u, firstTime - 60, firstTime + 25, 3.45);
+				await oneDraw('drag');
+				assertNear(u.scales.y.max, 3.45);
+				u.setSize({width: u.width, height: 720});
+				await oneDraw('resize after drag');
+				u.setPxRatio(1.25);
+				await oneDraw('DPR change');
+				u.over.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, button: 0}));
+				await oneDraw('reset');
+				u.setData(u.data);
+				await oneDraw('setData');
+			}
+			finally { demo.destroy(); root.remove(); }
+		});
+	}
+
 	for (const source of ['snapshot1', 'snapshot2']) {
 		for (const mode of ['asinh', 'linear']) {
-			it(`centers the ${source} zero row on the ${mode} scale through resize, zoom, and reset`, async () => {
+			it(`keeps the ${source} zero row ${source === 'snapshot1' ? 'at the edge' : 'centered'} on ${mode} through resize, zoom, and reset`, async () => {
 				const root = createDemoRoot();
 				root.querySelector('#y-scale').value = mode;
 				const demo = createDemo(root, generateHeatmapCells({ columns: 2 }));
@@ -1029,7 +1180,7 @@ describe('heatmap cells demo', () => {
 					function checkZero(top, bottom) {
 						const left = paintedEdge(u, 'x', firstTime - 60);
 						const width = paintedEdge(u, 'x', firstTime) - left;
-						const center = py(0);
+						const center = (top + bottom) / 2;
 						const rect = rectangles(u).find(([x, y, w, h]) => x == left && w == width && y <= center && center < y + h);
 						assert.ok(rect, 'the first column contains a zero marker');
 						assertNear(rect[1], top);
@@ -1054,11 +1205,12 @@ describe('heatmap cells demo', () => {
 
 					function checkAuto() {
 						if (source == 'snapshot1') {
-							const pad = u.bbox.top + u.bbox.height - u.valToPos(0, 'y', true);
-							assertNear(pad, 2 * sy()); // Half the four-CSS-pixel marker, even at fractional canvas scale.
+							assert.equal(u.scales.y.min, 0);
 							const axis = u.axes[1], [incr, space] = axis._found;
 							const ticks = axis.ticks.filter(u, axis._splits, 1, space, incr).filter(v => v != null);
-							assert.ok(ticks.includes(0) && ticks.every(v => v >= 0), 'the pad adds no negative tick');
+							assert.ok(ticks.includes(0) && ticks.every(v => v >= 0), 'zero is the bottom tick');
+							const bottom = u.bbox.top + u.bbox.height;
+							checkZero(bottom - 4 * sy(), bottom);
 						}
 						else {
 							const min = Math.min(...lo), max = Math.max(...hi);
@@ -1068,8 +1220,8 @@ describe('heatmap cells demo', () => {
 								const expected = rangeY(min, max, u.bbox.height / u.pxRatio);
 								assert.deepEqual(range(), [expected.min, expected.max]);
 							}
+							checkZero(py(0) - 2 * sy(), py(0) + 2 * sy());
 						}
-						checkZero(py(0) - 2 * sy(), py(0) + 2 * sy());
 					}
 
 					checkAuto();
@@ -1085,6 +1237,15 @@ describe('heatmap cells demo', () => {
 						}
 						u.setPxRatio(1);
 						await settleLayout();
+						const bounds = u.cursor.drag.setRange(u, 'y', -1, 3.45);
+						assert.deepEqual(bounds, [0, 3.45]);
+						u.setRange('y', ...bounds);
+						await settleLayout();
+						checkAuto();
+						u.setSize({width: u.width, height: 400});
+						await settleLayout();
+						assert.equal(u.scales.y.max, 3.45);
+						checkAuto();
 					}
 
 					u.setScale('y', { min: 0, max: 4 });
@@ -1341,9 +1502,7 @@ describe('heatmap cells demo', () => {
 				slider.dispatchEvent(new Event('input'));
 				await Promise.resolve();
 				assert.deepEqual(paint().colors, stops.map(rgb => `rgb(${rgb.join(',')})`), '11 colors reproduce the original stops exactly');
-				const signed = root.querySelector('#signed-data');
-				signed.checked = true;
-				signed.dispatchEvent(new Event('change'));
+				selectDataset(root, 'snapshot2');
 				await Promise.resolve();
 				assert.equal(slider.value, '11');
 				assert.deepEqual(paint(demo.plot).colors, stops.map(rgb => `rgb(${rgb.join(',')})`));
@@ -1416,27 +1575,22 @@ describe('heatmap cells demo', () => {
 		const demo = createDemo(root, frames), u = demo.plot;
 		try {
 			await settleLayout();
-			const splits = u.axes[1]._splits.slice();
-			assert.ok(splits.includes(8), 'native candidate between the two occupied buckets');
-			function check(kept) {
+			assertLogMask(u); // Whole powers only.
+			const candidates = u.axes[1]._splits.slice();
+			async function replace(lows, width) {
+				u.setData([null, [lows.map(() => 60), lows.map(e => 2 ** e), lows.map(e => 2 ** (e + width)), lows.map(() => 5)]]);
+				await settleLayout();
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], [2, 32]);
-				assert.deepEqual(u.axes[1]._splits, splits);
-				assertLogMask(u, atEdges(kept));
+				assert.deepEqual(u.axes[1]._splits, candidates, 'data changes the mask, not the split positions');
 			}
-			check([2, 4, 8, 16, 32]);
-			u.setData([null, [[60, 60], [2, 8], [8, 32], [5, 8]]]);
-			await settleLayout();
-			check([2, 8, 32]); // New step: powers of four relative to 2, not to 1.
-			u.setData([null, [[60, 60], [3, 12], [6, 24], [5, 8]]]);
-			await settleLayout();
-			check([]); // The shifted lattice 3 * 2^k misses every native candidate.
-			const shifted = [1.5, 2.5, 3.5, 4.5].map(exp => 2 ** exp);
-			u.setData([null, [[60, 60], [shifted[0], shifted[2]], [shifted[1], shifted[3]], [5, 8]]]);
-			await settleLayout();
-			check(shifted); // Same step, but this origin matches the half-octave candidates.
-						u.setData([null, [[60], [2], [32], [5]]]);
-						await settleLayout();
-						check(splits); // One interval still has a width, but no longer establishes a progression.
+			await replace([1.125, 4.125], 1/16);
+			assertLogMask(u, () => true); // The progression reaches half powers even though no occupied edge does.
+			await replace([1.14, 4.14], 1/16);
+			assertLogMask(u); // Same width, but the shifted progression misses the fractional ticks.
+			await replace([1.5, 3.75], .75);
+			assertLogMask(u, atEdges([1.5, 2.25, 3, 3.75, 4.5].map(e => 2 ** e)), 2 ** .75);
+			await replace([1.5], 3);
+			assertLogMask(u); // A single implicit row no longer establishes a progression.
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1565,7 +1719,7 @@ describe('heatmap cells demo', () => {
 		const root = createDemoRoot();
 		let demo;
 		try {
-			demo = createDemo(root, generateHeatmapCells({ columns: 2 }));
+			demo = createDemo(root, generateHeatmapCells({ columns: 2 }), {signed: oneColumn([-2, 1], [-1, 2], 's')});
 			await Promise.resolve();
 			const splits = [null, -2, -.25, -.001, -1e-6, -0, 0, 1e-9, 1e-6, .000125, .0009765625, .001, .125, 1, 1.23456, 12];
 			const expected = [null, '-2 s', '-250 ms', '-1 ms', '-1 µs', '0 s', '0 s', '0.001 µs', '1 µs', '125 µs', '977 µs', '1 ms', '125 ms', '1 s', '1.23 s', '12 s'];
@@ -1584,7 +1738,7 @@ describe('heatmap cells demo', () => {
 					assert.deepEqual(axis.ticks.filter(u, axis._splits, i, space, incr), axis.grid.filter(u, axis._splits, i, space, incr));
 				}
 			}
-			root.querySelector('#signed-data').click();
+			selectDataset(root, 'signed');
 			await Promise.resolve();
 			const labels = demo.plot.axes[1]._values.filter(v => v != null);
 			assert.ok(labels.some(v => v.startsWith('-')));
@@ -1593,16 +1747,12 @@ describe('heatmap cells demo', () => {
 		finally { demo?.destroy(); root.remove(); }
 	});
 
-	it('refreshes the active range and formats hover bounds across units and mirrored data', async () => {
+	it('refreshes the active range and formats hover bounds across units and signed data', async () => {
 		const low = 2 ** -10, high = 2 ** -9, middle = (low + high) / 2;
-		const frames = [{ schema: { meta: { type: 'heatmap-cells' }, fields: [
-			{ name: 'xMax', config: { interval: 60000 } },
-			{ name: 'yMin', config: {unit: 's'} }, { name: 'yMax', config: {unit: 's'} }, { name: 'count' },
-		] }, data: { values: [[60000], [low], [high], [3]] } }];
 		const root = createDemoRoot();
 		let demo;
 		try {
-			demo = createDemo(root, frames);
+			demo = createDemo(root, [oneColumn([low], [high], 's')], {signed: oneColumn([-high, low], [-low, high], 's')});
 			await Promise.resolve();
 			const select = root.querySelector('#y-scale');
 			const hover = (y, expected) => {
@@ -1625,14 +1775,14 @@ describe('heatmap cells demo', () => {
 					hover((lo + hi) / 2, label);
 				}
 			}
-			root.querySelector('#signed-data').click();
+			selectDataset(root, 'signed');
 			await Promise.resolve();
 			assert.equal(select.value, 'asinh');
 			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeAsinh(-high, high, 2, true));
 			assert.equal(rectangles(demo.plot).length, 2);
 			hover(-middle, '-1.95 ms–-977 µs');
 			hover(middle, '977 µs–1.95 ms');
-			root.querySelector('#signed-data').click();
+			selectDataset(root, 'synthetic');
 			await Promise.resolve();
 			select.value = 'log';
 			select.dispatchEvent(new Event('change'));
@@ -1646,17 +1796,15 @@ describe('heatmap cells demo', () => {
 	it('snaps asinh ranges to magnitudes and keeps outer gridlines beyond every cell', async () => {
 		const root = createDemoRoot();
 		root.querySelector('#y-scale').value = 'asinh';
-		const frames = [{ schema: { meta: { type: 'heatmap-cells' }, fields: [
-			{ name: 'xMax', config: { interval: 60000 } },
-			{ name: 'yMin' }, { name: 'yMax' }, { name: 'count' },
-		] }, data: { values: [[60000, 60000], [2 ** -17, 2 ** 3.625], [2 ** -16.875, 2 ** 3.75], [1, 2]] } }];
+		const positive = oneColumn([2 ** -17, 2 ** 3.625], [2 ** -16.875, 2 ** 3.75]);
+		const signedFrame = oneColumn([-(2 ** 3.75), 2 ** -17, 2 ** 3.625], [-(2 ** 3.625), 2 ** -16.875, 2 ** 3.75]);
 		let demo;
 		try {
-			demo = createDemo(root, frames);
+			demo = createDemo(root, [positive], {signed: signedFrame});
 			await Promise.resolve();
 			for (const signed of [false, true]) {
 				if (signed) {
-					root.querySelector('#signed-data').click();
+					selectDataset(root, 'signed');
 					await Promise.resolve();
 				}
 				const u = demo.plot;
@@ -1679,17 +1827,13 @@ describe('heatmap cells demo', () => {
 	it('uses tick-aware linear bounds through resize, signed data, zoom, and reset', async () => {
 		const root = createDemoRoot();
 		root.querySelector('#y-scale').value = 'linear';
-		const frames = [{ schema: { meta: { type: 'heatmap-cells' }, fields: [
-			{ name: 'xMax', config: { interval: 60000 } },
-			{ name: 'yMin' }, { name: 'yMax' }, { name: 'count' },
-		] }, data: { values: [[60000], [8], [16], [3]] } }];
 		let demo;
 		try {
-			demo = createDemo(root, frames);
+			demo = createDemo(root, [oneColumn([8], [16])], {signed: oneColumn([-16, 8], [-8, 16])});
 			await Promise.resolve();
 			for (const signed of [false, true]) {
 				if (signed) {
-					root.querySelector('#signed-data').click();
+					selectDataset(root, 'signed');
 					await Promise.resolve();
 				}
 				const u = demo.plot;

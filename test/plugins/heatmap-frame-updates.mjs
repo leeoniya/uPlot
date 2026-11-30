@@ -178,19 +178,57 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 	it('refreshes log labels when a frame changes its declared grid but not its bounds', async t => {
 		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count']});
 		const {u, apply} = await mount(t, instance, true, {
-			axes: [{}, {logExp: true, filter: instance.filterLogSplits}],
+			axes: [{}, {logExp: true, space: 10, filter: instance.filterLogSplits}],
 			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
 		});
-		const raw = [null, [[1], [1], [2], [5]]];
-		const x = {step: 1};
 		const labels = () => u.axes[1]._splits.filter((_, i) => u.axes[1]._values[i]);
-		await apply({data: raw, grid: {x, y: {edges: [1, 2, 4], logGrid: {origin: 0, step: Math.LN2}}}});
-		assert.deepEqual(labels(), [1, 2, 4]);
+		const edges = [1, Math.SQRT2, 2, 2 ** 1.5, 4], x = {step: 1};
+		const grid = {x, y: {edges, logGrid: {origin: 0, step: Math.LN2 / 2}}};
+		const cell = row => [null, [[1], [edges[row]], [edges[row + 1]], [5]]];
+		const raw = cell(0);
+		for (const data of [cell(2), raw]) {
+			await apply({data, grid});
+			assert.deepEqual(labels(), edges, 'changing the occupied row does not change the mask');
+		}
 		const native = u.axes[1]._splits.slice();
-		assert.ok(native.length > 3);
+		assert.ok(native.length > edges.length);
 		// The occupied cell and outer bounds stay the same. Only an empty row becomes irregular.
-		await apply({data: raw, grid: {x, y: {edges: [1, 2, 3, 4]}}});
-		assert.deepEqual(labels(), native);
+		await apply({data: raw, grid: {x, y: {edges: [1, Math.SQRT2, 2, 3, 4]}}});
+		assert.deepEqual(u.axes[1]._splits, native);
+		assert.deepEqual(labels(), [1, 2, 4]);
+	});
+
+	it('updates the log tick floor when a zero row replaces a regular row at the same plot bounds', async t => {
+		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count'], zeroHeight: 4});
+		const {u, apply} = await mount(t, instance, true, {
+			axes: [{}, {logExp: true, incrs: [1], filter: instance.filterLogSplits}],
+			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: [.25, 1]}},
+		});
+		for (const low of [.25, -.5, .25]) {
+			await apply({data: [null, [[1, 3], [low, low], [.5, .5], [1, 2]]], grid: {x: {step: 1}}});
+			const {_splits, _values} = u.axes[1];
+			assert.deepEqual(_splits, [.25, .5, 1]);
+			assert.deepEqual(_splits.filter((_, i) => _values[i]), low < 0 ? [.5, 1] : _splits);
+			if (low < 0) {
+				assert.equal(painted(u).length, 2);
+				assert.equal(hover(u, 1.5, u.posToVal(u.valToPos(.25, 'y') - 1, 'y')), null, 'the missing column has no zero marker');
+			}
+		}
+	});
+
+	it('refreshes a whole-power mask when bucket widths change at the same range', async t => {
+		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count']});
+		const {u, apply} = await mount(t, instance, true, {
+			axes: [{}, {logExp: true, incrs: [1], filter: instance.filterLogSplits}],
+			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
+		});
+		for (const edges of [[1, 2, 4, 8, 16], [1, 4, 16]]) {
+			await apply({data: [null, [[1], [1], [edges[1]], [5]]],
+				grid: {x: {step: 1}, y: {edges, logGrid: {origin: 0, step: Math.log(edges[1])}}}});
+			const {_splits, _values} = u.axes[1];
+			assert.deepEqual(_splits, [1, 2, 4, 8, 16]);
+			assert.deepEqual(_splits.filter((_, i) => _values[i]), edges);
+		}
 	});
 
 	it('paints two occupied cells on opposite corners of a 4096 × 4096 grid', async t => {
@@ -218,6 +256,33 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 		await apply(frame);
 		checkCells(u, [[2, 4, 5, 6, 'navy']], hovered);
 		assert.deepEqual(domains.at(-1), [5, 5]);
+	});
+
+	it('invalidates axes once for changed labels and log spacing, not for unchanged metadata', async t => {
+		const instance = plugin({fields: ['x', 'yMin', 'yMax', 'count']});
+		const {u, apply} = await mount(t, instance, true, {
+			axes: [{}, {logExp: true, incrs: [1], filter: instance.filterLogSplits}],
+			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
+		});
+		const x = {categories: ['East', 'West']}, y = {edges: [1, 2, 4, 8, 16], logGrid: {origin: 0, step: Math.LN2}};
+		const frame = {data: [null, [[0], [1], [2], [5]]], grid: {x, y}};
+		await apply(frame);
+		const axis = u.axes[0], splits = axis.splits, redraw = u.redraw;
+		let layouts = 0, requests = 0;
+		axis.splits = (...args) => { layouts++; return splits(...args); };
+		u.redraw = (...args) => { requests++; return redraw(...args); };
+		frame.data[1][3][0]++;
+		await apply(structuredClone(frame));
+		await apply(frame);
+		assert.deepEqual([requests, layouts], [0, 0]);
+		x.categories[1] = 'North';
+		y.edges = [1, 4, 16];
+		y.logGrid.step *= 2;
+		frame.data[1][2][0] = 4;
+		await apply(frame);
+		assert.equal(requests, 1);
+		assert.deepEqual(axis._values, ['East', 'North']);
+		assert.deepEqual(u.axes[1]._splits.filter((v, i) => u.axes[1]._values[i]), [1, 4, 16]);
 	});
 
 	it('labels numeric ordinal centers, including categories with no cells', async t => {

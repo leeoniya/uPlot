@@ -615,8 +615,8 @@ describe('adaptHeatmapFrame', () => {
 			const r = adaptHeatmapFrame(f);
 			assert.equal(r.fields, undefined);
 			assert.equal(r.factor, undefined);
-						assert.deepEqual(r.grid.y, {distr: 3, factor: heatmapCells(f, {geometric: true}).factor});
-			assert.equal(r.canLog, false);
+			assert.deepEqual(r.grid.y, {distr: 3, factor: heatmapCells(f, {geometric: true}).factor});
+			assert.equal(r.canLog, f === snapshot1);
 			assert.equal(r.hasZeroBucket, zero);
 		}
 	});
@@ -639,7 +639,8 @@ describe('adaptHeatmapFrame', () => {
 	it('draws a lone straddling bucket at its actual bounds without a geometric factor', () => {
 		const r = adaptHeatmapFrame(sparse([-0.5], [0.5], [7]));
 		assert.equal(r.factor, undefined);
-		assert.equal(r.canLog, false);
+		assert.equal(r.canLog, true);
+		assert.equal(r.hasZeroBucket, true);
 		assert.deepEqual(resolve(r).yRange, [-0.5, 0.5]);
 	});
 

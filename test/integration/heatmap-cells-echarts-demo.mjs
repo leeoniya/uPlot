@@ -245,7 +245,7 @@ describe('ECharts heatmap cells demo', () => {
 			const button = root.querySelector('#set-data'), host = root.querySelector('#plot');
 			const readout = root.querySelector('#hover');
 			assert.equal(root.querySelector('#y-scale'), null);
-			assert.equal(root.querySelector('#signed-data'), null);
+
 			assert.match(button.textContent, /setOption\(\).*same data/);
 			demo = createDemo(root, frames, mock);
 			assert.equal(demo.plot, mock.plot);

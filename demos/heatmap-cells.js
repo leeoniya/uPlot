@@ -1,7 +1,6 @@
 import uPlot from '../src/uPlot.js';
 import { rangeY } from '../src/rangeY.js';
 import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
-import { heatmapRunEnd, onLogGrid } from './lib/heatmapFrame.js';
 import { adaptHeatmapFrame } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 
@@ -11,7 +10,6 @@ const stops = ['5e4fa2', '3288bd', '66c2a5', 'abdda4', 'e6f598', 'ffffbf', 'fee0
 const rgb = stops.map(hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)));
 
 const exactRange = (u, min, max) => [min, max];
-const filterAxisSplits = (u, splits, axisIdx, space, incr) => u.axes[axisIdx].filter(u, splits, axisIdx, space, incr);
 const axisLines = { stroke: '#252a30', width: 2 };
 const utcDate = seconds => uPlot.tzDate(seconds * 1000, 'Etc/UTC');
 
@@ -89,14 +87,13 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 }
 
 function createView(root, dataset, valueLabel, zeroHeight) {
-	const { fields, grid, ySize = 1, time, data: sourceData, numeric, yUnit, hasZeroBucket, factor } = dataset;
-		const xSize = fields ? grid.x.step ?? 1 : dataset.xSize;
+	const { fields, grid, ySize = 1, time, numeric, yUnit, hasZeroBucket } = dataset;
+	const xSize = fields ? grid.x.step ?? 1 : dataset.xSize;
 	const formatY = yUnit === 's' ? formatSeconds : yUnit ? v => `${format(v)} ${yUnit}` : format;
 	const ordinalY = dataset.axes?.[1] != null;
 
 	const centeredX = grid?.x?.categories != null, centeredY = grid?.y?.categories != null;
 
-	const canMirror = dataset.canLog && factor != null && onLogGrid(sourceData[1][1][0], 0, Math.log(factor));
 	const columnLabel = !time ? 'columns' : xSize % 60 !== 0 ? `${xSize}-second intervals` :
 		`${xSize === 60 ? 'one' : xSize / 60}-minute intervals`;
 
@@ -116,33 +113,7 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 	updatePalette();
 	const xRange = [0, xSize];
 
-	let data = sourceData, activeFrame = dataset;
-	let signedData, heatmap;
-
-
-	function mirroredData() {
-		if (signedData == null) {
-			const [xs, yMin, yMax, counts] = sourceData[1];
-			const cells = Array.from({ length: 4 }, () => new Array(xs.length * 2));
-			let index = 0;
-			const add = (x, lo, hi, count) => {
-				cells[0][index] = x;
-				cells[1][index] = lo;
-				cells[2][index] = hi;
-				cells[3][index++] = count;
-			};
-			for (let start = 0; start < xs.length;) {
-				const end = heatmapRunEnd(xs, start);
-				for (let i = end - 1; i >= start; i--) add(xs[i], -yMax[i], -yMin[i], counts[i]);
-
-				for (let i = start; i < end; i++) add(xs[i], yMin[i], yMax[i], counts[i]);
-				start = end;
-			}
-			signedData = [null, cells];
-		}
-		return signedData;
-	}
-
+	let activeFrame = dataset, heatmap;
 
 	const readout = root.querySelector('#hover');
 	const readoutText = readout.firstChild ?? readout.appendChild(document.createTextNode(''));
@@ -167,13 +138,12 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 	const colorScale = root.querySelector('#color-scale');
 	const colorScaleLabel = root.querySelector('#color-scale-label');
 
-	const signed = root.querySelector('#signed-data');
-	const logOptions = yScale.querySelectorAll('option[value^="log"]');
-	if (!canMirror) signed.checked = false;
 	const previousScale = yScale.value;
+	const noLog = dataset.canLog === false;
+	for (const option of yScale.querySelectorAll('option[value^="log"]')) option.disabled = noLog;
 	yScale.querySelector('option[value="ordinal"]').disabled = !ordinalY;
 	if (fields) yScale.value = ordinalY ? 'ordinal' : 'linear';
-	if (signed.checked) data = mirroredData();
+
 	heightValue.data = `${height.value}px`;
 
 	function applyFrame(u) {
@@ -190,58 +160,51 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 		}
 	}
 
-	function createPlot(width, plotHeight = height.valueAsNumber) {
-		const nonpositive = signed.checked || dataset.canLog === false;
-		for (const option of logOptions) option.disabled = nonpositive;
-		if (nonpositive && yScale.value.startsWith('log')) yScale.value = 'asinh';
+	function createPlot(width, plotHeight = height.valueAsNumber, data = dataset.data) {
+		if (noLog && yScale.value.startsWith('log')) yScale.value = 'asinh';
 		const mode = yScale.value;
 		const isLog = mode.startsWith('log');
 		const logBase = mode == 'log10' ? 10 : 2;
+
 		activeFrame = numeric && mode !== 'ordinal' ? numeric(isLog) : dataset;
 		const labeledY = bucketEdgeLabels(activeFrame.axes?.[1]);
 		const edges = activeFrame.grid?.y?.edges;
 		const distr = isLog ? 3 : mode == 'asinh' ? 4 : 1;
 		const yRange = isLog ? [1, logBase] : [0, 1];
 		const scaleLabel = isLog ? (logBase == 10 ? 'log₁₀' : 'log₂') : mode;
-		let asinhThreshold = 1;
+		let asinhThreshold = 1, occupiedMax;
 
-		let zeroEdge = 0, autoBounds, occupiedMax;
-
-		function zeroBucketRange(u) {
-			const { height } = u.bbox;
-			let [min, max] = yRange;
+		function frameYRange(u) {
 			if (mode == 'linear') {
-				const ticks = rangeY(min, max, height / u.pxRatio || plotHeight);
-				if (ticks != null) ({ min, max } = ticks);
+				const ticks = rangeY(...yRange, u.bbox.height / u.pxRatio);
+				if (ticks != null) return [ticks.min, ticks.max];
 			}
-			if (zeroEdge != 0 && height > 0) {
-				const pad = zeroHeight / 2 * Math.round(u.height * u.pxRatio) / u.height;
-				if (pad < height) {
-					const far = zeroEdge < 0 ? max : min;
-					const ratio = -pad / (height - pad);
-					const edge = mode == 'asinh' ? asinhThreshold * Math.sinh(Math.asinh(far / asinhThreshold) * ratio) : far * ratio;
-					if (zeroEdge < 0) min = Math.min(min, zeroEdge, edge);
-					else max = Math.max(max, zeroEdge, edge);
-				}
-			}
-			return [min, max];
+			return yRange;
 		}
 
-		const geometry = fields ? {fields} : {
-			xSize, grid: signed.checked ? {y: {distr: 3, factor}} : grid,
-		};
+		function clampDragRange(u, key, min, max) {
+			// Use the frame's display bounds, not the current zoom or the raw zero-bucket edges.
+			const scale = u.scales[key];
+			const [lo, hi] = fields ? scale.range(u, ...scale.scan(u, key), key) : key === 'x' ? xRange : frameYRange(u);
+			if (lo == null || hi == null) return null;
+			min = Math.max(min, lo);
+			max = Math.min(max, hi);
+			return min < max ? [min, max] : null;
+		}
+
 		const opts = {
 			mode: 2,
 			tzDate: utcDate,
 			width,
 			height: plotHeight,
 			legend: { show: false },
-			cursor: { drag: { x: true, y: true } },
+			cursor: { drag: { x: true, y: true, setRange: clampDragRange } },
 			scales: fields ? {
 				x: { time, range: exactRange },
 				y: {
 					distr, log: logBase, asinh: edges?.find(v => v > 0),
-					range: numeric && mode == 'linear' ? (u, min, max) => [min, occupiedMax ?? max] : exactRange,
+					range: hasZeroBucket && isLog ? (u, min, max) => [max / logBase, max] :
+						numeric && mode == 'linear' ? (u, min, max) => [min, occupiedMax ?? max] : exactRange,
 				},
 			} : {
 				// Legacy transformed grids supply their own display bounds and adaptive threshold.
@@ -250,9 +213,9 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 					distr,
 					log: logBase,
 					asinh: () => asinhThreshold,
-					axis: !hasZeroBucket && mode == 'linear' ? 1 : undefined,
-					scan: !hasZeroBucket && mode == 'linear' ? () => yRange.slice() : false,
-					range: hasZeroBucket ? u => autoBounds = zeroBucketRange(u) : mode == 'linear' ? undefined : () => yRange,
+					axis: mode == 'linear' ? 1 : undefined,
+					scan: mode == 'linear' ? () => yRange.slice() : false,
+					range: mode == 'linear' ? undefined : () => yRange,
 				},
 			},
 			axes: [
@@ -261,24 +224,26 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 				{
 					dom: false,
 					stroke: '#b7bdc5',
-					grid: { ...axisLines, filter: filterAxisSplits },
-					ticks: { ...axisLines, filter: filterAxisSplits },
+					grid: axisLines,
+					ticks: axisLines,
 					size: labeledY || edges ? uPlot.autoAxisSize : 85,
 					...labeledY,
 					...(!labeledY && !centeredY && (!edges || yUnit) && {values: (u, splits) => splits.map(v => v == null ? null : formatY(v))}),
 				},
 			],
-			hooks: hasZeroBucket ? { setSize: [u => {
-				// Range callbacks precede layout. Refresh only automatic bounds once the plot height changes.
-				const y = u.scales.y;
-				if (autoBounds != null && y.min === autoBounds[0] && y.max === autoBounds[1]) {
-					const [min, max] = zeroBucketRange(u);
-					if (y.min !== min || y.max !== max) u.setRange('y', null, null);
-				}
-			}] } : {},
+			hooks: {init: [u => {
+				// Layout filters the labels first. Both line passes use those same positions until the next layout.
+				const axis = u.axes[1], filter = axis.filter;
+				let candidates, visible;
+				axis.filter = (u, splits, ...rest) => {
+					candidates = splits;
+					return visible = filter(u, splits, ...rest);
+				};
+				axis.ticks.filter = axis.grid.filter = (u, splits, ...rest) => splits === candidates ? visible : axis.filter(u, splits, ...rest);
+			}]},
 			series: [{}, { label: 'Heatmap' }],
 			plugins: [heatmap = heatmapPlugin({
-				...geometry,
+				...(fields ? {fields} : {xSize, grid}),
 				cellGap: () => gap,
 				zeroHeight: hasZeroBucket ? zeroHeight : 0,
 				colors: () => palette,
@@ -296,25 +261,25 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 						occupiedMax = maxY;
 						return;
 					}
-					data = u.data;
 					asinhThreshold = threshold;
-					const xs = data[1][0];
+					const xs = u.data[1][0];
 					if (xs.length > 0) {
 						xRange[0] = xs[0] - xSize;
 						xRange[1] = xs.at(-1);
-						// A zero row at just one end needs room on the side without regular buckets.
-						zeroEdge = minY === zeroMin && maxY !== zeroMax ? minY : maxY === zeroMax && minY !== zeroMin ? maxY : 0;
-						if (isLog)
+
+						if (isLog) {
 							[yRange[0], yRange[1]] = uPlot.rangeLog(minY, maxY, logBase, true);
-						else if (mode == 'asinh')
-							[yRange[0], yRange[1]] = uPlot.rangeAsinh(Math.min(0, minY), Math.max(0, maxY), 2, true);
+							if (minY === zeroMin) yRange[0] = (maxY === zeroMax ? zeroMax : threshold) / grid.y.factor;
+						}
 						else {
-							yRange[0] = zeroEdge < 0 ? 0 : Math.min(0, minY);
-							yRange[1] = zeroEdge > 0 ? 0 : Math.max(0, maxY);
+							// Use zero at the one-sided endpoint; the marker needs pixels, not extra scale range.
+							yRange[0] = minY === zeroMin && maxY !== zeroMax ? 0 : Math.min(0, minY);
+							yRange[1] = maxY === zeroMax && minY !== zeroMin ? 0 : Math.max(0, maxY);
+							if (mode == 'asinh') [yRange[0], yRange[1]] = uPlot.rangeAsinh(...yRange, 2, true);
 						}
 					}
 					const intervals = xs.length == 0 ? 0 : Math.round((xRange[1] - xRange[0]) / xSize);
-					status.textContent = `${xs.length.toLocaleString()} cells · ${intervals} ${columnLabel} · ${scaleLabel} Y · uniform-grid hover · ${signed.checked ? 'mirrored example' : 'no densification or exemplars'}`;
+					status.textContent = `${xs.length.toLocaleString()} cells · ${intervals} ${columnLabel} · ${scaleLabel} Y · uniform-grid hover · no densification or exemplars`;
 				},
 				onHover(u, i) {
 					if (i === hoverIdx)
@@ -357,27 +322,23 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 		setColorScale();
 	};
 	const setYScale = () => {
-		const { width, height: plotHeight } = plot;
+		const { width, height: plotHeight, data } = plot;
 		plot.destroy();
 		hoverIdx = undefined;
 		readoutText.data = hint;
-		plot = createPlot(width, plotHeight);
-	};
-	const setSigned = () => {
-		data = signed.checked ? mirroredData() : sourceData;
-		setYScale();
+		plot = createPlot(width, plotHeight, data);
 	};
 	const controls = [
 		[height, 'input', setHeight], [cellGap, 'input', setGap], [setDataButton, 'click', setData],
 		[yScale, 'change', setYScale], [colorScale, 'change', setColorScale],
-		[colorCountInput, 'input', setColorCount], [signed, 'change', setSigned],
+		[colorCountInput, 'input', setColorCount],
 	];
 	for (const [control, event, handler] of controls) {
 		control.addEventListener(event, handler);
 		control.disabled = false;
 	}
 	window.addEventListener('resize', resize);
-	signed.disabled = !canMirror;
+
 	yScale.disabled = centeredY || (ordinalY && !numeric);
 
 	return {

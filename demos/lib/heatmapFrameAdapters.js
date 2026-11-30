@@ -74,7 +74,7 @@ export function heatmapCells({schema: {fields}, data: {values}}, {auto, ordinal,
 		if (factor != null) {
 			const signed = lo.some(v => v < 0);
 			const hasZeroBucket = signed && lo.some((v, i) => v < 0 && hi[i] > 0);
-			return {...raw, time, hasZeroBucket, canLog: !signed,
+			return {...raw, time, hasZeroBucket, canLog: !signed || hi.every(v => v > 0),
 				...(signed ? {grid: {y: {distr: 3, factor}}} : {factor})};
 		}
 	}
@@ -83,8 +83,11 @@ export function heatmapCells({schema: {fields}, data: {values}}, {auto, ordinal,
 	const yField = fields.find(isY);
 	const row = compileHeatmapAxis(names, 'y')(values, {step: yField.config?.interval}, xs);
 	const cells = !time && isCanonical(names) ? values : [xs, row.low, row.high, counts];
+	const [min, max] = row.range;
+	const loneZero = min < 0 && max > 0 && max - min === row.step;
 	return {time, ySize: row.step, fields: cellFields, data: [null, positiveCells(cells)],
-		grid: {x: xMaxGrid(xSize, xs), y: xs.length ? {extent: row.range} : {}}, canLog: row.range[0] > 0};
+		grid: {x: xMaxGrid(xSize, xs), y: xs.length ? {extent: row.range} : {}}, canLog: min > 0 || loneZero,
+		...(loneZero && {hasZeroBucket: true})};
 }
 
 function rowsFromColumns([xField, ...rows], [domain, ...series], timeSeries, drawBounds) {

@@ -12,14 +12,14 @@ const optionValue = (option, u) => typeof option == 'function' ? option(u) : opt
 // Explicit grid.y {distr: 3, factor: >1} instead uses signed exponential rows:
 // Regular edges are factor ** integer, mirrored below zero. One shared bucket may straddle zero.
 // zeroHeight is its minimum projected height in CSS pixels (number or (u) => number, default 0).
-// Expand around zero, clipping at regular rows or the plot edge.
+// Expand around zero on linear/asinh scales, or inward from a zero endpoint. Log markers use the lower display edge.
 // Grid transforms default to linear X and log Y, independently of the displayed uPlot scales.
 // xSize is the bucket width in transformed X units. Implicit Y width comes from the first cell.
 // cellGap is a CSS-pixel number or (u) => number, read once per draw; it defaults to 0.
 // Omit gaps globally if they remove over 10% of the area formed by the smallest visible grid width/height.
 // Measure intersecting buckets before clipping; a sliver at the viewport edge must not set the minimum.
 // Drawing and hover share grid edges. Without gaps, each axis snaps to device pixels unless it has subpixel buckets.
-// Half the effective gap is inset from each clipped cell edge.
+// Inset half the effective gap from each clipped cell edge, except the bottom of a leading zero row.
 // Gaps affect drawing, not hit testing. Cells too small for the gap stay hoverable with full-cell outlines.
 // An effective positive gap disables adjacent-row merging. Fractional gaps are not rounded to device pixels.
 // colors is an ordered array of CSS colors. colorScale selects linear (default), sqrt, cbrt, or log.
@@ -34,19 +34,24 @@ const optionValue = (option, u) => typeof option == 'function' ? option(u) : opt
 export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, onHover = () => {}, onPrepare }) {
 	const resolve = fields === undefined ? null : compileHeatmapFields(fields);
 	const fieldCount = fields?.length;
-	let plot, geometry, categories, cells;
+	let plot, geometry, cells, axesChanged = false;
+	const categories = {};
+
+	function setCategories(key, labels) {
+		const prev = categories[key];
+		if (prev?.length === labels?.length && !labels?.some((v, i) => v !== prev[i])) return;
+		// Keep a snapshot: a producer can edit a label array in place between frames.
+		categories[key] = labels?.slice();
+		axesChanged = true;
+	}
 
 	function setFrame(frame) {
 		// Resolve metadata before any setData hook or scale scanner sees the new raw columns.
 		geometry = resolve(frame);
 		const logGrid = frame.grid?.y?.logGrid;
-		setLogGrid(plot, logGrid?.origin, logGrid?.step);
-		const x = frame.grid?.x?.categories, y = frame.grid?.y?.categories;
-		// A label-only change needs a new axis layout even when both numeric bounds stay the same.
-		if (categories || x || y) {
-			categories = x || y ? {x, y} : null;
-			plot.redraw(false, true);
-		}
+		setLogGrid(logGrid?.origin, logGrid?.step);
+		setCategories('x', frame.grid?.x?.categories);
+		setCategories('y', frame.grid?.y?.categories);
 		plot.setData(frame.data);
 	}
 
@@ -102,16 +107,30 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 	const logFactor = signed ? Math.log(factor) : 0;
 	let logOrigin = signed ? 0 : undefined, logStep = signed ? logFactor : undefined, filterUsed = false;
 
-	function setLogGrid(u, origin, step) {
-		// A new progression can change the labels without changing either scale range.
-		if (filterUsed && (origin !== logOrigin || step !== logStep)) u.redraw(false, true);
+	function setLogGrid(origin, step) {
+		if (filterUsed && (origin !== logOrigin || step !== logStep)) axesChanged = true;
 		logOrigin = origin;
 		logStep = step;
 	}
 
-	function filterLogSplits(u, splits) {
+	// Only the regular buckets have numeric log ticks. A lone zero uses its upper edge as the limit.
+	const firstLogTick = () => zeroRow === 0 ? y.values[1] : 0;
+
+	function filterLogSplits(u, splits, axisIdx, space, incr) {
 		filterUsed = true;
-		return logStep == null ? splits : splits.map(v => onLogGrid(v, logOrigin, logStep) ? v : null);
+		const base = u.scales[u.axes[axisIdx].scale].log;
+		const min = firstLogTick();
+		if (splits[0] < min) splits = splits.map(v => v < min ? null : v);
+		// Even whole powers can subdivide a bucket (e.g. a factor-four grid on log₂).
+		if (logStep != null && incr * Math.log(base) < logStep * (1 - 1e-7))
+			return splits.map(v => onLogGrid(v, logOrigin, logStep) ? v : null);
+		if (Number.isInteger(incr)) return splits;
+		const log = base === 2 ? Math.log2 : Math.log10;
+		return splits.map(v => {
+			const exp = log(v);
+			const whole = Math.abs(exp - Math.round(exp)) <= incr * 1e-7;
+			return whole || (logStep != null && onLogGrid(v, logOrigin, logStep)) ? v : null;
+		});
 	}
 
 	let exponent = 0, positiveStart = 1, zeroRow = -1;
@@ -139,9 +158,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 	// Paths group source cells by color. Each draw replaces the paths but reuses the array.
 	const paths = [];
 
-	let over = null;
 	let ready = false;
-	let pointerInside = false;
 	let hit = null;
 	let queryX = NaN, queryY = NaN;
 	let cssToCanX = 1, cssToCanY = 1, cssLeft = 0, cssTop = 0;
@@ -171,7 +188,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		zeroRow = -1;
 
 		if (n == 0) {
-			if (!resolve && !signed) setLogGrid(u);
+			if (!resolve && !signed) setLogGrid();
 			clearGrid();
 			prepareColors(u);
 			onPrepare?.(u, null, null, 1);
@@ -276,9 +293,17 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 		if (!resolve && y.fwd === Math.log) {
 			// A single interval supplies a drawing width, but not evidence of a progression.
-			if (rowIds.size > 1) setLogGrid(u, y.origin, y.step);
-			else setLogGrid(u);
+			if (rowIds.size > 1) setLogGrid(y.origin, y.step);
+			else setLogGrid();
 		}
+		if (u.scales.y.distr === 3 && (zeroRow === 0 || (y.count === 1 && minY < 0 && maxY > 0))) {
+			zeroRow = 0;
+			[zeroMin, zeroMax] = y.values;
+			// Reserve one display interval. cellAt still reads the original source bounds.
+			y.values[1] = y.values[2] ?? zeroMax;
+			y.values[0] = y.values[1] / (factor ?? u.scales.y.log);
+		}
+
 		prepareColors(u);
 		onPrepare?.(u, minY, maxY, minAbsEdge == Infinity ? 1 : minAbsEdge, zeroMin, zeroMax);
 	}
@@ -308,10 +333,16 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 	function expandZero(u, row) {
 		const p = y.pixels, top = p[row + 1], bottom = p[row];
-		const actual = bottom - top;
 		const height = optionValue(zeroHeight, u) * cssToCanY;
-		if (height <= actual || u.scales.y.min > 0 || u.scales.y.max < 0) return;
-		const center = u.valToPos(0, 'y', true);
+		if (u.scales.y.distr === 3) {
+			// Both edges are already clipped. A zoom above the interval leaves no marker.
+			p[row + 1] = Math.max(top, bottom - height);
+			return true;
+		}
+		if (height <= bottom - top || u.scales.y.min > 0 || u.scales.y.max < 0) return;
+		// At a one-sided zero endpoint, use the whole marker height inside the plot.
+		const center = row === 0 && u.scales.y.min === 0 ? bottom - height / 2 :
+			row === y.count - 1 && u.scales.y.max === 0 ? top + height / 2 : u.valToPos(0, 'y', true);
 		p[row + 1] = Math.max(p[row + 2] ?? u.bbox.top, Math.min(top, center - height / 2));
 		p[row] = Math.min(p[row - 1] ?? (u.bbox.top + u.bbox.height), Math.max(bottom, center + height / 2));
 		return true;
@@ -372,11 +403,15 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		if (!Number.isInteger(i) || i < 0 || i >= (starts[x.count] ?? 0)) return null;
 		// Empty columns repeat the next run's start; the last equal offset owns the cell.
 		const col = bisect(starts, i, 0, x.count, false, true) - 1;
-		const row = cellRows[i];
 		return {
 			xMin: x.values[col], xMax: x.values[col + 1],
-			yMin: y.values[row], yMax: y.values[row + 1], count: cells[3][i],
+			yMin: cells[1][i], yMax: cells[2][i], count: cells[3][i],
 		};
+	}
+
+	// Keep the lower edge of a leading zero bucket flush for both the fill and the hover outline.
+	function verticalGap(row, gap) {
+		return row === 0 && zeroRow === 0 ? gap / 2 : gap;
 	}
 
 	function lookup(u) {
@@ -410,11 +445,11 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 								box.top = y0 / cssToCanY - cssTop;
 								box.width = (x1 - x0) / cssToCanX;
 								box.height = (y1 - y0) / cssToCanY;
-								if (cellGap > 0 && x1 - x0 > cellGap * cssToCanX && y1 - y0 > cellGap * cssToCanY) {
+								if (cellGap > 0 && x1 - x0 > cellGap * cssToCanX && y1 - y0 > verticalGap(row, cellGap) * cssToCanY) {
 									box.left += cellGap / 2;
 									box.top += cellGap / 2;
 									box.width -= cellGap;
-									box.height -= cellGap;
+									box.height -= verticalGap(row, cellGap);
 								}
 								return hit;
 							}
@@ -431,17 +466,6 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 			}
 		}
 		return hit;
-	}
-
-	function mouseEnter(e) {
-		if (e.target == over)
-			pointerInside = true;
-	}
-
-	function mouseLeave() {
-		pointerInside = false;
-		hit = null;
-		queryX = queryY = NaN;
 	}
 
 	function draw(u) {
@@ -474,7 +498,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 				if (cellGap > 0) {
 					for (let i = starts[col], end = starts[col + 1]; i < end; i++) {
 						const row = cellRows[i];
-						const height = heights[row] - gapY;
+						const height = heights[row] - verticalGap(row, gapY);
 						if (height > 0)
 							paths[lookupColor(counts[i])].rect(left + gapX / 2, y.pixels[row + 1] + gapY / 2, width - gapX, height);
 					}
@@ -506,9 +530,14 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 			ctx.restore();
 			ready = true;
 		}
-		if (pointerInside)
+		// A paint-only change (e.g. cellGap) can move the outline under a stationary cursor.
+		// Do not replay the cursor pipeline for a palette change or an unchanged cell.
+		const {left, top, width, height} = box;
+		const idx = lookup(u);
+		const boxChanged = idx != null && (left !== box.left || top !== box.top || width !== box.width || height !== box.height);
+		if (u.cursor.left >= 0 && (idx !== u.cursor.idxs[1] || boxChanged))
 			u.setCursor(u.cursor, false, false);
-		onHover(u, lookup(u));
+		onHover(u, hit);
 	}
 
 	function initCategoryAxis(axis, opts) {
@@ -517,7 +546,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		const {splits, values} = axis;
 		if (opts?.splits == null) {
 			axis.splits = (u, i, min, max, incr, ...rest) => {
-				const labels = categories?.[key];
+				const labels = categories[key];
 				if (!labels) return splits(u, i, min, max, incr, ...rest);
 				const step = Math.max(1, Math.ceil(incr)), ticks = [];
 				for (let v = Math.max(0, Math.ceil(min / step) * step); v <= max && v < labels.length; v += step)
@@ -527,7 +556,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		}
 		if (opts?.values == null) {
 			axis.values = (u, ticks, ...rest) => {
-				const labels = categories?.[key];
+				const labels = categories[key];
 				return labels ? ticks.map(v => labels[v] ?? null) : values(u, ticks, ...rest);
 			};
 		}
@@ -537,7 +566,6 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		...(resolve && {setFrame}),
 		cellAt,
 		filterLogSplits,
-		get yEdges() { return geometry?.yEdges ?? y.values; },
 		opts: (u, opts) => {
 			if (resolve) {
 				opts.data ??= [null, Array.from({length: fieldCount}, () => [])];
@@ -566,22 +594,25 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 					plot = u;
 					u.axes.forEach((axis, i) => initCategoryAxis(axis, opts.axes?.[i]));
 				}
-				over = u.over;
-				over.addEventListener('mouseenter', mouseEnter, true);
-				over.addEventListener('mouseleave', mouseLeave);
 			},
-			setData: prepare,
+			setData: u => {
+				const min = firstLogTick();
+				prepare(u);
+				// Label-only changes need layout even if setData preserves both numeric ranges.
+				if (axesChanged || filterUsed && firstLogTick() !== min) {
+					axesChanged = false;
+					u.redraw(false, true);
+				}
+			},
 			draw,
 			setCursor: u => onHover(u, lookup(u)),
 			destroy: () => {
-				over.removeEventListener('mouseenter', mouseEnter, true);
-				over.removeEventListener('mouseleave', mouseLeave);
-				over = plot = geometry = categories = cells = null;
+				plot = geometry = cells = null;
+				categories.x = categories.y = undefined;
 				cellRows = new Uint32Array(0);
 				rowIds.clear();
 				clearGrid();
 				paths.length = 0;
-				pointerInside = false;
 				invalidate();
 			},
 		},
