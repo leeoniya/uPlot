@@ -1,5 +1,5 @@
 // Synthetic request-latency rates on a uniform time / exponential-bucket grid.
-// Empty cells are omitted. Output is ordered by xMax, then by yMin.
+// Empty cells are omitted. Output is ordered by time, then by lower bucket edge.
 // Callers supply options within the limits in heatmapCellsData.md.
 export function generateHeatmapCells({
 	seed = 1,
@@ -22,7 +22,7 @@ export function generateHeatmapCells({
 	const rows = 169;
 	const edges = Array.from({length: rows + 1}, (_, i) => 2 ** ((firstExponent + i) / binsPerOctave));
 	const rates = new Float64Array(rows);
-	const xMax = [], yMin = [], yMax = [], count = [];
+	const xs = [], y0 = [], y1 = [], count = [];
 	const rateWindow = 285;
 
 	// Mass is the total expected rate of a band; width is its log2 standard deviation.
@@ -116,9 +116,9 @@ export function generateHeatmapCells({
 			// Still sample omitted columns to preserve the latency/count random stream.
 			if (n == 0 || omit)
 				continue;
-			xMax.push(time);
-			yMin.push(edges[row]);
-			yMax.push(edges[row + 1]);
+			xs.push(time);
+			y0.push(edges[row]);
+			y1.push(edges[row + 1]);
 			count.push(n / rateWindow);
 		}
 	}
@@ -138,6 +138,6 @@ export function generateHeatmapCells({
 				{name: 'yLayout', type: 'number', config: {}},
 			],
 		},
-		data: {values: [xMax, yMin, yMax, count, new Array(count.length).fill(0)]},
+		data: {values: [xs, y0, y1, count, new Array(count.length).fill(0)]},
 	}];
 }

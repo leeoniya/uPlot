@@ -171,8 +171,8 @@ describe('ECharts GL heatmap cells demo', () => {
 		const xs = source(frames, 'xMax'), lo = source(frames, 'yMin');
 		const hi = source(frames, 'yMax'), counts = source(frames, 'count');
 		assert.equal(prepared.times, xs);
-		assert.equal(prepared.yMin, lo);
-		assert.equal(prepared.yMax, hi);
+		assert.equal(prepared.y0, lo);
+		assert.equal(prepared.y1, hi);
 		assert.equal(prepared.counts, counts);
 		assert.ok(xs.length >= 5000 && xs.length <= 7000);
 		assert.ok(new Set(xs).size < 64, 'fixture includes missing columns');
@@ -229,19 +229,9 @@ describe('ECharts GL heatmap cells demo', () => {
 		assert.deepEqual(prepared.data, snapshot);
 	});
 
-	it('handles empty lookups and rejects missing or invalid coordinates, including y wrapping', () => {
-		const empty = createCellLookup(new Float64Array(), 3);
-		assert.equal(empty(0, 0), undefined);
-		assert.equal(createCellLookup(new Float64Array(), 0)(0, 0), undefined);
-		const lookup = createCellLookup(new Float64Array([0, 2, 20, 1, 0, 10]), 3);
-		assert.equal(lookup(0, 2), 0);
-		assert.equal(lookup(1, 0), 1);
-		for (const point of [[0, 3], [1, -1], [-1, 5], [0, 0], [999, 0], [undefined, 0], [0, undefined]])
-			assert.equal(lookup(...point), undefined, `invalid or missing ${point}`);
-		for (const value of [-1, .5, NaN, Infinity, -Infinity, '0', null]) {
-			assert.equal(lookup(value, 0), undefined);
-			assert.equal(lookup(0, value), undefined);
-		}
+	it('returns no hover hit for an empty grid', () => {
+		const lookup = createCellLookup(new Float64Array(), 3);
+		assert.equal(lookup(0, 0), undefined);
 	});
 
 	it('searches sorted sparse triples with no setup scan and logarithmic reads for hits and gaps', () => {

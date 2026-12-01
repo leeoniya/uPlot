@@ -5,11 +5,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { cpus } from 'node:os';
-import './instrument.mjs';
-import { heatmapModuleUrl } from './bench-heatmap-module.mjs';
+import './bench-heatmap-checksum-canvas.mjs';
+import { generatedFixture, sparseFrame } from './bench-heatmap-frames.mjs';
 import uPlot from '../src/uPlot.js';
 import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
-import { generateHeatmapCells } from '../demos/lib/heatmapCellsData.js';
 
 assert.equal(globalThis.__coverage__, undefined, 'Run without coverage instrumentation');
 const args = process.argv.slice(2);
@@ -18,64 +17,15 @@ const quick = args.includes('--quick');
 const warmups = quick ? 2 : 5, samples = quick ? 5 : 15, repeats = quick ? 2 : 6;
 
 const root = new URL('../', import.meta.url);
-const source = readFileSync(new URL('demos/lib/heatmapPlugin.js', root), 'utf8');
-let candidate = source;
-// Keep the signed nearest-edge search: it also defines the grid coordinates.
-const unsignedThreshold = `\t\t\t\tif (!signed) {
-					const absBottom = Math.abs(bottom), absTop = Math.abs(top);
-					if (absBottom > 0)
-						minAbsEdge = Math.min(minAbsEdge, absBottom);
-					if (absTop > 0)
-						minAbsEdge = Math.min(minAbsEdge, absTop);
-				}\n`;
-				assert.equal(candidate.split(unsignedThreshold).length, 2, 'Plugin changed; review the benchmark-only transformation');
-				candidate = candidate.replace(unsignedThreshold, '');
-				const thresholdArg = 'minAbsEdge == Infinity ? 1 : minAbsEdge';
-assert.equal(candidate.split(thresholdArg).length, 2, 'Plugin changed; review the onPrepare threshold argument');
-candidate = candidate.replace(thresholdArg, 'undefined');
-const { heatmapPlugin: withoutThreshold } = await import(heatmapModuleUrl(candidate));
+// Same renderer in both arms. Only the scale's threshold provider changes.
 const variants = [
-	{ name: 'plugin-threshold', factory: heatmapPlugin, adaptive: false },
-	{ name: 'core-threshold', factory: withoutThreshold, adaptive: true },
+	{ name: 'plugin-threshold', adaptive: false },
+	{ name: 'core-threshold', adaptive: true },
 ];
 
-const noop = () => {};
-HTMLCanvasElement.prototype.getContext = function() {
-	return this.benchContext ??= {
-		clearRect() { this.count = this.sum = 0; },
-		fill(path) { if (path) { this.count += path.count; this.sum += path.sum; } },
-		...Object.fromEntries(['save', 'restore', 'stroke', 'clip', 'beginPath', 'moveTo', 'lineTo',
-			'fillRect', 'fillText', 'translate', 'rotate', 'setLineDash', 'arc'].map(name => [name, noop])),
-	};
-};
-globalThis.Path2D = class {
-	count = 0;
-	sum = 0;
-	rect(x, y, w, h) { this.count++; this.sum += x + 3 * y + 5 * w + 7 * h; }
-};
 
 function fixture(columns, signed = false) {
-	const frame = generateHeatmapCells({ seed: 1, columns, xGapProbability: .02 })[0];
-	const [times, lo, hi, counts] = frame.data.values;
-	const factor = hi[0] / lo[0];
-	let cells = [times.map(v => v / 1000), lo, hi, counts];
-	if (signed) {
-		const mirrored = [[], [], [], []];
-		const add = (i, negative) => {
-			mirrored[0].push(cells[0][i]);
-			mirrored[1].push(negative ? -hi[i] : lo[i]);
-			mirrored[2].push(negative ? -lo[i] : hi[i]);
-			mirrored[3].push(counts[i]);
-		};
-		for (let start = 0; start < times.length;) {
-			let end = start + 1;
-			while (end < times.length && times[end] == times[start]) end++;
-			for (let i = end - 1; i >= start; i--) add(i, true);
-			for (let i = start; i < end; i++) add(i, false);
-			start = end;
-		}
-		cells = mirrored;
-	}
+	const {bounds: cells, frame} = generatedFixture(columns, signed);
 	let minY = Infinity, maxY = -Infinity, threshold = Infinity;
 	for (let i = 0; i < cells[0].length; i++) {
 		minY = Math.min(minY, cells[1][i]);
@@ -85,19 +35,17 @@ function fixture(columns, signed = false) {
 	assert.ok(threshold > 0 && Number.isFinite(threshold), 'Fixtures contain only nonzero regular edges');
 	return {
 		name: `${columns}-columns-${signed ? 'mirrored' : 'positive'}`,
-		cells, shifted: [cells[0], cells[1].map(v => v / 2), cells[2].map(v => v / 2), cells[3]],
-		xSize: frame.schema.fields[0].config.interval / 1000,
-		gridY: signed ? { distr: 3, factor } : { distr: 3 },
+		frame, shifted: sparseFrame([cells[0], cells[1].map(v => v / 2), cells[2].map(v => v / 2), cells[3]], frame.grid.x.step),
+		xRange: [cells[0][0] - frame.grid.x.step, cells[0].at(-1)],
 		minY, maxY, threshold, rows: new Set(cells[1]).size,
 	};
 }
 
 async function mount(f, variant) {
 	let threshold = 1, prepared = 0, draws = 0;
-	const xRange = [f.cells[0][0] - f.xSize, f.cells[0].at(-1)];
+	const xRange = f.xRange;
 	const yRange = [0, 1];
-	const plugin = variant.factory({
-		xSize: f.xSize, grid: { x: { distr: 1 }, y: f.gridY },
+	const plugin = heatmapPlugin({
 		onPrepare(u, minY, maxY, value) {
 			prepared++;
 			threshold = value;
@@ -113,11 +61,14 @@ async function mount(f, variant) {
 		axes: [], padding: [0, 0, 0, 0], legend: { show: false },
 		scales: { x: { time: false, scan: false, range: () => xRange }, y },
 		series: [{}, {}], plugins: [plugin], hooks: { draw: [() => { draws++; }] },
-	}, [null, [...f.cells]], document.body);
+	}, null, document.body);
+	assert.equal(prepared, 0, 'Mount does not prepare a frame');
+	plugin.setFrame(f.frame);
 	await Promise.resolve();
+	assert.equal(prepared, 1);
 	assert.ok(draws > 0, 'Initial draw completed');
 	return {
-		u, plugin, data: [null, [...f.cells]], shifted: [null, [...f.shifted]],
+		u, plugin,
 		get prepared() { return prepared; }, get draws() { return draws; },
 	};
 }
@@ -125,8 +76,10 @@ async function mount(f, variant) {
 function validate(state, f, shifted = false) {
 	const { u } = state, factor = shifted ? .5 : 1;
 	assert.equal(u.scales.y._asinh, f.threshold * factor);
-	assert.deepEqual([u.scales.y.min, u.scales.y.max], [Math.min(0, f.minY) * factor, f.maxY * factor]);
-	assert.deepEqual([u.scales.x.min, u.scales.x.max], [f.cells[0][0] - f.xSize, f.cells[0].at(-1)]);
+	// The geometric grid reconstructs upper edges from the ratio rather than storing them per cell.
+	for (const [value, expected] of [[u.scales.y.min, Math.min(0, f.minY) * factor], [u.scales.y.max, f.maxY * factor]])
+		assert.ok(Math.abs(value - expected) <= Math.abs(expected) * 1e-10);
+	assert.deepEqual([u.scales.x.min, u.scales.x.max], f.xRange);
 	assert.ok(u.ctx.count > 0 && Number.isFinite(u.ctx.sum));
 	return [u.ctx.count, u.ctx.sum];
 }
@@ -146,19 +99,19 @@ function summarize(values) {
 }
 
 async function benchmark(f) {
-	const states = await Promise.all(variants.map(v => mount(f, v)));
-	const timings = {};
+	const states = [], timings = {};
 	try {
+		for (const variant of variants) states.push(await mount(f, variant));
 		for (const shifted of [false, true, false]) {
 			const geometry = [];
 			for (const state of states) {
-				state.u.setData(shifted ? state.shifted : state.data);
+				state.plugin.setFrame(shifted ? f.shifted : f.frame);
 				await Promise.resolve();
 				geometry.push(validate(state, f, shifted));
 			}
 			assert.deepEqual(geometry[0], geometry[1], 'Same threshold, ranges, and painted geometry');
 		}
-		for (const stage of ['prepare', 'cold-threshold', 'warm-threshold', 'setData', 'redraw', 'initialization']) {
+		for (const stage of ['cold-threshold', 'warm-threshold', 'setFrame', 'redraw', 'initialization']) {
 			const values = [[], []];
 			const iterations = stage == 'warm-threshold' ? 20000 : stage == 'initialization' ? 1 : repeats;
 			for (let sample = -warmups; sample < samples; sample++) {
@@ -175,20 +128,19 @@ async function benchmark(f) {
 						if (stage == 'cold-threshold') invalidateThreshold(u);
 						const start = performance.now();
 						let fresh;
-						if (stage == 'prepare') state.plugin.hooks.setData(u);
-						else if (stage == 'cold-threshold') sink += u.scales.y.asinh(u, 'y');
+						if (stage == 'cold-threshold') sink += u.scales.y.asinh(u, 'y');
 						else if (stage == 'initialization') fresh = await mount(f, variants[vi]);
 						else {
-							if (stage == 'setData') u.setData(i % 2 == 0 ? state.shifted : state.data);
+							if (stage == 'setFrame') state.plugin.setFrame(i % 2 == 0 ? f.shifted : f.frame);
 							else u.redraw();
 							await Promise.resolve();
 						}
 						elapsed += performance.now() - start;
 						if (fresh) { validate(fresh, f); fresh.u.destroy(); }
 					}
-					if (stage == 'setData' || stage == 'redraw') {
+					if (stage == 'setFrame' || stage == 'redraw') {
 						assert.equal(state.draws - beforeDraws, iterations, 'Every update completed a draw');
-						assert.equal(state.prepared - beforePrepare, stage == 'setData' ? iterations : 0);
+						assert.equal(state.prepared - beforePrepare, stage == 'setFrame' ? iterations : 0);
 						validate(state, f);
 					}
 					if (sample >= 0) values[vi].push(elapsed / iterations);
@@ -198,30 +150,33 @@ async function benchmark(f) {
 		}
 	}
 	finally { states.forEach(s => s.u.destroy()); }
-	return { name: f.name, cells: f.cells[0].length, distinctYRows: f.rows, threshold: f.threshold, timings };
+	return { name: f.name, cells: f.frame.data[1][0].length, distinctYRows: f.rows, threshold: f.threshold, timings };
 }
 
 async function probeReads(f) {
 	// Run after ALL cases: proxy feedback must not deoptimize subsequent timed scans.
 	const reads = [];
 	for (const variant of variants) {
-		const state = await mount(f, variant), u = state.u;
+		let readsY = 0;
+		const [xs, ys, counts] = f.frame.data[1];
+		const anchors = new Proxy(ys, {
+			get(target, key, receiver) {
+				if (typeof key == 'string' && /^(0|[1-9]\d*)$/.test(key)) readsY++;
+				return Reflect.get(target, key, receiver);
+			},
+		});
+		const frame = {...f.frame, data: [null, [xs, anchors, counts]]};
+		const {u} = await mount({...f, frame}, variant);
 		try {
-			const counts = [0, 0];
-			for (let fi = 1; fi <= 2; fi++) u.data[1][fi] = new Proxy(u.data[1][fi], {
-				get(target, key, receiver) {
-					if (typeof key == 'string' && /^(0|[1-9]\d*)$/.test(key)) counts[fi - 1]++;
-					return Reflect.get(target, key, receiver);
-				},
-			});
+			readsY = 0; // Exclude preparation and the initial draw.
 			invalidateThreshold(u);
 			assert.equal(u.scales.y.asinh(u, 'y'), f.threshold);
-			const cold = counts.slice();
-			counts.fill(0);
+			const cold = readsY;
+			readsY = 0;
 			assert.equal(u.scales.y.asinh(u, 'y'), f.threshold);
-			assert.deepEqual(counts, [0, 0], 'Warm threshold must not reread cells');
-			assert.deepEqual(cold, variant.adaptive ? [f.cells[0].length, f.cells[0].length] : [0, 0]);
-			reads.push({ variant: variant.name, cold, warm: counts.slice() });
+			assert.equal(readsY, 0, 'Warm threshold must not reread anchors');
+			assert.equal(cold, variant.adaptive ? ys.length : 0);
+			reads.push({ variant: variant.name, cold, warm: readsY });
 		}
 		finally { u.destroy(); }
 	}
@@ -235,16 +190,16 @@ const report = {
 		runtime: process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.versions.node}`,
 		cpu: cpus()[0]?.model,
 		head: execFileSync('git', ['--no-pager', 'rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-		sourceHashes: Object.fromEntries(['src/uPlot.js', 'src/utils.js', 'src/opts.js', 'demos/lib/heatmapPlugin.js', 'demos/lib/heatmapColorLut.js', 'demos/lib/heatmapFrame.js', 'demos/lib/heatmapCellsData.js']
+		sourceHashes: Object.fromEntries(['src/uPlot.js', 'src/utils.js', 'src/opts.js', 'demos/lib/heatmapPlugin.js', 'demos/lib/heatmapColorLut.js', 'demos/lib/heatmapFrame.js', 'demos/lib/heatmapGrid.js', 'demos/lib/heatmapCellsData.js']
 			.map(file => [file, sha256(readFileSync(new URL(file, root)))])),
-		candidatePluginHash: sha256(candidate),
 	},
 	protocol: { warmups, samples, repeats, alternatingOrder: true, width: 1000, height: 560, pxRatio: 1,
 		generationTimed: false, coverage: false, drawing: 'checksum paths/context; CPU geometry only',
-		notes: 'Both arms disable range scans and use range functions. Core arm removes plugin threshold accumulation only and explicitly calls the cached core scanner for asinh, since scan:false disables default adaptive selection. Cold threshold invalidation and chart destruction are outside timing. Warm callback measurements batch 20000 calls. setData alternates prebuilt original/halved Y bounds and awaits each commit. Redraw uses redraw(). Initialization includes mount, first draw, and a completion assertion. Proxies run after all timed cases on separate instances to avoid contaminating JIT feedback. Signed grid construction needs the per-column nearest-edge search in both arms. Fixtures have regular nonzero edges only, so the core scanner and plugin thresholds agree.' },
+		notes: 'Both arms use the same sparse plugin and fixed range providers. Compare the prepared grid threshold with an explicit cached core scan of the Y anchors. These positive and mirrored fixtures have the same nearest nonzero edge and anchor. Cold invalidation and chart destruction are outside timing. Updates alternate prebuilt original/halved grids and await each commit. Initialization includes mount and first frame. Read probes run after timing.' },
 	cases: [],
 };
-const fixtures = [fixture(64), fixture(2569), fixture(2569, true)];
+const columns = quick ? 160 : 2569;
+const fixtures = [fixture(64), fixture(columns), fixture(columns, true)];
 for (const f of fixtures) {
 	const result = await benchmark(f);
 	report.cases.push(result);

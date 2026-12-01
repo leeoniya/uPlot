@@ -9,16 +9,21 @@ const colors = ['navy', 'gold'];
 const nextPaint = () => new Promise(requestAnimationFrame);
 const exactRange = (u, min, max) => [min, max];
 
-// Freeze every level so an in-place conversion to canonical edges cannot pass an identity check.
+// Frames borrow these columns; a renderer must not rewrite them during an update.
 function data(xs = [], ys = [], counts = []) {
 	return Object.freeze([null, Object.freeze([xs, ys, counts].map(col => Object.freeze(col)))]);
 }
 
-function plugin(options = {}) {
-	return heatmapPlugin({ fields: ['xMin', 'yMax', 'count'], colors, ...options });
+function watchColumn(values, onRead) {
+	return new Proxy(values, {get(target, key) {
+		if (typeof key === 'string' && /^\d+$/.test(key)) onRead(+key);
+		return target[key];
+	}});
 }
 
-async function mount(t, instance, showAxes = false, opts = {}, initialData = null) {
+const categoryAxis = labels => ({start: 0, bins: labels.length, align: 0, step: 1, ordinal: true, labels});
+
+async function mount(t, instance, showAxes = false, opts = {}) {
 	const host = document.createElement('div');
 	document.body.append(host);
 	t.after(() => host.remove());
@@ -27,7 +32,7 @@ async function mount(t, instance, showAxes = false, opts = {}, initialData = nul
 		axes: [{ show: showAxes }, { show: showAxes }], legend: { show: false },
 		scales: { x: { time: false, range: exactRange }, y: { range: exactRange } },
 		series: [{}, {}], plugins: [instance], ...opts,
-	}, initialData, host);
+	}, null, host);
 	t.after(() => u.destroy());
 	await nextPaint();
 
@@ -35,15 +40,17 @@ async function mount(t, instance, showAxes = false, opts = {}, initialData = nul
 	const calls = [], setData = u.setData;
 	u.setData = (...args) => { calls.push(args[0]); return setData(...args); };
 	let updates = 0, draws = 0;
-	u.hooks.setData.push(() => updates++);
+	(u.hooks.setData ??= []).push(() => updates++);
 	u.hooks.draw.push(() => draws++);
 
-	async function apply(frame) {
+	async function apply(frame, beforePaint) {
 		const raw = frame.data, before = calls.length, beforeDraw = draws;
 		instance.setFrame(frame);
 		assert.equal(calls.length, before + 1, 'setData is called once before setFrame returns');
 		assert.equal(calls[before], raw);
+		assert.equal(updates, before + 1, 'the original uPlot setData ran synchronously');
 		assert.equal(u.data, raw);
+		beforePaint?.();
 		await nextPaint();
 		assert.equal(calls.length, before + 1, 'no deferred setData');
 		assert.equal(updates, before + 1, 'no second update coalesced into the same draw');
@@ -98,203 +105,401 @@ function checkCells(u, cells, hovered) {
 	assert.deepEqual(painted(u).sort(order), expected.sort(order));
 }
 
-describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
-	it('infers constructor geometry, applies explicit geometry to the same data, then infers fresh bounds', async t => {
-		const raw = data([0, 0, 4], [6, 8, 4], [8, 2, 8]);
-		const domains = [], hovered = [];
-		const { u, apply } = await mount(t, plugin({
-			onColorScale: ({ min, max }) => domains.push([min, max]),
-			onHover: (u, id) => hovered.push(id),
-		}), false, {}, raw);
-		assert.equal(u.data, raw);
-		checkScales(u, [0, 8], [2, 8]);
-		assert.equal(hover(u, 3, 5), 0);
-		await apply({ data: raw, grid: { x: { step: 2, extent: [-2, 6] }, y: { step: 1, extent: [3, 9] } } });
-		checkScales(u, [-2, 8], [2, 9]);
-		assert.deepEqual(domains.at(-1), [2, 8]);
-		checkCells(u, [[0, 2, 5, 6, 'gold'], [0, 2, 7, 8, 'navy'], [4, 6, 3, 4, 'gold']], hovered);
-		assert.equal(hover(u, 3, 5), null, 'missing column');
-
-		// The raw columns did not change, but neither step nor either full extent carries forward.
-		await apply({ data: raw, grid: { x: {}, y: {} } });
-		checkScales(u, [0, 8], [2, 8]);
-		checkCells(u, [[0, 4, 4, 6, 'gold'], [0, 4, 6, 8, 'navy'], [4, 8, 2, 4, 'gold']], hovered);
-		assert.equal(hover(u, 3, 5), 0, 'the former hole is now in source cell 0');
-
-		await apply({ data: data([20, 20, 21], [18, 21, 15], [10, 40, 10]), grid: { x: {}, y: {} } });
-		checkScales(u, [20, 22], [12, 21]);
-		assert.deepEqual(domains.at(-1), [10, 40]);
-		checkCells(u, [[20, 21, 15, 18, 'navy'], [20, 21, 18, 21, 'gold'], [21, 22, 12, 15, 'navy']], hovered);
-	});
-
-	it('reads clipped drawing bounds and reordered counts from the current frame', async t => {
-		let firstCell;
-		const instance = plugin({fields: ['count', 'yMax', 'xMin', 'yMin'], onColorScale: () => { firstCell = instance.cellAt(0); }});
-		const {u, apply} = await mount(t, instance, false, {
-			scales: {x: {time: false, range: [0, 6]}, y: {range: [.5, 8]}},
+describe('sparse heatmap frame updates', () => {
+	it('prepares each frame once before handing it to uPlot, and reuses it on redraw', async t => {
+		const prepared = [], domains = [], observed = [];
+		let paletteReads = 0, checkPrepared;
+		const instance = heatmapPlugin({
+			colors: () => { paletteReads++; return colors; },
+			onPrepare: (plot, min, max) => prepared.push({plot, data: plot.data, bounds: [min, max]}),
+			onColorScale: ({min, max}) => domains.push([min, max]),
 		});
-		// The producer clipped the open ends to .25 and 64. The viewport clips them further.
-		const raw = [null, [[2, 9], [1, 64], [0, 4], [.25, 4]]];
-		const y = {edges: [.25, 1, 4, 64]};
-		await apply({data: raw, grid: {x: {step: 2}, y}});
-		assert.deepEqual(firstCell, {xMin: 0, xMax: 2, yMin: .25, yMax: 1, count: 2});
-		assert.deepEqual(instance.cellAt(hover(u, 5, 6)), {xMin: 4, xMax: 6, yMin: 4, yMax: 64, count: 9});
-		assert.equal(instance.cellAt(hover(u, 3, 6)), null);
-		await apply({data: raw, grid: {x: {step: 1}, y}});
-		assert.deepEqual(instance.cellAt(1), {xMin: 4, xMax: 5, yMin: 4, yMax: 64, count: 9});
-		await apply({data: [null, [[], [], [], []]], grid: {y}});
-		assert.equal(firstCell, null);
-		assert.equal(instance.cellAt(1), null);
-	});
+		const {u, apply} = await mount(t, instance);
+		assert.deepEqual(u.data, [null, [[], [], []]]);
+		assert.equal(instance.cellAt(0), null);
+		assert.equal(instance.asinhThreshold, 1);
+		assert.deepEqual(painted(u), []);
+		assert.equal(paletteReads, 0, 'mounting does not request colors');
+		assert.equal(prepared.length, 0, 'mounting does not prepare a frame');
+		assert.deepEqual(domains, [], 'mounting does not publish a color domain');
+		assert.equal(instance.hooks.setData, undefined);
 
-	for (const distr of [1, 3, 4]) {
-		it(`draws and hits explicit Y edges on display distribution ${distr}`, async t => {
-			const hovered = [];
-			const {u, apply} = await mount(t, plugin({fields: ['count', 'yMax', 'xMin', 'yMin'], onHover: (u, i) => hovered.push(i)}), false, {
-				scales: {x: {time: false, range: exactRange}, y: {distr, asinh: 3, range: exactRange}},
+		// Check at method entry, before uPlot can run any hooks or schedule its paint.
+		for (const method of ['setData', 'redraw']) {
+			const original = u[method];
+			u[method] = (...args) => { checkPrepared(u); return original(...args); };
+		}
+		u.hooks.setData.unshift(plot => { checkPrepared(plot); observed.push(plot.data); });
+
+		for (const [i, start] of [2, 8].entries()) {
+			const x = categoryAxis(['A', i ? 'C' : 'B']), y = {start, bins: 4, align: 1, step: 2};
+			const reads = [], lastY = start + 2 * (i + 1);
+			const raw = data([0, i], watchColumn([start, lastY], idx => reads.push(idx)), [1, i + 2]);
+			checkPrepared = plot => {
+				assert.equal(instance.asinhThreshold, start, 'the new Y threshold is available before setData');
+				assert.deepEqual(reads, [0, 1], 'each numeric row anchor was mapped exactly once');
+				assert.deepEqual(plot.scales.y.scan(plot, 'y').slice(0, 2), [start, start + 8]);
+				assert.deepEqual(instance.cellAt(1), {x0: i - .5, x1: i + .5, y0: lastY, y1: lastY + 2, count: i + 2});
+			};
+			await apply({data: raw, grid: {x, y}}, () => {
+				assert.equal(prepared.length, i + 1);
+				assert.equal(prepared[i].plot, u);
+				assert.equal(prepared[i].data, raw, 'onPrepare sees the installed frame on the actual plot');
+				assert.deepEqual(prepared[i].bounds, [start, lastY + 2]);
+				assert.equal(observed.length, i + 1);
+				assert.equal(observed[i], raw);
+				assert.deepEqual(domains[i], [1, i + 2]);
 			});
-			const x = {step: 1}, edges = Float64Array.of(1, 2, 11, 12, 13, 25, 64);
-			const raw = [null, [[2, 9, 2, 9], [11, 12, 25, 11], [0, 0, 0, 1], [2, 11, 13, 2]]];
-			await apply({data: raw, grid: {x, y: {edges}}});
-			checkScales(u, [0, 2], [1, 64]);
-			checkCells(u, [[0, 1, 2, 11, 'navy'], [0, 1, 11, 12, 'gold'], [0, 1, 13, 25, 'navy'], [1, 2, 2, 11, 'gold']], hovered);
-			const seam = paintedEdge(u, 'y', 11) - u.bbox.top;
-			for (const [delta, id] of [[-.25, 1], [0, 1], [.25, 0]]) {
-				u.setCursor({left: u.valToPos(.5, 'x'), top: seam + delta});
-				assert.equal(u.cursor.dataIdx(u, 1), id, 'hit follows the painted edge');
-			}
-			for (const y of [1.5, 12.5, 35]) assert.equal(hover(u, .5, y), null, `empty row at ${y}`);
+			u.redraw();
+			await nextPaint();
+			checkPrepared(u);
+			assert.equal(prepared.length, i + 1, 'redraw does not prepare the frame again');
+			assert.equal(domains.length, i + 1);
+		}
+	});
+	it('replaces both grids with one update and keeps declared bounds when no cells remain', async t => {
+		const hovered = [], domains = [];
+		const instance = heatmapPlugin({colors, onHover: (u, i) => hovered.push(i), onColorScale: ({min, max}) => domains.push([min, max])});
+		const {u, apply} = await mount(t, instance);
+		const raw = data([20, 40], [3, 12], [8, 2]);
+		const x = {start: 10, bins: 5, align: -1, step: 10};
+		let grid = {x, y: {start: 3, bins: 4, align: 1, factor: 2}};
+		await apply({data: raw, grid});
+		assert.equal(u.series[1].facets.length, 2, 'count is not a coordinate');
+		checkScales(u, [0, 50], [3, 48]);
+		checkCells(u, [[10, 20, 3, 6, 'gold'], [30, 40, 12, 24, 'navy']], hovered);
+		assert.equal(hover(u, 5, 4), null);
+		assert.equal(hover(u, 25, 10), null);
+		assert.equal(hover(u, 45, 36), null);
 
-			await apply({data: [null, [[], [], [], []]], grid: {x, y: {edges: [2, 7, 30]}}});
-			assert.deepEqual(u.scales.y.scan(u, 'y'), [2, 30]);
-			assert.deepEqual(painted(u), []);
+		grid = {x: {...x, align: 1}, y: {start: 0, bins: 5, align: 0, step: 3}};
+		await apply({data: raw, grid});
+		checkCells(u, [[20, 30, 1.5, 4.5, 'gold'], [40, 50, 10.5, 13.5, 'navy']], hovered);
+		await apply({data: data(), grid});
+		checkScales(u, [10, 60], [-1.5, 13.5]);
+		assert.deepEqual(painted(u), []);
+		assert.equal(instance.cellAt(0), null);
+		assert.equal(u.cursor.dataIdx(u, 1), null);
+		assert.equal(hovered.at(-1), null);
+		assert.deepEqual(domains.at(-1), [0, 0]);
+		await apply({data: raw, grid});
+		assert.equal(hover(u, 25, 3), 0);
+		assert.deepEqual(domains.at(-1), [2, 8]);
+	});
 
-			await apply({data: [null, [[2, 9], [4, 7], [0, 0], [1, 4]]], grid: {x}});
-			checkScales(u, [0, 1], [1, 7]);
-			checkCells(u, [[0, 1, 1, 4, 'navy'], [0, 1, 4, 7, 'gold']], hovered);
+	it('paints and hits the same sparse cells from typed columns with different alignments', async t => {
+		const hovered = [];
+		const {u, apply} = await mount(t, heatmapPlugin({colors, onHover: (u, i) => hovered.push(i)}));
+		const counts = Float32Array.of(.5, 2, .5);
+		for (const [xAlign, yAlign, xs, ys] of [
+			[1, 0, [10, 10, 14], [0, 4, 2]],
+			[0, 1, [11, 11, 15], [-1, 3, 1]],
+			[-1, -1, [12, 12, 16], [1, 5, 3]],
+		]) {
+			const grid = {x: {start: xs[0], bins: 3, step: 2, align: xAlign}, y: {start: ys[0], bins: 3, step: 2, align: yAlign}};
+			await apply({grid, data: [null, [Uint8Array.from(xs), Int8Array.from(ys), counts]]});
+			checkScales(u, [10, 16], [-1, 5]);
+			checkCells(u, [[10, 12, -1, 1, 'navy'], [10, 12, 3, 5, 'gold'], [14, 16, 1, 3, 'navy']], hovered);
+			assert.equal(hover(u, 11, 2), null, 'missing row');
+			assert.equal(hover(u, 13, 2), null, 'missing column');
+		}
+	});
+
+	it('paints and hits two occupied cells at opposite corners of a sparse grid', async t => {
+		const {u, apply} = await mount(t, heatmapPlugin());
+		const x = {start: 1, bins: 120, align: -1, step: 1}, y = {start: 0, bins: 60, align: 1, step: 1};
+		await apply({data: data([1, 120], [0, 59], [1, 2]), grid: {x, y}});
+		assert.equal(painted(u).length, 2);
+		assert.equal(hover(u, .5, .5), 0);
+		assert.equal(hover(u, 60.5, 30.5), null);
+		assert.equal(hover(u, 119.5, 59.5), 1);
+	});
+
+	it('prepares zero-based category and edge ranks without reading Y or unneeded counts', async t => {
+		const x = {start: 0, bins: 3, align: 0, step: 1};
+		for (const edges of [false, true]) {
+			const domains = [];
+			const options = edges ? {colors, colorDomain: [1, 8], onColorScale: ({min, max}) => domains.push([min, max])} : {colorScale: () => 'sqrt'};
+			const instance = heatmapPlugin(options), {u, apply} = await mount(t, instance);
+			let yReads = 0, countReads = 0;
+			const raw = data([0, 0, 2], watchColumn([0, 3, 1], () => yReads++), watchColumn([2, 8, 1], () => countReads++));
+			const labels = ['A', 'B', 'C', 'D'];
+			const y = {start: 0, bins: 4, step: 1, align: edges ? 1 : 0, ordinal: true, labels: edges ? [...labels, 'E'] : labels};
+			// Observe preparation synchronously, before draw or hover reads these columns.
+			u.hooks.setData.push(() => assert.deepEqual([yReads, countReads], [0, 0]));
+			await apply({data: raw, grid: {x, y}});
+			assert.equal(hover(u, 0, edges ? 3.5 : 3), 1);
+			assert.equal(hover(u, 1, 1), null);
+			assert.deepEqual(domains, edges ? [[1, 8]] : []);
+		}
+	});
+
+	it('skips clipped parts of each row run on zoom, with and without cell gaps', async t => {
+		const n = 1024, ranks = Array.from({length: n}, (_, i) => i);
+		let yReads = 0, countReads = 0, gap = 0;
+		const upper = ranks.map(i => i + 1);
+		const raw = data(Array(n).fill(0), watchColumn(upper, () => yReads++), watchColumn(upper.slice(), () => countReads++));
+		const {u, apply} = await mount(t, heatmapPlugin({cellGap: () => gap}));
+		u.hooks.setData.push(() => assert.equal(yReads, 0, 'upper-edge ranks need no row mapping'));
+		await apply({data: raw, grid: {x: {start: 0, bins: 1, align: 1, step: 1}, y: {start: 1, bins: n, align: -1, step: 1, ordinal: true, labels: [...ranks, n].map(String)}}});
+		for (gap of [0, .5]) {
+			yReads = 0;
+			u.setScale('y', {min: 510, max: 514});
+			u.redraw();
+			await nextPaint();
+			assert.equal(painted(u).length, gap ? 4 : 1);
+			assert.ok(yReads < 40, `expected two searches and four visible ranks, got ${yReads} reads`);
+			assert.equal(hover(u, .5, 511.5), 511);
+		}
+		assert.equal(countReads, 0, 'neither preparation nor painting needs counts for a solid color');
+	});
+
+	it('rounds numeric unit-grid anchors and collects counts during row mapping', async t => {
+		const reads = [], domains = [];
+		const instance = heatmapPlugin({colors, onColorScale: ({min, max}) => domains.push([min, max])});
+		const {u, apply} = await mount(t, instance);
+		const x = {start: 0, bins: 1, align: 1, step: 1}, y = {...x, bins: 5};
+		const raw = data([0, 0, 0], watchColumn([0, 2 + 1e-10, 4], i => reads.push(`y${i}`)), watchColumn([3, .5, 8], i => reads.push(`c${i}`)));
+		u.hooks.setData.push(() => {
+			assert.deepEqual(reads.filter(key => key[0] === 'c'), ['c0', 'c1', 'c2']);
+			assert.ok(reads.indexOf('c0') < reads.lastIndexOf('y2'), 'counts did not wait for a separate traversal');
 		});
-	}
+		await apply({data: raw, grid: {x, y}});
+		assert.deepEqual(domains.at(-1), [.5, 8]);
+		assert.deepEqual(instance.cellAt(hover(u, .5, 2.5)), {x0: 0, x1: 1, y0: 2, y1: 3, count: .5});
+	});
 
-	it('refreshes log labels when a frame changes its declared grid but not its bounds', async t => {
-		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count']});
-		const {u, apply} = await mount(t, instance, true, {
-			axes: [{}, {logExp: true, space: 10, filter: instance.filterLogSplits}],
+	it('uses prepared row IDs for occupied bounds and exposes current cells inside onColorScale', async t => {
+		const reads = [];
+		let bounds, preparedReads, cell;
+		const instance = heatmapPlugin({
+			onColorScale: () => { cell = instance.cellAt(3); },
+			onPrepare: (u, min, max) => { bounds = [min, max]; preparedReads = reads.slice(); },
+		});
+		const {apply} = await mount(t, instance);
+		const x = {start: 0, bins: 5, step: 1, align: 1};
+		const watchY = ys => watchColumn(ys, i => reads.push(i));
+		await apply({data: data([1, 1, 1, 3], watchY([12, 14, 16, 10]), [1, 2, 3, 4]),
+			grid: {x, y: {start: 8, bins: 6, step: 2, align: 1}}});
+		assert.deepEqual(preparedReads, [0, 1, 2, 3], 'mapping reads each anchor once, including run endpoints');
+		assert.deepEqual(bounds, [10, 18]);
+		assert.deepEqual(cell, {x0: 3, x1: 4, y0: 10, y1: 12, count: 4});
+
+		reads.length = 0;
+		await apply({data: data([0, 0, 0, 2], watchY([2, 3, 4, 1]), [1, 2, 3, 5]),
+			grid: {x, y: {start: 1, bins: 4, step: 1, align: -1, ordinal: true, labels: ['A', 'B', 'C', 'D', 'E']}}});
+		assert.ok(!preparedReads.includes(1), 'borrowed ranks need no interior reads for bounds');
+		assert.deepEqual(bounds, [0, 4]);
+		assert.deepEqual(cell, {x0: 2, x1: 3, y0: 0, y1: 1, count: 5});
+	});
+
+	it('keeps borrowed ranks read-only across mapped, empty and in-place frame updates', async t => {
+		const domains = [], bounds = [], instance = heatmapPlugin({colors: ['navy'], colorDomain: [null, 10],
+			onColorScale: ({min, max}) => domains.push([min, max]), onPrepare: (u, min, max) => bounds.push([min, max]),
+		});
+		const {u, apply} = await mount(t, instance);
+		const x = {start: 0, bins: 3, step: 1, align: 0};
+		const ys = Uint8Array.of(1, 3, 2), counts = [15, 2, 20];
+		const y = {start: 0, bins: 4, align: 0, step: 1};
+		const frame = {data: [null, [[0, 0, 2], ys, counts]], grid: {x, y}};
+		await apply(frame);
+		assert.deepEqual(bounds.at(-1), [.5, 3.5]);
+		assert.equal(hover(u, 0, 3), 1);
+		ys[1] = 2;
+		counts[1] = 12;
+		await apply(frame);
+		assert.deepEqual(bounds.at(-1), [.5, 2.5]);
+		assert.equal(hover(u, 0, 2), 1);
+		assert.equal(hover(u, 0, 3), null);
+
+		// The same source can use a different first rank without changing its contents.
+		frame.grid.y = {...y, start: 1, align: -1};
+		counts[0] = .5;
+		await apply(frame);
+		assert.deepEqual([...ys], [1, 2, 2]);
+		assert.deepEqual(bounds.at(-1), [0, 2]);
+		assert.deepEqual(instance.cellAt(0), {x0: -.5, x1: .5, y0: 0, y1: 1, count: .5});
+		assert.equal(hover(u, 0, 1.5), 1);
+		await apply({...frame, data: data()});
+		assert.deepEqual(bounds.at(-1), [null, null]);
+		frame.grid.y = y;
+		await apply(frame);
+		assert.equal(hover(u, 2, 2), 2);
+		assert.deepEqual(domains, [[2, 10], [10, 10], [.5, 10], [10, 10], [.5, 10]]);
+	});
+
+	it('retains the count domain for a palette getter that gains colors on redraw', async t => {
+		let palette = ['navy'];
+		const instance = heatmapPlugin({colors: u => palette}), {u, apply} = await mount(t, instance);
+		const x = {start: 0, bins: 1, step: 1, align: 0};
+		const y = categoryAxis(['A', 'B', 'C']);
+		await apply({data: data([0, 0], [0, 2], [9, 2]), grid: {x, y}});
+		palette = colors;
+		u.redraw();
+		await nextPaint();
+		assert.deepEqual(painted(u).map(rect => rect[0]).sort(), ['gold', 'navy']);
+	});
+
+	it('refreshes ordinal edge labels without changing the cells or adding a paint', async t => {
+		const {u, apply} = await mount(t, heatmapPlugin(), true);
+		const raw = data([0], [2], [3]);
+		const values = ['-Inf', '1', '+Inf'];
+		const grid = {x: {start: 0, bins: 1, align: 0, step: 1}, y: {start: 1, bins: 2, align: -1, step: 1, ordinal: true, labels: values}};
+		const frame = {data: raw, grid};
+		for (const middle of ['1', '2']) {
+			values[1] = middle;
+			await apply(frame);
+			assert.deepEqual(u.axes[1]._values, ['-Inf', middle, '+Inf']);
+			assert.equal(hover(u, 0, 1.5), 0);
+		}
+	});
+
+	it('uses ordinal strings or numeric open ends on identical unit grids', async t => {
+		const ticks = [0, 1, 2, 3];
+		const {u, apply} = await mount(t, heatmapPlugin(), true, {axes: [{splits: ticks}, {splits: ticks}]});
+		const labels = ['-Inf', '1.00', '2.00', '+Inf'];
+		const axis = {start: 1, bins: 3, align: -1, step: 1, labels};
+		const frame = {data: data([1], [1], [4]), grid: {x: axis, y: axis}};
+		for (const ordinal of [true, false]) {
+			axis.ordinal = ordinal;
+			await apply(frame);
+			for (const a of u.axes) assert.deepEqual(a._values, ordinal ? labels : ['-Inf', '1', '2', '+Inf']);
+		}
+		labels[0] = '0.00';
+		labels[3] = '3.00';
+		await apply(frame);
+		for (const a of u.axes) assert.deepEqual(a._values, ['0', '1', '2', '3']);
+	});
+
+	it('adds visible open edges to native linear splits and drops only a crowded neighbor', async t => {
+		const {u, apply} = await mount(t, heatmapPlugin(), true, {axes: [{splits: [1, 3]}, {incrs: [1], space: 20}]});
+		const y = u.axes[1];
+		for (const [start, expected] of [[.875, [.875, 2, 3, 4, 4.875]], [.125, [.125, 1, 2, 3, 4.125]]]) {
+			const labels = ['-Inf', ...[1, 2, 3].map(i => String(start + i)), '+Inf'];
+			const axis = {start, bins: 4, align: 1, step: 1, labels};
+			await apply({data: data([start], [start], [1]), grid: {x: axis, y: axis}});
+			assert.deepEqual(y._splits, expected);
+			assert.equal(y._values[0], '-Inf');
+			assert.equal(y._values.at(-1), '+Inf');
+			assert.deepEqual(u.axes[0]._splits, [1, 3], 'custom splits take precedence');
+		}
+		u.setScale('y', {min: 1.25, max: 3.75});
+		await nextPaint();
+		assert.deepEqual(y._splits, [2, 3]);
+		assert.deepEqual(y._values, ['2', '3']);
+	});
+
+	it('keeps source hover bounds separate from the two kinds of leading zero on log', async t => {
+		const instance = heatmapPlugin({zeroHeight: 4});
+		const {u, apply} = await mount(t, instance, false, {
 			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
 		});
+		const x = {start: 1, bins: 1, align: -1, step: 1};
+		for (const zeroBucket of [undefined, [-1e-128, 1e-128]]) {
+			const start = zeroBucket?.[0] ?? 0;
+			const y = {start, bins: 3, align: 1, factor: 4, nearZero: [null, 3], zeroBucket};
+			await apply({data: data([1, 1], [start, 3], [1, 2]), grid: {x, y}});
+			checkScales(u, [0, 1], [.75, 48]);
+			assert.deepEqual(instance.cellAt(0), {x0: 0, x1: 1, y0: start, y1: zeroBucket?.[1] ?? 3, count: 1});
+			assert.equal(hover(u, .5, 1.5), zeroBucket ? null : 0, 'shrinking the marker must not extend the adjacent regular row');
+			assert.equal(hover(u, .5, 6), 1);
+		}
+	});
+
+	it('refreshes fractional log labels when grid spacing changes, not when occupancy changes', async t => {
+		const instance = heatmapPlugin();
+		const {u, apply} = await mount(t, instance, true, {
+			axes: [{}, {logExp: true, space: 10, filter: instance.filterLogSplits}],
+			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: [1, 4]}},
+		});
 		const labels = () => u.axes[1]._splits.filter((_, i) => u.axes[1]._values[i]);
-		const edges = [1, Math.SQRT2, 2, 2 ** 1.5, 4], x = {step: 1};
-		const grid = {x, y: {edges, logGrid: {origin: 0, step: Math.LN2 / 2}}};
-		const cell = row => [null, [[1], [edges[row]], [edges[row + 1]], [5]]];
-		const raw = cell(0);
-		for (const data of [cell(2), raw]) {
-			await apply({data, grid});
-			assert.deepEqual(labels(), edges, 'changing the occupied row does not change the mask');
+		const x = {start: 0, bins: 1, align: 1, step: 1}, y = {start: 1, bins: 4, align: 1, factor: Math.SQRT2};
+		const raw = data([0], [1], [5]);
+		for (const cells of [data([0], [2], [5]), raw]) {
+			await apply({data: cells, grid: {x, y}});
+			assert.deepEqual(labels(), [1, Math.SQRT2, 2, 2 ** 1.5, 4]);
 		}
 		const native = u.axes[1]._splits.slice();
-		assert.ok(native.length > edges.length);
-		// The occupied cell and outer bounds stay the same. Only an empty row becomes irregular.
-		await apply({data: raw, grid: {x, y: {edges: [1, Math.SQRT2, 2, 3, 4]}}});
+		assert.ok(native.length > labels().length);
+		await apply({data: raw, grid: {x, y: {...y, bins: 2, factor: 2}}});
 		assert.deepEqual(u.axes[1]._splits, native);
 		assert.deepEqual(labels(), [1, 2, 4]);
 	});
 
-	it('updates the log tick floor when a zero row replaces a regular row at the same plot bounds', async t => {
-		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count'], zeroHeight: 4});
+	it('updates the log tick floor when a zero row replaces a regular row at the same display range', async t => {
+		const instance = heatmapPlugin({zeroHeight: 4});
 		const {u, apply} = await mount(t, instance, true, {
 			axes: [{}, {logExp: true, incrs: [1], filter: instance.filterLogSplits}],
 			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: [.25, 1]}},
 		});
-		for (const low of [.25, -.5, .25]) {
-			await apply({data: [null, [[1, 3], [low, low], [.5, .5], [1, 2]]], grid: {x: {step: 1}}});
+		const x = {start: 1, bins: 3, align: -1, step: 1};
+		const regular = {start: .5, bins: 1, align: 1, factor: 2};
+		const zero = {...regular, start: -.5, bins: 2, nearZero: [null, .5], zeroBucket: [-.5, .5]};
+		for (const y of [regular, zero, regular]) {
+			await apply({data: data([1, 3], [y.start, y.start], [1, 2]), grid: {x, y}});
 			const {_splits, _values} = u.axes[1];
 			assert.deepEqual(_splits, [.25, .5, 1]);
-			assert.deepEqual(_splits.filter((_, i) => _values[i]), low < 0 ? [.5, 1] : _splits);
-			if (low < 0) {
+			assert.deepEqual(_splits.filter((_, i) => _values[i]), y === zero ? [.5, 1] : _splits);
+			if (y === zero) {
 				assert.equal(painted(u).length, 2);
-				assert.equal(hover(u, 1.5, u.posToVal(u.valToPos(.25, 'y') - 1, 'y')), null, 'the missing column has no zero marker');
+				const nearFloor = u.posToVal(u.valToPos(.25, 'y') - 1, 'y');
+				assert.equal(hover(u, .5, nearFloor), 0);
+				assert.equal(hover(u, 1.5, nearFloor), null, 'the missing column has no zero marker');
 			}
 		}
 	});
 
-	it('refreshes a whole-power mask when bucket widths change at the same range', async t => {
-		const instance = plugin({fields: ['xMax', 'yMin', 'yMax', 'count']});
+	it('lays out changed labels, log spacing or log origin once at unchanged display bounds', async t => {
+		const instance = heatmapPlugin();
 		const {u, apply} = await mount(t, instance, true, {
 			axes: [{}, {logExp: true, incrs: [1], filter: instance.filterLogSplits}],
-			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
+			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: [1, 16]}},
 		});
-		for (const edges of [[1, 2, 4, 8, 16], [1, 4, 16]]) {
-			await apply({data: [null, [[1], [1], [edges[1]], [5]]],
-				grid: {x: {step: 1}, y: {edges, logGrid: {origin: 0, step: Math.log(edges[1])}}}});
-			const {_splits, _values} = u.axes[1];
-			assert.deepEqual(_splits, [1, 2, 4, 8, 16]);
-			assert.deepEqual(_splits.filter((_, i) => _values[i]), edges);
-		}
-	});
-
-	it('paints two occupied cells on opposite corners of a 4096 × 4096 grid', async t => {
-		const instance = plugin({ fields: ['xMax', 'yMin', 'yMax', 'count'] });
-		const { u, apply } = await mount(t, instance);
-
-		await apply({ data: [null, [[1, 4096], [0, 4095], [1, 4096], [1, 2]]], grid: { x: { step: 1 } } });
-		assert.equal(painted(u).length, 2);
-	});
-
-	it('clears painted cells, hover and color domain on empty, and accepts another frame', async t => {
-		const hovered = [], domains = [];
-		const { u, apply } = await mount(t, plugin({
-			onColorScale: ({ min, max }) => domains.push([min, max]),
-			onHover: (u, id) => hovered.push(id),
-		}));
-		const frame = { data: data([2], [6], [5]), grid: { x: { step: 2 }, y: { step: 1 } } };
-		await apply(frame);
-		checkCells(u, [[2, 4, 5, 6, 'navy']], hovered);
-		await apply({ data: data(), grid: { x: {}, y: {} } });
-		assert.deepEqual(painted(u), []);
-		assert.equal(u.cursor.dataIdx(u, 1), null);
-		assert.equal(hovered.at(-1), null);
-		assert.deepEqual(domains.at(-1), [0, 0]);
-		await apply(frame);
-		checkCells(u, [[2, 4, 5, 6, 'navy']], hovered);
-		assert.deepEqual(domains.at(-1), [5, 5]);
-	});
-
-	it('invalidates axes once for changed labels and log spacing, not for unchanged metadata', async t => {
-		const instance = plugin({fields: ['x', 'yMin', 'yMax', 'count']});
-		const {u, apply} = await mount(t, instance, true, {
-			axes: [{}, {logExp: true, incrs: [1], filter: instance.filterLogSplits}],
-			scales: {x: {time: false, range: exactRange}, y: {distr: 3, log: 2, range: exactRange}},
-		});
-		const x = {categories: ['East', 'West']}, y = {edges: [1, 2, 4, 8, 16], logGrid: {origin: 0, step: Math.LN2}};
-		const frame = {data: [null, [[0], [1], [2], [5]]], grid: {x, y}};
+		const x = categoryAxis(['East', 'West']), y = {start: 1, bins: 4, align: 1, factor: 2};
+		const frame = {data: [null, [[0], [1], [5]]], grid: {x, y}};
 		await apply(frame);
 		const axis = u.axes[0], splits = axis.splits, redraw = u.redraw;
+		const logLabels = () => u.axes[1]._splits.filter((_, i) => u.axes[1]._values[i]);
 		let layouts = 0, requests = 0;
 		axis.splits = (...args) => { layouts++; return splits(...args); };
 		u.redraw = (...args) => { requests++; return redraw(...args); };
-		frame.data[1][3][0]++;
+		frame.data[1][2][0]++;
 		await apply(structuredClone(frame));
 		await apply(frame);
 		assert.deepEqual([requests, layouts], [0, 0]);
-		x.categories[1] = 'North';
-		y.edges = [1, 4, 16];
-		y.logGrid.step *= 2;
-		frame.data[1][2][0] = 4;
+		assert.deepEqual(logLabels(), [1, 2, 4, 8, 16]);
+
+		x.labels[1] = 'North';
 		await apply(frame);
-		assert.equal(requests, 1);
+		assert.deepEqual([requests, layouts], [1, 1]);
 		assert.deepEqual(axis._values, ['East', 'North']);
-		assert.deepEqual(u.axes[1]._splits.filter((v, i) => u.axes[1]._values[i]), [1, 4, 16]);
+
+		y.bins = 2;
+		y.factor = 4;
+		await apply(frame);
+		assert.deepEqual([requests, layouts], [2, 2]);
+		checkScales(u, [-.5, 1.5], [1, 16]);
+		assert.deepEqual(u.axes[1]._splits, [1, 2, 4, 8, 16]);
+		assert.deepEqual(logLabels(), [1, 4, 16]);
+
+		y.start = 2;
+		frame.data[1][1][0] = 2;
+		await apply(frame);
+		assert.deepEqual([requests, layouts], [3, 3]);
+		assert.deepEqual([u.scales.y.min, u.scales.y.max], [1, 16]);
+		assert.deepEqual(u.axes[1]._splits, [1, 2, 4, 8, 16]);
+		assert.deepEqual(logLabels(), [2, 8]);
 	});
 
-	it('labels numeric ordinal centers, including categories with no cells', async t => {
-		const instance = plugin({ fields: ['x', 'y', 'count'] });
-		const { u, apply } = await mount(t, instance, true);
+	it('labels ordinal centers including empty categories and restores numeric labels', async t => {
+		const instance = heatmapPlugin();
+		const {u, apply} = await mount(t, instance, true);
 		const raw = data([0, 2], [1, 0], [4, 9]);
 		for (const [xs, ys] of [
 			[['East', 'West', 'North'], ['Open', 'Closed']],
-			[['East', 'South', 'North'], ['Up', 'Down']], // Same bounds, different labels.
 			[['Mon', 'Tue', 'Wed', 'Thu'], ['Low', 'Mid', 'High']],
 		]) {
-			await apply({ data: raw, grid: { x: { categories: xs }, y: { categories: ys } } });
+			await apply({data: raw, grid: {x: categoryAxis(xs), y: categoryAxis(ys)}});
 			checkScales(u, [-.5, xs.length - .5], [-.5, ys.length - .5]);
 			for (const [i, labels] of [xs, ys].entries()) {
 				assert.deepEqual(u.axes[i]._splits, labels.map((_, j) => j));
@@ -303,66 +508,23 @@ describe('heatmapPlugin.setFrame on a mounted mode-2 plot', () => {
 			assert.equal(hover(u, 0, 1), 0);
 			assert.equal(hover(u, 1, 0), null);
 			assert.equal(hover(u, 2, 0), 1);
-			assert.deepEqual(instance.cellAt(1), {xMin: 1.5, xMax: 2.5, yMin: -.5, yMax: .5, count: 9});
+			assert.deepEqual(instance.cellAt(1), {x0: 1.5, x1: 2.5, y0: -.5, y1: .5, count: 9});
 		}
-		await apply({data: raw, grid: {x: {step: 1}, y: {step: 1}}});
-		checkScales(u, [-.5, 2.5], [-.5, 1.5]);
-		assert.ok(u.axes.every(axis => axis._values.every(label => label !== '' && Number.isFinite(+label))));
-	});
-
-	for (const [x, y, xs, ys] of [
-		['xMin', 'y', [10, 10, 14], [0, 4, 2]],
-		['x', 'yMin', [11, 11, 15], [-1, 3, 1]],
-		['x', 'yMax', [11, 11, 15], [1, 5, 3]],
-	]) {
-		it(`paints and hits sparse typed ${x}/${y} cells in source order`, async t => {
-			const hovered = [];
-			const {u, apply} = await mount(t, plugin({fields: ['count', y, x], onHover: (u, i) => hovered.push(i)}));
-			const raw = [null, [Float32Array.of(.5, 2, .5), Int8Array.from(ys), Uint8Array.from(xs)]];
-			await apply({data: raw, grid: {x: {step: 2}}});
-			checkScales(u, [10, 16], [-1, 5]);
-			checkCells(u, [[10, 12, -1, 1, 'navy'], [10, 12, 3, 5, 'gold'], [14, 16, 1, 3, 'navy']], hovered);
-			assert.equal(hover(u, 11, 2), null, 'missing row');
-			assert.equal(hover(u, 13, 2), null, 'missing column');
-		});
-	}
-
-	it('draws and hovers reordered source columns without treating counts as coordinates', async t => {
-		const hovered = [], domains = [];
-		const fields = ['count', 'yMax', 'xMin', 'yMin'];
-		const instance = plugin({fields,
-			onHover: (u, i) => hovered.push(i), onColorScale: ({min, max}) => domains.push([min, max]),
-		});
-		fields.splice(0, fields.length, 'x', 'y', 'count'); // Reuse the caller's list after compilation.
-		const {u, apply} = await mount(t, instance);
-		assert.deepEqual(u.data[1], [[], [], [], []], 'null initial data uses the compiled schema');
-		await apply({data: [null, [[9, 2], [6, 4], [20, 24], [4, 2]]]});
-		checkScales(u, [20, 28], [2, 6]);
-		assert.deepEqual(domains.at(-1), [2, 9]);
-		checkCells(u, [[20, 24, 4, 6, 'gold'], [24, 28, 2, 4, 'navy']], hovered);
+		const x = {start: 0, bins: 4, align: 0, step: 1};
+		await apply({data: raw, grid: {x, y: {...x, bins: 3}}});
+		checkScales(u, [-.5, 3.5], [-.5, 2.5]);
+		assert.ok(u.axes.every(axis => axis._values.length && axis._values.every(label => label != null && label !== '' && Number.isFinite(+label))));
 	});
 
 	it('respects custom scans, ranges and axis labels', async t => {
-		const {u, apply} = await mount(t, plugin({fields: ['x', 'y', 'count']}), true, {
+		const {u, apply} = await mount(t, heatmapPlugin(), true, {
 			scales: {x: {scan: () => [-1, 3], range: exactRange}, y: {range: [0, 4]}},
 			axes: [{splits: [0, 2], values: (u, ticks) => ticks.map(v => `x${v}`)}, {}],
 		});
-		await apply({data: data([0], [0], [4]), grid: {x: {categories: ['A', 'B', 'C']}, y: {step: 1}}});
+		await apply({data: data([0], [0], [4]), grid: {x: categoryAxis(['A', 'B', 'C']), y: {start: 0, bins: 1, align: 1, step: 1}}});
 		assert.deepEqual([u.scales.x.min, u.scales.x.max], [-1, 3]);
 		assert.deepEqual([u.scales.y.min, u.scales.y.max], [0, 4]);
 		assert.deepEqual(u.axes[0]._splits, [0, 2]);
 		assert.deepEqual(u.axes[0]._values, ['x0', 'x2']);
 	});
-});
-
-it('uses the legacy linear X and log Y defaults with a null plugin grid', async t => {
-	const hovered = [];
-	const legacy = heatmapPlugin({xSize: 2, grid: null, colors, onHover: (u, i) => hovered.push(i)});
-	assert.equal(legacy.setFrame, undefined);
-	const {u} = await mount(t, legacy, false, {
-		data: [null, [[], [], [], []]], scales: {x: {time: false, range: [0, 4]}, y: {range: [1, 8]}},
-	});
-	u.setData([null, [[2, 4, 4], [4, 1, 2], [8, 2, 4], [1, 1, 4]]]);
-	await nextPaint();
-	checkCells(u, [[0, 2, 4, 8, 'navy'], [2, 4, 1, 2, 'navy'], [2, 4, 2, 4, 'gold']], hovered);
 });

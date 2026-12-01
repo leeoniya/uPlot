@@ -1,0 +1,79 @@
+/** A column of numbers, in a JavaScript array or a numeric typed array. */
+export type Column = ArrayLike<number>;
+
+/** One axis of a uniform grid. Exactly one of `step` and `factor` specifies its spacing. */
+export type GridAxis = {
+	/** Source anchor of the first bin, even if that bin is empty. */
+	start: number;
+	/** Number of source bins, including empty bins but not display spacers. */
+	bins: number;
+	/** Anchor position: -1 for the upper edge, 0 for the center, 1 for the lower edge. Geometric centers lie halfway between edges in log space. */
+	align: -1 | 0 | 1;
+	/** Integer ranks on a unit grid. Numeric coordinates omit this flag, even on a unit grid. */
+	ordinal?: true;
+	/** Source strings in order: one per category center or one per source histogram edge. */
+	labels?: string[];
+	/** Source bounds of the bucket that straddles zero. */
+	zeroBucket?: [lo: number, hi: number];
+	/**
+	 * Signed edges of the regular geometric bins nearest zero, excluding the zero bucket.
+	 * A null entry means that side has no regular bins. An uninterrupted run or a lone zero bucket omits this pair.
+	 */
+	nearZero?: [negativeEdge: number | null, positiveEdge: number | null];
+} & (
+	| { step: number; factor?: never } // Arithmetic width > 0.
+	| { factor: number; step?: never } // Geometric ratio > 1.
+);
+
+/**
+ * A sparse frame for a mode-2 heatmap. `setFrame(frame)` reads only `data` and `grid`.
+ * `adaptHeatmapFrame(source)` returns this shape directly. The caller needs no conversion.
+ *
+ * - The adapters always supply `grid.x.time` and `grid.y.canLog`. A hand-built renderer frame can omit both.
+ *   `canLog` describes the capability of numeric Y coordinates, not the active display scale.
+ *   The adapters do not supply `grid.x.canLog`.
+ * - The three columns have equal lengths. Each index identifies one occupied cell by its finite X and Y anchors.
+ *   Counts must be finite and positive. Fractions are valid. X increases between runs of equal X anchors.
+ *   Y increases strictly within each run. Empty bins need no entries.
+ * - All ordinal grids use `step: 1`. Centered categories use `start: 0` and `align: 0`.
+ *   Ordinal `le` histograms use one-based upper-edge ranks (`start: 1`, `align: -1`).
+ *   Ordinal `ge` histograms use zero-based lower-edge ranks (`start: 0`, `align: 1`).
+ * - `adaptHeatmapFrame(source)` and `adaptHeatmapFrame(source, false)` return the ordinary representation.
+ *   `adaptHeatmapFrame(source, true)` requests numeric coordinates. Unsupported histograms stay ordinal. Numeric grids stay numeric.
+ *   Each adapter call returns one frame. To change representation, call the adapter again on the original source.
+ * - If the series come from separate frames, align their timestamps first. Then merge them into one `timeseries-wide` frame before the adapter call.
+ *   The frame has one shared time column. Each series has one field and one value column.
+ *   Each field name labels one centered Y category in field order, even on a numeric request.
+ * - For a raw source, the demo uses `y = inferHeatmapGrid(source, true).y` to find the available Y scales.
+ *   Grid inference reads coordinates and field metadata, not counts or series values.
+ *   With only a prepared frame, the demo uses `frame.grid.y` and cannot change the coordinate representation.
+ *   Numeric Y requires `!y.ordinal`. Log Y requires `!y.ordinal && y.canLog !== false`.
+ * - Histogram labels describe source edges. They need no padding for unlisted numeric bins.
+ *
+ * @example Request numeric Y coordinates for a Prometheus classic histogram:
+ * ```ts
+ * import { adaptHeatmapFrame } from './heatmapFrameAdapters.js';
+ * // Source edges: ['-Inf', '1.0', '2.0', '4.0', '8.0', '+Inf'].
+ * const frame = adaptHeatmapFrame(source, true); // Numeric upper edges: 1, 2, 4, 8, 16.
+ * ```
+ * The numeric grid draws the last bin from 8 to 16. Its labels identify the source interval as `(8.0, +Inf]`.
+ * Neither representation needs per-cell bounds or a separate tooltip label.
+ */
+export type HeatmapFrame = {
+	data: [null, [xs: Column, ys: Column, counts: Column]];
+	grid: {
+		x: GridAxis & {
+			/** True if X coordinates represent time in seconds. */
+			time?: boolean;
+		};
+		y: GridAxis & {
+			canLog?: boolean;
+
+		};
+	};
+	/** Unit of the Y coordinate. */
+	yUnit?: string;
+	/** Unit of the count or value column. */
+	valueUnit?: string;
+
+};

@@ -5,7 +5,7 @@ export function prepareData(frames) {
 	// Source-derived detail, not a documented performance tip: Plot 0.6.17 src/options.js coerceDate reuses existing Dates (but still maps the array).
 	const xCenters = Array.from(cells.times, time => new Date(time - cells.xSize / 2));
 	// Source-derived detail, not a documented performance tip: Plot 0.6.17 src/options.js coerceNumbers skips conversion for numeric typed arrays.
-	const yCenters = Float64Array.from(cells.yMin, (lo, i) => Math.sqrt(lo * cells.yMax[i]));
+	const yCenters = Float64Array.from(cells.y0, (lo, i) => Math.sqrt(lo * cells.y1[i]));
 	// Source-derived detail, not a documented performance tip: the same coerceNumbers fast path avoids copying the count channel on each rebuild.
 	const countValues = Float64Array.from(cells.counts);
 	return { ...cells, ...gridShape(cells), xCenters, yCenters, countValues };
@@ -74,7 +74,7 @@ export function createDemo(root, frames, Plot = globalThis.Plot, d3 = globalThis
 				const i = px < margin.marginLeft || px >= width - margin.marginRight || py < margin.marginTop || py >= chartHeight - margin.marginBottom ? -1 : findCell(+x.invert(px), y.invert(py));
 				if (i === hoverIndex) return;
 				hoverIndex = i;
-				readoutText.data = i < 0 ? hint : cellText(cells.times[i] - cells.xSize, cells.times[i], cells.yMin[i], cells.yMax[i], cells.counts[i]);
+				readoutText.data = i < 0 ? hint : cellText(cells.times[i] - cells.xSize, cells.times[i], cells.y0[i], cells.y1[i], cells.counts[i]);
 			})
 			.on('pointerleave.hover', clearHover)
 			.on('dblclick.reset', () => {

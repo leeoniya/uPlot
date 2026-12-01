@@ -116,8 +116,8 @@ describe('ECharts heatmap cells demo', () => {
 		const frames = freeze(sparseFrames());
 		const prepared = prepareData(frames);
 		assert.equal(prepared.times, source(frames, 'xMax'));
-		assert.equal(prepared.yMin, source(frames, 'yMin'));
-		assert.equal(prepared.yMax, source(frames, 'yMax'));
+		assert.equal(prepared.y0, source(frames, 'yMin'));
+		assert.equal(prepared.y1, source(frames, 'yMax'));
 		assert.equal(prepared.counts, source(frames, 'count'));
 		assert.equal(prepared.xSize, 60000);
 		assert.deepEqual(prepared.xCategories, ['60000', '120000', '180000']);
@@ -152,8 +152,8 @@ describe('ECharts heatmap cells demo', () => {
 		assert.equal(prepared.data.length, xs.length * 3);
 		assert.equal(prepared.data.byteLength, xs.length * 3 * 8);
 		assert.equal(prepared.times, xs);
-		assert.equal(prepared.yMin, lo);
-		assert.equal(prepared.yMax, hi);
+		assert.equal(prepared.y0, lo);
+		assert.equal(prepared.y1, hi);
 		assert.equal(prepared.counts, counts);
 		const frame = frames.find(f => f.schema.meta?.type == 'heatmap-cells');
 		const interval = frame.schema.fields.find(f => f.name == 'xMax').config.interval;

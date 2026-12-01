@@ -1,6 +1,5 @@
 import uPlot from '../src/uPlot.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
-import { cellFields } from './lib/heatmapFrame.js';
 import { aggregateHeatmap, getSampleBounds } from './lib/heatmapAggregation.js';
 import { bindBucketControls } from './lib/heatmapBucketControls.js';
 import { generatePoints } from './lib/heatmapSamples.js';
@@ -16,14 +15,12 @@ let points, bounds, seed;
 
 const fmt = v => Number(v.toPrecision(5));
 const heatmap = heatmapPlugin({
-	fields: cellFields,
 	colors, colorScale: () => colorScale.value,
 	onColorScale({min, max, stops}) {
 		colorMin.textContent = min.toLocaleString();
 		colorMax.textContent = max.toLocaleString();
 		colorRamp.style.background = `linear-gradient(to right, ${stops.map(([offset, color]) => `${color} ${offset * 100}%`).join(', ')})`;
 	},
-
 });
 
 function plotSize() {
@@ -44,7 +41,7 @@ const plot = new uPlot({
 		values(u, si, i) {
 			const cell = heatmap.cellAt(i);
 			if (!cell) return {X: '', Y: '', Count: ''};
-			return {X: `${fmt(cell.xMin)} to ${fmt(cell.xMax)}`, Y: `${fmt(cell.yMin)} to ${fmt(cell.yMax)}`, Count: cell.count};
+			return {X: `${fmt(cell.x0)} to ${fmt(cell.x1)}`, Y: `${fmt(cell.y0)} to ${fmt(cell.y1)}`, Count: cell.count};
 		},
 	}],
 	plugins: [heatmap],
@@ -74,7 +71,7 @@ function run(button) {
 		const start = performance.now();
 		const result = aggregateHeatmap(...points, nx, ny, bounds);
 		const aggregateMs = performance.now() - start;
-		const occupied = result.data[1][3].length;
+		const occupied = result.data[1][2].length;
 
 		heatmap.setFrame(result);
 		status.textContent = `${occupied.toLocaleString()} occupied (${(100 * occupied / (nx * ny)).toFixed(2)}%)` +

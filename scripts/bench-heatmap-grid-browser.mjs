@@ -6,27 +6,30 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadInputs, printReport } from './bench-heatmap-grid.mjs';
 
-const inputs = await loadInputs();
+const inputs = await loadInputs(), quick = process.argv.includes('--quick');
 const output = fileURLToPath(new URL('../test/output/', import.meta.url));
 mkdirSync(output, { recursive: true });
 const profile = mkdtempSync(join(output, 'heatmap-grid-firefox-'));
 writeFileSync(join(profile, 'user.js'), 'user_pref("dom.max_script_run_time", 240);\nuser_pref("dom.max_chrome_script_run_time", 240);\nuser_pref("privacy.reduceTimerPrecision", false);\n');
-// The baseline snapshot exists only in memory. Its unchanged relative import resolves to the real Flatbush module.
+// Keep the snapshot and its Flatbush dependency in their own namespace.
 const files = new Map([
 	['/scripts/bench-heatmap-grid.mjs', readFileSync(new URL('./bench-heatmap-grid.mjs', import.meta.url))],
 	['/demos/lib/heatmapPlugin.js', inputs.currentSource],
 	['/demos/lib/heatmapColorLut.js', inputs.colorLutSource],
 	['/demos/lib/heatmapFrame.js', inputs.frameSource],
-	['/demos/lib/heatmapPlugin-baseline.js', inputs.baselineSource],
-	['/demos/lib/flatbush.js', inputs.flatbushSource],
+	['/demos/lib/heatmapGrid.js', inputs.gridSource],
+	['/pinned/heatmapPlugin.js', inputs.baselineSource],
+	['/pinned/flatbush.js', inputs.flatbushSource],
+	...['scripts/bench-heatmap-frames.mjs', ...['heatmapCellsData', 'heatmapFrameAdapters', 'heatmapBuckets'].map(n => `demos/lib/${n}.js`)]
+		.map(path => ['/' + path, readFileSync(new URL('../' + path, import.meta.url))]),
 	['/fixture.json', inputs.fixtureSource],
 ]);
 const page = `<!doctype html><meta charset="utf-8"><script type="module">
 try {
 	const [{ runBenchmark }, { heatmapPlugin }, fixture] = await Promise.all([
-		import('/scripts/bench-heatmap-grid.mjs'), import('/demos/lib/heatmapPlugin-baseline.js'), fetch('/fixture.json').then(r => r.json())
+		import('/scripts/bench-heatmap-grid.mjs'), import('/pinned/heatmapPlugin.js'), fetch('/fixture.json').then(r => r.json())
 	]);
-	const report = runBenchmark(heatmapPlugin, fixture, ${JSON.stringify(inputs.metadata)});
+	const report = runBenchmark(heatmapPlugin, fixture, ${JSON.stringify(inputs.metadata)}, ${quick});
 	await fetch('/result', { method: 'POST', body: JSON.stringify(report) });
 }
 catch (error) { await fetch('/result', { method: 'POST', body: JSON.stringify({ error: error.stack ?? String(error) }) }); }
@@ -59,9 +62,10 @@ try {
 	browser.once('error', rejectResult);
 	browser.once('exit', code => rejectResult(new Error(`Firefox exited with code ${code}.\n${browserLog}`)));
 	const report = await result;
-	writeFileSync(join(output, 'heatmap-grid-firefox.json'), JSON.stringify(report, null, 2) + '\n');
+	const path = join(output, `heatmap-grid-firefox${quick ? '-quick' : ''}.json`);
+	writeFileSync(path, JSON.stringify(report, null, 2) + '\n');
 	printReport(report);
-	console.log('Report: test/output/heatmap-grid-firefox.json');
+	console.log('Report:', path);
 	if (!report.validationPassed) process.exitCode = 1;
 }
 finally {

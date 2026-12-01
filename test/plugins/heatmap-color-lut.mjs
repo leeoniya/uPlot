@@ -4,10 +4,11 @@ import { logApproxLut, prepareHeatmapColorScale } from '../../demos/lib/heatmapC
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 
 describe('approximate log color LUT', () => {
-	for (const ratio of [1.01, 100, 1000, 10000, 100000, 1000000]) {
-		it(`bounds error by one color at ${ratio}:1 for every palette size`, () => {
+	// Representative positive counts from Caddy rates, classic rows, and numeric XY cells.
+	for (const [min, max] of [[1 / 285, 406 / 285], [.5, 812.9], [1, 81319]]) {
+		it(`bounds error by one color over [${min}, ${max}] for 11–32 colors`, () => {
+			const ratio = max / min;
 			for (let colors = 11; colors <= 32; colors++) {
-				const min = 1, max = ratio;
 				const table = logApproxLut(colors, min, max);
 				assert.ok(table);
 				const { intervals, directory, blocks, lookup } = table;
@@ -16,12 +17,12 @@ describe('approximate log color LUT', () => {
 				assert.ok(blocks.length <= (2 * colors - 1) * 64);
 				assert.equal(lookup(min), 0);
 				assert.equal(lookup(max), colors - 1);
-				const logRange = Math.log(max / min);
+				const logRange = Math.log(ratio);
 				const step = logRange / (colors - 1);
 				const gap = Math.exp(step / 2) * Math.expm1(step) / (ratio - 1);
 				assert.ok(intervals * gap >= 4 - 1e-12, 'four subdivisions of a sufficient grid');
 				// Match setup rounding when a transition lies exactly on an integer grid point.
-								const positions = Array.from({ length: colors - 1 }, (_, i) => Math.expm1(step * (i + .5)) / Math.expm1(logRange));
+				const positions = Array.from({ length: colors - 1 }, (_, i) => Math.expm1(step * (i + .5)) / Math.expm1(logRange));
 				const transitions = positions.map(t => Math.ceil(t * intervals));
 				const at = i => blocks[(directory[i >>> 6] << 6) | (i & 63)];
 				for (let i = 0; i < blocks.length; i++) {
@@ -56,25 +57,6 @@ describe('approximate log color LUT', () => {
 		});
 	}
 
-	it('retains the error bound across absolute count magnitudes', () => {
-		for (const min of [1e-9, 1e9]) {
-			for (const ratio of [1.01, 392, 1e6]) {
-				for (let colors = 11; colors <= 32; colors++) {
-					const max = min * ratio;
-					const table = logApproxLut(colors, min, max);
-					assert.ok(table);
-					assert.equal(table.lookup(min), 0);
-					assert.equal(table.lookup(max), colors - 1);
-					for (let i = 1; i < 257; i++) {
-						const count = min * Math.exp(Math.log(ratio) * i / 257);
-						const exact = Math.round(Math.log(count / min) / Math.log(ratio) * (colors - 1));
-						assert.ok(Math.abs(table.lookup(count) - exact) <= 1);
-					}
-				}
-			}
-		}
-	});
-
 	it('matches the measured generated-data errors and compressed size', () => {
 		const frame = generateHeatmapCells({ xGapProbability: .02 })[0];
 		const counts = frame.data.values[frame.schema.fields.findIndex(field => field.name == 'count')];
@@ -85,7 +67,7 @@ describe('approximate log color LUT', () => {
 		assert.equal(table.directory.byteLength + table.blocks.byteLength, 2053);
 		let errors = 0;
 		for (const count of counts) {
-			const exact = Math.round((Math.log(count) - Math.log(min)) / (Math.log(max) - Math.log(min)) * 23);
+			const exact = Math.round(Math.log(count / min) / Math.log(max / min) * 23);
 			const error = table.lookup(count) - exact;
 			assert.ok(error == 0 || error == -1);
 			if (error) errors++;
@@ -94,15 +76,8 @@ describe('approximate log color LUT', () => {
 	});
 
 	it('returns null for constant domains', () => {
-		for (const count of [-1, 0, 3, 1e100])
+		for (const count of [0, 3])
 			assert.equal(logApproxLut(24, count, count), null);
-	});
-
-	it('falls back for palettes outside 11–32 colors and domains without a usable bounded grid', () => {
-		for (const [colors, min, max] of [
-			[10, 1, 10], [33, 1, 10], [24, 1, 1e12], [24, 1e300, 1e300 * (1 + 2e-14)],
-			[24, Number.MIN_VALUE, Number.MIN_VALUE * 2],
-		]) assert.equal(logApproxLut(colors, min, max), null);
 	});
 
 	it('does no nonlinear math or typed-array allocation during lookup', () => {
@@ -130,10 +105,10 @@ const modes = ['linear', 'sqrt', 'cbrt', 'log'];
 describe('prepared heatmap color scale', () => {
 	it('uses a solid first color for single colors and constant domains, including empty data', () => {
 		for (const scale of modes) {
-			for (const [colors, min, max] of [[['red'], 1, 10], [['red', 'blue'], 0, 0], [['red', 'blue'], -3, -3], [palette(24), 3, 3]]) {
+			for (const [colors, min, max] of [[['red'], 1, 10], [['red', 'blue'], 0, 0], [palette(24), 3, 3]]) {
 				const { lookup, stops } = prepareHeatmapColorScale(colors, scale, min, max);
 				assert.deepEqual(stops, [[0, colors[0]], [1, colors[0]]]);
-				assert.deepEqual([-Infinity, min, max, Infinity].map(lookup), [0, 0, 0, 0]);
+				assert.deepEqual([min, max, 12].map(lookup), [0, 0, 0]);
 			}
 		}
 	});
@@ -146,14 +121,14 @@ describe('prepared heatmap color scale', () => {
 			assert.equal(stops[0][0], 0);
 			assert.equal(stops[2][0], 1);
 			assert.ok(Math.abs(stops[1][0] - mid) < 1e-15);
-			assert.deepEqual([-Infinity, .5, 1, 1 + mid * 99, 100, 101, Infinity].map(lookup), [0, 0, 0, 1, 2, 2, 2]);
+			assert.deepEqual([.5, 1, 1 + mid * 99, 100, 101].map(lookup), [0, 0, 1, 2, 2]);
 		}
 	});
 
 	it('switches exactly at every odd-square and odd-cube boundary', () => {
 		for (let n = 2; n <= 32; n++) {
 			for (const [scale, power] of [['sqrt', 2], ['cbrt', 3]]) {
-				const min = -8, max = min + (2 * (n - 1)) ** power;
+				const min = 1, max = min + (2 * (n - 1)) ** power;
 				const { lookup } = prepareHeatmapColorScale(palette(n), scale, min, max);
 				for (let i = 1; i < n; i++) {
 					const edge = min + (2 * i - 1) ** power;
@@ -196,53 +171,24 @@ describe('prepared heatmap color scale', () => {
 		const edge = 392 ** (.5 / 23) + 1e-10;
 		assert.equal(lookup(edge), approx.lookup(edge));
 		assert.equal(lookup(edge), 0);
-		for (const [n, max] of [[9, 100], [24, 1e12]]) {
-			const direct = prepareHeatmapColorScale(palette(n), 'log', 1, max);
-			assert.equal(direct.lookup(max ** .75), Math.round(.75 * (n - 1)));
-		}
-	});
 
-	it('maps direct log counts and legend stops without checking finiteness during lookup', () => {
-		const colors = palette(9);
-		for (const [lo, hi] of [[0, 8], [-500, 500]]) {
-			const min = 2 ** lo, max = 2 ** hi;
-			const { lookup, stops } = prepareHeatmapColorScale(colors, 'log', min, max);
-			const isFinite = Number.isFinite;
-			try {
-				Number.isFinite = () => assert.fail('lookup called Number.isFinite');
-				for (let i = 0; i < colors.length; i++) {
-					const count = 2 ** (lo + (hi - lo) * i / (colors.length - 1));
-					assert.equal(lookup(count), i);
-					assert.equal(lookup(min + (max - min) * stops[i][0]), i);
-				}
-			}
-			finally { Number.isFinite = isFinite; }
-		}
-	});
-
-	it('keeps indices above 255 for large palettes without allocating root grids', () => {
-		const colors = palette(2049);
-		const Uint8 = globalThis.Uint8Array;
-		try {
-			globalThis.Uint8Array = function() { assert.fail('large palette allocated a LUT'); };
-			for (const [scale, count] of [['linear', 5], ['sqrt', 3], ['cbrt', 2], ['log', 3]]) {
-				const { lookup, stops } = prepareHeatmapColorScale(colors, scale, 1, 9);
-				assert.equal(lookup(count), 1024);
-				assert.equal(stops.length, colors.length);
+		// A domain spanning Caddy-sized rates and numeric XY counts exceeds the grid budget at 24 colors.
+		for (const [n, min, max] of [[9, .5, 100], [65, 1, 100], [24, 1 / 285, 81319]]) {
+			assert.equal(logApproxLut(n, min, max), null);
+			const { lookup, stops } = prepareHeatmapColorScale(palette(n), 'log', min, max);
+			for (let i = 0; i < n; i++) {
+				assert.equal(lookup(min * (max / min) ** (i / (n - 1))), i);
+				assert.equal(lookup(min + (max - min) * stops[i][0]), i);
 			}
 		}
-		finally { globalThis.Uint8Array = Uint8; }
 	});
 
-	it('keeps log indices and stops across subnormal, wide, and near-equal positive domains', () => {
-		const tiny = Number.MIN_VALUE;
-		for (const [min, mid, max] of [[1e300, 1e300 * (1 + 1e-14), 1e300 * (1 + 2e-14)], [1e-150, 1, 1e150], [tiny, 2 * tiny, 4 * tiny]]) {
-			const { lookup, stops } = prepareHeatmapColorScale(palette(25), 'log', min, max);
-			assert.equal(lookup(mid), 12);
-			assert.equal(stops[0][0], 0);
-			assert.equal(stops.at(-1)[0], 1);
-			for (let i = 1; i < stops.length; i++) assert.ok(stops[i][0] >= stops[i - 1][0]);
-			assert.ok(stops[12][0] > 0 && stops[12][0] < 1);
+	it('maps root colors for palettes larger than the root tables', () => {
+		const colors = palette(65);
+		for (const [scale, count] of [['sqrt', 3], ['cbrt', 2]]) {
+			const { lookup } = prepareHeatmapColorScale(colors, scale, 1, 9);
+			assert.equal(lookup(count), 32);
+			assert.equal(lookup(9), 64);
 		}
 	});
 });

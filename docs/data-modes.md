@@ -113,21 +113,19 @@ Mode 2 uses facet scale mappings for positional data, rather than a single `seri
 
 Additional arrays can contain bounds or metadata for custom drawing. Additional configured facets can contribute to scale extrema. Extra arrays do not automatically acquire drawing or hover behavior.
 
-For example, the heatmap plugin uses:
+For example, the [heatmap plugin](../demos/lib/heatmapPlugin.md) takes a sparse frame after plot initialization:
 
 ```js
-// Data for one series:
-[xMax, yMin, yMax, count]
-
-// Configured scale facets:
-[
-	{ scale: 'x', sorted: 1 },
-	{ scale: 'y' },
-	{ scale: 'y' },
-]
+heatmap.setFrame({
+	grid: {
+		x: { start: 0, bins: 3, align: 1, step: 10 },
+		y: { start: 0, bins: 2, align: 1, step: 1 },
+	},
+	data: [null, [[0, 0, 20], [0, 1, 1], [2, 5, 4]]],
+});
 ```
 
-Both Y-bound arrays contribute to Y scans. The count array supplies color data to the plugin, not an automatic positional facet.
+The three columns are `[xs, ys, counts]`. The plugin maps the X and Y anchors to scale facets. The counts supply colors, not positions. The grid supplies the bin edges and the default scan bounds, even for the empty X bin from `10` to `20`.
 
 Facet ordering declarations are:
 
@@ -213,7 +211,7 @@ Multiple series can use different X arrays and scale mappings. This does not rem
 
 ## Examples and related design work
 
-- [Heatmap cells demo](../demos/heatmap-cells.html): additional Y bounds, sparse cells, and custom hover lookup.
+- [Heatmap cells demo](../demos/heatmap-cells.html): sparse cells, grid bounds, and custom hover lookup.
 - [Heatmap plugin](../demos/lib/heatmapPlugin.js): custom preparation, drawing, and cell hit testing.
 - [Heatmap frame updates](../demos/lib/heatmapPlugin.md): replace a uniform grid on a mounted mode-2 plot.
 - [Faceted-mode migration investigation](investigations/faceted-mode-migration.md): proposed native ordered-X hover, shared groups, and directional range dependencies.

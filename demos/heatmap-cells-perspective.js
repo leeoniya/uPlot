@@ -10,7 +10,7 @@ export function prepareData(frames) {
 	const logMin = Math.log2(cells.minY), logStep = grid.logStep / Math.LN2;
 	// Perspective sizes uniform bands from adjacent numeric centers, not cell edges.
 	const time = cells.times.map(t => t - cells.xSize / 2);
-	const bucket = cells.yMin.map(y => logMin + (Math.round(Math.log(y / cells.minY) / grid.logStep) + .5) * logStep);
+	const bucket = cells.y0.map(y => logMin + (Math.round(Math.log(y / cells.minY) / grid.logStep) + .5) * logStep);
 	return { ...cells, ...grid, columns: { [timeColumn]: time, [bucketColumn]: bucket, [countColumn]: cells.counts } };
 }
 

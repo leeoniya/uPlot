@@ -10,10 +10,7 @@ if (args.includes('--help')) {
 
 const [distribution = 'clusters', x = '128', y = '128'] = args;
 const nx = Number(x), ny = Number(y);
-if (args.length > 3 || !Number.isInteger(nx) || nx < 1 || !Number.isInteger(ny) || ny < 1 || nx * ny > 2 ** 24) {
-	console.error(usage + '\nnx and ny must be positive integers with nx * ny <= 2**24.');
-	process.exit(1);
-}
+
 
 const [xs, ys] = generatePoints(distribution);
 const run = () => aggregateHeatmap(xs, ys, nx, ny);
@@ -30,5 +27,5 @@ console.table([{
 	medianMs: (times[2] + times[3]) / 2,
 	scratchBytes,
 	outputBytes: data[1].reduce((sum, col) => sum + col.byteLength, 0),
-	occupied: data[1][0].length,
+	occupied: data[1][2].length,
 }]);

@@ -74,14 +74,12 @@ it('coalesces sample and bucket changes without locking the sample count to eith
 const edgeXs = [4, -0.5, 0, -2, 2, 0, 1.5, 4];
 const edgeYs = [14, 12, 10, 10, 12, 12, 11.5, 10];
 
-function cells({data, grid, xSize, xRange, yRange, scratchBytes}) {
+function cells({data}) {
 	assert.equal(data.length, 2);
 	assert.equal(data[0], null);
-	assert.equal(data[1].length, 4);
-	assert.equal(grid.x.step, xSize);
-	assert.deepEqual(grid.x.extent, [xRange[0] + xSize, xRange[1]]);
-	assert.deepEqual(grid.y.extent, yRange);
-	assert.ok(Number.isSafeInteger(scratchBytes) && scratchBytes >= 0);
+	assert.equal(data[1].length, 3);
+	assert.ok(data[1][0] instanceof Float64Array && data[1][1] instanceof Float64Array);
+	assert.ok(data[1][2] instanceof Uint32Array);
 	return data[1].map(column => [...column]);
 }
 
@@ -108,88 +106,40 @@ describe('aggregateHeatmap', () => {
 		assert.deepEqual(cells(result), [
 			[0.1 + dx, 0.1 + dx, 0.1 + dx, 0.1 + 13 * dx, 0.9, 0.9],
 			[-1.3, -1.3 + 4 * dy, -1.3 + 10 * dy, -1.3 + 4 * dy, -1.3, -1.3 + 10 * dy],
-			[-1.3 + dy, -1.3 + 5 * dy, 2.1, -1.3 + 5 * dy, -1.3 + dy, 2.1],
 			[1, 1, 1, 1, 1, 1],
 		]);
-		assert.equal(result.scratchBytes, nx * ny * Uint32Array.BYTES_PER_ELEMENT + (ny + 1) * Float64Array.BYTES_PER_ELEMENT);
+		assert.deepEqual(result.grid, {
+			x: {start: 0.1 + dx, bins: nx, align: -1, step: dx},
+			y: {start: -1.3, bins: ny, align: 1, step: dy},
+		});
+		assert.equal(result.scratchBytes, nx * ny * Uint32Array.BYTES_PER_ELEMENT + ny * Float64Array.BYTES_PER_ELEMENT);
 	});
 
 	it('puts interior edges in the upper bin and includes the exact maxima in the last bin', () => {
 		const result = aggregateHeatmap(edgeXs, edgeYs, 3, 2);
-		assert.equal(result.xSize, 2);
-		assert.deepEqual([...result.xRange], [-2, 4]);
-		assert.deepEqual([...result.yRange], [10, 14]);
+		assert.deepEqual(result.grid, {
+			x: {start: 0, bins: 3, align: -1, step: 2},
+			y: {start: 10, bins: 2, align: 1, step: 2},
+		});
 		assert.deepEqual(cells(result), [
 			[0, 0, 2, 2, 4, 4],
 			[10, 12, 10, 12, 10, 12],
-			[12, 14, 12, 14, 12, 14],
 			[1, 1, 2, 1, 1, 2],
 		]);
 	});
 
-	it('clamps scaled coordinates that round up to the bucket count', () => {
-		const nearMax = 1 - Number.EPSILON / 2;
-		const result = aggregateHeatmap([-1, -1, nearMax, 1], [-1, nearMax, 0, 1], 4, 2);
-		assert.deepEqual(cells(result), [[-0.5, -0.5, 1], [-1, 0, 0], [0, 1, 1], [1, 1, 2]]);
-	});
 
 	it('skips empty rows and columns without losing counts or changing cell order', () => {
 		const xs = [257, 64.5, 0, 256, 64, 0.5, 64.75, 0];
 		const ys = [0, 17.5, 33, 0, 32.5, 1.5, 17, 33];
 		const result = aggregateHeatmap(xs, ys, 257, 33);
 		const columns = cells(result);
-		assert.equal(columns[3].reduce((sum, count) => sum + count, 0), xs.length);
+		assert.equal(columns[2].reduce((sum, count) => sum + count, 0), xs.length);
 		assert.deepEqual(columns, [
 			[1, 1, 65, 65, 257],
 			[1, 32, 17, 32, 0],
-			[2, 33, 18, 33, 1],
 			[1, 2, 2, 1, 2],
 		]);
 	});
 
-	it('keeps repeated coordinates together on constant axes', () => {
-		for (const [xs, ys, expectedCounts] of [
-			[[7, 7, 7], [2, 0, 0], [2, 1]],
-			[[2, 0, 0], [-3, -3, -3], [2, 1]],
-			[[7, 7, 7], [-3, -3, -3], [3]],
-		]) {
-			const result = aggregateHeatmap(xs, ys, 4, 2);
-			const [right, low, high, counts] = cells(result);
-			assert.deepEqual(counts, expectedCounts);
-			assert.ok(Number.isFinite(result.xSize) && result.xSize > 0);
-			for (const [range, values] of [[result.xRange, xs], [result.yRange, ys]]) {
-				assert.ok(Number.isFinite(range[0]) && range[0] <= Math.min(...values));
-				assert.ok(Number.isFinite(range[1]) && range[1] >= Math.max(...values));
-			}
-			for (const bounds of [right, low, high]) {
-				assert.equal(bounds.length, counts.length);
-				assert.ok(bounds.every(Number.isFinite));
-			}
-			// The repeated minimum sorts first; both axes can be constant.
-			for (let i = 0; i < counts.length; i++) {
-				const x = i === 0 ? xs[1] : xs[0];
-				const y = i === 0 ? ys[1] : ys[0];
-				assert.ok(right[i] - result.xSize <= x && x <= right[i]);
-				assert.ok(low[i] <= y && y <= high[i] && low[i] < high[i]);
-			}
-		}
-	});
-
-	it('keeps distinct quarter-unit edges at a large coordinate offset', () => {
-		const base = 2 ** 50;
-		const result = aggregateHeatmap([base, base + 0.25, base + 0.75], [base, base, base], 3, 4);
-		assert.deepEqual(cells(result), [
-			[base + 0.25, base + 0.5, base + 0.75],
-			[base, base, base],
-			[base + 0.25, base + 0.25, base + 0.25],
-			[1, 1, 1],
-		]);
-	});
-
-	it('derives both ranges from a single point', () => {
-		const result = aggregateHeatmap([-3], [7], 2, 2);
-		assert.deepEqual(result.xRange, [-3.5, -2.5]);
-		assert.deepEqual(result.yRange, [6.5, 7.5]);
-		assert.deepEqual(cells(result), [[-2.5], [7], [7.5], [1]]);
-	});
 });

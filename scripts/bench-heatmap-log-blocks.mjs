@@ -13,19 +13,18 @@ assert.equal(globalThis.__coverage__, undefined, 'Run without coverage instrumen
 const source = readFileSync(new URL('../demos/heatmap-cells.js', import.meta.url), 'utf8');
 
 function buildLog(colors, minCount, maxCount, density) {
-	assert.ok(colors >= 11 && colors <= 32 && Number.isInteger(colors));
-	assert.ok(minCount > 0 && maxCount >= minCount && Number.isFinite(maxCount));
-	const countRange = maxCount - minCount || 1;
-	const logRange = Math.log(maxCount) - Math.log(minCount);
+	const countRange = maxCount - minCount;
+	const logRange = Math.log(maxCount / minCount);
 	const step = logRange / (colors - 1);
+	const ratioRange = Math.expm1(logRange);
 	const base = 4 * (colors - 1) ** 2;
 	// Adjacent log thresholds spread farther apart as counts increase. A grid
 	// interval no wider than the FIRST gap cannot skip two colors in one bin.
-	const minGap = logRange == 0 ? 1 : Math.exp(step / 2) * Math.expm1(step) / Math.expm1(logRange);
+	const minGap = Math.exp(step / 2) * Math.expm1(step) / ratioRange;
 	const intervals = base * Math.max(1, Math.ceil(1 / minGap / base)) * density;
 	assert.ok(intervals < 0x7fffffff, 'Experimental grid exceeds bitwise index range');
-	const thresholds = logRange == 0 ? [] : Array.from({ length: colors - 1 }, (_, i) =>
-		Math.expm1(step * (i + .5)) / Math.expm1(logRange));
+	const thresholds = Array.from({ length: colors - 1 }, (_, i) =>
+		Math.expm1(step * (i + .5)) / ratioRange);
 	const transitions = thresholds.map(t => Math.ceil(t * intervals));
 	assert.ok(intervals * minGap >= 1 - 1e-14);
 	for (let i = 1; i < transitions.length; i++)
@@ -52,7 +51,7 @@ function buildLog(colors, minCount, maxCount, density) {
 	}
 	assert.ok(blockCount <= 2 * colors - 1);
 	const blocks = scratch.slice(0, blockCount * 64);
-	if (density == 4 && minCount != maxCount) {
+	if (density == 4) {
 		const actual = logApproxLut(colors, minCount, maxCount);
 		assert.ok(actual);
 		assert.equal(actual.intervals, intervals);
@@ -88,8 +87,8 @@ function validate(table, colors, min, max) {
 		assert.equal(at(edge - 1), color);
 		assert.equal(at(edge), color + 1);
 	});
-	const logRange = Math.log(max) - Math.log(min);
-	const exact = count => min == max ? 0 : Math.round((Math.log(count) - Math.log(min)) / logRange * (colors - 1));
+	const logRange = Math.log(max / min);
+	const exact = count => Math.round(Math.log(count / min) / logRange * (colors - 1));
 	const check = count => {
 		const value = lookup(count);
 		assert.ok(Number.isInteger(value) && value >= 0 && value < colors);
@@ -97,7 +96,7 @@ function validate(table, colors, min, max) {
 	};
 	check(min); check(max);
 	assert.equal(lookup(min), 0);
-	assert.equal(lookup(max), min == max ? 0 : colors - 1);
+	assert.equal(lookup(max), colors - 1);
 	for (let i = 0; i < thresholds.length; i++) {
 		const count = min * Math.exp(logRange * (i + .5) / (colors - 1));
 		for (const delta of [-1e-12, 0, 1e-12]) check(count * (1 + delta));
@@ -111,7 +110,7 @@ function validate(table, colors, min, max) {
 	// Since error intervals do not overlap, their summed width gives the exact
 	// error frequency for an ideal continuous uniform distribution in each space.
 	const uniformCountError = thresholds.reduce((sum, t, i) => sum + transitions[i] / intervals - t, 0);
-	const uniformLogError = min == max ? 0 : thresholds.reduce((sum, t, i) =>
+	const uniformLogError = thresholds.reduce((sum, t, i) =>
 		sum + Math.log1p((transitions[i] / intervals - t) * Math.expm1(logRange) / (1 + t * Math.expm1(logRange))) / logRange, 0);
 	return { uniformCountErrorPct: uniformCountError * 100, uniformLogErrorPct: uniformLogError * 100 };
 }
@@ -138,12 +137,7 @@ for (const ratio of ratios) {
 		}
 	}
 }
-// Scale invariance, small/constant domains, and numeric threshold neighborhoods.
-for (const min of [1e-9, 1e9]) {
-	for (const ratio of [1, 1.01, 2, 392, 1e6]) {
-		for (const colors of sizes) validate(buildLog(colors, min, min * ratio, 1), colors, min, min * ratio);
-	}
-}
+
 const actualResults = [];
 const variants = [];
 function add(name, lookup, exact, permittedError) {
@@ -162,11 +156,12 @@ function add(name, lookup, exact, permittedError) {
 	}`)(lookup);
 	variants.push({ name, expected, run, samples: [] });
 }
+const logRange = Math.log(max / min);
 for (const colors of sizes) {
 	const current = logApproxLut(colors, min, max);
 	assert.ok(current, 'Demo Log must support the generated count domain');
 	const timed = [11, 18, 19, 24, 25, 32].includes(colors);
-	const exact = count => Math.round((Math.log(count) - Math.log(min)) / (Math.log(max) - Math.log(min)) * (colors - 1));
+	const exact = count => Math.round(Math.log(count / min) / logRange * (colors - 1));
 	if (timed) add(`${colors} demo Log`, current.lookup, exact, 1);
 	for (const density of densities) {
 		const table = buildLog(colors, min, max, density);

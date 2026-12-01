@@ -83,7 +83,7 @@ describe('native-library heatmap comparisons', () => {
 			const snapshot = structuredClone(input);
 			const full = generateHeatmapCells(options)[0].data.values;
 			const cells = readCells(input), grid = gridCells(cells), find = cellLookup(cells);
-			const { times, yMin, yMax, counts, xSize } = cells;
+			const { times, y0, y1, counts, xSize } = cells;
 			const present = new Set(times);
 			const missing = Array.from({ length: options.columns }, (_, col) => col)
 				.filter(col => !present.has((col + 1) * xSize));
@@ -98,22 +98,22 @@ describe('native-library heatmap comparisons', () => {
 					assert.ok(Number.isNaN(grid.values[row * grid.nx + col]), `absent column ${col}, row ${row}`);
 			}
 
-			const indices = new Map(times.map((time, i) => [`${time},${yMin[i]}`, i]));
+			const indices = new Map(times.map((time, i) => [`${time},${y0[i]}`, i]));
 			const index = (time, lo) => indices.get(`${time},${lo}`) ?? -1;
 			for (let i = 0; i < times.length; i++) {
 				const col = times[i] / xSize - 1;
-				const row = grid.yEdges.indexOf(yMin[i]);
+				const row = grid.yEdges.indexOf(y0[i]);
 				assert.ok(row >= 0);
-				assert.equal(grid.yEdges[row + 1], yMax[i]);
+				assert.equal(grid.yEdges[row + 1], y1[i]);
 				assert.equal(grid.values[row * grid.nx + col], counts[i]);
-				const x = times[i] - xSize / 2, y = Math.sqrt(yMin[i] * yMax[i]);
+				const x = times[i] - xSize / 2, y = Math.sqrt(y0[i] * y1[i]);
 				assert.equal(find(x, y), i);
 				assert.equal(find(times[i] - xSize, y), i, 'left edge is included');
-				assert.equal(find(x, yMin[i]), i, 'lower edge is included');
-				assert.equal(find(times[i], y), index(times[i] + xSize, yMin[i]), 'right edge never falls back to the earlier cell');
-				assert.equal(find(x, yMax[i]), index(times[i], yMax[i]), 'upper edge is excluded');
+				assert.equal(find(x, y0[i]), i, 'lower edge is included');
+				assert.equal(find(times[i], y), index(times[i] + xSize, y0[i]), 'right edge never falls back to the earlier cell');
+				assert.equal(find(x, y1[i]), index(times[i], y1[i]), 'upper edge is excluded');
 			}
-			// Unlike the plugin's inclusive rounded pixels, a gap starts exactly at the preceding xMax.
+			// Unlike the plugin's inclusive rounded pixels, a gap starts at the preceding column's right edge.
 			for (let i = 0; i < full[0].length; i++) {
 				const time = full[0][i];
 				if (present.has(time)) continue;
@@ -129,7 +129,7 @@ describe('native-library heatmap comparisons', () => {
 	it('derives the grid shape from extents and one bucket without rescanning cells', () => {
 		const cells = readCells(frames());
 		let reads = 0;
-		for (const column of [cells.times, cells.yMin, cells.yMax, cells.counts]) {
+		for (const column of [cells.times, cells.y0, cells.y1, cells.counts]) {
 			const value = column[1];
 			Object.defineProperty(column, 1, { get() { reads++; return value; } });
 		}
@@ -197,7 +197,7 @@ describe('native-library heatmap comparisons', () => {
 		for (let i = 0; i < 3; i++) {
 			assert.ok(r.x[i] instanceof Date);
 			assert.equal(+r.x[i], o.times[i] - o.xSize / 2);
-			close(r.y[i], Math.sqrt(o.yMin[i] * o.yMax[i]));
+			close(r.y[i], Math.sqrt(o.y0[i] * o.y1[i]));
 		}
 	});
 
@@ -217,21 +217,21 @@ describe('native-library heatmap comparisons', () => {
 		assert.equal(maxX - minX + interval, 32 * 24 * 60 * 60 * 1000);
 		assert.equal(p.nx, 64);
 		assert.equal(p.times, xs);
-		assert.equal(p.yMin, lo);
-		assert.equal(p.yMax, hi);
+		assert.equal(p.y0, lo);
+		assert.equal(p.y1, hi);
 		assert.equal(p.counts, values('count'));
 		assert.equal(p.xSize, interval);
 		assert.equal(p.nx, Math.round((maxX - minX) / interval) + 1);
 		assert.equal(p.ny, Math.round(Math.log(maxY / minY) / Math.log(hi[0] / lo[0])));
 		assert.equal(p.values.filter(Number.isFinite).length, p.times.length);
-		const step = Math.log(p.yMax[0] / p.yMin[0]);
+		const step = Math.log(p.y1[0] / p.y0[0]);
 		for (let i = 0; i < p.times.length; i++) {
 			const x = Math.round((p.times[i] - p.xSize - p.minX) / p.xSize);
-			const y = Math.round(Math.log(p.yMin[i] / p.minY) / step);
+			const y = Math.round(Math.log(p.y0[i] / p.minY) / step);
 			assert.equal(p.z[y][x], p.counts[i]);
-			close(p.yEdges[y], p.yMin[i]);
-			close(p.yEdges[y + 1], p.yMax[i]);
-			assert.equal(find(p.times[i] - p.xSize / 2, Math.sqrt(p.yMin[i] * p.yMax[i])), i);
+			close(p.yEdges[y], p.y0[i]);
+			close(p.yEdges[y + 1], p.y1[i]);
+			assert.equal(find(p.times[i] - p.xSize / 2, Math.sqrt(p.y0[i] * p.y1[i])), i);
 		}
 	});
 

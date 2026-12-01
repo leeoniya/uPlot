@@ -8,8 +8,7 @@ export function createCellLookup(data, rowCount) {
 	const key = i => data[i * 3] * rowCount + data[i * 3 + 1];
 
 	return (x, y) => {
-		if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || y >= rowCount)
-			return;
+
 		const target = x * rowCount + y;
 		let lo = 0, hi = count;
 		while (lo < hi) {
@@ -17,7 +16,7 @@ export function createCellLookup(data, rowCount) {
 			if (key(mid) < target) lo = mid + 1;
 			else hi = mid;
 		}
-		return lo < count && key(lo) == target ? lo : undefined;
+		if (data[lo * 3] === x && data[lo * 3 + 1] === y) return lo;
 	};
 }
 
@@ -38,7 +37,7 @@ export function cellSize(plot, xCount, yCount) {
 export function createDemo(root, frames, echarts = globalThis.echarts) {
 	if (echarts == null)
 		throw new Error('ECharts did not load from the CDN');
-	const { data, times, yMin, yMax, counts, xSize, xCategories, yCategories, minCount, maxCount } = prepareData(frames);
+	const { data, times, y0, y1, counts, xSize, xCategories, yCategories, minCount, maxCount } = prepareData(frames);
 	const findCell = createCellLookup(data, yCategories.length);
 	const format = value => Number(value.toPrecision(5)).toString();
 	const time = ms => new Date(ms).toISOString().slice(11, 19);
@@ -144,7 +143,7 @@ export function createDemo(root, frames, echarts = globalThis.echarts) {
 		const i = findCell(x, y);
 		if (i === hoverIdx) return;
 		hoverIdx = i;
-		readoutText.data = i == null ? hint : `${time(times[i] - xSize)}–${time(times[i])} UTC · Y: ${format(yMin[i])}–${format(yMax[i])} s · Count: ${format(counts[i])}`;
+		readoutText.data = i == null ? hint : `${time(times[i] - xSize)}–${time(times[i])} UTC · Y: ${format(y0[i])}–${format(y1[i])} s · Count: ${format(counts[i])}`;
 	};
 	const onZoom = () => {
 		clearHover();

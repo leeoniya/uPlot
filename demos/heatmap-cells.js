@@ -1,8 +1,9 @@
 import uPlot from '../src/uPlot.js';
 import { rangeY } from '../src/rangeY.js';
 import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
-import { adaptHeatmapFrame } from './lib/heatmapFrameAdapters.js';
+import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
+import { bucketLabel } from './lib/heatmapBuckets.js';
 
 
 // Spectral, cool to warm; interpolate when the palette size changes, not for each cell.
@@ -18,20 +19,6 @@ function formatSeconds(seconds) {
 	const scale = abs == 0 || abs >= 1 ? 1 : abs >= 1e-3 ? 1e3 : 1e6;
 	const unit = scale == 1 ? 's' : scale == 1e3 ? 'ms' : 'µs';
 	return `${Number((seconds * scale).toPrecision(3))} ${unit}`;
-}
-
-// Each Y split is an edge rank, even after zoom hides earlier ticks.
-function bucketEdgeLabels(axis) {
-	if (!axis) return;
-	const { values } = axis;
-	return {
-		splits: (u, idx, min, max) => {
-			const ranks = [];
-			for (let i = Math.max(0, Math.ceil(min)); i <= max && i < values.length; i++) ranks.push(i);
-			return ranks;
-		},
-		values: (u, visible) => visible.map(v => v == null ? null : values[v]),
-	};
 }
 
 
@@ -65,18 +52,23 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 	let view;
 	function setDataset() {
 		const id = select.value, source = sources.get(id);
-		if (!datasets.has(id)) datasets.set(id, adaptHeatmapFrame(source));
-		const dataset = datasets.get(id);
+		const cached = datasets.get(id);
+		// Cached frames are already numeric or centered categories; neither has an alternate numeric Y.
+		const numericY = cached?.grid.y ?? inferHeatmapGrid(source, true).y;
+		const dataset = cached ?? adaptHeatmapFrame(source);
+		if (!dataset.grid.y.ordinal || dataset.grid.y.align === 0) datasets.set(id, dataset);
 		const valueLabel = dataset.valueUnit === 'reqps' ? 'Requests/s' : dataset.valueUnit ??
 			(source.schema.meta?.type?.startsWith('timeseries-') ? 'Value' : 'Count');
 		view?.destroy();
-		view = createView(root, dataset, valueLabel, zeroHeight);
+		view = createView(root, source, numericY, dataset, valueLabel, zeroHeight);
 	}
 	setDataset();
 	select.disabled = false;
 	select.addEventListener('change', setDataset);
 	return {
 		get plot() { return view.plot; },
+		// Keep the selected axes and units. Pass the source to keep bucket representation switching available.
+		setFrame(frame) { view.setFrame(frame); },
 		destroy() {
 			select.disabled = true;
 			select.removeEventListener('change', setDataset);
@@ -86,16 +78,11 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 	};
 }
 
-function createView(root, dataset, valueLabel, zeroHeight) {
-	const { fields, grid, ySize = 1, time, numeric, yUnit, hasZeroBucket } = dataset;
-	const xSize = fields ? grid.x.step ?? 1 : dataset.xSize;
+function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight) {
+	const { grid, yUnit } = activeFrame;
+	const { time } = grid.x;
 	const formatY = yUnit === 's' ? formatSeconds : yUnit ? v => `${format(v)} ${yUnit}` : format;
-	const ordinalY = dataset.axes?.[1] != null;
-
-	const centeredX = grid?.x?.categories != null, centeredY = grid?.y?.categories != null;
-
-	const columnLabel = !time ? 'columns' : xSize % 60 !== 0 ? `${xSize}-second intervals` :
-		`${xSize === 60 ? 'one' : xSize / 60}-minute intervals`;
+	let yKind, mode, plot;
 
 	const colorCountInput = root.querySelector('#color-count');
 	const colorCountValue = root.querySelector('#color-count-value').firstChild;
@@ -111,9 +98,8 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 		});
 	}
 	updatePalette();
-	const xRange = [0, xSize];
 
-	let activeFrame = dataset, heatmap;
+	let heatmap;
 
 	const readout = root.querySelector('#hover');
 	const readoutText = readout.firstChild ?? readout.appendChild(document.createTextNode(''));
@@ -133,59 +119,112 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 	let gap = cellGap.valueAsNumber;
 	cellGapValue.data = `${gap}px`;
 
-	const setDataButton = root.querySelector('#set-data');
+	const setFrameButton = root.querySelector('#set-data');
 	const yScale = root.querySelector('#y-scale');
 	const colorScale = root.querySelector('#color-scale');
 	const colorScaleLabel = root.querySelector('#color-scale-label');
 
 	const previousScale = yScale.value;
-	const noLog = dataset.canLog === false;
-	for (const option of yScale.querySelectorAll('option[value^="log"]')) option.disabled = noLog;
-	yScale.querySelector('option[value="ordinal"]').disabled = !ordinalY;
-	if (fields) yScale.value = ordinalY ? 'ordinal' : 'linear';
+	const useDefaultScale = grid.y.factor == null;
+	if (useDefaultScale) yScale.value = 'linear';
+
+	function syncYScale() {
+		const y = activeFrame.grid.y;
+		const centered = y.ordinal && y.align === 0;
+		const histogram = y.align !== 0 && (y.ordinal || y.labels != null);
+		// A single native bin (or none) establishes no new progression for auto-ranging.
+		const geometric = y.factor != null || (y.bins <= 1 && !y.zeroBucket && yKind === 'geometric');
+		yKind = centered ? 'category' : histogram ? 'histogram' : geometric ? 'geometric' : 'numeric';
+
+		const availableY = numericY ?? y;
+		const numeric = !availableY.ordinal;
+		const ordinal = histogram && (y.ordinal || source != null);
+		const log = numeric && availableY.canLog !== false;
+		const enabled = {ordinal, log, log10: log, linear: centered || numeric, asinh: numeric};
+		for (const option of yScale.options) option.disabled = !enabled[option.value];
+		yScale.disabled = !numeric;
+		if (y.ordinal) yScale.value = centered ? 'linear' : 'ordinal';
+		else if (yScale.value === 'ordinal') yScale.value = 'linear';
+		// With no bins there are no bounds to invalidate an already selected log scale.
+		else if (y.bins > 0 && !log && yScale.value.startsWith('log')) yScale.value = 'asinh';
+		mode = yScale.value;
+	}
 
 	heightValue.data = `${height.value}px`;
 
+	function setFrame(frame) {
+		source = frame.schema ? frame : null;
+		numericY = source ? inferHeatmapGrid(source, true).y : null;
+		activeFrame = source ? adaptHeatmapFrame(source, yScale.value !== 'ordinal') : frame;
+		installFrame();
+	}
+
 	function applyFrame(u) {
-		heatmap.setFrame(activeFrame);
-		const [x0, x1] = u.scales.x.scan(u, 'x'), [y0, y1] = u.scales.y.scan(u, 'y');
-		const edges = activeFrame.grid.y.edges;
-		const rows = edges ? edges.length - 1 : Math.round((y1 - y0) / ySize);
-		const ordinal = centeredY || activeFrame.axes?.[1];
-		status.textContent = `${u.data[1][0].length.toLocaleString()} cells · ${Math.round((x1 - x0) / xSize)} columns · ${rows} ${ordinal ? 'ordinal rows' : 'rows'}`;
-		if (edges) {
-			const [min, max] = u.scales.y.range(u, y0, y1, 'y');
-			status.textContent += ` · Y auto range: ${format(min)}–${format(max)}`;
-			if (dataset.logFloor != null && yScale.value.startsWith('log')) status.textContent += ` (zero clipped to ${dataset.logFloor} on log)`;
+		const frame = activeFrame;
+		hoverIdx = undefined;
+		heatmap.setFrame(frame);
+		const {x, y} = frame.grid;
+		const summary = `${frame.data[1][0].length.toLocaleString()} cells · ${x.bins}`;
+		if (yKind === 'geometric') {
+			const label = !time ? 'columns' : x.step % 60 !== 0 ? `${x.step}-second intervals` :
+				`${x.step === 60 ? 'one' : x.step / 60}-minute intervals`;
+			const scale = mode === 'log10' ? 'log₁₀' : mode === 'log' ? 'log₂' : mode;
+			status.textContent = `${summary} ${label} · ${scale} Y · uniform-grid hover · no densification or exemplars`;
+		}
+		else {
+			status.textContent = `${summary} columns · ${y.bins} ${y.ordinal ? 'ordinal rows' : 'rows'}`;
+			if (yKind === 'histogram' && !y.ordinal && y.bins > 0) {
+				const scale = u.scales.y;
+				const [lo, hi] = scale.scan(u, 'y');
+				const [min, max] = scale.range(u, lo, hi, 'y');
+				status.textContent += ` · Y auto range: ${format(min)}–${format(max)}`;
+				if (mode.startsWith('log') && y.start === 0) status.textContent += ` (zero clipped to ${format(min)} on log)`;
+			}
 		}
 	}
 
-	function createPlot(width, plotHeight = height.valueAsNumber, data = dataset.data) {
-		if (noLog && yScale.value.startsWith('log')) yScale.value = 'asinh';
-		const mode = yScale.value;
+	function createPlot(width, plotHeight = height.valueAsNumber) {
+		const geometric = yKind === 'geometric', histogram = yKind === 'histogram';
 		const isLog = mode.startsWith('log');
 		const logBase = mode == 'log10' ? 10 : 2;
 
-		activeFrame = numeric && mode !== 'ordinal' ? numeric(isLog) : dataset;
-		const labeledY = bucketEdgeLabels(activeFrame.axes?.[1]);
-		const edges = activeFrame.grid?.y?.edges;
-		const distr = isLog ? 3 : mode == 'asinh' ? 4 : 1;
-		const yRange = isLog ? [1, logBase] : [0, 1];
-		const scaleLabel = isLog ? (logBase == 10 ? 'log₁₀' : 'log₂') : mode;
-		let asinhThreshold = 1, occupiedMax;
+		const numericView = histogram && mode !== 'ordinal';
+		const limitToOccupied = numericView && mode === 'linear';
 
-		function frameYRange(u) {
-			if (mode == 'linear') {
-				const ticks = rangeY(...yRange, u.bbox.height / u.pxRatio);
-				if (ticks != null) return [ticks.min, ticks.max];
+		const distr = isLog ? 3 : mode == 'asinh' ? 4 : 1;
+		const tickAware = geometric && mode === 'linear';
+		let occupiedMax;
+
+		// A one-sided marker needs pixels at zero, not an extension to its tiny source edge.
+		function includeZero(min, max) {
+			if (min == null || max == null) return [null, null];
+			const zero = activeFrame.grid.y.zeroBucket;
+			return [
+				min === zero?.[0] && max !== zero[1] ? 0 : Math.min(0, min),
+				max === zero?.[1] && min !== zero[0] ? 0 : Math.max(0, max),
+			];
+		}
+
+		function frameYRange(u, min, max) {
+			if (min == null || max == null) return [null, null];
+			if (geometric && isLog) {
+				const range = uPlot.rangeLog(min, max, logBase, true);
+				if (activeFrame.grid.y.zeroBucket) range[0] = min; // Keep the reserved display interval, not the rounded power.
+				return range;
 			}
-			return yRange;
+			if (geometric && mode === 'asinh') return uPlot.rangeAsinh(...includeZero(min, max), 2, true);
+			return [min, limitToOccupied ? occupiedMax ?? max : max];
 		}
 
 		function clampDragRange(u, key, min, max) {
 			// Use the frame's display bounds, not the current zoom or the raw zero-bucket edges.
 			const scale = u.scales[key];
-			const [lo, hi] = fields ? scale.range(u, ...scale.scan(u, key), key) : key === 'x' ? xRange : frameYRange(u);
+			let [lo, hi] = scale.scan(u, key);
+			if (key === 'y' && tickAware) {
+				const ticks = rangeY(lo, hi, u.bbox.height / u.pxRatio);
+				if (ticks) ({min: lo, max: hi} = ticks);
+			}
+			else [lo, hi] = scale.range(u, lo, hi, key);
 			if (lo == null || hi == null) return null;
 			min = Math.max(min, lo);
 			max = Math.min(max, hi);
@@ -199,23 +238,11 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 			height: plotHeight,
 			legend: { show: false },
 			cursor: { drag: { x: true, y: true, setRange: clampDragRange } },
-			scales: fields ? {
+			scales: {
 				x: { time, range: exactRange },
 				y: {
-					distr, log: logBase, asinh: edges?.find(v => v > 0),
-					range: hasZeroBucket && isLog ? (u, min, max) => [max / logBase, max] :
-						numeric && mode == 'linear' ? (u, min, max) => [min, occupiedMax ?? max] : exactRange,
-				},
-			} : {
-				// Legacy transformed grids supply their own display bounds and adaptive threshold.
-				x: { time, scan: false, range: () => xRange },
-				y: {
-					distr,
-					log: logBase,
-					asinh: () => asinhThreshold,
-					axis: mode == 'linear' ? 1 : undefined,
-					scan: mode == 'linear' ? () => yRange.slice() : false,
-					range: mode == 'linear' ? undefined : () => yRange,
+					distr, log: logBase, asinh: () => heatmap.asinhThreshold,
+					...(tickAware ? {axis: 1} : {range: frameYRange}),
 				},
 			},
 			axes: [
@@ -226,14 +253,19 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 					stroke: '#b7bdc5',
 					grid: axisLines,
 					ticks: axisLines,
-					size: labeledY || edges ? uPlot.autoAxisSize : 85,
-					...labeledY,
-					...(!labeledY && !centeredY && (!edges || yUnit) && {values: (u, splits) => splits.map(v => v == null ? null : formatY(v))}),
+					size: histogram ? uPlot.autoAxisSize : 85,
 				},
 			],
 			hooks: {init: [u => {
-				// Layout filters the labels first. Both line passes use those same positions until the next layout.
+				if (tickAware) {
+					const y = u.scales.y, scan = y.scan;
+					y.scan = (...args) => includeZero(...scan(...args));
+				}
 				const axis = u.axes[1], filter = axis.filter;
+				// Supply the numeric fallback before the plugin installs its grid-label formatter.
+				if (yKind !== 'category' && (!histogram || numericView && yUnit))
+					axis.values = (u, splits) => splits.map(v => v == null ? null : formatY(v));
+				// Layout filters the labels first. Both line passes use those same positions until the next layout.
 				let candidates, visible;
 				axis.filter = (u, splits, ...rest) => {
 					candidates = splits;
@@ -243,9 +275,8 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 			}]},
 			series: [{}, { label: 'Heatmap' }],
 			plugins: [heatmap = heatmapPlugin({
-				...(fields ? {fields} : {xSize, grid}),
 				cellGap: () => gap,
-				zeroHeight: hasZeroBucket ? zeroHeight : 0,
+				zeroHeight,
 				colors: () => palette,
 				colorScale: () => colorScale.value,
 				onColorScale({ min, max, stops, scale }) {
@@ -255,54 +286,41 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 					colorRamp.style.background = min == max ? stops[0][1] :
 						`linear-gradient(to right, ${stops.map(([offset, color]) => `${color} ${offset * 100}%`).join(', ')})`;
 				},
-				onPrepare(u, minY, maxY, threshold, zeroMin, zeroMax) {
-					hoverIdx = undefined;
-					if (fields) {
-						occupiedMax = maxY;
-						return;
-					}
-					asinhThreshold = threshold;
-					const xs = u.data[1][0];
-					if (xs.length > 0) {
-						xRange[0] = xs[0] - xSize;
-						xRange[1] = xs.at(-1);
-
-						if (isLog) {
-							[yRange[0], yRange[1]] = uPlot.rangeLog(minY, maxY, logBase, true);
-							if (minY === zeroMin) yRange[0] = (maxY === zeroMax ? zeroMax : threshold) / grid.y.factor;
-						}
-						else {
-							// Use zero at the one-sided endpoint; the marker needs pixels, not extra scale range.
-							yRange[0] = minY === zeroMin && maxY !== zeroMax ? 0 : Math.min(0, minY);
-							yRange[1] = maxY === zeroMax && minY !== zeroMin ? 0 : Math.max(0, maxY);
-							if (mode == 'asinh') [yRange[0], yRange[1]] = uPlot.rangeAsinh(...yRange, 2, true);
-						}
-					}
-					const intervals = xs.length == 0 ? 0 : Math.round((xRange[1] - xRange[0]) / xSize);
-					status.textContent = `${xs.length.toLocaleString()} cells · ${intervals} ${columnLabel} · ${scaleLabel} Y · uniform-grid hover · no densification or exemplars`;
-				},
+				onPrepare: limitToOccupied ? (u, minY, maxY) => { occupiedMax = maxY; } : undefined,
 				onHover(u, i) {
 					if (i === hoverIdx)
 						return;
 					hoverIdx = i;
 					if (i == null) { readoutText.data = hint; return; }
-					const {xMin, xMax, yMin, yMax, count} = heatmap.cellAt(i);
-					const x = centeredX ? grid.x.categories[(xMin + xMax) / 2] : time ?
-						u.axes[0].values(u, [xMin, xMax], 0, 0, xSize).join('–').replace(/\n/g, ' ') + ' UTC' :
-						`${format(xMin)}–${format(xMax)}`;
-					const y = centeredY ? grid.y.categories[(yMin + yMax) / 2] :
-						activeFrame.yBucketLabels?.get(yMin) ?? `${formatY(yMin)}–${formatY(yMax)}`;
+					const {x0, x1, y0, y1, count} = heatmap.cellAt(i);
+					const {x: gx, y: gy} = activeFrame.grid;
+					const x = bucketLabel(gx, u.data[1][0][i]) ?? (time ?
+						u.axes[0].values(u, [x0, x1], 0, 0, gx.step).join('–').replace(/\n/g, ' ') + ' UTC' :
+						`${format(x0)}–${format(x1)}`);
+					const y = bucketLabel(gy, u.data[1][1][i]) ?? `${formatY(y0)}–${formatY(y1)}`;
 					readoutText.data = `${x} · Y: ${y} · ${valueLabel}: ${format(count)}`;
 				},
 			})],
 		};
 		if (isLog) Object.assign(opts.axes[1], {logExp: true, filter: heatmap.filterLogSplits});
-		const plot = new uPlot(opts, fields ? null : data, host);
-		if (fields) applyFrame(plot);
+		const plot = new uPlot(opts, null, host);
+		applyFrame(plot);
 		return plot;
 	}
 
-	let plot = createPlot(host.clientWidth || 1000);
+	function installFrame() {
+		const prevKind = yKind, prevMode = mode;
+		syncYScale();
+		if (plot && yKind === prevKind && mode === prevMode) {
+			applyFrame(plot);
+			return;
+		}
+		const width = plot?.width ?? (host.clientWidth || 1000), plotHeight = plot?.height;
+		plot?.destroy();
+		readoutText.data = hint;
+		plot = createPlot(width, plotHeight);
+	}
+	installFrame();
 
 	const resize = () => plot.setSize({ width: host.clientWidth || 1000, height: height.valueAsNumber });
 	const setHeight = () => {
@@ -315,36 +333,35 @@ function createView(root, dataset, valueLabel, zeroHeight) {
 		plot.redraw(false, false);
 	};
 
-	const setData = () => fields ? applyFrame(plot) : plot.setData(plot.data);
 	const setColorScale = () => plot.redraw(false, false);
 	const setColorCount = () => {
 		updatePalette();
 		setColorScale();
 	};
 	const setYScale = () => {
-		const { width, height: plotHeight, data } = plot;
-		plot.destroy();
-		hoverIdx = undefined;
-		readoutText.data = hint;
-		plot = createPlot(width, plotHeight, data);
+		if (source && yKind === 'histogram' && (yScale.value === 'ordinal') !== !!activeFrame.grid.y.ordinal) {
+			if (yScale.value === 'ordinal') return setFrame(source);
+			activeFrame = adaptHeatmapFrame(source, true);
+			numericY = activeFrame.grid.y;
+		}
+		installFrame();
 	};
 	const controls = [
-		[height, 'input', setHeight], [cellGap, 'input', setGap], [setDataButton, 'click', setData],
+		[height, 'input', setHeight], [cellGap, 'input', setGap], [setFrameButton, 'click', installFrame],
 		[yScale, 'change', setYScale], [colorScale, 'change', setColorScale],
 		[colorCountInput, 'input', setColorCount],
 	];
 	for (const [control, event, handler] of controls) {
 		control.addEventListener(event, handler);
-		control.disabled = false;
+		if (control !== yScale) control.disabled = false;
 	}
 	window.addEventListener('resize', resize);
 
-	yScale.disabled = centeredY || (ordinalY && !numeric);
-
 	return {
 		get plot() { return plot; },
+		setFrame,
 		destroy() {
-			if (fields) yScale.value = previousScale;
+			if (useDefaultScale) yScale.value = previousScale;
 			for (const [control, event, handler] of controls) {
 				control.removeEventListener(event, handler);
 				control.disabled = true;

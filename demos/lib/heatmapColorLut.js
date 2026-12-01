@@ -1,12 +1,10 @@
 // Approximate log colors with at most one index of error inside the count domain.
 // See docs/investigations/heatmap-color-luts.md for the grid bound and measurements.
 export function logApproxLut(colorCount, minCount, maxCount) {
-	if (colorCount < 11 || colorCount > 32) return null;
+	if (colorCount < 11 || colorCount > 32 || minCount == maxCount) return null;
 
 	const countRange = maxCount - minCount;
-	const logRange = Math.log(maxCount) - Math.log(minCount);
-	// Distinct endpoints can have the same rounded log. Use the direct log1p scale then.
-	if (logRange == 0) return null;
+	const logRange = Math.log(maxCount / minCount);
 	const step = logRange / (colorCount - 1);
 	const ratioRange = Math.expm1(logRange);
 	const minGap = Math.exp(step / 2) * Math.expm1(step) / ratioRange;
@@ -15,13 +13,12 @@ export function logApproxLut(colorCount, minCount, maxCount) {
 	const intervals = 4 * base * Math.max(1, Math.ceil(1 / minGap / base));
 	// Bound the directory allocation and keep bitwise lookup indices in range.
 	if (intervals > 2 ** 24) return null;
-	const countScale = intervals / countRange;
-	if (!Number.isFinite(countScale)) return null;
+
 	const transitions = Array.from({ length: colorCount - 1 }, (_, i) =>
 		Math.ceil(Math.expm1(step * (i + .5)) / ratioRange * intervals));
 
 	const { directory, blocks } = sharedBlocks(colorCount, intervals, transitions);
-	const lookup = sharedLookup(minCount, maxCount, colorCount - 1, countScale, directory, blocks);
+	const lookup = sharedLookup(minCount, maxCount, colorCount - 1, intervals / countRange, directory, blocks);
 	return { intervals, directory, blocks, lookup };
 }
 
@@ -98,11 +95,9 @@ export function prepareHeatmapColorScale(palette, scale, min, max) {
 		offset = t => t;
 	}
 	else if (scale == 'log') {
-		// log1p preserves narrow domains. The relative span and expm1(range) must be finite.
-		const logRatio = count => Math.log1p((count - min) / min);
-		const range = logRatio(max);
+		const range = Math.log(max / min);
 		lookup = logApproxLut(last + 1, min, max)?.lookup ??
-			(count => count <= min ? 0 : count >= max ? last : Math.round(logRatio(count) / range * last));
+			(count => count <= min ? 0 : count >= max ? last : Math.round(Math.log(count / min) / range * last));
 		const span = Math.expm1(range);
 		offset = t => Math.expm1(range * t) / span;
 	}

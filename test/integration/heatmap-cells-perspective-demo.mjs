@@ -74,8 +74,8 @@ describe('Perspective heatmap cells demo', () => {
 		assert.equal(maxX - minX + interval, 32 * 24 * 60 * 60 * 1000);
 		assert.equal(c.nx, 64);
 		assert.equal(c.times, xs);
-		assert.equal(c.yMin, lo);
-		assert.equal(c.yMax, hi);
+		assert.equal(c.y0, lo);
+		assert.equal(c.y1, hi);
 		assert.equal(c.counts, values('count'));
 		assert.equal(c.xSize, interval);
 		assert.equal(c.columns[countColumn], values('count'));
@@ -87,7 +87,7 @@ describe('Perspective heatmap cells demo', () => {
 		assert.equal(c.ny, Math.round(Math.log(maxY / minY) / Math.log(hi[0] / lo[0])));
 		for (let i = 0; i < c.times.length; i++) {
 			assert.equal(c.columns[timeColumn][i], c.times[i] - c.xSize / 2);
-			close(c.columns[bucketColumn][i], Math.log2(Math.sqrt(c.yMin[i] * c.yMax[i])));
+			close(c.columns[bucketColumn][i], Math.log2(Math.sqrt(c.y0[i] * c.y1[i])));
 			assert.equal(c.columns[countColumn][i], c.counts[i]);
 		}
 	});

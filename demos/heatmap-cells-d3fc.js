@@ -35,10 +35,10 @@ export function createDemo(root, frames, d3 = globalThis.d3, fc = globalThis.fc)
 	const series = fc.seriesCanvasHeatmap()
 		.context(context).xScale(x).yScale(y)
 		.xValue(i => cells.times[i] - cells.xSize / 2)
-		.yValue(i => Math.sqrt(cells.yMin[i] * cells.yMax[i]))
+		.yValue(i => Math.sqrt(cells.y0[i] * cells.y1[i]))
 		.colorValue(i => cells.counts[i])
 		.xBandwidth(() => Math.abs(x(cells.minX + cells.xSize) - x(cells.minX)))
-		.yBandwidth(i => Math.abs(y(cells.yMin[i]) - y(cells.yMax[i])))
+		.yBandwidth(i => Math.abs(y(cells.y0[i]) - y(cells.y1[i])))
 		.colorInterpolate(t => palette[Math.round((palette.length - 1) * colorPosition(cells.minCount + t * (cells.maxCount - cells.minCount), cells.minCount, cells.maxCount, mode))]);
 	const draw = () => {
 		const ratio = window.devicePixelRatio;
@@ -86,7 +86,7 @@ export function createDemo(root, frames, d3 = globalThis.d3, fc = globalThis.fc)
 		const i = px < 0 || px >= innerWidth || py < 0 || py >= innerHeight ? -1 : findCell(+x.invert(px), y.invert(py));
 		if (i === hoverIndex) return;
 		hoverIndex = i;
-		readoutText.data = i < 0 ? hint : cellText(cells.times[i] - cells.xSize, cells.times[i], cells.yMin[i], cells.yMax[i], cells.counts[i]);
+		readoutText.data = i < 0 ? hint : cellText(cells.times[i] - cells.xSize, cells.times[i], cells.y0[i], cells.y1[i], cells.counts[i]);
 	};
 	const resetZoom = () => {
 		x.domain([cells.minX, cells.maxX]);

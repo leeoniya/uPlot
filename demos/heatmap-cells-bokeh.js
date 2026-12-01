@@ -18,7 +18,7 @@ export async function createDemo(root, frames, Bokeh = globalThis.Bokeh) {
 	const hint = 'Hover a cell for its bounds and count. Drag to zoom; double-click or use Reset to reset.';
 	const colorValues = mode => Float64Array.from(cells.counts, v => (palette.length - 1) * colorPosition(v, cells.minCount, cells.maxCount, mode));
 	const source = new Bokeh.ColumnDataSource({ data: {
-		left: cells.left, right: cells.times, bottom: cells.yMin, top: cells.yMax,
+		left: cells.left, right: cells.times, bottom: cells.y0, top: cells.y1,
 		count: cells.counts, color: colorValues(root.querySelector('#color-scale').value),
 	} });
 	const mapper = new Bokeh.LinearColorMapper({ palette, low: -.5, high: palette.length - .5 });
@@ -54,7 +54,7 @@ export async function createDemo(root, frames, Bokeh = globalThis.Bokeh) {
 			const i = index.indices[0];
 			if (i === hoverIndex) return;
 			hoverIndex = i;
-			readoutText.data = i == null ? hint : cellText(cells.left[i], cells.times[i], cells.yMin[i], cells.yMax[i], cells.counts[i]);
+			readoutText.data = i == null ? hint : cellText(cells.left[i], cells.times[i], cells.y0[i], cells.y1[i], cells.counts[i]);
 		},
 	}));
 	const view = await Bokeh.Plotting.show(plot, host);

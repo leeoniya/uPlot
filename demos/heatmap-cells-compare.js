@@ -8,29 +8,29 @@ export const palette = Array.from({ length: colorCount }, (_, i) => {
 	return `rgb(${rgb[lo].map((v, c) => Math.round(v + (rgb[lo + 1][c] - v) * (t - lo))).join(',')})`;
 });
 
-// Comparison demos require nonempty cells sorted by xMax, then by yMin within each timestamp.
+// Comparison demos require nonempty cells sorted by time, then by lower Y edge within each timestamp.
 export function readCells(frames) {
 	const frame = frames.find(f => f.schema?.meta?.type == 'heatmap-cells');
 	const field = name => frame.schema.fields.findIndex(f => f.name == name);
 	const values = name => frame.data.values[field(name)];
-	const times = values('xMax'), yMin = values('yMin'), yMax = values('yMax'), counts = values('count');
+	const times = values('xMax'), y0 = values('yMin'), y1 = values('yMax'), counts = values('count');
 	const xSize = frame.schema.fields[field('xMax')].config.interval;
 	const minTime = times[0], maxX = times[times.length - 1];
 	let minY = Infinity, maxY = -Infinity, minCount = Infinity, maxCount = -Infinity;
 	for (let i = 0; i < times.length; i++) {
 		const count = counts[i];
-		minY = Math.min(minY, yMin[i]);
-		maxY = Math.max(maxY, yMax[i]);
+		minY = Math.min(minY, y0[i]);
+		maxY = Math.max(maxY, y1[i]);
 		minCount = Math.min(minCount, count);
 		maxCount = Math.max(maxCount, count);
 	}
-	return { times, yMin, yMax, counts, xSize, minTime, minX: minTime - xSize, maxX, minY, maxY, minCount, maxCount };
+	return { times, y0, y1, counts, xSize, minTime, minX: minTime - xSize, maxX, minY, maxY, minCount, maxCount };
 }
 
 // Grid consumers expect uniform time intervals, exponential buckets, and unique locations.
 export function gridShape(cells) {
-	const { yMin, yMax, xSize, minTime, maxX, minY, maxY } = cells;
-	const factor = yMax[0] / yMin[0];
+	const { y0, y1, xSize, minTime, maxX, minY, maxY } = cells;
+	const factor = y1[0] / y0[0];
 	const logStep = Math.log(factor);
 	const nx = Math.round((maxX - minTime) / xSize) + 1;
 	const ny = Math.round(Math.log(maxY / minY) / logStep);
@@ -40,35 +40,35 @@ export function gridShape(cells) {
 // Only the matrix renderer needs a dense input grid; NaN cells remain transparent.
 export function gridCells(cells) {
 	const { nx, ny, factor, logStep } = gridShape(cells);
-	const { times, yMin, yMax, counts, xSize, minTime, minX, minY } = cells;
+	const { times, y0, y1, counts, xSize, minTime, minX, minY } = cells;
 	const values = new Float64Array(nx * ny).fill(NaN);
 	const xEdges = Float64Array.from({ length: nx + 1 }, (_, i) => minX + i * xSize);
 	const yEdges = Float64Array.from({ length: ny + 1 }, (_, i) => minY * factor ** i);
 	for (let i = 0; i < times.length; i++) {
 		const ix = Math.round((times[i] - minTime) / xSize);
-		const iy = Math.round(Math.log(yMin[i] / minY) / logStep);
+		const iy = Math.round(Math.log(y0[i] / minY) / logStep);
 		values[iy * nx + ix] = counts[i];
 		// Retain the supplied bucket edges rather than their reconstructed approximations.
-		yEdges[iy] = yMin[i];
-		yEdges[iy + 1] = yMax[i];
+		yEdges[iy] = y0[i];
+		yEdges[iy + 1] = y1[i];
 	}
 	return { nx, ny, values, xEdges, yEdges };
 }
 
 // Sparse hit testing for renderers without a native cell-hover API.
 export function cellLookup(cells) {
-	const { times, yMin, yMax, xSize } = cells;
+	const { times, y0, y1, xSize } = cells;
 
 	return (x, y) => {
 		let lo = 0, hi = times.length;
 		while (lo < hi) {
 			const mid = (lo + hi) >>> 1, right = times[mid];
 			// Skip earlier columns and buckets ending at or below y in the hovered column.
-			if (right <= x || (right - xSize <= x && yMax[mid] <= y)) lo = mid + 1;
+			if (right <= x || (right - xSize <= x && y1[mid] <= y)) lo = mid + 1;
 			else hi = mid;
 		}
 		// The next populated cell can be across a time or bucket gap.
-		return lo < times.length && times[lo] - xSize <= x && yMin[lo] <= y ? lo : -1;
+		return lo < times.length && times[lo] - xSize <= x && y0[lo] <= y ? lo : -1;
 	};
 }
 

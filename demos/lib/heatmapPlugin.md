@@ -1,114 +1,114 @@
-# Update a heatmap with `setFrame(frame)`
+# Heatmap frames
 
-Create one plugin instance per mode-2 plot. `fields` lists the distinct column names in `frame.data[1]`, in source order. The names stay fixed for that instance. The initial plot data can be `null`. Call `setFrame(frame)` only while the plot is mounted.
+The [heatmap plugin](heatmapPlugin.js) takes a sparse frame through `setFrame()` after plot initialization. [`adaptHeatmapFrame()`](heatmapFrameAdapters.js) converts Grafana data to this format. The [aggregation demo](../heatmap-aggregation.js) produces the same format directly.
+
+Create one plugin per mode-2 plot. Pass `null` as the initial plot data. After initialization, call `setFrame(frame)` on the plugin:
 
 ```js
+import { adaptHeatmapFrame } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 
-const fields = ['xMax', 'yMin', 'yMax', 'count'];
-const colors = ['steelblue', 'gold'];
-const heatmap = heatmapPlugin({ fields, colors });
+const frame = adaptHeatmapFrame(source, true);
+const heatmap = heatmapPlugin({ colors: ['steelblue', 'gold'] });
 const u = new uPlot({
-  mode: 2, width: 600, height: 320,
+  mode: 2, width: 600, height: 320, scales: { x: { time: frame.grid.x.time } },
   legend: { show: false }, series: [{}, {}], plugins: [heatmap],
 }, null, host);
-
-const frame = {
-  data: [null, [[12, 16], [0, 1], [1, 2], [3, 8]]],
-  grid: { x: { step: 2, extent: [10, 18] }, y: { extent: [0, 4] } },
-};
 heatmap.setFrame(frame);
 ```
 
-With `fields`, use `setFrame` for every update, even if the column arrays stay the same. The constructor accepts initial columns with inferred geometry. To supply grid metadata, use `setFrame`. It calls `u.setData(frame.data)` once, synchronously. No separate redraw is necessary. Without `fields`, update the legacy plot directly with `u.setData(data)`.
+For every update, pass the complete frame to `setFrame()`, even for a label change alone.
 
-`u.data` keeps the original columns in field order. `onHover(u, i)` receives the source index, or `null` for no hit. `heatmap.cellAt(i)` returns `{xMin, xMax, yMin, yMax, count}` for that index. An invalid index returns `null`. The bounds use plot coordinates before zoom or pixel snapping. On a category axis, the midpoint is the category index.
+Initialization does not prepare a frame. Each `setFrame()` call prepares its frame exactly once and commits it with one `u.setData(frame.data)` call. The same commit handles axis layout for supplied labels and changes to the active log tick filter. A redraw reuses the prepared frame.
 
-The plugin and adapters trust the producer to meet the contracts below. Validate untrusted input before passing it to either one. Malformed input has no guaranteed result: the plugin need not throw or keep the previous frame on screen.
+## Renderer contract
 
-## Grafana frame adapters
+[HeatmapFrame.types.ts](HeatmapFrame.types.ts) defines the complete frame shape and documents the adapter guarantees.
 
-`adaptHeatmapFrame(frame)` selects an adapter from the Grafana frame type and fields. It does not need a dataset name. For aligned `timeseries-multi` frames, use `adaptHeatmapFrame(...frames)`.
+`frame.data` is `[null, [xs, ys, counts]]`: three equal-length numeric columns, one entry per occupied cell. Each pair `xs[i], ys[i]` gives the finite anchors of one bin on the declared grid. X increases between runs of equal X anchors. Y increases strictly within each run. Counts must be finite and positive. Fractions are valid.
 
-```js
-const data = adaptHeatmapFrame(frame);
-// Request a numeric view on a log scale only when the declared bounds permit it.
-const view = data.numeric && data.canLog ? data.numeric(true) : data;
-const heatmap = heatmapPlugin(view.fields ? {fields: view.fields} : {xSize: view.xSize, grid: view.grid});
-```
+`frame.grid.x` and `frame.grid.y` each describe one axis:
 
-For named fields, pass `view` to `heatmap.setFrame()` after plot creation. For a legacy geometric grid, pass `view.data` to the plot instead. `yUnit` describes bucket coordinates. `valueUnit` describes cell values. A time field on X does not assign seconds to Y.
+| Property | Meaning |
+| --- | --- |
+| `start` | Source anchor of the first bin, empty or occupied. |
+| `bins` | Number of source bins, including empty bins. Display spacers do not count. |
+| `align` | `-1`: upper edge. `0`: center. `1`: lower edge. Geometric centers lie halfway between edges in log space. |
+| `step` or `factor` | Positive width for an arithmetic grid, or a ratio greater than one for a geometric grid. |
+| `nearZero` | Signed edges of the regular geometric bins nearest zero: `[negativeEdge, positiveEdge]`. A `null` entry means that side has no regular bins. An uninterrupted run or a lone zero bucket omits this pair. |
+| `zeroBucket` | Source bounds `[lo, hi]` of the bucket that straddles zero. |
+| `ordinal` | `true` for integer ranks on a unit grid. Omit it for numeric coordinates, even when the numeric step is one. |
+| `time` | The adapters set `grid.x.time` to `true` for timestamps in seconds and `false` for other X coordinates. |
 
-For named frames with time or numeric X, `grid.x.step` gives the column width. Category columns have width `1`. Raw frames keep `xSize`. For inferred signed grids, `grid.y.factor` holds the geometric ratio. Positive geometric grids keep `factor` on the frame.
+| `canLog` | The adapters set `grid.y.canLog` to indicate whether numeric Y coordinates support log display. It does not select the coordinate representation. |
+| `labels` | Source strings in order. Centered categories have one label per rank. Histograms have one label per source edge, including any open ends. |
 
-**Bucket views.** Only ordinal bucket views return `axes`. Each index in `axes[1].values` is the split position for that edge label. Numeric views use the declared edges, even for irregular histograms such as Caddy. `numeric(false)` supplies finite drawing coordinates for linear or asinh display. A lone open bucket stays ordinal because it has no finite neighbor to establish its width. For explicit limits, pass `y.drawBounds` to `heatmapRows()` or `heatmapCells()`. In either view, `yBucketLabels` maps each lower drawing edge to its original interval label.
+For example, `{start: 10, bins: 4, align: -1, step: 10}` has anchors `10, 20, 30, 40`. If only the second bin contains data, the outer edges are still `0` and `40`.
 
-**Cell order.** The adapter expects increasing X and strictly increasing Y within each X run. A run can omit buckets. The adapter neither sorts cells nor checks for overlap.
+The renderer derives display edges from the grid. Empty bins have no fill or hover hit. `onHover(u, i)` reports an index into the adapted columns, or `null` for no hit. `heatmap.cellAt(i)` returns `{x0, x1, y0, y1, count}`. The pairs give the lower and upper bounds on each axis in data coordinates. For a miss, `cellAt(null)` returns `null`. For hover text, [`bucketLabel(frame.grid.y, u.data[1][1][i])`](heatmapBuckets.js) uses the source anchor. It returns a category, a source interval, or `undefined` for an unlabeled axis. Log clipping does not change the interval.
 
-**Cell widths.** Each axis independently accepts a lower edge, an upper edge, a center, or both edges. Paired edges give the width directly, even for one cell. For a uniform axis with one bound per cell, the adapter uses the field’s `config.interval` or the smallest gap between distinct anchors. If the axis has only one distinct anchor, supply `config.interval`. Use source units for each interval: milliseconds for time X, and Y units for Y.
+The [data-pass audit](../../docs/investigations/heatmap-data-passes.md) lists the cell scans, borrowed columns, and allocations for adapters and the renderer.
 
-- **Rows:** X contains time intervals by their right edges or categories by their centers. Each time interval uses `config.interval` in milliseconds or the smallest gap between timestamps. The Y fields define the row order, including empty rows. For numeric bounds, use `le` throughout for upper edges or `ge` throughout for lower edges. Both use increasing numeric order. By default, `le` adds `-Inf` before the first label, and `ge` adds `+Inf` after the last. Without bound labels, the adapter uses field names as centered categories.
-- **Cell X coordinates:** The adapter converts time fields from milliseconds to seconds and keeps numeric fields in their original units. For compatibility, an X field without a type uses milliseconds. Each output X coordinate is a right edge.
-- **Cell Y coordinates:** `adaptHeatmapFrame()` selects the grid from the Y bounds, independent of X. A single anchor or equal-width buckets use a uniform grid. The adapter measures this grid before it omits empty cells. For geometric buckets, supply positive counts and omit empty cells. A same-sign edge pair gives the ratio, even across gaps. A single occupied same-sign bucket can use its ratio for drawing but does not establish a tick progression.
-- **Time series:** `heatmapTimeSeries(frame)` accepts a `timeseries-wide` frame with one time field followed by numeric fields. `heatmapTimeSeries(...frames)` also accepts `timeseries-multi` frames with identical timestamp columns. Each series name labels a centered row. Each positive sample supplies the cell color. Null and nonpositive samples leave gaps. The adapter does not resample the series or count observations.
-- **Ordinal cells:** A `null` bound denotes an open end. The adapter ranks distinct edges across all X values, including empty cells. It uses the NHCB interval convention `(lo, hi]`. It does not interpret mixed `yLayout` values.
+## Automatic adapter
 
-For a known grid, `heatmapCells()` accepts `{linear: true}`, `{geometric: true}`, or `{ordinal: true}` with either X type. With paired Y bounds and time X, its default returns raw columns without inspecting Y or the counts. Use `adaptHeatmapFrame()` for automatic selection on either X type.
+In [`heatmapFrameAdapters.js`](heatmapFrameAdapters.js), both `adaptHeatmapFrame(source)` and `adaptHeatmapFrame(source, false)` return the ordinary representation. For an ordinal histogram, the Y coordinates are ranks. `adaptHeatmapFrame(source, true)` requests numeric coordinates. If the histogram does not support numeric coordinates, it stays ordinal. An already numeric grid stays numeric.
 
-The [numeric XY fixture](../data/heatmap-numeric-xy.json) contains three [Grafana examples](https://github.com/grafana/grafana/issues/126213#issuecomment-4808887049). It uses zeros in place of null counts.
+Each call returns one frame. The adapter does not keep an alternate representation. To change representation, call the adapter again on the original source. The [cells demo](../heatmap-cells.js) does this for a representation change, not for paint.
 
-The [classic latency fixture](../data/heatmap-classic-log.json) uses ten ordinal rows. Each `ge` label marks the lower edge of a row. The fixture keeps one column per consecutive run of identical counts from `classic-heatmap-log.json`, in chronological order. It uses a one-minute grid for all 399 columns, so the final half-minute changes span a full minute each.
+**Cells.** The adapter finds `count` and both axes by field name. X accepts `x`, `xMin`, `xMax`, or the `xMin` and `xMax` pair. Y follows the same rule. Regular pairs use the lower edge as the anchor. Numeric X keeps its units. Time or untyped cell X converts from milliseconds to seconds.
 
-The [Caddy fixture](../data/heatmap-caddy.json) contains HTTP request duration buckets from the [public Prometheus server](https://prometheus.demo.prometheus.io/). The query evaluates a five-minute rate every 15 seconds, matching the Caddy scrape interval. At each timestamp, the fixture subtracts adjacent cumulative rates in ascending `le` order. Each cell gives requests per second for one duration interval, not a cumulative rate or a request count. The frame metadata includes the query URL with the exact capture window.
+A positive finite `config.interval` sets the width in source units and bypasses spacing inference. The adapter accepts it on the anchor field or either paired edge. Otherwise, the adapter samples pairs or distinct anchors for a common step or factor. Without an interval, a single distinct unpaired anchor becomes one category. A single pair gives a width, not a bucket factor. Irregular unpaired anchors become categories. Input cells must follow ascending X order and strictly ascending Y order within each X. The adapter neither checks nor repairs cell order.
 
-The [task memory fixture](../data/heatmap-classic-memory.json) keeps the four `ge` bounds from `another.json`. Each minute uses the counts from its identical five-second samples. Consecutive minutes with identical counts remain separate. Only the partial first and last minutes extend beyond the source time range.
+The adapter determines both axes before it omits null and nonpositive counts. Empty end bins retain their extent. An all-empty grid needs no placeholder cells. If all counts are positive, the adapter can borrow unchanged columns from paired cell inputs.
 
-For time-based `le` or `ge` rows, `heatmapRows(frame, {y: {drawBounds: [min, max]}})` uses numeric Y coordinates instead of row indices. Supply two finite drawing limits. The adapter takes each interior edge from its field label. The `yBucketLabels` map gives the original interval for each numeric lower edge.
+**Rows and time series.** Time columns use upper edges. Other X columns use category centers in source order, even for numeric category codes. Row fields without bounds use their names as category labels. For histogram rows, the adapter emits the selected Y coordinates directly.
 
-For the classic and OTel NHCB datasets, the adapter extends each open end by the ratio of the adjacent finite bucket. Both OTel fixtures use `0.1` and `1000000` as drawing limits. Hover shows the original open intervals. Linear and asinh keep latency’s lower edge at zero. Log clips it to `0.25`. Hover still shows `[0.000000, 1.000000)` and the full count.
+If the series come from separate frames, align their timestamps first. Then merge the series into one `timeseries-wide` frame before you call the adapter.
 
-For classic and OTel NHCB buckets, the linear Y axis ends at the upper edge of the highest occupied bucket in the loaded frame. If all buckets are empty, the axis uses the full drawing range. The ordinal, log, and asinh views keep all bucket edges.
+The first column holds the shared timestamps. Each series has one field in `schema.fields` and one corresponding value column in `data.values`. Each field name labels one centered Y category in field order, even with `preferNumericY` set to `true`. The adapter retains positive sample values without resampling.
 
-In raw row and ordinal-cell frames, only positive counts produce cells. Zero and `null` counts leave gaps. The producer must supply cells in drawing order. The adapters and `setFrame()` do not sort cell columns.
+**Bucket labels.** Ascending `le` rows use `(lo, hi]` with a `-Inf` lower end. Ascending `ge` rows use `[lo, hi)` with a `+Inf` upper end. Irregular paired Y edges use `(lo, hi]`. A null edge marks an open end. In either representation, `grid.y.labels` contains the source strings.
 
-Row and ordinal-cell adapters return `time` for the X scale, not a `scales` object. After `setFrame()`, the plot's scale scanners return the outer bucket bounds. A raw `grid.x.extent` can describe anchors rather than outer bounds.
+Ordinal ticks show the original strings at integer ranks. Numeric ticks use the normal formatter, except at the finite grid edge that represents `-Inf` or `+Inf`. Zoom does not move that label to another tick. Custom axis splits and values take precedence.
 
-## Fields and grid metadata
+If a linear display ends at an open grid edge, the default splits include a tick at that edge. The endpoint replaces the nearest numeric tick only if the two ticks are closer than the axis’s minimum spacing. Log and asinh displays keep their native split positions.
 
-Each axis takes a center (`x` or `y`), a lower edge (`xMin` or `yMin`), an upper edge (`xMax` or `yMax`), or both edges. The axes can use different forms. For example, `['count', 'yMax', 'xMin']` supplies counts, upper Y edges, and lower X edges in that order. `count` is mandatory. Supply `frame.data` as `[null, columns]`. All columns must have the same length. Cells in one X run have exactly equal X anchors. X increases between runs, and Y increases strictly within each run. Each grid location has at most one cell. Missing rows and empty columns are valid. Every coordinate and count must be a finite JavaScript number. Counts must be positive. Both ordinary arrays of numbers and number-valued typed arrays are valid. To represent a gap, omit the cell instead of supplying `null`, `undefined`, `NaN`, or an array hole.
+For example, `ge` labels `['0.0', '3.00', '12', '48', '+Inf']` give the last source interval `[48, +Inf)`. The numeric grid extends each open end by one step or factor. Here, the last bin ends at `192`. A selected tick at `192` reads `+Inf`. An interior tick at `3` uses numeric formatting, not `3.00`. Hover uses the source labels directly.
 
-With `fields`, supply grid geometry on the frame, not in the plugin options. Unless the frame supplies `grid.y.edges`, both axes use uniform, positive steps with finite reciprocals and distinct, finite outer edges. Extents must align to the grid and contain the occupied cells. The full grid, including empty bins, must fit within `2**24` cells.
+**Grid without cells.** `inferHeatmapGrid(source, preferNumericY = false)` takes the same single frame and optional boolean as `adaptHeatmapFrame`. It returns the same `{x, y}` grid. It reads coordinates and field metadata, but no counts or series values. It does not emit cells.
 
-`grid.x` and `grid.y` describe **this frame only**. Omitted metadata never carries over from the previous frame. Without an extent, categories, or explicit edges, the plugin uses the occupied range. It reads the X endpoints and the first and last Y bucket in each X run. An empty axis without an extent returns `[null, null]`. For uniform buckets, the scale ranges use outer cell edges:
+- **Cells:** Inference samples spacing rather than checking every pair. Short X runs can require a full scan of Y anchors. Rank fallback can require all distinct edges.
+- **Rows and time series:** Inference reads the X column and the row or series fields. Histogram bounds and category names come from the fields. A categorical X axis needs every X label.
 
-| Fields on one axis | Cell width | Meaning of `extent` |
-| --- | --- | --- |
-| One anchor (center, lower edge, or upper edge) | Explicit `step`, or the smallest positive gap between distinct anchors | First and last **anchors**, inclusive. The scan extends each endpoint to its outer cell edge. |
-| Both edges (`Min` and `Max`) | Width from the edge pair. All widths must match. Do not supply `step`. | Outer **edges**. The scan does not add a cell. |
+**Y scales in the cells demo.** On a dataset cache miss or a raw `setFrame()` update, the demo uses `y = inferHeatmapGrid(source, true).y`. A dataset cache hit reuses the prepared grid and cells. With only a prepared frame, it uses `y = frame.grid.y`. Without the raw source, it cannot change the coordinate representation. In both cases, `!y.ordinal` enables numeric Y. Log Y also requires `y.canLog !== false`. The adapters always supply this flag. On a switch from ordinal to numeric, the demo rebuilds the cells and uses the returned `grid.y` without a separate inference call.
 
-In the example, the first possible `xMax` is `10`, so the X scan returns `[8, 18]`. The Y scan returns `[0, 4]`. The plot’s range policy can expand these bounds.
+`hasNonPositiveYBucket(source)` checks raw sparse cells with paired `yMin` and `yMax` columns. It stops at the first interval with `yMin < yMax <= 0`, regardless of count. A null lower bound means `-Infinity`. A null upper bound means `+Infinity`. The result is `undefined` for other source shapes. A match rules out log display, but no match does not guarantee a valid log scale. For example, ordinary arithmetic bins starting at zero have no positive log floor.
 
-On a numeric axis, a single distinct anchor needs an explicit `step`, even with an extent. Without a Y step, the plugin must combine anchors from different X runs to find the smallest observed gap. Sparse anchors can hide a smaller step, and observations cannot reveal missing bins at either end. For a known sparse grid, supply `step` for each single-anchor axis and `extent` for missing end bins. For a centered category axis, `categories` supplies the ordered string labels instead of an extent. Coordinates are zero-based label indices with unit width. The plugin places ticks at these indices and updates their labels. Explicit axis splits and label formatters take precedence.
+`yUnit` describes coordinates. `valueUnit` describes cell values.
 
-For rows of unequal height, supply `grid.y.edges` in strictly increasing order. Each cell must supply `yMin` and `yMax` from adjacent entries in that array. The first and last edges set the Y range, even when outer rows are empty. The plot projects these edges on its chosen display scale. The [legacy plugin options](../heatmap-cells.js) also support inferred log, asinh, and signed exponential grids. The [aggregation example](../heatmap-aggregation.js) passes the result of `aggregateHeatmap()` directly to `setFrame()`.
+## Zero and log ticks
 
-The [heatmap demo](../heatmap-cells.js) uses `axis.logExp: true` on its log₂ and log₁₀ axes. uPlot selects the candidate ticks and their spacing. `heatmap.filterLogSplits` masks the same candidates for labels, tick marks, and grid lines. It never adds or moves a tick.
+`heatmap.asinhThreshold` returns the smallest nonzero absolute edge of a regular Y bin, or `1` if none exists. `setFrame()` updates this read-only value for every display scale. Reading it does not require `onPrepare` or a scan of the occupied rows.
 
-For numeric rows, the adapter needs at least three finite positive edges with equal log spacing. It ignores zero and open ends before it measures the spacing. `grid.y.logGrid` stores the natural log of the first positive edge (`origin`) and the log spacing (`step`). For implicit log grids, the plugin needs at least two distinct rows to infer a progression.
+A geometric row that starts at zero is an ordinary bucket. Its grid has `nearZero: [null, positiveEdge]`. Log display clips its lower edge to `positiveEdge / factor`. Its source anchor stays zero.
 
-If native ticks are closer together than the geometric bucket edges, the filter keeps only ticks on the bucket progression. For example, factor-four buckets on log₂ keep `16`, `64`, and `256`, but not `32` or `128`. At wider or equal tick spacing, the filter also keeps whole powers of the display base. Without a known progression, it keeps only whole powers. Empty rows do not affect these checks.
+A `zeroBucket: [lo, hi]` straddles zero. Its edges need not touch the nearest regular bins. For example, with `zeroBucket: [-0.125, 0.25]` and `nearZero: [-2, 3]`, the negative bins end at `-2` and the positive bins start at `3`. Regular negative bins rule out log display. On linear and asinh scales, `zeroHeight` expands a small marker around zero or inward from a one-sided zero endpoint. On log scales, the marker starts one geometric step below the first positive bin and occupies at most `zeroHeight` pixels. A lone zero bucket uses its upper edge and the display base instead. A height of zero hides the log marker. Hover retains the source bounds and count.
 
-On log scales, a leading zero bucket uses one extra geometric step below the first positive bucket. The marker starts at the lower visible edge of this interval and extends upward by at most `zeroHeight` CSS pixels. The axis shows no labels, ticks, or grid lines below the upper edge of this interval. In the demo, a drag cannot extend the scale below the lower edge. A zoom into regular buckets hides the marker.
+The [heatmap demo](../heatmap-cells.js) uses `logExp: true`. uPlot chooses the exponent increment from the available space. `heatmap.filterLogSplits` hides native ticks but never moves or adds them.
 
-Hover shows the source interval and count, not the display bounds. A zero height hides the marker on log scales. A regular negative bucket rules out log display. A lone zero bucket uses its positive upper edge and one step of the selected log base.
-
-On linear and asinh scales, the demo uses zero as the endpoint when all regular buckets lie on one side of a zero bucket. The marker extends into the plot from that endpoint. Hover includes both sides of the source interval. With regular buckets on both sides, the marker stays centered on zero.
+If the native spacing is finer than a geometric bucket, only ticks on the bucket progression remain. A fractional power on an edge can also qualify. At equal or wider spacing, whole powers of the display base also qualify. Without a geometric progression, only whole powers qualify. The filter hides ticks below the top of a leading zero marker. Labels, ticks, and grid lines share the same result.
 
 ## Display options
 
-- The plugin hides crosshairs and uses a white outline for the hovered cell by default. Use `cursor.x`, `cursor.y`, and `cursor.points` to change their appearance. The plugin supplies `cursor.dataIdx` and `cursor.points.bbox` for cell lookup and placement.
-- `cellGap` and `zeroHeight` take finite, nonnegative sizes in CSS pixels. Each accepts a number or a function of the plot that returns a number.
-- `colors` takes a nonempty array of CSS color strings. `colorScale` takes `linear`, `sqrt`, `cbrt`, or `log`. Both options also accept a function of the plot. Return a new array when the colors change.
-- `colorDomain` takes `[min, max]`. Use finite endpoints in ascending order, or `null` to infer an endpoint from the counts. Equal endpoints or a single color produce a solid legend.
-  - For a nonconstant log domain with multiple colors, `min` must be positive. The relative span `r = (max - min) / min` and `Math.expm1(Math.log1p(r))` must both be finite.
-  - For nonconstant linear, square-root, and cube-root scales with multiple colors, both `max - min` and the [lookup multiplier](../../docs/investigations/heatmap-color-luts.md#definitions-and-existing-exact-modes) must be finite.
+- `cellGap` and `zeroHeight` accept finite, nonnegative sizes in CSS pixels, or functions of the plot that return those sizes.
+- `colors` accepts a nonempty array of CSS colors. `colorScale` accepts `linear` (default), `sqrt`, `cbrt`, or `log`. Both accept functions of the plot. For a palette change, return a new array.
+- `colorDomain: [min, max]` uses finite, ordered endpoints. A `null` endpoint uses the current counts. Equal endpoints or one color give a solid legend. A nonconstant log scale with multiple colors requires a positive minimum. See the [lookup limits](../../docs/investigations/heatmap-color-luts.md#definitions-and-existing-exact-modes). `onColorScale({min, max, scale, stops})` supplies legend stops.
+- By default, the plugin hides crosshairs and outlines the hovered cell in white. `cursor.x`, `cursor.y`, and `cursor.points` control their appearance.
+
+## Demo fixtures
+
+- [Numeric XY](../data/heatmap-numeric-xy.json) contains three [Grafana examples](https://github.com/grafana/grafana/issues/126213#issuecomment-4808887049). Zeros replace null counts.
+- [Classic latency](../data/heatmap-classic-log.json) keeps one column per consecutive run of identical counts from `classic-heatmap-log.json`. Its 399 one-minute columns extend the final half-minute changes to full minutes.
+- [Task memory](../data/heatmap-classic-memory.json) keeps four `ge` bounds from `another.json`. Each minute uses its identical five-second samples. Only the partial first and last minutes extend beyond the source range.
+- [Caddy](../data/heatmap-caddy.json) uses five-minute rates from the [public Prometheus server](https://prometheus.demo.prometheus.io/) at 15-second intervals. The fixture subtracts adjacent cumulative rates. Each cell gives requests per second for one duration interval. The frame metadata includes the exact query URL. Its irregular bounds stay ordinal.
+- [OTel classic](../data/heatmap-otel-classic.json) and [OTel NHCB](../data/heatmap-otel-nhcb.json) give the same intervals as rows and cells. Their numeric grids extend the open ends to `0.1` and `1000000`. Hover keeps the open labels.

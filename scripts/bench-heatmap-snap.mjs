@@ -1,4 +1,4 @@
-// Run from repo root: node scripts/bench-heatmap-snap.mjs baseline | working
+// Run baseline first, then working, with matching flags. --quick measures fewer redraws of the same dense grid.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -17,32 +17,51 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const area = join(root, 'node_modules/.cache/uplot-bench/device-snap');
 const commit = '0cc44654f229b0e4f36079646402fbd0aa59fdc7';
 const plugin = 'demos/lib/heatmapPlugin.js';
-const demo = 'demos/heatmap-cells.html';
+const quick = process.argv.includes('--quick');
 const gitShow = path => execFileSync('git', ['--no-pager', 'show', `${commit}:${path}`], { cwd: root });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 mkdirSync(area, { recursive: true });
 const baseline = gitShow(plugin);
-writeFileSync(join(area, 'baseline.js'), baseline);
-const source = variant === 'baseline' ? readFileSync(join(area, 'baseline.js')) : readFileSync(join(root, plugin));
+const source = variant === 'baseline' ? baseline : readFileSync(join(root, plugin));
 const binary = await cachedChromeBinary();
 assert.ok(binary, 'Cache Chrome Headless Shell first, or set CHROME_BIN');
-const baselineReport = variant === 'working' && JSON.parse(readFileSync(join(area, 'baseline.json'), 'utf8'));
+const suffix = quick ? '-quick' : '';
+const baselineReport = variant === 'working' && JSON.parse(readFileSync(join(area, `baseline${suffix}.json`), 'utf8'));
 if (baselineReport) {
 	assert.equal(baselineReport.pluginSha256, hash(baseline));
 	assert.notEqual(hash(source), hash(baseline), 'Working plugin is still the baseline');
 }
-const runs = 3, warmups = 5, repeats = 15;
+const runs = quick ? 1 : 3, warmups = quick ? 1 : 5, repeats = quick ? 1 : 15;
 const flags = ['--headless', '--disable-background-networking', '--no-first-run', '--disable-accelerated-2d-canvas',
 	'--window-size=1280,960', '--force-device-scale-factor=1', '--hide-scrollbars'];
-const settings = { binary, chrome: execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(), flags,
+const settings = { comparison: 'Whole positional snapshot vs sparse working renderer: redraw + pixel readback, not an isolated snapping change.',
+	binary, chrome: execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(), flags,
 	cpu: cpus()[0].model, os: release(), runs, warmups, repeats, commit, harnessSha256: hash(readFileSync(new URL(import.meta.url))) };
 if (baselineReport) assert.deepEqual(settings, baselineReport.settings);
-const assets = new Map([['/' + plugin, source]]);
-const page = gitShow(demo).toString();
-const anchor = "createDemo(document.querySelector('#demo'), [...frames, classic], { otelClassic, otelNhcb, parity, parityZero });";
-assert.equal(page.split(anchor).length, 2);
+const rendererPath = '/' + (variant === 'baseline' ? 'pinned/' : '') + plugin;
+const assets = new Map([[rendererPath, source]]);
+// Hold core, data, canvas dimensions, scales and palette fixed. Only the renderer
+// and its private dependencies use the snapshot namespace in the baseline arm.
+const page = `<!doctype html><link rel="stylesheet" href="/src/uPlot.css"><body><script type="module">
+import uPlot from '/src/uPlot.js';
+import { generatedFixture } from '/scripts/bench-heatmap-frames.mjs';
+import { heatmapPlugin } from '${rendererPath}';
+try {
+	const {bounds, frame} = generatedFixture(2569);
+	const {x, y} = frame.grid;
+	const colors = Array.from({length: 24}, (_, i) => 'hsl(' + (240 - i * 10) + ' 90% 50%)');
+	const plugin = heatmapPlugin({colors, ${variant === 'baseline' ? 'xSize: x.step' : ''}});
+	const u = new uPlot({width: 1232, height: 560, pxRatio: 1, mode: 2, axes: [], padding: [0,0,0,0],
+		legend: {show: false}, scales: {x: {time: false, range: () => [x.start - x.step, bounds[0].at(-1)]},
+		y: {distr: 3, log: 2, range: () => [y.start, y.start * y.factor ** y.bins]}}, series: [{}, {}], plugins: [plugin]},
+		${variant === 'baseline' ? '[null, bounds]' : 'null'}, document.body);
+	${variant === 'working' ? 'plugin.setFrame(frame);' : ''}
+	const result = await (${measure})(u, REVERSE, ${warmups}, ${repeats});
+	await fetch('/report', {method: 'POST', body: JSON.stringify(result)});
+} catch (error) { await fetch('/report', {method: 'POST', body: JSON.stringify({error: error.stack})}); }
+</script>`;
 
-// Runs in Chrome. The demo itself creates the frame, adapts it, mounts the plot and selects all defaults.
+// Runs in Chrome after the first frame is installed; setup is outside timing.
 async function measure(u, reverse, warmups, repeats) {
 	const tick = () => new Promise(requestAnimationFrame);
 	await tick();
@@ -50,13 +69,11 @@ async function measure(u, reverse, warmups, repeats) {
 	const full = ['x', 'y'].map(k => [u.scales[k].min, u.scales[k].max]);
 	const [[x0, x1], [y0, y1]] = full, dx = (x1 - x0) / 16, dy = (y1 / y0) ** .25;
 	const zoom = [[x0 + 7 * dx, x1 - 7 * dx], [y0 * dy, y1 / dy]];
-	const get = id => document.getElementById(id);
 	const fixture = { cells: u.data[1][0].length, occupiedColumns: new Set(u.data[1][0]).size,
-		seed: 1, xGapProbability: .02, dataset: get('dataset').value, gap: +get('cell-gap').value, palette: +get('color-count').value,
-		y: get('y-scale').value, color: get('color-scale').value, mirrored: get('signed-data').checked,
+		seed: 1, xGapProbability: .02, gap: 0, palette: 24, y: 'log2', color: 'linear',
 		viewport: [innerWidth, innerHeight], canvas: [canvas.width, canvas.height], dpr: u.pxRatio,
-		bbox: { ...u.bbox }, full, zoom, status: get('status').textContent };
-	if (fixture.cells < 240000 || fixture.cells > 260000 || fixture.dataset !== 'synthetic' || !(y0 > 0)) throw Error(JSON.stringify(fixture));
+		bbox: { ...u.bbox }, full, zoom };
+	if (fixture.cells < 240000 || fixture.cells > 260000 || !(y0 > 0)) throw Error(JSON.stringify(fixture));
 	const samples = {};
 	let draws = 0;
 	u.hooks.draw.push(() => draws++);
@@ -92,8 +109,7 @@ async function measure(u, reverse, warmups, repeats) {
 
 async function run(index) {
 	const { promise, resolve, reject } = Promise.withResolvers();
-	const html = page.replace(anchor, `const demo = ${anchor}\nconst result = await (${measure})(demo.plot, ${index % 2 !== 0}, ${warmups}, ${repeats});\nawait fetch('/report', { method: 'POST', body: JSON.stringify(result) });`)
-		.replace('console.error(error);', "await fetch('/report', { method: 'POST', body: JSON.stringify({error: error.stack}) });");
+	const html = page.replace('REVERSE', String(index % 2 !== 0));
 	const server = createServer(async (req, res) => {
 		try {
 			if (req.method === 'POST' && req.url === '/report') {
@@ -103,10 +119,10 @@ async function run(index) {
 				res.end('ok');
 				if (result.error) reject(new Error(result.error)); else resolve(result);
 			}
-			else if (req.url === '/' + demo) res.setHeader('Content-Type', 'text/html').end(html);
-			else if (/^\/(?:src|demos)\/(?:[\w-]+\/)*[\w-]+\.(?:js|css|json)$/.test(req.url)) {
-				if (!assets.has(req.url)) assets.set(req.url, gitShow(req.url.slice(1)));
-				res.setHeader('Content-Type', req.url.endsWith('.js') ? 'text/javascript' : req.url.endsWith('.css') ? 'text/css' : 'application/json').end(assets.get(req.url));
+			else if (req.url === '/') res.setHeader('Content-Type', 'text/html').end(html);
+			else if (req.url === '/scripts/bench-heatmap-frames.mjs' || /^\/(?:src|(?:pinned\/)?demos\/lib)\/(?:[\w-]+\/)*[\w-]+\.(?:js|css)$/.test(req.url)) {
+				if (!assets.has(req.url)) assets.set(req.url, req.url.startsWith('/pinned/') ? gitShow(req.url.slice(8)) : readFileSync(join(root, req.url)));
+				res.setHeader('Content-Type', req.url.endsWith('.css') ? 'text/css' : 'text/javascript').end(assets.get(req.url));
 			}
 			else res.writeHead(404).end();
 		} catch (e) { res.writeHead(500).end(); reject(e); }
@@ -117,7 +133,7 @@ async function run(index) {
 	try {
 		server.listen(0, '127.0.0.1');
 		await once(server, 'listening');
-		browser = spawn(binary, [...flags, `--user-data-dir=${profile}`, `http://127.0.0.1:${server.address().port}/${demo}`], { stdio: ['ignore', 'ignore', 'inherit'] });
+		browser = spawn(binary, [...flags, `--user-data-dir=${profile}`, `http://127.0.0.1:${server.address().port}/`], { stdio: ['ignore', 'ignore', 'inherit'] });
 		closed = new Promise(r => browser.once('close', r));
 		browser.once('error', reject);
 		browser.once('exit', (code, signal) => reject(Error(`Chrome exited: ${code ?? signal}`)));
@@ -147,7 +163,7 @@ for (const view of ['full', 'zoom']) {
 		processMedians: series.map(s => q(s.slice().sort((a,b) => a-b), .5)) };
 	if (baselineReport) summary[view].speedup = baselineReport.summary[view].median / summary[view].median;
 }
-const reportPath = join(area, `${variant}.json`);
-if (variant === 'working') writeFileSync(join(area, 'working.js'), source);
+const reportPath = join(area, `${variant}${suffix}.json`);
+
 writeFileSync(reportPath, JSON.stringify({ variant, pluginSha256: hash(source), settings, rounds, summary }, null, 2) + '\n');
-console.log(rounds[0].fixture, summary, reportPath);
+console.log(settings.comparison, rounds[0].fixture, summary, reportPath);

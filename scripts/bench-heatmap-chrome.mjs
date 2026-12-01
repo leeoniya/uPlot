@@ -1,5 +1,5 @@
-// node scripts/bench-heatmap-chrome.mjs [variant ...] [--timeout-ms 240000]
-import { spawn } from 'node:child_process';
+// node scripts/bench-heatmap-chrome.mjs [baseline] [working] [--quick] [--timeout-ms 240000]
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -9,30 +9,28 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { killBenchmarkBrowser } from './bench-browser-process.mjs';
-import { variants, setup } from './bench-heatmap-loops.mjs';
+
 import { cachedChromeBinary, chromeBinary } from './chrome-headless-shell.mjs';
 import { CDP } from './profile-manual.mjs';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-	'timeout-ms': { type: 'string', default: '240000' },
+	'timeout-ms': { type: 'string', default: '240000' }, quick: {type: 'boolean', default: false},
 } });
 const timeout = Number(values['timeout-ms']);
 if (!Number.isInteger(timeout) || timeout < 1 || timeout > 2147483647)
 	throw new Error('--timeout-ms must be a positive 32-bit integer');
-const names = [...new Set(positionals.length ? positionals : Object.keys(variants))];
-if (!names.includes('baseline')) names.unshift('baseline');
+const names = [...new Set(positionals.length ? positionals : ['baseline', 'working'])];
+if (!names.every(n => ['baseline', 'working'].includes(n))) throw Error('Available renderers: baseline, working');
+const baselineRef = 'b708302d';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const assets = new Map([
-	['/', '<!doctype html><meta charset="utf-8"><script src="/dist/uPlot.iife.js"></script><body></body>'],
-	['/setup.js', `export default (${setup.toString()});`],
+	['/', '<!doctype html><meta charset="utf-8"><body></body>'],
 ]);
-for (const name of names) {
-	if (!/^[\w][\w-]*$/.test(name) || !Object.hasOwn(variants, name) || typeof variants[name] !== 'string')
-		throw new Error(`Invalid variant: ${name}. Available: ${Object.keys(variants).join(', ')}`);
-	assets.set(`/demos/lib/heatmap-variant-${name}.js`, variants[name]);
-}
-for (const path of ['dist/uPlot.iife.js', ...['heatmapCellsData', 'heatmapFrameAdapters', 'heatmapFrame', 'heatmapColorLut'].map(name => `demos/lib/${name}.js`)])
+if (names.includes('baseline')) for (const module of ['heatmapPlugin', 'heatmapFrame', 'heatmapColorLut'])
+	assets.set(`/pinned/${module}.js`, execFileSync('git', ['--no-pager', 'show', `${baselineRef}:demos/lib/${module}.js`], {cwd: root}));
+for (const path of ['scripts/bench-heatmap-loops.mjs', 'scripts/bench-heatmap-frames.mjs',
+	...['heatmapPlugin', 'heatmapCellsData', 'heatmapFrameAdapters', 'heatmapBuckets', 'heatmapFrame', 'heatmapGrid', 'heatmapColorLut'].map(name => `demos/lib/${name}.js`)])
 	assets.set('/' + path, readFileSync(join(root, path)));
 
 async function pageEndpoint(profile, signal) {
@@ -51,7 +49,9 @@ async function pageEndpoint(profile, signal) {
 }
 
 const server = createServer((req, res) => {
-	if (req.method !== 'GET' || !assets.has(req.url)) return res.writeHead(404).end();
+	if (/^\/src\/(?:[\w-]+\/)*[\w-]+\.js$/.test(req.url) && !assets.has(req.url) && existsSync(join(root, req.url)))
+			assets.set(req.url, readFileSync(join(root, req.url)));
+		if (req.method !== 'GET' || !assets.has(req.url)) return res.writeHead(404).end();
 	res.writeHead(200, { 'Content-Type': req.url === '/' ? 'text/html' : 'text/javascript' }).end(assets.get(req.url));
 });
 const controller = new AbortController();
@@ -89,20 +89,20 @@ try {
 		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
 		return result.value;
 	}
-	await evaluate(`import('${url}setup.js').then(async ({default: setup}) => {
-		if (typeof uPlot !== 'function') throw new Error('uPlot did not load');
-		globalThis.heatmapBench = await setup(${JSON.stringify(names)});
+	await evaluate(`import('/scripts/bench-heatmap-loops.mjs').then(async ({setup}) => {
+		const baseline = ${names.includes('baseline') ? "(await import('/pinned/heatmapPlugin.js')).heatmapPlugin" : 'null'};
+		globalThis.heatmapBench = await setup(${JSON.stringify(names)}, baseline, ${values.quick});
 	})`);
 	const report = await evaluate('heatmapBench.measure()');
 	const output = join(root, '.cache/heatmap-loops');
 	mkdirSync(output, { recursive: true });
 	const run = mkdtempSync(join(output, new Date().toISOString().replaceAll(':', '-') + '-'));
-	writeFileSync(join(run, 'report.json'), JSON.stringify({ chromeVersion, names, report }, null, 2) + '\n');
+	writeFileSync(join(run, 'report.json'), JSON.stringify({ chromeVersion, baselineRef, names, report }, null, 2) + '\n');
 	console.log('Run:', run, '\nFixture:', report.fixture);
 	console.table(report.summary);
 
-	await client.send('Profiler.enable');
-	for (const name of ['baseline', 'working'].filter(name => names.includes(name))) {
+	if (!values.quick) await client.send('Profiler.enable');
+	for (const name of values.quick ? [] : names) {
 		await client.send('Profiler.start');
 		await evaluate(`void heatmapBench.profile(${JSON.stringify(name)})`);
 		const { profile } = await client.send('Profiler.stop');

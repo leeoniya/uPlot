@@ -12,13 +12,13 @@ const palette = Array.from({ length: colorCount }, (_, i) => {
 
 export function prepareData(frames) {
 	const cells = readCells(frames);
-	const { times, yMin, yMax, counts, xSize, minTime, minY, minCount, maxCount } = cells;
+	const { times, y0, y1, counts, xSize, minTime, minY, minCount, maxCount } = cells;
 	const { nx, ny, factor, logStep } = gridShape(cells);
 	// Flat x/y/count triples avoid per-cell arrays and ECharts' ordinary-array option clones.
 	const data = new Float64Array(times.length * 3);
 	for (let i = 0; i < times.length; i++) {
 		const x = Math.round((times[i] - minTime) / xSize);
-		const y = Math.round(Math.log(yMin[i] / minY) / logStep);
+		const y = Math.round(Math.log(y0[i] / minY) / logStep);
 		const offset = i * 3;
 		data[offset] = x;
 		data[offset + 1] = y;
@@ -28,7 +28,7 @@ export function prepareData(frames) {
 	// Populate axis categories, not missing cells: gaps must retain their grid positions.
 	const xCategories = Array.from({ length: nx }, (_, i) => String(minTime + i * xSize));
 	const yCategories = Array.from({ length: ny }, (_, i) => String(minY * factor ** (i + .5)));
-	return { data, times, yMin, yMax, counts, xSize, xCategories, yCategories, minCount, maxCount };
+	return { data, times, y0, y1, counts, xSize, xCategories, yCategories, minCount, maxCount };
 }
 
 export function colorPieces(min, max, mode) {
@@ -49,7 +49,7 @@ export function colorPieces(min, max, mode) {
 export function createDemo(root, frames, echarts = globalThis.echarts) {
 	if (echarts == null)
 		throw new Error('ECharts did not load');
-	const { data, times, yMin, yMax, counts, xSize, xCategories, yCategories, minCount, maxCount } = prepareData(frames);
+	const { data, times, y0, y1, counts, xSize, xCategories, yCategories, minCount, maxCount } = prepareData(frames);
 	const format = value => Number(value.toPrecision(5)).toString();
 	const time = ms => new Date(ms).toISOString().slice(11, 19);
 	const axisDateSlice = xCategories.length * xSize >= 86400000 ? [5, 10] : [11, 16];
@@ -120,7 +120,7 @@ export function createDemo(root, frames, echarts = globalThis.echarts) {
 		if (params.componentType != 'series' || params.seriesIndex != 0 || params.dataIndex === hoverIdx)
 			return;
 		const i = hoverIdx = params.dataIndex;
-		readoutText.data = `${time(times[i] - xSize)}–${time(times[i])} UTC · Y: ${format(yMin[i])}–${format(yMax[i])} s · Count: ${format(counts[i])}`;
+		readoutText.data = `${time(times[i] - xSize)}–${time(times[i])} UTC · Y: ${format(y0[i])}–${format(y1[i])} s · Count: ${format(counts[i])}`;
 	};
 	const resetZoom = () => plot.dispatchAction({ type: 'dataZoom', batch: [{ dataZoomId: 'x', start: 0, end: 100 }, { dataZoomId: 'y', start: 0, end: 100 }] });
 	const resize = () => {

@@ -1,20 +1,17 @@
 import { prepareHeatmapColorScale } from './heatmapColorLut.js';
-import { compileHeatmapFields, heatmapRunEnd, maxHeatmapCells, onLogGrid } from './heatmapFrame.js';
+import { compileGridAxis } from './heatmapGrid.js';
+import { heatmapRunEnd, onLogGrid } from './heatmapFrame.js';
 
 const optionValue = (option, u) => typeof option == 'function' ? option(u) : option;
+const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || a instanceof Uint16Array || a instanceof Uint32Array ||
+	a instanceof Int8Array || a instanceof Int16Array || a instanceof Int32Array || a instanceof Uint8ClampedArray);
 
 // Mode 2. The producer supplies ascending X runs, strictly ascending rows in each run,
 // aligned buckets, and finite positive counts. Omit empty buckets.
-// Named frames use uniform linear geometry unless grid.y.edges supplies ascending finite edges.
-// With explicit edges, each yMin/yMax pair must name adjacent edges.
-// Without fields, data is [null, [xMax, yMin, yMax, count]]. The following grid options are legacy:
-// grid uses distr: 1 (linear), 3 (log), or 4 (asinh, with a fixed numeric threshold).
-// Explicit grid.y {distr: 3, factor: >1} instead uses signed exponential rows:
-// Regular edges are factor ** integer, mirrored below zero. One shared bucket may straddle zero.
-// zeroHeight is its minimum projected height in CSS pixels (number or (u) => number, default 0).
+// setFrame takes [null, [xs, ys, counts]] and a grid describing both axes.
+// grid.y.zeroBucket gives the source bounds of a straddling zero bucket.
+// zeroHeight controls its projected height in CSS pixels (number or (u) => number, default 0).
 // Expand around zero on linear/asinh scales, or inward from a zero endpoint. Log markers use the lower display edge.
-// Grid transforms default to linear X and log Y, independently of the displayed uPlot scales.
-// xSize is the bucket width in transformed X units. Implicit Y width comes from the first cell.
 // cellGap is a CSS-pixel number or (u) => number, read once per draw; it defaults to 0.
 // Omit gaps globally if they remove over 10% of the area formed by the smallest visible grid width/height.
 // Measure intersecting buckets before clipping; a sliver at the viewport edge must not set the minimum.
@@ -24,39 +21,40 @@ const optionValue = (option, u) => typeof option == 'function' ? option(u) : opt
 // An effective positive gap disables adjacent-row merging. Fractional gaps are not rounded to device pixels.
 // colors is an ordered array of CSS colors. colorScale selects linear (default), sqrt, cbrt, or log.
 // Both options accept values or (u) => value. Return a new colors array when its contents change.
-// colorDomain: [min, max]. Each null endpoint uses the counts from the last setData.
+// colorDomain: [min, max]. Each null endpoint uses the counts from the current frame.
 // onColorScale({min, max, scale, stops}) reports [fraction, color] stops on a linear count axis.
 // onHover receives the original source index or null. cellAt(i) returns data-space drawing bounds
-// and count for that index, or null. On a category axis, the midpoint is the label index.
+// and count for a current source index, or null for a miss or no prepared cells.
+// On a category axis, the midpoint is the label index.
 // onPrepare receives (u, minY, maxY, asinhThreshold, zeroMin, zeroMax). Empty data has null extrema.
 // zeroMin and zeroMax are the source bounds of the straddling bucket, or undefined if absent.
 // asinhThreshold is the smallest nonzero absolute edge of a regular Y bucket, with fallback 1.
-export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, onHover = () => {}, onPrepare }) {
-	const resolve = fields === undefined ? null : compileHeatmapFields(fields);
-	const fieldCount = fields?.length;
-	let plot, geometry, cells, axesChanged = false;
-	const categories = {};
+export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, onHover = () => {}, onPrepare } = {}) {
+	let plot, gridY, frameCounts, axesChanged = false;
+	let xRange = [null, null], yRange = [null, null], asinhThreshold = 1;
 
-	function setCategories(key, labels) {
-		const prev = categories[key];
-		if (prev?.length === labels?.length && !labels?.some((v, i) => v !== prev[i])) return;
-		// Keep a snapshot: a producer can edit a label array in place between frames.
-		categories[key] = labels?.slice();
-		axesChanged = true;
-	}
-
-	function setFrame(frame) {
-		// Resolve metadata before any setData hook or scale scanner sees the new raw columns.
-		geometry = resolve(frame);
-		const logGrid = frame.grid?.y?.logGrid;
-		setLogGrid(logGrid?.origin, logGrid?.step);
-		setCategories('x', frame.grid?.x?.categories);
-		setCategories('y', frame.grid?.y?.categories);
-		plot.setData(frame.data);
+	function setAxisLabels(axis, {labels, ordinal, align}) {
+		const ranks = ordinal ? labels : undefined, rankAlign = ordinal ? align : undefined;
+		const prev = axis.labels;
+		if (prev?.length !== ranks?.length || ranks?.some((v, i) => v !== prev[i])) {
+			// Keep a snapshot: a producer can edit ordinal labels in place between frames.
+			axis.labels = ranks?.slice();
+			axesChanged = true;
+		}
+		const last = !ordinal && labels?.at(-1);
+		const openMin = !ordinal && labels?.[0] === '-Inf' ? axis.values[0] : undefined;
+		const openMax = last === '+Inf' || last === 'Inf' ? axis.values.at(-1) : undefined;
+		if (axis.rankAlign !== rankAlign || axis.openMin !== openMin || axis.openMax !== openMax) axesChanged = true;
+		axis.rankAlign = rankAlign;
+		axis.openMin = openMin;
+		axis.openMax = openMax;
 	}
 
 	const dynamicColors = typeof colorOption == 'function' || typeof colorScale == 'function';
 	const [lower, upper] = colorDomain;
+	const minSeed = upper ?? Infinity, maxSeed = lower ?? -Infinity;
+	// A palette getter can return multiple colors on a later redraw of the same frame.
+	const scanCounts = (lower == null || upper == null) && (onColorScale != null || typeof colorOption == 'function' || colorOption.length !== 1);
 	let colors, lookupColor, domainMin, domainMax, preparedScale;
 
 	function updateColors(u, min, max) {
@@ -72,46 +70,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		onColorScale?.({ min, max, scale, stops });
 	}
 
-	function prepareColors(u) {
-		let min = upper ?? Infinity, max = lower ?? -Infinity;
-		if (lower == null || upper == null) {
-			const counts = cells[3];
-			for (let i = 0; i < counts.length; i++) {
-				const count = counts[i];
-				if (count < min) min = count;
-				if (count > max) max = count;
-			}
-			if (!counts.length) min = max = lower ?? upper ?? 0;
-		}
-		updateColors(u, lower ?? min, upper ?? max);
-	}
-
-	let cellGap;
-
-	function axis(options, distr) {
-		distr = options?.distr ?? distr;
-		const threshold = options?.asinh ?? 1;
-		return {
-			fwd: distr == 3 ? Math.log : distr == 4 ? v => Math.asinh(v / threshold) : v => v,
-			bwd: distr == 3 ? Math.exp : distr == 4 ? v => Math.sinh(v) * threshold : v => v,
-			origin: 0, step: 0, invStep: 0, count: 0,
-			values: [], pixels: [],
-		};
-	}
-
-	grid ??= {};
-	const x = axis(grid.x, 1);
-	const y = axis(grid.y, resolve ? 1 : 3);
-	const signed = grid.y?.distr == 3 && grid.y.factor != null;
-	const factor = grid.y?.factor;
-	const logFactor = signed ? Math.log(factor) : 0;
-	let logOrigin = signed ? 0 : undefined, logStep = signed ? logFactor : undefined, filterUsed = false;
-
-	function setLogGrid(origin, step) {
-		if (filterUsed && (origin !== logOrigin || step !== logStep)) axesChanged = true;
-		logOrigin = origin;
-		logStep = step;
-	}
+	let cellGap, logOrigin, logStep, filterUsed = false;
 
 	// Only the regular buckets have numeric log ticks. A lone zero uses its upper edge as the limit.
 	const firstLogTick = () => zeroRow === 0 ? y.values[1] : 0;
@@ -133,27 +92,16 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		});
 	}
 
-	let exponent = 0, positiveStart = 1, zeroRow = -1;
-	if (signed) {
-		// When a zero bucket is present, coordinates 1 and 2 are its edges; positive rows start at 3.
-		// Subtract exponents rather than dividing values, which can overflow at tiny edges.
-		y.fwd = v => {
-			const row = Math.max(0, Math.log(Math.abs(v)) / logFactor - exponent);
-			return v < 0 ? -row : row + positiveStart;
-		};
-		y.bwd = row => row <= 0 ? -(factor ** (exponent - row)) : factor ** (exponent + row - positiveStart);
-	}
-	// Each axis caches one value and one projected position per grid edge, including missing buckets.
-	// Preparation infers the progression. Drawing projects each edge only once.
-	// Heights are shared across columns, so the cell loop needs no boundary arithmetic.
-	const heights = [];
+	let zeroRow = -1;
+	const x = {values: [], pixels: [], count: 0}, y = {values: [], pixels: [], count: 0};
+	const paintHeights = [];
 
 	// starts[col] and starts[col + 1] delimit a source run. Missing columns have equal offsets.
 	const starts = [];
 	// Map distinct lower edges to row IDs for paint and hover.
 	const rowIds = new Map();
-	// Each source cell retains only its inferred Y bucket ID. Missing Y buckets prevent offset-only lookup.
-	let cellRows = new Uint32Array(0);
+	// cellRows can borrow a source column. Only rowBuffer is writable by preparation.
+	let rowBuffer = new Uint32Array(0), cellRows = rowBuffer, rowBase = 0;
 
 	// Paths group source cells by color. Each draw replaces the paths but reuses the array.
 	const paths = [];
@@ -172,140 +120,99 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		queryX = queryY = NaN;
 	}
 
-	function clearGrid() {
-		x.count = y.count = 0;
-		x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = heights.length = 0;
+	function rowMin(row) {
+		if (row === zeroRow) return gridY.zeroBucket[0];
+		if (row === 0 && gridY.start === 0 && gridY.nearZero?.[1] != null) return 0;
+		return y.values[row];
 	}
 
-	function prepare(u) {
+	const rowMax = row => row === zeroRow ? gridY.zeroBucket[1] : y.values[row + 1];
+
+	// Only the X run offsets and occupied row IDs depend on the cells. Paint and hit
+	// testing use shared edges, including empty bins at either end of each axis.
+	function setFrame({grid, data}) {
 		invalidate();
-		// Constructor data has no grid metadata. Later named updates resolve geometry in setFrame.
-		if (resolve && !geometry) geometry = resolve({data: u.data});
-		cells = geometry?.cells ?? u.data[1];
-		const [xs, yMin, yMax] = cells;
-		const n = xs.length;
 		rowIds.clear();
-		zeroRow = -1;
+		const previousFloor = firstLogTick();
+		gridY = grid.y;
+		const cols = compileGridAxis(grid.x, null, x.values);
+		const scale = plot.scales.y;
+		const rows = compileGridAxis(gridY, scale.distr === 3 ? scale.log : null, y.values);
+		asinhThreshold = rows.threshold;
+		xRange = outerEdges(x.values);
+		yRange = outerEdges(y.values);
+		const origin = gridY.nearZero?.[1] ?? y.values[0];
+		const step = gridY.factor && origin > 0 ? Math.log(gridY.factor) : undefined;
+		const nextOrigin = step == null ? undefined : Math.log(origin);
 
-		if (n == 0) {
-			if (!resolve && !signed) setLogGrid();
-			clearGrid();
-			prepareColors(u);
-			onPrepare?.(u, null, null, 1);
-			return;
-		}
-
-		x.step = geometry?.xSize ?? xSize;
-		x.invStep = 1 / x.step;
-		x.origin = x.fwd(xs[0]) - x.step;
-		x.count = Math.round((x.fwd(xs[n - 1]) - x.origin) * x.invStep);
-		// Supplied extents bound the scale, not these arrays derived from occupied cells.
-		x.values.length = starts.length = x.count + 1;
-		x.values[0] = x.bwd(x.origin);
-
-		// Ascending Y within each run makes its endpoints sufficient for the full grid extent.
-		let minY = Infinity, maxY = -Infinity;
-		let minAbsEdge = Infinity, zeroMin, zeroMax;
-		let nextCol = 0;
-		for (let start = 0; start < n;) {
-			const xMax = xs[start];
-			const col = Math.round((x.fwd(xMax) - x.origin) * x.invStep) - 1;
-			// Use the supplied right edge for each occupied column; infer only missing edges.
-			for (let edge = nextCol + 1; edge <= col; edge++)
-				x.values[edge] = x.bwd(x.origin + edge * x.step);
-			x.values[col + 1] = xMax;
-			starts.fill(start, nextCol, col + 1);
-			nextCol = col + 1;
-
-			const end = heatmapRunEnd(xs, start);
-			minY = Math.min(minY, yMin[start]);
-			maxY = Math.max(maxY, yMax[end - 1]);
-			if (signed) {
-				const split = bisect(yMin, 0, start, end);
-				if (split > start) {
-					let edge = yMax[split - 1];
-					if (edge > 0) {
-						zeroMin = yMin[split - 1];
-						zeroMax = edge;
-						edge = split - 1 > start ? yMax[split - 2] : -Infinity;
-					}
-					minAbsEdge = Math.min(minAbsEdge, -edge);
+		if (filterUsed && (logStep !== step || nextOrigin !== logOrigin)) axesChanged = true;
+		logStep = step;
+		logOrigin = nextOrigin;
+		setAxisLabels(x, grid.x);
+		setAxisLabels(y, gridY);
+		x.count = Math.max(0, x.values.length - 1);
+		y.count = Math.max(0, y.values.length - 1);
+		zeroRow = rows.zeroRow;
+		const [xs, ys, counts] = data[1], n = xs.length;
+		frameCounts = counts;
+		let min = minSeed, max = maxSeed;
+		const linear = gridY.factor == null && gridY.zeroBucket == null;
+		// Ordinal ranks (including one-based le) and integer anchors need no per-cell row buffer.
+		if (gridY.ordinal || linear && gridY.step === 1 && Number.isInteger(gridY.start) && integerColumn(ys)) {
+			cellRows = ys;
+			rowBase = gridY.start;
+			if (scanCounts) {
+				for (let i = 0; i < n; i++) {
+					const count = counts[i];
+					if (count < min) min = count;
+					if (count > max) max = count;
 				}
-				if (split < end)
-					minAbsEdge = Math.min(minAbsEdge, yMin[split]);
 			}
-			start = end;
-		}
-		starts[x.count] = n;
-
-		const yEdges = geometry?.yEdges;
-		if (yEdges)
-			y.count = yEdges.length - 1;
-		else if (signed) {
-			positiveStart = zeroMin == null ? 1 : 3;
-			exponent = minAbsEdge == Infinity ? 0 : Math.round(Math.log(minAbsEdge) / logFactor);
-			y.origin = minY === zeroMin ? 1 : Math.round(y.fwd(minY));
-			y.step = y.invStep = 1;
-			y.count = (maxY === zeroMax ? 2 : Math.round(y.fwd(maxY))) - y.origin;
 		}
 		else {
-			y.origin = y.fwd(minY);
-			y.step = geometry?.ySize ?? (y.fwd(yMax[0]) - y.fwd(yMin[0]));
-			y.invStep = 1 / y.step;
-
-			y.count = Math.round((y.fwd(maxY) - y.origin) * y.invStep);
-		}
-
-		y.values.length = y.count + 1;
-		for (let row = 0; row <= y.count; row++)
-			y.values[row] = yEdges ? yEdges[row] : y.bwd(y.origin + row * y.step);
-		if (zeroMin != null) {
-			zeroRow = 1 - y.origin;
-			rowIds.set(zeroMin, zeroRow);
-			y.values[zeroRow] = zeroMin;
-			y.values[zeroRow + 1] = zeroMax;
-		}
-		if (cellRows.length < n) {
-			const capacity = Math.max(n, cellRows.length * 2);
-			cellRows = new Uint32Array(resolve ? Math.min(capacity, maxHeatmapCells) : capacity);
-		}
-
-		for (let i = 0; i < n; i++) {
-			const bottom = yMin[i];
-			let row = rowIds.get(bottom);
-			if (row == null) {
-				row = yEdges ? bisect(yEdges, bottom, 0, y.count) : Math.round((y.fwd(bottom) - y.origin) * y.invStep);
-				rowIds.set(bottom, row);
-				// Preserve exact source edges and collect the display threshold once per distinct row.
-				const top = yMax[i];
-				y.values[row] = bottom;
-				y.values[row + 1] = top;
-				if (!signed) {
-					const absBottom = Math.abs(bottom), absTop = Math.abs(top);
-					if (absBottom > 0)
-						minAbsEdge = Math.min(minAbsEdge, absBottom);
-					if (absTop > 0)
-						minAbsEdge = Math.min(minAbsEdge, absTop);
+			if (rowBuffer.length < n) rowBuffer = new Uint32Array(Math.max(n, rowBuffer.length * 2));
+			cellRows = rowBuffer;
+			rowBase = 0;
+			for (let i = 0; i < n; i++) {
+				const anchor = ys[i];
+				if (linear) cellRows[i] = rows.index(anchor);
+				else {
+					let row = rowIds.get(anchor);
+					if (row == null) rowIds.set(anchor, row = rows.index(anchor));
+					cellRows[i] = row;
+				}
+				if (scanCounts) {
+					const count = counts[i];
+					if (count < min) min = count;
+					if (count > max) max = count;
 				}
 			}
-			cellRows[i] = row;
 		}
 
-		if (!resolve && y.fwd === Math.log) {
-			// A single interval supplies a drawing width, but not evidence of a progression.
-			if (rowIds.size > 1) setLogGrid(y.origin, y.step);
-			else setLogGrid();
+		starts.length = x.count + 1;
+		let nextCol = 0, first = Infinity, last = -Infinity;
+		for (let start = 0; start < n;) {
+			const col = cols.index(xs[start]), end = heatmapRunEnd(xs, start);
+			if (onPrepare) {
+				first = Math.min(first, cellRows[start]);
+				last = Math.max(last, cellRows[end - 1]);
+			}
+			starts.fill(start, nextCol, col + 1);
+			nextCol = col + 1;
+			start = end;
 		}
-		if (u.scales.y.distr === 3 && (zeroRow === 0 || (y.count === 1 && minY < 0 && maxY > 0))) {
-			zeroRow = 0;
-			[zeroMin, zeroMax] = y.values;
-			// Reserve one display interval. cellAt still reads the original source bounds.
-			y.values[1] = y.values[2] ?? zeroMax;
-			y.values[0] = y.values[1] / (factor ?? u.scales.y.log);
-		}
+		starts.fill(n, nextCol);
 
-		prepareColors(u);
-		onPrepare?.(u, minY, maxY, minAbsEdge == Infinity ? 1 : minAbsEdge, zeroMin, zeroMax);
+		// setData schedules the paint. A label or log-mask change joins that same commit.
+		plot.setData(data);
+		if (axesChanged || filterUsed && firstLogTick() !== previousFloor) {
+			axesChanged = false;
+			plot.redraw(false, true);
+		}
+		if (min === Infinity || max === -Infinity) min = max = lower ?? upper ?? 0;
+		updateColors(plot, lower ?? min, upper ?? max);
+		const zero = gridY.zeroBucket;
+		onPrepare?.(plot, n ? rowMin(first - rowBase) : null, n ? rowMax(last - rowBase) : null, asinhThreshold, zero?.[0], zero?.[1]);
 	}
 
 	// Clip for painting, but measure the full span of each intersecting bucket.
@@ -395,17 +302,18 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 
 	function sourceAt(col, row) {
 		const end = starts[col + 1];
-		const i = bisect(cellRows, row, starts[col], end);
-		return i < end && cellRows[i] == row ? i : -1;
+		const rank = row + rowBase, i = bisect(cellRows, rank, starts[col], end);
+		return i < end && cellRows[i] === rank ? i : -1;
 	}
 
 	function cellAt(i) {
-		if (!Number.isInteger(i) || i < 0 || i >= (starts[x.count] ?? 0)) return null;
+		if (i == null || !starts[x.count]) return null;
 		// Empty columns repeat the next run's start; the last equal offset owns the cell.
 		const col = bisect(starts, i, 0, x.count, false, true) - 1;
+		const row = cellRows[i] - rowBase;
 		return {
-			xMin: x.values[col], xMax: x.values[col + 1],
-			yMin: cells[1][i], yMax: cells[2][i], count: cells[3][i],
+			x0: x.values[col], x1: x.values[col + 1],
+			y0: rowMin(row), y1: rowMax(row), count: frameCounts[i],
 		};
 	}
 
@@ -437,20 +345,20 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 					let row = firstRow;
 					for (let r = 0; r < 2 && row >= 0; r++) {
 						const y0 = y.pixels[row + 1], y1 = y.pixels[row];
-						if (heights[row] > 0 && py >= y0) {
+						if (y1 > y0 && py >= y0) {
 							const i = sourceAt(col, row);
 							if (i >= 0) {
 								hit = i;
 								box.left = x0 / cssToCanX - cssLeft;
 								box.top = y0 / cssToCanY - cssTop;
 								box.width = (x1 - x0) / cssToCanX;
-								box.height = (y1 - y0) / cssToCanY;
-								if (cellGap > 0 && x1 - x0 > cellGap * cssToCanX && y1 - y0 > verticalGap(row, cellGap) * cssToCanY) {
+								if (cellGap > 0 && x1 - x0 > cellGap * cssToCanX && paintHeights[row] > 0) {
 									box.left += cellGap / 2;
 									box.top += cellGap / 2;
 									box.width -= cellGap;
-									box.height -= verticalGap(row, cellGap);
+									box.height = paintHeights[row] / cssToCanY;
 								}
+								else box.height = (y1 - y0) / cssToCanY;
 								return hit;
 							}
 						}
@@ -469,7 +377,7 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 	}
 
 	function draw(u) {
-		if (dynamicColors) updateColors(u, domainMin, domainMax);
+		if (dynamicColors && frameCounts) updateColors(u, domainMin, domainMax);
 		const { ctx } = u;
 		const gap = optionValue(gapOption, u);
 		// Match the rounded canvas dimensions and the overlay's CSS origin, not nominal DPR.
@@ -478,54 +386,71 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		cssLeft = parseFloat(u.over.style.left);
 		cssTop = parseFloat(u.over.style.top);
 		invalidate();
-		if (x.count > 0 && u.series[1].show) {
+		if (starts[x.count] > 0 && u.series[1].show) {
 			cellGap = projectGrid(u, gap);
-			heights.length = y.count;
-			for (let row = 0; row < y.count; row++)
-				heights[row] = y.pixels[row] - y.pixels[row + 1];
+			const gapX = cellGap * cssToCanX, gapY = cellGap * cssToCanY;
+			paintHeights.length = y.count;
+			let firstRow = y.count, endRow = 0;
+			for (let row = 0; row < y.count; row++) {
+				const height = y.pixels[row] - y.pixels[row + 1];
+				paintHeights[row] = gapY > 0 ? height - verticalGap(row, gapY) : height;
+				if (height > 0) {
+					if (firstRow === y.count) firstRow = row;
+					endRow = row + 1;
+				}
+			}
 			paths.length = colors.length;
 			for (let i = 0; i < paths.length; i++)
 				paths[i] = new Path2D();
 
-			const counts = cells[3];
-			const gapX = cellGap * cssToCanX, gapY = cellGap * cssToCanY;
+			const counts = colors.length > 1 && domainMin !== domainMax ? frameCounts : null;
+			const firstRank = firstRow + rowBase, endRank = endRow + rowBase;
 			ctx.save();
-			for (let col = 0; col < x.count; col++) {
+			for (let col = 0; endRow > 0 && col < x.count; col++) {
 				const left = x.pixels[col];
 				const width = x.pixels[col + 1] - left;
-				if (!(width > gapX))
+				if (width <= gapX)
 					continue;
+				let start = starts[col], end = starts[col + 1];
+				if (start === end) continue;
+				// Each X run is sorted by row. Skip its clipped ends without walking the cells.
+				if (firstRow > 0 && cellRows[start] < firstRank) start = bisect(cellRows, firstRank, start, end);
+				if (endRow < y.count && cellRows[end - 1] >= endRank) end = bisect(cellRows, endRank, start, end);
 				if (cellGap > 0) {
-					for (let i = starts[col], end = starts[col + 1]; i < end; i++) {
-						const row = cellRows[i];
-						const height = heights[row] - verticalGap(row, gapY);
+					for (let i = start; i < end; i++) {
+						const row = cellRows[i] - rowBase;
+						const height = paintHeights[row];
 						if (height > 0)
-							paths[lookupColor(counts[i])].rect(left + gapX / 2, y.pixels[row + 1] + gapY / 2, width - gapX, height);
+							paths[counts ? lookupColor(counts[i]) : 0].rect(left + gapX / 2, y.pixels[row + 1] + gapY / 2, width - gapX, height);
 					}
 					continue;
 				}
 				// Consecutive same-color rows share X bounds; missing rows break the run.
-				let runColor = -1, lastRow = -2, top = 0, bottom = 0;
-				for (let i = starts[col], end = starts[col + 1]; i < end; i++) {
-					const row = cellRows[i];
-					if (heights[row] > 0) {
-						const color = lookupColor(counts[i]);
+				let runColor = -1, lastRow = -2, bottom = 0;
+				for (let i = start; i < end; i++) {
+					const row = cellRows[i] - rowBase;
+					if (paintHeights[row] > 0) {
+						const color = counts ? lookupColor(counts[i]) : 0;
 						if (color != runColor || row != lastRow + 1) {
-							if (runColor >= 0)
+							if (runColor >= 0) {
+								const top = y.pixels[lastRow + 1];
 								paths[runColor].rect(left, top, width, bottom - top);
+							}
 							runColor = color;
 							bottom = y.pixels[row];
 						}
-						top = y.pixels[row + 1];
 						lastRow = row;
 					}
 				}
-				if (runColor >= 0)
+				if (runColor >= 0) {
+					const top = y.pixels[lastRow + 1];
 					paths[runColor].rect(left, top, width, bottom - top);
+				}
 			}
 			for (let i = 0; i < paths.length; i++) {
 				ctx.fillStyle = colors[i];
 				ctx.fill(paths[i]);
+				paths[i] = null;
 			}
 			ctx.restore();
 			ready = true;
@@ -540,15 +465,21 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		onHover(u, hit);
 	}
 
-	function initCategoryAxis(axis, opts) {
+	function initLabelAxis(axis, opts) {
 		const key = axis.scale;
 		if (!axis.show || (key !== 'x' && key !== 'y')) return;
+		const state = key === 'x' ? x : y;
 		const {splits, values} = axis;
 		if (opts?.splits == null) {
-			axis.splits = (u, i, min, max, incr, ...rest) => {
-				const labels = categories[key];
-				if (!labels) return splits(u, i, min, max, incr, ...rest);
-				const step = Math.max(1, Math.ceil(incr)), ticks = [];
+			axis.splits = (u, i, min, max, incr, space, forceMin) => {
+				const labels = state.labels;
+				if (!labels) {
+					const ticks = splits(u, i, min, max, incr, space, forceMin);
+					if ((state.openMin != null || state.openMax != null) && u.scales[key].distr === 1)
+						includeOpenEnds(ticks, min, max, state, incr * (axis._space / space));
+					return ticks;
+				}
+				const step = state.rankAlign === 0 ? Math.max(1, Math.ceil(incr)) : 1, ticks = [];
 				for (let v = Math.max(0, Math.ceil(min / step) * step); v <= max && v < labels.length; v += step)
 					ticks.push(v);
 				return ticks;
@@ -556,27 +487,36 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		}
 		if (opts?.values == null) {
 			axis.values = (u, ticks, ...rest) => {
-				const labels = categories[key];
-				return labels ? ticks.map(v => labels[v] ?? null) : values(u, ticks, ...rest);
+				if (state.labels) return ticks.map(v => state.labels[v] ?? null);
+				const text = values(u, ticks, ...rest);
+				const {openMin, openMax} = state;
+				if (openMin != null || openMax != null) {
+					for (let i = 0; i < ticks.length; i++) {
+						const v = ticks[i];
+						if (v == null) continue;
+						if (atEdge(v, openMin)) text[i] = '-Inf';
+						else if (atEdge(v, openMax)) text[i] = '+Inf';
+					}
+				}
+				return text;
 			};
 		}
 	}
 
 	return {
-		...(resolve && {setFrame}),
+		setFrame,
+		get asinhThreshold() { return asinhThreshold; },
 		cellAt,
 		filterLogSplits,
 		opts: (u, opts) => {
-			if (resolve) {
-				opts.data ??= [null, Array.from({length: fieldCount}, () => [])];
-				const scales = opts.scales ??= {};
-				const x = scales.x ??= {}, y = scales.y ??= {};
-				x.time ??= false;
-				x.scan ??= () => geometry?.xRange ?? [null, null];
-				y.scan ??= () => geometry?.yRange ?? [null, null];
-			}
+			opts.data ??= [null, [[], [], []]];
+			const scales = opts.scales ??= {};
+			const x = scales.x ??= {}, y = scales.y ??= {};
+			x.time ??= false;
+			x.scan ??= () => xRange;
+			y.scan ??= () => yRange;
 			Object.assign(opts.series[1], {
-				facets: [{ scale: 'x', sorted: 1 }, { scale: 'y' }, { scale: 'y' }],
+				facets: [{ scale: 'x', sorted: 1 }, { scale: 'y' }],
 				paths: () => null,
 				points: { show: false },
 			});
@@ -590,33 +530,45 @@ export function heatmapPlugin({ fields, xSize, grid, cellGap: gapOption = 0, zer
 		},
 		hooks: {
 			init: (u, opts) => {
-				if (resolve) {
-					plot = u;
-					u.axes.forEach((axis, i) => initCategoryAxis(axis, opts.axes?.[i]));
-				}
-			},
-			setData: u => {
-				const min = firstLogTick();
-				prepare(u);
-				// Label-only changes need layout even if setData preserves both numeric ranges.
-				if (axesChanged || filterUsed && firstLogTick() !== min) {
-					axesChanged = false;
-					u.redraw(false, true);
-				}
+				plot = u;
+				u.axes.forEach((axis, i) => initLabelAxis(axis, opts.axes?.[i]));
 			},
 			draw,
 			setCursor: u => onHover(u, lookup(u)),
 			destroy: () => {
-				plot = geometry = cells = null;
-				categories.x = categories.y = undefined;
-				cellRows = new Uint32Array(0);
+				plot = gridY = frameCounts = null;
+				x.labels = y.labels = undefined;
+				rowBuffer = cellRows = new Uint32Array(0);
 				rowIds.clear();
-				clearGrid();
+				x.count = y.count = 0;
+				x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = paintHeights.length = 0;
 				paths.length = 0;
 				invalidate();
 			},
 		},
 	};
+}
+
+// On a linear axis minGap is the axis's minimum tick spacing in data units.
+function includeOpenEnds(ticks, min, max, {openMin, openMax}, minGap) {
+	if (atEdge(min, openMin) && !atEdge(ticks[0], min)) {
+		if (ticks[0] - min < minGap) ticks[0] = min;
+		else ticks.unshift(min);
+	}
+	const last = ticks.at(-1);
+	if (atEdge(max, openMax) && !atEdge(last, max)) {
+		if (max - last < minGap && !atEdge(last, openMin)) ticks[ticks.length - 1] = max;
+		else ticks.push(max);
+	}
+}
+
+// A native split and a reconstructed geometric edge can differ by rounding.
+function atEdge(value, edge) {
+	return edge != null && Math.abs(value - edge) <= 64 * Number.EPSILON * Math.abs(edge);
+}
+
+function outerEdges(values) {
+	return [values[0] ?? null, values.at(-1) ?? null];
 }
 
 // Searches [lo, hi) for an insertion index. inclusive skips equal values, so shared edges select the later bucket.
