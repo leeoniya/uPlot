@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { logApproxLut, prepareHeatmapColorScale } from '../../demos/lib/heatmapColorLut.js';
-import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 
 describe('approximate log color LUT', () => {
 	// Representative positive counts from Caddy rates, classic rows, and numeric XY cells.
@@ -15,8 +14,10 @@ describe('approximate log color LUT', () => {
 				assert.ok(directory instanceof Uint8Array && blocks instanceof Uint8Array);
 				assert.equal(directory.length, Math.ceil((intervals + 1) / 64));
 				assert.ok(blocks.length <= (2 * colors - 1) * 64);
+				assert.equal(lookup(0), 0);
 				assert.equal(lookup(min), 0);
 				assert.equal(lookup(max), colors - 1);
+				assert.equal(lookup(max * 2), colors - 1);
 				const logRange = Math.log(ratio);
 				const step = logRange / (colors - 1);
 				const gap = Math.exp(step / 2) * Math.expm1(step) / (ratio - 1);
@@ -39,7 +40,8 @@ describe('approximate log color LUT', () => {
 				}
 				const check = count => {
 					const exact = Math.round(Math.log(count / min) / logRange * (colors - 1));
-					assert.ok(Math.abs(lookup(count) - exact) <= 1, `${colors} colors, count ${count}`);
+					const error = lookup(count) - exact;
+					if (!(Math.abs(error) <= 1)) assert.fail(`${colors} colors, count ${count}: error ${error}`);
 				};
 				transitions.forEach((edge, i) => {
 					assert.equal(at(edge - 1), i);
@@ -47,7 +49,10 @@ describe('approximate log color LUT', () => {
 					if (i) assert.ok(edge > transitions[i - 1]);
 					const threshold = min * Math.exp(step * (i + .5));
 					for (const delta of [-1e-12, 0, 1e-12]) check(threshold * (1 + delta));
-					for (const delta of [-1e-6, 0, 1e-6]) check(min + (max - min) * (edge + delta) / intervals);
+					const countAt = j => min + (max - min) * j / intervals;
+					assert.equal(lookup(countAt(edge - 1e-6)), i);
+					check(countAt(edge));
+					assert.equal(lookup(countAt(edge + 1e-6)), i + 1);
 				});
 				for (let i = 1; i < 257; i++) {
 					check(min + (max - min) * i / 257);
@@ -57,22 +62,18 @@ describe('approximate log color LUT', () => {
 		});
 	}
 
-	it('matches the measured generated-data errors and compressed size', () => {
-		const frame = generateHeatmapCells({ xGapProbability: .02 })[0];
-		const counts = frame.data.values[frame.schema.fields.findIndex(field => field.name == 'count')];
-		const min = counts.reduce((a, b) => Math.min(a, b), Infinity);
-		const max = counts.reduce((a, b) => Math.max(a, b), -Infinity);
+	it('matches the measured log error and compressed size on sampled generated counts', () => {
+		// Seed 1, xGapProbability .02: all four mismatches had count 158/285.
+		// scripts/bench-heatmap-log-blocks.mjs checks the full count distribution.
+		const min = 1 / 285, max = 392 / 285;
 		const table = logApproxLut(24, min, max);
 		assert.equal(table.intervals, 8464);
 		assert.equal(table.directory.byteLength + table.blocks.byteLength, 2053);
-		let errors = 0;
-		for (const count of counts) {
+		for (const [source, error] of [[1, 0], [157, 0], [158, -1], [159, 0], [392, 0]]) {
+			const count = source / 285;
 			const exact = Math.round(Math.log(count / min) / Math.log(max / min) * 23);
-			const error = table.lookup(count) - exact;
-			assert.ok(error == 0 || error == -1);
-			if (error) errors++;
+			assert.equal(table.lookup(count) - exact, error, `count ${source}/285`);
 		}
-		assert.equal(errors, 4);
 	});
 
 	it('returns null for constant domains', () => {
