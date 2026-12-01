@@ -4,6 +4,7 @@ import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const median = a => [...a].sort((a, b) => a - b)[a.length >> 1];
+const xStep = 60000;
 const colors = (() => {
 	const rgb = ['5e4fa2', '3288bd', '66c2a5', 'abdda4', 'e6f598', 'ffffbf', 'fee08b', 'fdae61', 'f46d43', 'd53e4f', '9e0142'].map(h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)));
 	return Array.from({ length: 32 }, (_, i) => {
@@ -17,14 +18,14 @@ for (let i = 0; i < 32; i++) lut.fill(i, i == 0 ? 0 : (2 * i - 1) ** 2, (2 * i +
 function fixtures(frames, quick) {
 	const f = frames.find(f => f.schema.meta?.type == 'heatmap-cells');
 	const {bounds: generated, step} = generatedBounds(f);
-	assert(generated[0].length > 0 && step == 60, 'Expected nonempty generated cells with a one-minute interval');
+	assert(generated[0].length > 0 && step == xStep, 'Expected nonempty generated cells with a one-minute interval');
 	let seed = 0x51f15e;
 	const size = quick ? 128 : 1000;
 	const synthetic = [[], [], [], []], edges = Array.from({ length: size + 1 }, (_, i) => 2 ** (i / 32));
 	for (let col = 0; col < size; col++) for (let j = 0; j < size / 4; j++) {
 		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 		const row = j * 4 + Math.floor(seed / 2 ** 32 * 4);
-		synthetic[0].push((col + 1) * 60); synthetic[1].push(edges[row]); synthetic[2].push(edges[row + 1]); synthetic[3].push(1 + seed % 1000);
+		synthetic[0].push((col + 1) * xStep); synthetic[1].push(edges[row]); synthetic[2].push(edges[row + 1]); synthetic[3].push(1 + seed % 1000);
 	}
 	return [['generated-160-columns', generated], [`synthetic-${size}x${size}`, synthetic]].map(([name, cells]) => {
 		const [xs, lo, hi, counts] = cells;
@@ -37,11 +38,11 @@ function fixtures(frames, quick) {
 		for (let i = 0; i < xs.length; i++) {
 			const row = (Math.log(lo[i]) - origin) / step;
 			assert(Math.abs(row - Math.round(row)) < 1e-6 && Math.abs((Math.log(hi[i]) - Math.log(lo[i])) / step - 1) < 1e-6, `${name}: unaligned Y ${i}`);
-			assert((xs[i] - xs[0]) % 60 == 0 && (i == 0 || xs[i] > xs[i - 1] || xs[i] == xs[i - 1] && lo[i] > lo[i - 1]), `${name}: unsorted/unaligned X/Y ${i}`);
+			assert((xs[i] - xs[0]) % xStep == 0 && (i == 0 || xs[i] > xs[i - 1] || xs[i] == xs[i - 1] && lo[i] > lo[i - 1]), `${name}: unsorted/unaligned X/Y ${i}`);
 			assert(Number.isFinite(counts[i]) && counts[i] > 0, `${name}: invalid count ${i}`);
 		}
 		const scale = 3844 / (maxCount - minCount || 1);
-		return { name, frame: sparseFrame(cells, 60), data: [null, cells], minY, maxY, step, colorDomain: [minCount, maxCount], baselineColorIdx: count => lut[Math.floor((count - minCount) * scale)] };
+		return { name, frame: sparseFrame(cells, xStep), data: [null, cells], minY, maxY, step, colorDomain: [minCount, maxCount], baselineColorIdx: count => lut[Math.floor((count - minCount) * scale)] };
 	});
 }
 
@@ -61,7 +62,7 @@ function stubContext(raw = null) {
 	} };
 }
 function setup(factory, fixture, display, dpr, ctx, clipped = false) {
-	const xs = fixture.data[1][0], fullX = [xs[0] - 60, xs.at(-1)];
+	const xs = fixture.data[1][0], fullX = [xs[0] - xStep, xs.at(-1)];
 	const fullY = display == 'log' ? [2 ** Math.floor(Math.log2(fixture.minY)), 2 ** Math.ceil(Math.log2(fixture.maxY))] : [0, fixture.maxY];
 	const fwd = display == 'log' ? Math.log : display == 'asinh' ? v => Math.asinh(v / fixture.minY) : v => v;
 	const bwd = display == 'log' ? Math.exp : display == 'asinh' ? v => Math.sinh(v) * fixture.minY : v => v;
@@ -71,7 +72,7 @@ function setup(factory, fixture, display, dpr, ctx, clipped = false) {
 	let hover = null;
 	// The Flatbush snapshot predates built-in color scales; its original lookup also drives the oracle.
 	const working = factory === heatmapPlugin;
-	const options = working ? {colorScale: 'sqrt', colorDomain: fixture.colorDomain} : {xSize: 60, colorIdx: fixture.baselineColorIdx};
+	const options = working ? {colorScale: 'sqrt', colorDomain: fixture.colorDomain} : {xSize: xStep, colorIdx: fixture.baselineColorIdx};
 	const plugin = factory({ colors, ...options, onHover: (u, id) => { hover = id; } });
 	const u = { data: working ? null : fixture.data, setData(data) { this.data = data; },
 		axes: [], scales: { y: { distr: display === 'log' ? 3 : display === 'asinh' ? 4 : 1, log: 2 } },
@@ -122,7 +123,7 @@ function oracle(fixture, u, working) {
 	}
 	const px = projectAxis('x', b.left, b.width), py = projectAxis('y', b.top, b.height);
 	for (let id = 0; id < xs.length; id++) {
-		const x0 = px(xs[id] - 60), x1 = px(xs[id]);
+		const x0 = px(xs[id] - xStep), x1 = px(xs[id]);
 		const y0 = py(hi[id]), y1 = py(lo[id]);
 		if (x1 > x0 && y1 > y0) {
 			const color = fixture.baselineColorIdx(counts[id]);
@@ -197,7 +198,7 @@ export function runBenchmark(baselineFactory, frames, metadata = {}, quick = fal
 	const browser = typeof document != 'undefined', saved = globalThis.Path2D, start = performance.now();
 	const warmup = quick ? 1 : 3, samples = quick ? 1 : 9;
 	const report = { metadata, environment: { runtime: browser ? navigator.userAgent : process.version, renderer: browser ? 'real Canvas/Path2D submissions, not presentation' : 'checksum Path2D stub; no rendering' },
-		protocol: { warmup, samples, alternatingOrder: true, timedDpr: 1, validationDpr: [1, 2], xStep: 60, syntheticSeed: '0x51f15e', synthetic: `Square ${quick ? 128 : 1000}-bin grid; one row per group of four; 2**(1/32) edges`,
+		protocol: { warmup, samples, alternatingOrder: true, timedDpr: 1, validationDpr: [1, 2], xStep, syntheticSeed: '0x51f15e', synthetic: `Square ${quick ? 128 : 1000}-bin grid; one row per group of four; 2**(1/32) edges`,
 			notes: 'Compares whole renderers, not just their indexes. Preparation times sparse setFrame on a bound mock versus the positional Flatbush setData hook; neither paints. Redraw inside includes the old index finish; redraw outside excludes it. Resize changes the mock bbox and draws, not uPlot layout. Both use the same 32 colors and sqrt count domain; snapping and batching differ. No validation, clear or readback timed; GC included.' }, cases: [] };
 	const factories = [baselineFactory, heatmapPlugin];
 	try {
@@ -254,7 +255,7 @@ export async function loadInputs() {
 	const { generateHeatmapCells } = await import('../demos/lib/heatmapCellsData.js');
 	const generatorPath = 'demos/lib/heatmapCellsData.js';
 	const generatorSource = readFileSync(new URL(generatorPath, cwd), 'utf8');
-	const generatorOptions = { seed: 1, columns: 160, interval: 60000 };
+	const generatorOptions = { seed: 1, columns: 160, interval: xStep };
 	const fixtureSource = JSON.stringify(generateHeatmapCells(generatorOptions));
 	const sha256 = text => createHash('sha256').update(text).digest('hex');
 	return { baselineSource, currentSource, colorLutSource, frameSource, gridSource, flatbushSource, fixtureSource, metadata: { head: git(['rev-parse', 'HEAD']).trim(), baselineRef, baselineSha256: sha256(baselineSource), currentSha256: sha256(currentSource), colorLutSha256: sha256(colorLutSource), frameSha256: sha256(frameSource), gridSha256: sha256(gridSource), flatbushSha256: sha256(flatbushSource),

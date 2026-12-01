@@ -3,7 +3,7 @@ import { bucketAxis, edgeLabel, sampleIndices } from './heatmapBuckets.js';
 
 const isX = f => /^x(Min|Max)?$/.test(f.name);
 const isY = f => /^y(Min|Max)?$/.test(f.name);
-const seconds = ms => ms / 1000;
+
 const close = (a, b) => Math.abs(a - b) <= Math.abs(b) * 1e-7;
 const onGrid = n => Math.abs(n - Math.round(n)) <= 1e-6;
 const span = (a, b, factor) => Math.round(Math.log(b / a) / Math.log(factor));
@@ -176,7 +176,7 @@ function inferAxis({key, anchors, align, upper, interval, time}, runs) {
 		else {
 			const levels = new Set();
 			for (const i of indices) levels.add(anchors[i]);
-			spacing = anchorSpacing(orderYLevels([...levels]), time);
+			spacing = anchorSpacing(orderYLevels([...levels]));
 		}
 	}
 	if (!spacing) return;
@@ -210,7 +210,7 @@ function inferAxis({key, anchors, align, upper, interval, time}, runs) {
 	return {start, bins: Math.abs(span(start, last, factor)) + 1, align, factor};
 }
 
-function ranked({key, anchors, upper}, withAnchors) {
+function ranked({key, anchors, upper}, withAnchors = true) {
 	const ranks = new Map();
 	for (let i = 0; i < anchors.length; i = key === 'x' ? heatmapRunEnd(anchors, i) : i + 1) {
 		ranks.set(anchors[i] ?? -Infinity, 0);
@@ -231,16 +231,10 @@ function ranked({key, anchors, upper}, withAnchors) {
 
 function axisKeys(col, withAnchors, runs) {
 	const axis = inferAxis(col, runs);
-	if (!axis) return ranked(col, withAnchors);
-	if (!col.time) return {axis};
-	axis.start = seconds(axis.start);
-	if (axis.step != null) axis.step = seconds(axis.step);
-	if (axis.nearZero) axis.nearZero = axis.nearZero.map(edge => edge == null ? null : seconds(edge));
-	if (axis.zeroBucket) axis.zeroBucket = axis.zeroBucket.map(seconds);
-	return {axis, key: seconds};
+	return axis ? {axis} : ranked(col, withAnchors);
 }
 
-function cellGeometry(fields, values, preferNumericY, withAnchors = true) {
+function cellGeometry(fields, values, preferNumericY, withAnchors) {
 	const xc = columns(fields, values, 'x'), yc = columns(fields, values, 'y');
 	const {axis: x, key: xKey} = axisKeys(xc, withAnchors);
 	x.time = xc.time && !x.ordinal;
@@ -276,7 +270,7 @@ export function heatmapCells({schema: {fields}, data: {values}}, preferNumericY 
 
 const boundKind = labels => labels?.le != null ? 'le' : labels?.ge != null ? 'ge' : null;
 
-function rowGeometry(fields, domain, timeSeries, preferNumericY, withAnchors = true) {
+function rowGeometry(fields, domain, timeSeries, preferNumericY, withAnchors) {
 	const xField = fields[0];
 	const time = timeSeries || xField.type === 'time' || (xField.type == null && xField.name?.toLowerCase() === 'time');
 	const {axis: x, key} = time ? axisKeys({key: 'x', anchors: domain, align: -1, time, interval: xField.config?.interval}, withAnchors) :
@@ -312,11 +306,11 @@ function rowsFromColumns(fields, values, timeSeries, preferNumericY) {
 	const rows = fields.length - 1;
 	const xs = [], ys = [], counts = [];
 	for (let col = 0; col < domain.length; col++) {
-		let anchor = col, needsKey = key != null;
+		let anchor;
 		for (let row = 0; row < rows; row++) {
 			const count = values[row + 1][col];
 			if (count > 0) {
-				if (needsKey) { anchor = key(domain[col]); needsKey = false; }
+				if (anchor == null) anchor = key ? key(domain[col]) : grid.x.time ? domain[col] : col;
 				xs.push(anchor); ys.push(anchors ? anchors[row] : row + offset); counts.push(count);
 			}
 		}
@@ -331,7 +325,7 @@ export function heatmapRows({schema, data}, preferNumericY = false) {
 
 export function heatmapTimeSeries({schema, data}) {
 	requireOneFrame(arguments.length);
-	return rowsFromColumns(schema.fields, data.values, true, false);
+	return rowsFromColumns(schema.fields, data.values, true);
 }
 
 function commonUnit(fields) {
@@ -341,23 +335,6 @@ function commonUnit(fields) {
 
 function sourceType({fields, meta}) {
 	return meta?.type ?? (fields.some(f => f.name === 'count') && fields.some(isX) ? 'heatmap-cells' : 'heatmap-rows');
-}
-
-// A negative-side interval rules out log display. Without paired source bounds the test is unknown.
-export function hasNonPositiveYBucket(source) {
-	requireOneFrame(arguments.length);
-	const {schema} = source;
-	if (sourceType(schema) !== 'heatmap-cells') return undefined;
-	const min = schema.fields.findIndex(f => f.name === 'yMin'), max = schema.fields.findIndex(f => f.name === 'yMax');
-	if (min < 0 || max < 0) return undefined;
-
-	const {values} = source.data, lo = values[min], hi = values[max];
-	for (let i = 0; i < hi.length; i++) {
-		const upper = hi[i];
-		// Null means an open end: -Infinity for the lower edge, +Infinity for the upper.
-		if (upper != null && upper <= 0 && (lo[i] ?? -Infinity) < upper) return true;
-	}
-	return false;
 }
 
 
@@ -377,7 +354,7 @@ export function adaptHeatmapFrame(frame, preferNumericY = false) {
 	if (type === 'heatmap-cells') {
 		result = heatmapCells(frame, preferNumericY);
 		yUnit = commonUnit(fields.filter(isY));
-		valueUnit = fields.find(f => f.name === 'count')?.config?.unit;
+		valueUnit = fields.find(f => f.name === 'count').config?.unit;
 	}
 	else {
 		result = type === 'heatmap-rows' ? heatmapRows(frame, preferNumericY) : heatmapTimeSeries(frame);

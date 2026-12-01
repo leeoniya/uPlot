@@ -21,11 +21,13 @@ Paint skips count reads for a one-color palette or equal domain endpoints. Other
 
 Hover searches the full cell, not the inset rectangle. For a drawable cell at positive gap, the hover outline uses the inset width and the stored paint height. A clipped cell too small for its inset can still have a hit and a full-cell outline. At a shared edge the later occupied source cell wins. An empty neighbor does not hide an earlier hit. The [paint and hover tests](../../test/plugins/heatmap-plugin.mjs) check these rules, fractional pixel ratios, and the outline under a stationary cursor.
 
-The [zoom test](../../test/plugins/heatmap-frame-updates.mjs#L235-L253) specifies four visible rows out of 1,024 borrowed ranks. It requires fewer than 40 Y reads per redraw. It expects one merged rectangle at zero gap and four rectangles at a 0.5 CSS-pixel gap. This is a read budget and a geometry check, not a timing.
+The [zoom test](../../test/plugins/heatmap-frame-updates.mjs#L237-L255) specifies four visible rows out of 1,024 borrowed ranks. It requires fewer than 40 Y reads per redraw. It expects one merged rectangle at zero gap and four rectangles at a 0.5 CSS-pixel gap. This is a read budget and a geometry check, not a timing.
 
 ## Draw operation counts
 
-The probe used [`generatedFixture(2569)`](../../scripts/bench-heatmap-frames.mjs): seed 1, `xGapProbability: 0.02`, 246,053 occupied cells, and 169 Y bins. The plot area was 1,000 × 560 at device pixel ratio (DPR) 1. It used linear X, log₂ Y, 24 linear colors, and a requested gap of 0.25 CSS pixels. The zoom covered X edge indices 1024.375–1184.375 and Y edge indices 67.02–146.02. Fractional Y indices represent distances in log space.
+The probe used [`generatedFixture(2569)`](../../scripts/bench-heatmap-frames.mjs): seed 1, `xGapProbability: 0.02`, 246,053 occupied cells, and 169 Y bins. For this run, the fixture expressed X in seconds before frame preparation. The probe counted draw operations, not timestamp conversions.
+
+The plot area was 1,000 × 560 at device pixel ratio (DPR) 1. It used linear X, log₂ Y, 24 linear colors, and a requested gap of 0.25 CSS pixels. The zoom covered X edge indices 1024.375–1184.375 and Y edge indices 67.02–146.02. Fractional Y indices represent distances in log space.
 
 | View | Effective gap | X / Y projections | Count reads for paint | Rectangles | Fills |
 | --- | ---: | ---: | ---: | ---: | ---: |

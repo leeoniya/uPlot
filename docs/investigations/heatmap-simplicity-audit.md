@@ -58,7 +58,9 @@ Both demos mount with `null` data. At mount, the plugin does not prepare cells, 
 
 Ordinal ticks show source strings directly. Numeric histogram ticks use numeric formatting, including units. Only a tick at the full grid edge of an open interval takes the `-Inf` or `+Inf` label. When a linear range ends at that edge, the default splits include the endpoint and omit a neighboring numeric tick if it is too close. Log and asinh keep their native splits. Hover uses `align` and the source labels for interval closure and spelling, even on a numeric grid with unlisted bins.
 
-The Grafana adapters always set `grid.x.time` and `grid.y.canLog`. The demo uses the first to format timestamps in seconds. The demo offers numeric Y when `!y.ordinal`. Log Y also requires `y.canLog !== false`. Neither flag selects a scale in `setFrame()`. Hand-built frames can omit both. `yUnit` and `valueUnit` still belong to the frame: one describes coordinates and the other describes counts.
+The Grafana adapters always set `grid.x.time` and `grid.y.canLog`. `grid.x.time` identifies a time axis. The demo sets the top-level uPlot option `ms: 1` and passes Unix milliseconds directly to its custom `tzDate`.
+
+Numeric Y requires `!y.ordinal`. Log Y also requires `y.canLog !== false`. Neither `grid.x.time` nor `grid.y.canLog` selects a scale in `setFrame()`. Hand-built frames can omit both flags. `yUnit` and `valueUnit` still belong to the frame: one describes coordinates and the other describes counts.
 
 ## Audit results
 
@@ -68,9 +70,11 @@ The Grafana adapters always set `grid.x.time` and `grid.y.canLog`. The demo uses
 
 Ordinal output no longer includes `grid.y.interval`. The [frame contract](../../demos/lib/HeatmapFrame.types.ts) describes rank spacing with `step: 1`. The adapter still uses the **input** `field.config.interval`: a declared width can establish numeric geometry when two labels alone cannot.
 
-### Indexed X writes on long runs
+### Indexed X writes on long runs (earlier adapter)
 
-On all-positive input with long X runs, [`positiveCells`](../../demos/lib/heatmapFrameAdapters.js) converts X once per run and writes the result by index. The loop replaces one `Array.fill` call per run without new scratch storage. Compaction and column borrowing did not change.
+The earlier adapter converted milliseconds to seconds once per long X run on all-positive input. Indexed writes replaced one `Array.fill` call per run in the new X column. Neither version in this comparison reused the timestamp column.
+
+The current [`positiveCells`](../../demos/lib/heatmapFrameAdapters.js) reuses that column on a time axis with all-positive counts. Ordinal X can still need indexed writes for ranks. The timings below do not measure either current path.
 
 The benchmarks timed full `adaptHeatmapFrame(source, true)` calls on the raw millisecond input, not isolated writes. The synthetic source contained 246,053 cells in 2,516 occupied X runs.
 
@@ -94,8 +98,6 @@ On an ordinal-to-numeric switch, the [demo](../../demos/heatmap-cells.js) calls 
 
 On a rank fallback, [`inferHeatmapGrid`](../../demos/lib/heatmapFrameAdapters.js) still collects distinct edges and preserves their order and open labels. It skips the rank assignments and lookup function that only cell emission needs. Skipping the assignments in the Node probe reduced the OTel NHCB median from 5.30 to 5.15 µs. A one-column control with 4,096 bins and open ends fell from 609 to 490 µs.
 
-`hasNonPositiveYBucket` remains separate. It checks an exact source-bound condition. Sampled grid inference cannot replace that check.
-
 ### Row paint heights and occupied bounds
 
 With a positive gap, paint subtracts the vertical inset once per row in the existing height buffer. On the [zoom fixture](heatmap-hot-path-audit.md#draw-operation-counts), 11,339 rectangles use at most 169 row heights. Rectangle and projection counts do not change. Raw projected edges determine visibility and hover hits. A clipped row can still receive a hit when its inset leaves nothing to paint. No browser timing isolates this change.
@@ -117,7 +119,7 @@ The extra pass visits every bin, including empty bins. These four cases do not e
 
 ## Evidence
 
-All 392 tests below passed in one worker after the changes. The [demo inference benchmark](../../scripts/bench-heatmap-demo-grid-inference.mjs) found identical grids for grid-only inference and full numeric adaptation on all 16 menu fixtures. The grid-only median was 189 µs for the synthetic dataset and under 11 µs for each other fixture on Node 26.13.1.
+At the time of this audit, all 392 tests below passed in one worker. The [demo inference benchmark](../../scripts/bench-heatmap-demo-grid-inference.mjs) found identical grids for grid-only inference and full numeric adaptation on all 16 menu fixtures. The grid-only median was 189 µs for the synthetic dataset and under 11 µs for each other fixture on Node 26.13.1.
 
 The earlier paired Node probes used Node 26.13.1 on an AMD Ryzen 7 PRO 5850U. Each pair used the same input, warm-up, and 61 alternating timed batches. The Node quantiles describe per-call batch means, not individual calls. Adapter trials used four calls per batch, seed 1, and `xGapProbability: 0.02`. Aggregation used cluster seed 73. The timings exclude fixture generation, output comparisons, layout, and paint.
 

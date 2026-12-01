@@ -32,6 +32,10 @@ export type GridAxis = {
  * - The adapters always supply `grid.x.time` and `grid.y.canLog`. A hand-built renderer frame can omit both.
  *   `canLog` describes the capability of numeric Y coordinates, not the active display scale.
  *   The adapters do not supply `grid.x.canLog`.
+ * - On a time axis, X anchors and edges use Unix milliseconds, including the bounds from `cellAt(i)`.
+ *   `grid.x.start` is a timestamp. An arithmetic `grid.x.step` is a duration in milliseconds.
+ *   For a time plot, set `ms: 1` in the top-level uPlot options, not on the frame. A custom `tzDate` receives milliseconds.
+ *   Numeric X and Y keep their source units. Ordinal axes use ranks.
  * - The three columns have equal lengths. Each index identifies one occupied cell by its finite X and Y anchors.
  *   Counts must be finite and positive. Fractions are valid. X increases between runs of equal X anchors.
  *   Y increases strictly within each run. Empty bins need no entries.
@@ -63,7 +67,7 @@ export type HeatmapFrame = {
 	data: [null, [xs: Column, ys: Column, counts: Column]];
 	grid: {
 		x: GridAxis & {
-			/** True if X coordinates represent time in seconds. */
+			/** True for Unix timestamps in milliseconds. False for numeric X in source units or ordinal X ranks. */
 			time?: boolean;
 		};
 		y: GridAxis & {

@@ -25,6 +25,7 @@ const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || 
 // onColorScale({min, max, scale, stops}) reports [fraction, color] stops on a linear count axis.
 // onHover receives the original source index or null. cellAt(i) returns data-space drawing bounds
 // and count for a current source index, or null for a miss or no prepared cells.
+// Each successful cellAt call overwrites the same result object for this plugin instance.
 // On a category axis, the midpoint is the label index.
 // onPrepare receives (u, minY, maxY, asinhThreshold, zeroMin, zeroMax). Empty data has null extrema.
 // zeroMin and zeroMax are the source bounds of the straddling bucket, or undefined if absent.
@@ -101,15 +102,15 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	// Map distinct lower edges to row IDs for paint and hover.
 	const rowIds = new Map();
 	// cellRows can borrow a source column. Only rowBuffer is writable by preparation.
-	let rowBuffer = new Uint32Array(0), cellRows = rowBuffer, rowBase = 0;
+	let rowBuffer = new Uint32Array(0), cellRows, rowBase;
 
 	// Paths group source cells by color. Each draw replaces the paths but reuses the array.
 	const paths = [];
 
 	let ready = false;
 	let hit = null;
-	let queryX = NaN, queryY = NaN;
-	let cssToCanX = 1, cssToCanY = 1, cssLeft = 0, cssTop = 0;
+	let queryX, queryY;
+	let cssToCanX, cssToCanY, cssLeft, cssTop;
 	// Cursor boxes use CSS pixels. The empty box hides the cursor point after a miss.
 	const emptyBox = { left: -10, top: -10, width: 0, height: 0 };
 	const box = { left: 0, top: 0, width: 0, height: 0 };
@@ -238,8 +239,8 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 		}
 	}
 
-	function expandZero(u, row) {
-		const p = y.pixels, top = p[row + 1], bottom = p[row];
+	function expandZero(u) {
+		const row = zeroRow, p = y.pixels, top = p[row + 1], bottom = p[row];
 		const height = optionValue(zeroHeight, u) * cssToCanY;
 		if (u.scales.y.distr === 3) {
 			// Both edges are already clipped. A zoom above the interval leaves no marker.
@@ -270,7 +271,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 			const marker = projectEdges(u, y, top, bottom, zeroRow, zeroRow + 2);
 			const above = projectEdges(u, y, top, bottom, zeroRow + 2);
 			minHeight = Math.min(below, above);
-			expandedZero = expandZero(u, zeroRow);
+			expandedZero = expandZero(u);
 			snapY = minHeight >= 1 && (expandedZero || marker >= 1);
 			if (gap > 0 && y.values[zeroRow] >= u.scales.y.min && y.values[zeroRow + 1] <= u.scales.y.max) {
 				const markerHeight = y.pixels[zeroRow] - y.pixels[zeroRow + 1];
@@ -306,15 +307,19 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 		return i < end && cellRows[i] === rank ? i : -1;
 	}
 
+	const cell = {x0: 0, x1: 0, y0: 0, y1: 0, count: 0};
+
 	function cellAt(i) {
 		if (i == null || !starts[x.count]) return null;
 		// Empty columns repeat the next run's start; the last equal offset owns the cell.
 		const col = bisect(starts, i, 0, x.count, false, true) - 1;
 		const row = cellRows[i] - rowBase;
-		return {
-			x0: x.values[col], x1: x.values[col + 1],
-			y0: rowMin(row), y1: rowMax(row), count: frameCounts[i],
-		};
+		cell.x0 = x.values[col];
+		cell.x1 = x.values[col + 1];
+		cell.y0 = rowMin(row);
+		cell.y1 = rowMax(row);
+		cell.count = frameCounts[i];
+		return cell;
 	}
 
 	// Keep the lower edge of a leading zero bucket flush for both the fill and the hover outline.
@@ -339,11 +344,11 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 		if (px >= left && py >= top && px <= left + width && py <= top + height) {
 			const firstRow = bucketAt(y, py, true);
 			let col = bucketAt(x, px, true);
-			for (let c = 0; c < 2 && col >= 0; c++) {
+			while (col >= 0) {
 				const x0 = x.pixels[col], x1 = x.pixels[col + 1];
 				if (x1 > x0 && px <= x1 && starts[col] < starts[col + 1]) {
 					let row = firstRow;
-					for (let r = 0; r < 2 && row >= 0; r++) {
+					while (row >= 0) {
 						const y0 = y.pixels[row + 1], y1 = y.pixels[row];
 						if (y1 > y0 && py >= y0) {
 							const i = sourceAt(col, row);
@@ -369,7 +374,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 				}
 				if (x0 != px)
 					break;
-				// Later source IDs win shared edges. The earlier column can match if the later cell is absent.
+				// A strict search skips every equal edge, so each axis retries at most once.
 				col = bucketAt(x, px, false);
 			}
 		}

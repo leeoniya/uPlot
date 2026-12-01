@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { rangeY } from '../../src/rangeY.js';
-import { timeAxisVals, timeAxisStamps, _timeAxisStampsS, binIncrs, log10ExpIncrs, logAxisSplits, yAxisOpts } from '../../src/opts.js';
+import { timeAxisVals, timeAxisStamps, _timeAxisStampsMs, binIncrs, log10ExpIncrs, logAxisSplits, yAxisOpts } from '../../src/opts.js';
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 import { createDemo } from '../../demos/heatmap-cells.js';
 import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
@@ -66,7 +66,7 @@ function assertCoverage(actual, expected) {
 
 function checkColumnColors(u, paths, indices, size) {
 	const expected = Array.from({ length: size }, () => []);
-	indices.forEach((color, i) => expected[color].push(paintedEdge(u, 'x', i * 60)));
+	indices.forEach((color, i) => expected[color].push(paintedEdge(u, 'x', i * 60000)));
 	assert.equal(paths.length, size);
 	paths.forEach((path, color) => {
 		const xs = path.log.filter(e => e[0] == 'rect').flatMap(e => e.slice(1)).map(rect => rect[0]);
@@ -94,8 +94,8 @@ function approximateLogIndex(count, size, min, max) {
 }
 
 const nativeTimeValues = timeAxisVals(
-	seconds => uPlot.tzDate(seconds * 1000, 'Etc/UTC'),
-	timeAxisStamps(_timeAxisStampsS, uPlot.fmtDate),
+	ms => uPlot.tzDate(ms, 'Etc/UTC'),
+	timeAxisStamps(_timeAxisStampsMs, uPlot.fmtDate),
 );
 
 function assertNativeTimeLabels(u) {
@@ -151,8 +151,8 @@ function numericYTicks(u, edges, labels) {
 }
 
 describe('heatmap cells demo', () => {
-	const firstTime = 1780392720;
-	const times = Array.from({ length: 31 }, (_, i) => firstTime + i * 60);
+	const firstTime = 1780392720000;
+	const times = Array.from({ length: 31 }, (_, i) => firstTime + i * 60000);
 	const firstPositive = 0.9576032806985735;
 
 
@@ -243,8 +243,7 @@ describe('heatmap cells demo', () => {
 			for (const [source, fixture, size] of [['snapshot1', snapshot1, 204], ['snapshot2', snapshot2, 377]]) {
 				selectDataset(root, source);
 				const u = demo.plot;
-				const [ms, lo, hi, counts] = fixture.data.values;
-				const xs = ms.map(t => t / 1000);
+				const [xs, lo, hi, counts] = fixture.data.values;
 				assert.equal(xs.length, size);
 				assert.deepEqual(u.data[1], [xs, lo, counts]);
 				const rows = xs.map((x, i) => [x, lo[i], hi[i], counts[i]]);
@@ -265,7 +264,7 @@ describe('heatmap cells demo', () => {
 					assert.deepEqual(reflected.sort((a, b) => a[0] - b[0] || a[1] - b[1]), positiveRows);
 				}
 				await settleLayout(); // Only layout is asynchronous; the data above changed synchronously.
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [firstTime - 60, times.at(-1)]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [firstTime - 60000, times.at(-1)]);
 				assert.equal(scale.value, source === 'snapshot1' ? 'log' : 'asinh');
 				assertOrdinalUnavailable(root);
 				if (source === 'snapshot2') assert.equal(u.scales.y._asinh, Math.min(...positive.map(row => row[1])), 'the straddling bucket does not set the threshold');
@@ -345,22 +344,22 @@ describe('heatmap cells demo', () => {
 				await settleLayout();
 			}
 
-			await switchToOrdinal('classic', 300);
+			await switchToOrdinal('classic', 300000);
 			function checkClassic() {
 				assert.equal(demo.plot.scales.x.time, true);
-				fullRange('x', [1789840200, 1790727900]);
+				fullRange('x', [1789840200000, 1790727900000]);
 				fullRange('y', [0, 5]);
 				assertNativeTimeLabels(demo.plot);
 				ticks(1, [0, 1, 2, 3, 4, 5], ['-Inf', '1.0', '2.0', '4.0', '8.0', '+Inf']);
 			}
 			checkClassic();
 			assert.equal(demo.plot.data[1][2].length, 3494);
-			await zoom(1789840500, 1789844100, 1, 3);
+			await zoom(1789840500000, 1789844100000, 1, 3);
 			assertNativeTimeLabels(demo.plot);
 			ticks(1, [1, 2, 3], ['1.0', '2.0', '4.0']);
-			await zoom(1789840500, 1789844100, 1.25, 3.75);
+			await zoom(1789840500000, 1789844100000, 1.25, 3.75);
 			ticks(1, [2, 3], ['2.0', '4.0']);
-			await zoom(1789840500, 1789844100, -3, -1.5);
+			await zoom(1789840500000, 1789844100000, -3, -1.5);
 			ticks(1, [], []);
 			await reset();
 			checkClassic();
@@ -368,7 +367,7 @@ describe('heatmap cells demo', () => {
 			scale.value = 'asinh';
 			scale.dispatchEvent(new Event('change'));
 			await settleLayout();
-			await switchToOrdinal('classicLog', 60);
+			await switchToOrdinal('classicLog', 60000);
 			scale.value = 'log';
 			scale.dispatchEvent(new Event('change'));
 			await settleLayout();
@@ -411,7 +410,7 @@ describe('heatmap cells demo', () => {
 			assert.equal(scale.disabled, false);
 			assert.equal(scale.value, 'log10');
 			assertOrdinalUnavailable(root);
-			await switchToOrdinal('classic', 300);
+			await switchToOrdinal('classic', 300000);
 			checkClassic();
 		}
 		finally { demo?.destroy(); root.remove(); }
@@ -419,7 +418,8 @@ describe('heatmap cells demo', () => {
 
 	it('colors centered series rows by their wide-frame samples and restores count labels on dataset change', async () => {
 		const frame = fixtureFrame('timeseries');
-		const step = 1200, times = Array.from({ length: 18 }, (_, i) => 1795786136.425 + i * step);
+		const first = Date.parse('2026-11-27T13:28:56.425Z'), step = 1200000;
+				const times = Array.from({ length: 18 }, (_, i) => first + i * step);
 		const series = frame.data.values.slice(1);
 		const samples = times.flatMap((_, i) => series.map(values => values[i]));
 		const root = createDemoRoot();
@@ -539,12 +539,12 @@ describe('heatmap cells demo', () => {
 				selectDataset(root, id);
 				await settleLayout();
 				const u = demo.plot;
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [(times[0] - step) / 1000, times.at(-1) / 1000]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [times[0] - step, times.at(-1)]);
 				assert.deepEqual(u.axes[1]._splits, edges.map((_, i) => i));
 				assert.deepEqual(u.axes[1]._values, edges);
 				assert.ok(root.querySelector('#status').textContent.endsWith(`${columns} columns · ${lower.length} ordinal rows`));
 				for (const [col, row, count] of hits) {
-					u.setCursor({ left: u.valToPos((times[col] - step / 2) / 1000, 'x'), top: u.valToPos(row + .5, 'y') });
+					u.setCursor({ left: u.valToPos(times[col] - step / 2, 'x'), top: u.valToPos(row + .5, 'y') });
 					assert.ok(root.querySelector('#hover').textContent.endsWith(`Y: [${edges[row]}, ${edges[row + 1]}) · Count: ${count}`));
 				}
 			}
@@ -566,14 +566,14 @@ describe('heatmap cells demo', () => {
 		const source = rows('ge', ['1', '4', '16']);
 		const root = createDemoRoot(), demo = createDemo(root, [source]);
 		try {
-			assert.deepEqual(demo.plot.data[1], [[60, 60, 60], [0, 1, 2], [11, 12, 13]]);
+			assert.deepEqual(demo.plot.data[1], [[60000, 60000, 60000], [0, 1, 2], [11, 12, 13]]);
 			let edgeReads = 0, middle = '4';
 			source.schema.fields[2].labels = {get ge() { edgeReads++; return middle; }};
 			source.data.values[2][0] = 0;
 			await selectYScale(root, 'linear');
 			assert.equal(edgeReads, 1, 'numeric adaptation needs no separate grid inference');
 			const numeric = demo.plot.data;
-			assert.deepEqual(numeric[1], [[60, 60], [1, 16], [11, 13]]);
+			assert.deepEqual(numeric[1], [[60000, 60000], [1, 16], [11, 13]]);
 
 			source.data.values[2][0] = 42;
 			await selectYScale(root, 'log');
@@ -586,7 +586,7 @@ describe('heatmap cells demo', () => {
 
 			middle = '3';
 			await selectYScale(root, 'ordinal');
-			assert.deepEqual(demo.plot.data[1], [[60, 60, 60], [0, 1, 2], [11, 42, 13]]);
+			assert.deepEqual(demo.plot.data[1], [[60000, 60000, 60000], [0, 1, 2], [11, 42, 13]]);
 			assert.equal(root.querySelector('#y-scale').disabled, true, 'ordinal switch rechecks current numeric capabilities');
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -603,7 +603,7 @@ describe('heatmap cells demo', () => {
 			assert.equal(scale.value, 'ordinal');
 			assert.equal(scale.disabled, true);
 			assert.deepEqual(demo.plot.axes[1]._values, ['1', '3', '16', '+Inf']);
-			assert.deepEqual(demo.plot.data[1], [[60, 60], [0, 2], [11, 13]]);
+			assert.deepEqual(demo.plot.data[1], [[60000, 60000], [0, 2], [11, 13]]);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -613,7 +613,7 @@ describe('heatmap cells demo', () => {
 		try {
 			await settleLayout();
 			const u = demo.plot, [, ys, counts] = u.data[1];
-			assert.match(hoverText(root, u, 30, .5), /Count: 11$/);
+			assert.match(hoverText(root, u, 30000, .5), /Count: 11$/);
 			let reads = 0;
 			Object.defineProperty(ys, 0, {get() { reads++; return 0; }});
 			counts[0] = 29;
@@ -636,7 +636,7 @@ describe('heatmap cells demo', () => {
 			const plot = demo.plot;
 			demo.setFrame(replacement);
 			assert.equal(demo.plot, plot);
-			assert.deepEqual(plot.data[1], [[60, 60, 60], [1, 4, 16], [70, 12, 13]]);
+			assert.deepEqual(plot.data[1], [[60000, 60000, 60000], [1, 4, 16], [70, 12, 13]]);
 			replacement.data.values[1][0] = 71;
 			await selectYScale(root, 'ordinal');
 			assert.deepEqual(demo.plot.data[1][2], [71, 12, 13]);
@@ -762,7 +762,7 @@ describe('heatmap cells demo', () => {
 				assert.equal(scale.value, 'ordinal');
 				assert.deepEqual(demo.plot.axes[1]._values, labels);
 				const suffix = `Y: ${interval} · Count: ${11 + rank}`;
-				assert.ok(hoverText(root, demo.plot, 30, rank + .5).endsWith(suffix), `ordinal ${id}: ${suffix}`);
+				assert.ok(hoverText(root, demo.plot, 30000, rank + .5).endsWith(suffix), `ordinal ${id}: ${suffix}`);
 				if (y == null) {
 					// Neither irregular edges nor a single finite edge establishes a numeric grid.
 					assert.ok(scale.disabled || Array.from(scale.options).every(o => o.value === 'ordinal' || o.disabled || o.hidden));
@@ -771,7 +771,7 @@ describe('heatmap cells demo', () => {
 				await selectYScale(root, 'log');
 				const u = demo.plot;
 				assert.equal(u.scales.y.distr, 3);
-				assert.ok(hoverText(root, u, 30, y).endsWith(suffix), `numeric ${id}: ${suffix}`);
+				assert.ok(hoverText(root, u, 30000, y).endsWith(suffix), `numeric ${id}: ${suffix}`);
 				u.setScale('y', {min: 1, max: 4});
 				await settleLayout();
 				assert.ok(u.axes[1]._splits.includes(2), 'a native candidate inside a bucket');
@@ -784,12 +784,12 @@ describe('heatmap cells demo', () => {
 	it('distinguishes finite geometric cells from open ordinal cells with the same schema', async () => {
 		const schema = {meta: {type: 'heatmap-cells'}, fields: [
 			{name: 'xMax', type: 'time', config: {interval: 60000}}, {name: 'yMin', type: 'number', config: {unit: 's'}},
-			...['yMax', 'count', 'yLayout'].map(name => ({name, type: 'number'})),
+			...['yMax', 'count'].map(name => ({name, type: 'number'})),
 		]};
-		const frame = (lo, hi, layout) => ({schema, data: {values: [lo.map(() => 60000), lo, hi, lo.map((_, i) => i + 1), layout]}});
+		const frame = (lo, hi) => ({schema, data: {values: [lo.map(() => 60000), lo, hi, lo.map((_, i) => i + 1)]}});
 		const root = createDemoRoot(), demo = createDemo(root, demoFrames(), {
-			batch5: frame([1, 4], [2, 8], [0, 0]),
-			batch8: frame([null, 1, 4, 16], [1, 4, 16, null], [3, 0, 0, 0]),
+			batch5: frame([1, 4], [2, 8]),
+			batch8: frame([null, 1, 4, 16], [1, 4, 16, null]),
 		});
 		try {
 			selectDataset(root, 'batch5');
@@ -805,7 +805,7 @@ describe('heatmap cells demo', () => {
 					assert.deepEqual(demo.plot.axes[1].values(demo.plot, [.25, 1, 16, 64]), ['-Inf', '1 s', '16 s', '+Inf']);
 				}
 				for (const [i, y, interval] of [[0, .5, '(-Inf, 1]'], [1, 2, '(1, 4]'], [2, 8, '(4, 16]'], [3, 32, '(16, +Inf]']]) {
-					const text = hoverText(root, demo.plot, 30, mode === 'ordinal' ? i + .5 : y);
+					const text = hoverText(root, demo.plot, 30000, mode === 'ordinal' ? i + .5 : y);
 					assert.ok(text.endsWith(`Y: ${interval} · Count: ${i + 1}`), `${mode}: ${text}`);
 				}
 			}
@@ -862,7 +862,7 @@ describe('heatmap cells demo', () => {
 				assertNativeTimeLabels(u);
 				assert.ok(u.axes[1]._values.includes(lo) && u.axes[1]._values.includes(hi), `${id}: ${u.axes[1]._values}`);
 				assert.equal(root.querySelector('#color-scale-label').textContent, 'Requests/s · linear scale');
-				assert.equal(hoverText(root, u, 30, .375), `12:00am 1/1/70–12:01am UTC · Y: ${lo}–${hi} · Requests/s: 7`);
+				assert.equal(hoverText(root, u, 30000, .375), `12:00am 1/1/70–12:01am UTC · Y: ${lo}–${hi} · Requests/s: 7`);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -882,9 +882,9 @@ describe('heatmap cells demo', () => {
 				u.setScale('y', {min: -2, max: 2});
 				await settleLayout();
 				assert.ok(u.data[1][1].includes(-1e-128), 'the straddling source bucket is present');
-				assert.match(hoverText(root, u, firstTime - 30, -(firstPositive + 1) / 2), /Count: 0\.58333$/);
+				assert.match(hoverText(root, u, firstTime - 30000, -(firstPositive + 1) / 2), /Count: 0\.58333$/);
 				// One CSS pixel from zero is inside the default 4px marker, but outside the actual bucket.
-				u.setCursor({left: u.valToPos(firstTime - 30, 'x'), top: u.valToPos(0, 'y') + 1});
+				u.setCursor({left: u.valToPos(firstTime - 30000, 'x'), top: u.valToPos(0, 'y') + 1});
 				assert.equal(u.cursor.idxs[1], null);
 			}
 			// Eligibility depends on the regular rows, not on the marker height.
@@ -893,7 +893,7 @@ describe('heatmap cells demo', () => {
 			for (const log of ['log', 'log10']) {
 				await selectYScale(root, log);
 				const u = demo.plot;
-				hoverBottom(root, u, firstTime - 30);
+				hoverBottom(root, u, firstTime - 30000);
 				assert.equal(u.cursor.idxs[1], null, 'zero height hides the log marker');
 				assert.ok(rectangles(u).every(([, y, , h]) => y + h < u.bbox.top + u.bbox.height));
 			}
@@ -928,7 +928,7 @@ describe('heatmap cells demo', () => {
 			assert.equal(scale.value, 'ordinal');
 			assert.equal(scale.disabled, true, 'irregular intervals have no numeric grid');
 			const u = demo.plot;
-			assert.match(hoverText(root, u, (times[0] - stepMs / 2) / 1000, 1.5), /Y: \(0\.005, 0\.01\] · Requests\/s: 0\.010526$/);
+			assert.match(hoverText(root, u, times[0] - stepMs / 2, 1.5), /Y: \(0\.005, 0\.01\] · Requests\/s: 0\.010526$/);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -941,7 +941,7 @@ describe('heatmap cells demo', () => {
 			await selectYScale(root, 'linear');
 			const u = demo.plot, {x, y} = u.scales;
 			async function checkRange(upper) {
-				u.setScale('x', {min: x.min, max: x.min + 300});
+				u.setScale('x', {min: x.min, max: x.min + 300000});
 				await settleLayout();
 				assert.deepEqual([y.min, y.max], [.5, upper]);
 				assert.ok(root.querySelector('#status').textContent.includes(`Y auto range: 0.5–${upper}`));
@@ -1009,7 +1009,7 @@ describe('heatmap cells demo', () => {
 		it(`projects ${name} buckets on numeric Y scales without changing their hover intervals`, async () => {
 			const frames = demoFrames(), frame = id === 'classic' ? frames.at(-1) : fixtureFrame(name);
 			const [time, ...rows] = frame.schema.fields;
-			const step = time.config.interval / 1000;
+			const step = time.config.interval;
 			const le = id === 'classic' || id === 'otelClassic';
 			const labels = le ? ['-Inf', ...rows.map(f => f.labels.le)] : [...rows.map(f => f.labels.ge), '+Inf'];
 			const root = createDemoRoot(), scale = root.querySelector('#y-scale'), status = root.querySelector('#status');
@@ -1052,7 +1052,7 @@ describe('heatmap cells demo', () => {
 
 					for (const [col, row] of probes) {
 						// Include neighboring rows, but make even the small linear buckets large enough to hit.
-						const t = frame.data.values[0][col] / 1000;
+						const t = frame.data.values[0][col];
 						const y0 = edges[Math.max(row - 1, 0)], y1 = edges[Math.min(row + 2, edges.length - 1)];
 						u.setScale('x', { min: t - 2 * step, max: t + step });
 						u.setScale('y', { min: y0, max: y1 });
@@ -1088,7 +1088,7 @@ describe('heatmap cells demo', () => {
 	it('switches between sparse OTel fixtures and preserves ordinal bucket edges through zoom and reset', async () => {
 		const root = createDemoRoot();
 		const edges = ['-Inf', '1', '10', '100', '1000', '10000', '100000', '+Inf'];
-		const first = 1779282840, last = 1779283740, step = 60;
+		const first = 1779282840000, last = 1779283740000, step = 60000;
 		let demo;
 		try {
 			demo = createDemo(root, demoFrames(), {otelClassic: fixtureFrame('otel-classic'), otelNhcb: fixtureFrame('otel-nhcb')});
@@ -1177,11 +1177,11 @@ describe('heatmap cells demo', () => {
 				const u = demo.plot;
 				const [xs] = u.data[1], [, lo, hi] = fixtures[name].data.values;
 				assert.equal(xs.length, size);
-				assert.equal(u.scales.x.min, xs[0] - 30);
+				assert.equal(u.scales.x.min, xs[0] - 30000);
 				assertOrdinalUnavailable(root);
 				assert.equal(root.querySelector('#y-scale').value, 'log');
 				assert.deepEqual(u.axes[1].values(u, [0.001, 1]), ['1 ms', '1 s']);
-				const text = name === 'parityZero' ? hoverBottom(root, u, xs[0] - 15) : hoverText(root, u, xs[0] - 15, (lo[0] + hi[0]) / 2);
+				const text = name === 'parityZero' ? hoverBottom(root, u, xs[0] - 15000) : hoverText(root, u, xs[0] - 15000, (lo[0] + hi[0]) / 2);
 				assert.ok(text.endsWith(hover));
 				if (name === 'parity') {
 					u.setScale('y', {min: 2 ** -14, max: 2 ** -13});
@@ -1207,22 +1207,22 @@ describe('heatmap cells demo', () => {
 					assertLogMask(u, onGrid, factor, firstPositive);
 					const canvas = u.root.querySelector('canvas');
 					const sx = canvas.width / u.width, sy = canvas.height / u.height;
-					const x = paintedEdge(u, 'x', firstTime - 60, !gap), w = paintedEdge(u, 'x', firstTime, !gap) - x;
+					const x = paintedEdge(u, 'x', firstTime - 60000, !gap), w = paintedEdge(u, 'x', firstTime, !gap) - x;
 					const bottom = u.bbox.top + u.bbox.height;
 					const h = Math.min(4 * sy, bottom - paintedEdge(u, 'y', firstPositive, false)) - gap * sy / 2;
 					const box = [x + gap * sx / 2, bottom - h, w - gap * sx, h];
 					assert.ok(rectangles(u).some(rect => rect.every((v, i) => near(v, box[i]))), `missing bottom strip ${box}`);
-					assert.match(hoverBottom(root, u, firstTime - 30), /Y: -1e-128–1e-128 · Count: 0\.90556$/);
+					assert.match(hoverBottom(root, u, firstTime - 30000), /Y: -1e-128–1e-128 · Count: 0\.90556$/);
 					assertHoverBox(u, box);
 				}
 				assertNear(u.scales.y.min, floor);
 				checkMarker();
 				// Drag from the first time interval past the plot bottom, as in the reported zoom.
-				dragPastBottom(u, firstTime - 60, firstTime + 25, 3.45);
+				dragPastBottom(u, firstTime - 60000, firstTime + 25000, 3.45);
 				await settleLayout();
 				assertNear(u.scales.y.min, floor);
 				assertNear(u.scales.y.max, 3.45);
-				assertNear(u.scales.x.max - u.scales.x.min, 85);
+				assertNear(u.scales.x.max - u.scales.x.min, 85000);
 				checkMarker();
 				u.setSize({width: u.width, height: 720});
 				u.setPxRatio(1.25);
@@ -1245,14 +1245,14 @@ describe('heatmap cells demo', () => {
 				gap.dispatchEvent(new Event('input'));
 				assert.equal(clamp(u, 'y', floor / 4, floor / 2), null);
 				assert.deepEqual(clamp(u, 'y', 1, 4), [1, 4], 'the frame, not the current zoom, sets the limit');
-				const x0 = firstTime - 60, x1 = times.at(-1);
-				assert.deepEqual(clamp(u, 'x', x0 - 60, x1 + 60), [x0, x1]);
+				const x0 = firstTime - 60000, x1 = times.at(-1);
+				assert.deepEqual(clamp(u, 'x', x0 - 60000, x1 + 60000), [x0, x1]);
 				u.setScale('y', {min: (floor + firstPositive) / 2, max: firstPositive});
 				await settleLayout();
 				checkMarker(); // Only part of the reserved interval remains visible.
 				u.setScale('y', {min: firstPositive, max: 1});
 				await settleLayout();
-				assert.match(hoverBottom(root, u, firstTime - 30), /Count: 0\.58333$/, 'no zero marker over the first positive bucket');
+				assert.match(hoverBottom(root, u, firstTime - 30000), /Count: 0\.58333$/, 'no zero marker over the first positive bucket');
 				u.over.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, button: 0}));
 				await settleLayout();
 				assertNear(u.scales.y.min, floor);
@@ -1295,18 +1295,18 @@ describe('heatmap cells demo', () => {
 				const narrowRow = u.valToPos(firstPositive, 'y', true) - u.valToPos(1, 'y', true);
 				assert.ok(narrowRow > 0);
 				assert.equal(narrowRow >= 1, snapY, 'the smallest regular bucket sets the Y resolution');
-				const [ms, lo, hi] = snapshot1.data.values, xs = ms.map(t => t / 1000);
+				const [xs, lo, hi] = snapshot1.data.values;
 				const sy = u.root.querySelector('canvas').height / u.height;
 				const rects = rectangles(u);
 				for (const upper of Array.from(new Set(hi)).sort((a, b) => b - a).slice(0, 2)) {
 					const i = hi.indexOf(upper);
-					const left = paintedEdge(u, 'x', xs[i] - 60), right = paintedEdge(u, 'x', xs[i]);
+					const left = paintedEdge(u, 'x', xs[i] - 60000), right = paintedEdge(u, 'x', xs[i]);
 					const top = paintedEdge(u, 'y', upper, snapY), h = paintedEdge(u, 'y', lo[i], snapY) - top;
 					const expected = [left, top, right - left, h];
-					assert.ok([xs[i] - 60, xs[i]].some(v => paintedEdge(u, 'x', v) != u.valToPos(v, 'x', true)), 'at least one X edge moves');
+					assert.ok([xs[i] - 60000, xs[i]].some(v => paintedEdge(u, 'x', v) != u.valToPos(v, 'x', true)), 'at least one X edge moves');
 					assert.ok([upper, lo[i]].some(v => !Number.isInteger(u.valToPos(v, 'y', true))), 'raw Y edges distinguish snapping');
 					assert.ok(rects.some(rect => expected.every((v, j) => near(rect[j], v))), `missing projected cell ${expected}`);
-					u.setCursor({ left: u.valToPos(xs[i] - 30, 'x'), top: (top + h / 2) / sy - parseFloat(u.over.style.top) });
+					u.setCursor({ left: u.valToPos(xs[i] - 30000, 'x'), top: (top + h / 2) / sy - parseFloat(u.over.style.top) });
 					assert.equal(u.cursor.idxs[1], i);
 					assertHoverBox(u, expected);
 				}
@@ -1328,7 +1328,7 @@ describe('heatmap cells demo', () => {
 			}
 			try {
 				await oneDraw('initial layout');
-				dragPastBottom(u, firstTime - 60, firstTime + 25, 3.45);
+				dragPastBottom(u, firstTime - 60000, firstTime + 25000, 3.45);
 				await oneDraw('drag');
 				assertNear(u.scales.y.max, 3.45);
 				u.setSize({width: u.width, height: 720});
@@ -1366,7 +1366,7 @@ describe('heatmap cells demo', () => {
 					u.over.dispatchEvent(new MouseEvent('mouseenter'));
 
 					function checkZero(top, bottom) {
-						const left = paintedEdge(u, 'x', firstTime - 60);
+						const left = paintedEdge(u, 'x', firstTime - 60000);
 						const width = paintedEdge(u, 'x', firstTime) - left;
 						const center = (top + bottom) / 2;
 						const rect = rectangles(u).find(([x, y, w, h]) => x == left && w == width && y <= center && center < y + h);
@@ -1380,7 +1380,7 @@ describe('heatmap cells demo', () => {
 						for (const edge of [top, bottom]) {
 							const y = center + (edge - center) * .9;
 							u.over.dispatchEvent(new MouseEvent('mousemove', {
-								clientX: u.rect.left + u.valToPos(firstTime - 30, 'x'),
+								clientX: u.rect.left + u.valToPos(firstTime - 30000, 'x'),
 								clientY: u.rect.top + y / sy() - cssTop,
 							}));
 							const hitY = (cssTop + u.cursor.top) * sy();
@@ -1484,19 +1484,19 @@ describe('heatmap cells demo', () => {
 					const sx = canvas.width / u.width, sy = canvas.height / u.height;
 					const px = v => paintedEdge(u, 'x', v, gap == 0);
 					const py = v => paintedEdge(u, 'y', v, gap == 0);
-					const [ms, lo, hi] = frames[0].data.values, xs = ms.map(t => t / 1000);
-					const expected = xs.map((x, i) => [px(x - 60) + gap * sx / 2, py(hi[i]) + gap * sy / 2,
-						px(x) - px(x - 60) - gap * sx, py(lo[i]) - py(hi[i]) - gap * sy]);
+					const [xs, lo, hi] = frames[0].data.values;
+					const expected = xs.map((x, i) => [px(x - 60000) + gap * sx / 2, py(hi[i]) + gap * sy / 2,
+						px(x) - px(x - 60000) - gap * sx, py(lo[i]) - py(hi[i]) - gap * sy]);
 					assertCoverage(rectangles(u), expected);
 					assert.equal(rectangles(u).length, gap == 0 ? 2 : 4, 'returning to zero restores adjacent-row merging');
 				};
 				assert.equal(slider.disabled, false);
 				assert.equal(output.data, `${initial}px`);
 				check(u, initial);
-				u.setScale('x', { min: 15, max: 120 });
+				u.setScale('x', { min: 15000, max: 120000 });
 				await Promise.resolve();
 				u.over.dispatchEvent(new MouseEvent('mouseenter'));
-				u.setCursor({ left: u.valToPos(30, 'x'), top: u.valToPos(1.5, 'y') });
+				u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(1.5, 'y') });
 				const bounds = [u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max];
 				const readout = root.querySelector('#hover').firstChild;
 				const text = readout.data;
@@ -1618,7 +1618,7 @@ describe('heatmap cells demo', () => {
 				const u = demo.plot, data = u.data, snapshot = structuredClone(data);
 				assert.equal(slider.disabled, false);
 				assert.equal(output.data, slider.value);
-				u.setScale('x', { min: 15, max: counts.length * 60 - 15 });
+				u.setScale('x', { min: 15000, max: counts.length * 60000 - 15000 });
 				await Promise.resolve();
 				const scales = [u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max];
 				const paint = (plot = u) => {
@@ -1673,7 +1673,7 @@ describe('heatmap cells demo', () => {
 						assert.equal(demo.plot, u);
 						assert.equal(u.data, data);
 						assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], scales);
-						u.setCursor({ left: u.valToPos(30, 'x'), top: u.valToPos(1.5, 'y') });
+						u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(1.5, 'y') });
 						assert.equal(u.cursor.idxs[1], 0);
 					}
 				}
@@ -1712,7 +1712,7 @@ describe('heatmap cells demo', () => {
 		try {
 			demo = createDemo(root, frames);
 			await Promise.resolve();
-			assert.deepEqual(demo.plot.data, [null, [[60, 60, 120, 120], [1, 2, 1, 4], [1, 2, 3, 4]]]);
+			assert.deepEqual(demo.plot.data, [null, [[60000, 60000, 120000, 120000], [1, 2, 1, 4], [1, 2, 3, 4]]]);
 			assert.equal(demo.plot.data[1][2], frames[1].data.values[0]);
 		}
 		finally { demo?.destroy(); root.remove(); }
@@ -1720,7 +1720,8 @@ describe('heatmap cells demo', () => {
 
 	for (const [seconds, label] of [[60, 'one-minute'], [1200, '20-minute'], [30, '30-second'], [90, '90-second'], [.5, '0.5-second']]) {
 		it(`labels ${seconds}-second intervals accurately`, async () => {
-			const frames = [cellsFrame([[seconds * 1000, seconds * 2000], [1, 2], [2, 4], [3, 4]], {interval: seconds * 1000, unit: 's'})];
+			const interval = seconds * 1000;
+						const frames = [cellsFrame([[interval, interval * 2], [1, 2], [2, 4], [3, 4]], {interval, unit: 's'})];
 			const root = createDemoRoot();
 			let demo;
 			try {
@@ -1731,13 +1732,13 @@ describe('heatmap cells demo', () => {
 				if (seconds == 60) {
 					const u = demo.plot;
 					assertNativeTimeLabels(u);
-					assert.deepEqual(u.axes[0].values(u, [0, 60], 0, 50, 60), ['12:00am\n1/1/70', '12:01am']);
-					u.setCursor({ left: u.valToPos(30, 'x'), top: u.valToPos(1.5, 'y') });
+					assert.deepEqual(u.axes[0].values(u, [0, interval], 0, 50, interval), ['12:00am\n1/1/70', '12:01am']);
+					u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(1.5, 'y') });
 					assert.equal(root.querySelector('#hover').textContent, '12:00am 1/1/70–12:01am UTC · Y: 1 s–2 s · Count: 3');
 				}
 				const u = demo.plot;
-				u.setCursor({ left: u.valToPos(seconds / 2, 'x'), top: u.valToPos(1.5, 'y') });
-				const timeRange = nativeTimeValues(u, [0, seconds], 0, 0, seconds).join('–').replace(/\n/g, ' ');
+				u.setCursor({ left: u.valToPos(interval / 2, 'x'), top: u.valToPos(1.5, 'y') });
+				const timeRange = nativeTimeValues(u, [0, interval], 0, 0, interval).join('–').replace(/\n/g, ' ');
 				assert.equal(root.querySelector('#hover').textContent, `${timeRange} UTC · Y: 1 s–2 s · Count: 3`);
 			}
 			finally { demo?.destroy(); root.remove(); }
@@ -1798,7 +1799,7 @@ describe('heatmap cells demo', () => {
 				assert.equal(root.querySelector('#color-scale').value, 'sqrt');
 				assert.ok(root.querySelector('#status').textContent.includes(`${label} Y`));
 				assert.equal(rectangles(u).length, 2);
-				u.setCursor({ left: u.valToPos(30, 'x'), top: u.valToPos(.1875, 'y') });
+				u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(.1875, 'y') });
 				assert.ok(root.querySelector('#hover').textContent.endsWith('Y: 125 ms–250 ms · Count: 3'));
 				u.setSize({ width: 777, height: 640 });
 				u.setScale('y', { min: .2, max: 10 });
@@ -1924,7 +1925,7 @@ describe('heatmap cells demo', () => {
 			const select = root.querySelector('#y-scale');
 			const hover = (y, expected) => {
 				const u = demo.plot;
-				u.setCursor({ left: u.valToPos(30, 'x'), top: u.valToPos(y, 'y') });
+				u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(y, 'y') });
 				assert.ok(root.querySelector('#hover').textContent.endsWith(` · Y: ${expected} · Count: 3`));
 			};
 			for (const mode of ['log', 'log10', 'linear', 'asinh', 'log']) {
@@ -2065,7 +2066,7 @@ describe('heatmap cells demo', () => {
 				demo = createDemo(root, frames);
 				await Promise.resolve();
 				const u = demo.plot;
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 960]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, options.columns * options.interval]);
 				assert.ok(root.querySelector('#status').textContent.startsWith(`${source[0].length.toLocaleString()} cells · 16 one-minute intervals`));
 
 				function check() {
@@ -2074,8 +2075,8 @@ describe('heatmap cells demo', () => {
 					const py = v => paintedEdge(u, 'y', v);
 					// Project source bounds independently of the plugin's grid and color-grouped paths.
 					const boxes = source[0].map((time, id) => {
-						const x = px(time / 1000 - 60), y = py(source[2][id]);
-						return { id, rect: [x, y, px(time / 1000) - x, py(source[1][id]) - y] };
+						const x = px(time - options.interval), y = py(source[2][id]);
+						return { id, rect: [x, y, px(time) - x, py(source[1][id]) - y] };
 					}).filter(({ rect: [, , w, h] }) => w > 0 && h > 0);
 					const drawn = rectangles(u);
 					assertCoverage(drawn, boxes.map(b => b.rect));
@@ -2110,8 +2111,8 @@ describe('heatmap cells demo', () => {
 					if (u.scales.x.min == 0 || xGapProbability == .5) assert.ok(fallback > 0, 'earlier cell still hits at an edge bordering a gap');
 					let gaps = 0;
 					for (const col of missing) {
-						if (col * 60 < u.scales.x.min || (col + 1) * 60 > u.scales.x.max) continue;
-						const l = px(col * 60), r = px((col + 1) * 60);
+						if (col * options.interval < u.scales.x.min || (col + 1) * options.interval > u.scales.x.max) continue;
+						const l = px(col * options.interval), r = px((col + 1) * options.interval);
 						assert.ok(drawn.every(([x, , w]) => x + w <= l || x >= r), `no paint inside column ${col}`);
 						// Use occupied ungapped buckets so misses cannot be explained by sparse Y rows.
 						full[0].forEach((time, i) => {
@@ -2124,7 +2125,7 @@ describe('heatmap cells demo', () => {
 				}
 
 				check();
-				u.setScale('x', { min: 7 * 60, max: 16 * 60 });
+				u.setScale('x', { min: 7 * options.interval, max: 16 * options.interval });
 				await Promise.resolve();
 				check();
 				root.querySelector('#set-data').click();
@@ -2155,8 +2156,8 @@ describe('heatmap cells demo', () => {
 			assert.deepEqual(u.data[1].map(facet => facet.length), [xs.length, xs.length, xs.length]);
 			assert.equal(u.data[1][1], y0);
 			assert.equal(u.data[1][2], counts);
-			assert.deepEqual(u.data[1][0], xs.map(x => x / 1000));
-			assert.deepEqual([u.scales.x.min, u.scales.x.max], [minX / 1000 - interval / 1000, maxX / 1000]);
+			assert.deepEqual(u.data[1][0], xs);
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [minX - interval, maxX]);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], uPlot.rangeLog(minY, maxY, 2, true));
 			assert.ok(root.querySelector('#status').textContent.startsWith(`${xs.length.toLocaleString()} cells · 64 720-minute intervals`));
 			const start = u.scales.x.min, end = u.scales.x.max;
@@ -2171,7 +2172,7 @@ describe('heatmap cells demo', () => {
 			root.querySelector('#set-data').click();
 			await Promise.resolve();
 			assert.deepEqual(rectangles(u), drawn);
-			for (const span of [86400, 86399, 3600, 60, 1]) {
+			for (const span of [86400000, 86399000, 3600000, 60000, 1000]) {
 				u.setScale('x', { min: start, max: start + span });
 				await Promise.resolve();
 				assertNativeTimeLabels(u);

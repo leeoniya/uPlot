@@ -34,8 +34,9 @@ export function bucketLabel({labels, align, ordinal, start}, anchor) {
 	if (!labels) return;
 	if (align === 0) return labels[anchor];
 	const le = align === -1;
-	let row = anchor - start;
-	if (!ordinal) {
+	let row;
+	if (ordinal) row = anchor - start;
+	else {
 		let lo = 0, hi = labels.length - 2;
 		while (lo < hi) {
 			const mid = (lo + hi) >>> 1, edge = edgeValue(labels[mid + 1]);

@@ -12,7 +12,7 @@ const rgb = stops.map(hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16
 
 const exactRange = (u, min, max) => [min, max];
 const axisLines = { stroke: '#252a30', width: 2 };
-const utcDate = seconds => uPlot.tzDate(seconds * 1000, 'Etc/UTC');
+const utcDate = ms => uPlot.tzDate(ms, 'Etc/UTC');
 
 function formatSeconds(seconds) {
 	const abs = Math.abs(seconds);
@@ -166,8 +166,8 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 		const {x, y} = frame.grid;
 		const summary = `${frame.data[1][0].length.toLocaleString()} cells · ${x.bins}`;
 		if (yKind === 'geometric') {
-			const label = !time ? 'columns' : x.step % 60 !== 0 ? `${x.step}-second intervals` :
-				`${x.step === 60 ? 'one' : x.step / 60}-minute intervals`;
+			const label = !time ? 'columns' : x.step % 60000 !== 0 ? `${x.step / 1000}-second intervals` :
+				`${x.step === 60000 ? 'one' : x.step / 60000}-minute intervals`;
 			const scale = mode === 'log10' ? 'log₁₀' : mode === 'log' ? 'log₂' : mode;
 			status.textContent = `${summary} ${label} · ${scale} Y · uniform-grid hover · no densification or exemplars`;
 		}
@@ -233,6 +233,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 
 		const opts = {
 			mode: 2,
+			ms: 1,
 			tzDate: utcDate,
 			width,
 			height: plotHeight,

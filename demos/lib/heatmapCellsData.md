@@ -42,6 +42,8 @@ The five arrays in `data.values` correspond to these fields:
 - `count`: positive fractional rate, in multiples of `1 / 285`, rather than an integer event count.
 - `yLayout`: zero for each cell.
 
+The heatmap adapter reuses `xMax` as the X column for these positive counts. Both the adapted timestamps and the X bounds from `cellAt(i)` stay in Unix milliseconds. The Y bounds stay in seconds.
+
 The interval width also appears in the `xMax` field configuration. Cells follow timestamp order, then latency order. The native-library comparison demos require this order for their time bounds and hover lookups. Empty cells do not appear in the arrays.
 
 ## Missing time columns

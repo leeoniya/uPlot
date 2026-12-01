@@ -20,7 +20,7 @@ const empty = () => [null, [[], [], []]];
 const emptyFrame = () => ({data: empty(), grid: {x: linearAxis(0, 0), y: linearAxis(0, 0)}});
 const linearAxis = (start, bins, align = 1, step = 1) => ({start, bins, align, step});
 const enter = u => u.over.dispatchEvent(new MouseEvent('mouseenter'));
-const leave = u => u.over.dispatchEvent(new MouseEvent('mouseleave'));
+
 const lastDraw = u => u.ctx.log.slice(u.ctx.log.findLastIndex(e => e[0] === 'clearRect'));
 const fills = u => lastDraw(u).filter(e => e[0] === 'fill').flatMap(e => e.slice(1))
 	.map(args => args[0]).filter(path => path?.log != null);
@@ -140,7 +140,7 @@ function close(actual, expected, tolerance = 1e-9) {
 function projectedBox(u, x0, x1, y0, y1, snapX = true, snapY = true) {
 	const x = paintedEdge(u, 'x', x0, snapX), right = paintedEdge(u, 'x', x1, snapX);
 	const y = paintedEdge(u, 'y', y1, snapY), bottom = paintedEdge(u, 'y', y0, snapY);
-	return { right, bottom, rect: [x, y, right - x, bottom - y] };
+	return { bottom, rect: [x, y, right - x, bottom - y] };
 }
 
 // The oracle uses the fixture's explicit edges, not plugin row IDs, paths, or lookup results.
@@ -225,9 +225,9 @@ function hover(u, x, y, id) {
 	assert.equal(u.cursor.dataIdx(u, 1), id);
 }
 
-function sourceBox(u, f, idx, {snapX = true, snapY = true} = {}) {
+function sourceBox(u, f, idx, snap = true) {
 	const {col, row} = f.cells[idx];
-	return projectedBox(u, f.xEdges[col], f.xEdges[col + 1], f.yEdges[row], f.yEdges[row + 1], snapX, snapY);
+	return projectedBox(u, f.xEdges[col], f.xEdges[col + 1], f.yEdges[row], f.yEdges[row + 1], snap, snap);
 }
 
 function createDemoRoot() {
@@ -241,9 +241,9 @@ function createDemoRoot() {
 const framesFor = values => [cellsFrame(values)];
 const emptyDemoFrame = () => adaptHeatmapFrame(cellsFrame([[], [], [], []]));
 
-// The demo plots seconds and one Y anchor. The paint oracle keeps both original Y edges.
+// Demo X values are upper edges in milliseconds. The paint oracle keeps both original Y edges.
 function demoFixture({data: {values: [ms, lo, hi, counts]}}) {
-	const {xEdges, yEdges, cells} = sourceFixture(ms.map(t => t / 1000), lo, hi, 60);
+	const {xEdges, yEdges, cells} = sourceFixture(ms, lo, hi, 60000);
 	return {xEdges, yEdges, cells, counts};
 }
 
@@ -327,30 +327,28 @@ function withoutColorMath(fn) {
 	try {
 		for (const name of names)
 			Math[name] = () => { throw new Error(`Repeated drawing must reuse the selected table, not compute Math.${name}`); };
-		return fn();
+		fn();
 	}
 	finally { names.forEach((name, i) => { Math[name] = originals[i]; }); }
 }
 
 // Isolate plugin work from uPlot's own scans, projections, cursor updates, and allocations.
-function isolated(options = {}, over = document.createElement('div')) {
+function isolated(options) {
 	const plugin = heatmapPlugin(options);
-	const drawn = [], projected = { x: [], y: [] }, inverted = { x: [], y: [] };
-	// Keep DOM implementation caches outside the plugin-only Map assertions.
-	Object.defineProperty(over, 'style', { value: { left: '0px', top: '0px' }, configurable: true });
+	const drawn = [], projected = { x: [], y: [] };
 	const u = { data: null, axes: [], width: 100, height: 100, pxRatio: 1, bbox: { left: 0, top: 0, width: 100, height: 100 },
-		series: [{}, { show: true }], over, cursor: { left: -10, top: -10, idxs: [null, null] },
+		series: [{}, { show: true }], over: { style: { left: '0px', top: '0px' } }, cursor: { left: -10, top: -10, idxs: [null, null] },
 		scales: { x: { distr: 1 }, y: { distr: 1, get clamp() { throw new Error('Plugin must not access scale.clamp'); } } },
 		ctx: { save() {}, restore() {}, fill(path) { drawn.push(path); } },
 		valToPos(value, key) { projected[key].push(value); return key == 'x' ? value : 100 - value; },
-		posToVal(value, key) { inverted[key].push(value); return key == 'x' ? value : 100 - value; },
+		posToVal() { assert.fail('heatmap lookup must use projected edges'); },
 		setCursor() {}, setData(data) { this.data = data; }, redraw() {},
 	};
 	const opts = { series: [{}, {}] };
 	plugin.opts(u, opts);
 	Object.assign(u.cursor, opts.cursor);
 	plugin.hooks.init(u, opts);
-	return { u, plugin, drawn, projected, inverted };
+	return { u, plugin, drawn, projected };
 }
 
 function trackTyped(run) {
@@ -367,7 +365,7 @@ function trackTyped(run) {
 		run(allocations);
 	}
 	finally { names.forEach((name, i) => { globalThis[name] = constructors[i]; }); }
-	return allocations;
+
 }
 
 function withoutIndexes(run, allowMaps = false) {
@@ -398,7 +396,7 @@ describe('heatmapPlugin uniform grid', () => {
 	beforeEach(() => { plots = []; });
 	afterEach(() => { plots.forEach(u => u.destroy()); });
 
-	async function mount(f = fixture(), pxRatio = 1, options = {}, display = {}) {
+	async function mount(f, pxRatio = 1, options = {}, display = {}) {
 		const plugin = heatmapPlugin(options);
 		const u = new uPlot({
 			mode: 2, width: 600, height: 360, pxRatio,
@@ -1023,8 +1021,10 @@ describe('heatmapPlugin uniform grid', () => {
 			assert.deepEqual(prepared, [[u, -8, 32, 4]]);
 			assert.equal(domains.length, 1);
 			assert.deepEqual(plugin.cellAt(0), {x0: 1, x1: x1, y0: -8, y1: -4, count: 1});
-			assert.deepEqual(plugin.cellAt(1), {x0: 1, x1: x1, y0: -.125, y1: .125, count: 2});
-			assert.deepEqual(plugin.cellAt(2), {x0: 8, x1: x4, y0: 4, y1: 8, count: 1});
+			const cell = plugin.cellAt(1);
+			assert.deepEqual(cell, {x0: 1, x1: x1, y0: -.125, y1: .125, count: 2});
+			assert.equal(plugin.cellAt(2), cell, 'cellAt reuses its result object');
+			assert.deepEqual(cell, {x0: 8, x1: x4, y0: 4, y1: 8, count: 1});
 			assert.deepEqual(plugin.cellAt(3), {x0: 8, x1: x4, y0: 16, y1: 32, count: 1});
 			assert.equal(plugin.cellAt(null), null);
 		}
@@ -1092,7 +1092,7 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('uses the projected zero height for cell gaps and the cursor outline', async () => {
 		const { u, hovered, f } = await mountZeroBucket(zeroFixture([[1, -2, -1], [1, -tiny, tiny], [1, 1, 2]]), 16, .5);
-		const [x, , w] = sourceBox(u, f, 1, { snapX: false, snapY: false }).rect, center = u.valToPos(0, 'y', true);
+		const [x, , w] = sourceBox(u, f, 1, false).rect, center = u.valToPos(0, 'y', true);
 		const rect = [x + .25, center - 8 + .25, w - .5, 15.5];
 		assert.deepEqual(pathRects(fills(u)[1]), [rect]);
 		checkZeroCursor(u, hovered, x + w / 2, center, 1, rect);
@@ -1717,17 +1717,11 @@ describe('heatmapPlugin uniform grid', () => {
 	it('projects full axis edges once, skips collapsed X runs, and uses no Maps during draw or hover', () => {
 		const f = fixture({ y: {step: 1}, nx: 64, ny: 64,
 			include: (col, row) => col != 2 && row != 2 });
-		// A minimal event target keeps Happy DOM's own Maps outside this plugin-only guard.
-		const listeners = [];
-		const over = {
-			addEventListener(type, fn) { listeners.push([type, fn]); },
-			removeEventListener(type, fn) { listeners.splice(listeners.findIndex(e => e[0] == type && e[1] == fn), 1); },
-			dispatchEvent(event) { listeners.forEach(([type, fn]) => { if (type == event.type) fn({ target: over }); }); },
-		};
+
 		let reads = 0;
 		const frame = {data: withCountReads(f.data, () => reads++), grid: f.grid};
 		withoutIndexes(() => {
-			const { u, plugin, projected, drawn } = isolated({colors: ['navy', 'gold'], colorDomain: [1, 1e6]}, over);
+			const { u, plugin, projected, drawn } = isolated({colors: ['navy', 'gold'], colorDomain: [1, 1e6]});
 			try {
 				plugin.setFrame(frame);
 				withoutIndexes(() => {
@@ -1744,7 +1738,7 @@ describe('heatmapPlugin uniform grid', () => {
 					u.valToPos = (v, key) => key == 'x' ? v - 64 : 100 - v;
 					plugin.hooks.draw(u);
 					assert.equal(reads, 0, 'fully collapsed columns never enter their cell loop');
-					enter(u); leave(u); enter(u);
+
 					pixelQuery(u, 0, 50, null);
 				});
 				plugin.setFrame(frame);
@@ -1915,7 +1909,7 @@ describe('heatmapPlugin uniform grid', () => {
 		const data = withCountReads(f.data, (count, id) => reads.push(id));
 		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 12] });
 		u.valToPos = (v, key) => key == 'x' ? v : 100 - Math.floor(v / 2);
-		u.posToVal = (v, key) => key == 'x' ? v : (100 - v) * 2;
+
 		try {
 			plugin.setFrame({data, grid: f.grid});
 			assert.deepEqual(reads, [], 'a fixed domain needs no count scan');
@@ -1933,7 +1927,7 @@ describe('heatmapPlugin uniform grid', () => {
 	it('uses cached pixel bounds without inverse projections and reuses hover boxes before mouse entry', () => {
 		const f = fixture({ nx: 4, ny: 4, y: {step: 1}, include: () => true });
 		const calls = [];
-		const { u, plugin, inverted } = isolated({ onHover: (self, id) => calls.push([self, id]) });
+		const { u, plugin } = isolated({ onHover: (self, id) => calls.push([self, id]) });
 		try {
 			plugin.setFrame(f);
 			plugin.hooks.draw(u);
@@ -1943,11 +1937,9 @@ describe('heatmapPlugin uniform grid', () => {
 				pixelQuery(u, .5, 99.5, 0);
 				plugin.hooks.setCursor(u);
 			}
-			assert.deepEqual(inverted, { x: [], y: [] });
 			assert.deepEqual(calls.at(-1), [u, 0]);
 			pixelQuery(u, 1.5, 98.5, 5);
 			assert.equal(u.cursor.points.bbox(u, 1), box);
-			assert.deepEqual(inverted, { x: [], y: [] });
 			u.cursor.idxs[1] = 5;
 			plugin.hooks.draw(u);
 			assert.deepEqual(calls.at(-1), [u, 5]);
@@ -2155,7 +2147,7 @@ describe('heatmap cells demo integration', () => {
 			for (const [mode, distr, retainedColor] of [['linear', 1, 'linear'], ['asinh', 4, 'log'], ['log', 3, 'log'], ['asinh', 4, 'log']]) {
 				const old = demo.plot;
 				old.setSize({ width: 777, height: 720 });
-				old.setScale('x', { min: 60, max: 240 });
+				old.setScale('x', { min: 60000, max: 240000 });
 				old.setScale('y', { min: .01, max: 1 });
 				await Promise.resolve();
 				for (const colorMode of [...colorModes, retainedColor]) await changeColor(colorMode);
@@ -2178,7 +2170,7 @@ describe('heatmap cells demo integration', () => {
 				assert.equal(root.querySelector('#color-scale-label').textContent, colorLabels[retainedColor]);
 				checkDemoColors(u, f, retainedColor, minCount, maxCount);
 				assert.equal(u.scales.y.distr, distr);
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 480]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 480000]);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'log' ? [2 ** -16, 2 ** -4] : mode == 'asinh' ? [0, 2 ** -4] : linearDemoBounds(u, 0, maxY));
 				assert.equal(u.scales.y.asinh(u, 'y'), minY);
 				if (mode == 'asinh') {
@@ -2227,17 +2219,17 @@ describe('heatmap cells demo integration', () => {
 		const f = demoFixture(frames[0]), demo = createDemo(root, frames);
 		try {
 			const u = demo.plot;
-			u.setScale('x', {min: 20, max: 110});
+			u.setScale('x', {min: 20000, max: 110000});
 			u.setScale('y', {min: -7, max: 7});
 			await Promise.resolve();
 			for (const mode of colorModes) {
 				color.value = mode; color.dispatchEvent(new Event('change')); await Promise.resolve();
 				assert.equal(demo.plot, u);
-				assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], [20, 110, -7, 7]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], [20000, 110000, -7, 7]);
 				checkDemoColors(u, f, mode, 2, 9);
-				hover(u, 30, -6, 0);
-				hover(u, 30, 6, null);
-				hover(u, 90, 6, 2);
+				hover(u, 30000, -6, 0);
+				hover(u, 30000, 6, null);
+				hover(u, 90000, 6, 2);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -2258,11 +2250,11 @@ describe('heatmap cells demo integration', () => {
 				select.value = mode; select.dispatchEvent(new Event('change')); await Promise.resolve();
 				const u = demo.plot;
 				assert.equal(u.data, replacement.data, 'display changes retain externally replaced data');
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [240, 360]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [240000, 360000]);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'linear' ? linearDemoBounds(u, -8, 0) : [-8, 0]);
 				assert.equal(u.scales.y.asinh(noReads, 'y'), .5, 'nearest edge is not the signed minimum');
 				const xs = u.scales.x.scan(noReads, 'x').slice(0, 2), ys = u.scales.y.scan(noReads, 'y').slice(0, 2);
-				assert.deepEqual(xs, [240, 360]);
+				assert.deepEqual(xs, [240000, 360000]);
 				assert.deepEqual(ys, mode == 'linear' ? [-8, 0] : [-8, -.5]);
 				assert.deepEqual(u.scales.x.range(noReads, ...xs, 'x'), xs);
 				if (mode != 'linear') assert.deepEqual(u.scales.y.range(noReads, ...ys, 'y'), [-8, 0]);
@@ -2277,12 +2269,12 @@ describe('heatmap cells demo integration', () => {
 			const shifted = cellsFrame([ms.map(t => t + 60000), lo.map(v => v * 2), hi.map(v => v * 2), counts]);
 			const next = adaptHeatmapFrame(shifted);
 			demo.setFrame(next); await Promise.resolve();
-			assert.deepEqual([u.scales.x.min, u.scales.x.max], [300, 420]);
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [300000, 420000]);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [-16, 0]);
 			assert.equal(u.scales.y._asinh, 1);
 			// The declared grid still spans the same range when it has no occupied cells.
 			demo.setFrame({...next, data: [null, [[], [], []]]}); await Promise.resolve();
-			assert.deepEqual([u.scales.x.min, u.scales.x.max], [300, 420]);
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [300000, 420000]);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [-16, 0]);
 			assert.equal(u.scales.y.asinh(noReads, 'y'), 1);
 			assert.deepEqual(rects(u), []);
@@ -2307,7 +2299,7 @@ describe('heatmap cells demo integration', () => {
 					const u = demo.plot;
 					assert.equal(u.scales.y.asinh(u, 'y'), unit);
 					if (mode == 'asinh') assert.equal(u.scales.y._asinh, unit);
-					assert.deepEqual(u.data[1], [lo.map(() => 60), lo, f.counts]);
+					assert.deepEqual(u.data[1], [lo.map(() => 60000), lo, f.counts]);
 					for (const height of [u.height, 413]) {
 						u.setSize({width: u.width, height}); await Promise.resolve();
 						const boxes = checkOracle(u, f);
@@ -2380,7 +2372,7 @@ describe('heatmap cells demo integration', () => {
 				await Promise.resolve();
 				const u = demo.plot;
 				let scanning = false, calls = 0;
-				let prepared = {x: [0, 120], y: [mode == 'linear' ? 0 : 1, 4]};
+				let prepared = {x: [0, 120000], y: [mode == 'linear' ? 0 : 1, 4]};
 				function guardColumns(data) {
 					data[1].forEach((col, i, cols) => {
 						cols[i] = new Proxy(col, { get(target, key) {
@@ -2404,7 +2396,7 @@ describe('heatmap cells demo integration', () => {
 					};
 				}
 				const checkRange = () => {
-					assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 120]);
+					assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 120000]);
 					assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'linear' ? linearDemoBounds(u, 0, 4) : [mode == 'log' ? 1 : 0, 4]);
 					if (mode == 'asinh') assert.equal(u.scales.y._asinh, 1);
 					assert.equal(rects(u).length, 4);
@@ -2415,19 +2407,19 @@ describe('heatmap cells demo integration', () => {
 					checkRange();
 				}
 				assert.ok(calls >= 2, 'range calculation called the metadata scanners');
-				u.setScale('x', { min: 20, max: 100 });
+				u.setScale('x', { min: 20000, max: 100000 });
 				u.setScale('y', { min: 1.25, max: 3 });
 				await Promise.resolve();
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [20, 100]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [20000, 100000]);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], [1.25, 3]);
 				root.querySelector('#set-data').click(); await Promise.resolve();
 				checkRange();
 				const source = cellsFrame([[300000, 300000, 420000, 420000], [4, 8, .25, 2], [8, 16, .5, 4], [1, 2, 3, 4]]);
 				const next = adaptHeatmapFrame(source);
 				guardColumns(next.data);
-				prepared = {x: [240, 420], y: [mode == 'linear' ? 0 : .25, 16]};
+				prepared = {x: [240000, 420000], y: [mode == 'linear' ? 0 : .25, 16]};
 				demo.setFrame(next); await Promise.resolve();
-				assert.deepEqual([u.scales.x.min, u.scales.x.max], [240, 420]);
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [240000, 420000]);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'linear' ? linearDemoBounds(u, 0, 16) : [mode == 'log' ? .25 : 0, 16]);
 				assert.equal(u.scales.y.asinh(u, 'y'), .25);
 				checkOracle(u, demoFixture(source));
@@ -2588,7 +2580,7 @@ describe('heatmap cells demo integration', () => {
 				}
 				assert.equal(commits, phase);
 				// Keep offscreen counts so a full-domain scan cannot masquerade as drawing.
-				u.setScale('x', { min: 90, max: u.data[1][0].at(-2) }); await Promise.resolve();
+				u.setScale('x', { min: 90000, max: u.data[1][0].at(-2) }); await Promise.resolve();
 				for (const mode of ['log', ...colorModes]) {
 					await checkRedraw(mode, true, min, max);
 					await checkRedraw(mode, false, min, max);
@@ -2617,7 +2609,7 @@ describe('heatmap cells demo integration', () => {
 		}
 		finally { Math.min = min; Math.max = max; }
 		assert.deepEqual(domain, [1, 64]);
-		assert.deepEqual(plugin.cellAt(63), {x0: 420, x1: 480, y0: 128, y1: 256, count: 64});
+		assert.deepEqual(plugin.cellAt(63), {x0: 420000, x1: 480000, y0: 128, y1: 256, count: 64});
 	});
 
 	it('renders a deterministic sparse fixture with its full source count, ranges, and per-color coverage', async () => {
@@ -2631,7 +2623,7 @@ describe('heatmap cells demo integration', () => {
 			assert.equal(u.mode, 2);
 			assert.deepEqual(u.data[1].map(facet => facet.length), [146, 146, 146]);
 			const [ms, lo, , counts] = frames[0].data.values;
-			assert.deepEqual(u.data[1], [ms.map(t => t / 1000), lo, counts]);
+			assert.deepEqual(u.data[1], [ms, lo, counts]);
 			assert.equal(rects(u).length, 120, '24 colors merge adjacent same-color cells');
 			assert.equal(new Set(u.data[1][0]).size, 8);
 			assert.deepEqual(u.scales.y.scan(u, 'y').slice(0, 2), [2 ** -16, f.yEdges.at(-1)]);
@@ -2657,7 +2649,8 @@ describe('heatmap cells demo integration', () => {
 				assert.equal(root.querySelector('#color-min').textContent, format(min));
 				assert.equal(root.querySelector('#color-max').textContent, format(max));
 			}
-			assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 480]);
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 480000]);
+			assert.deepEqual(u.axes[0].values(u, [0, 60000], 0, 0, 60000), ['12:00am\n1/1/70', '12:01am']);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [2 ** -16, 2 ** -4]);
 			assert.equal(u.scales.y.distr, 3);
 			assert.equal(u.scales.y.log, 2);

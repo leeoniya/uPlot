@@ -9,27 +9,19 @@ The adapter and renderer keep one entry per occupied cell. Point aggregation is 
 - `data` is `[null, [xs, ys, counts]]`. The columns have equal lengths. Anchors must be finite. Counts must be finite and positive. Fractions are valid.
 - Equal X anchors form a run. X increases between runs. Y increases strictly within each run. The renderer trusts this order. It does not sort or validate the cells.
 - Each axis gives the first source anchor, bin count, alignment, and spacing (`step` or `factor`). Empty source bins count toward `bins`. Display spacers do not.
-- The adapters supply `grid.x.time` and `grid.y.canLog`. The latter describes numeric Y coordinates, not the active scale. A hand-built renderer frame can omit both flags.
+- The adapters supply `grid.x.time` and `grid.y.canLog`. On a time axis, the source timestamps, frame anchors, and X bounds use Unix milliseconds. `grid.y.canLog` describes numeric Y coordinates, not the active scale. A hand-built renderer frame can omit both flags.
 
 ## Frame adapters
+
+The timing tables in this section predate native millisecond X. The [read probe](#adapter-measurement) measures the current adapter separately.
 
 **Y scale availability.** On a dataset cache miss or a raw `setFrame()` update, the [cells demo](../../demos/heatmap-cells.js) calls `inferHeatmapGrid(source, true)` independently of adaptation. The demo needs to know which scales the source supports even for an ordinal view. Inference reads coordinates and field metadata, not counts or series values. It emits no cells. A cache hit reuses the prepared grid and cells. With only a prepared frame, the demo uses `frame.grid.y` and cannot adapt the data again.
 
 To switch an existing histogram from ordinal to numeric Y, the demo calls `adaptHeatmapFrame(source, true)` once. It uses the returned `grid.y` to select the available scales without another grid inference call. Numeric Y requires `!y.ordinal`. Log Y also requires `y.canLog !== false`. If the adapter returns an ordinal grid, the demo keeps the ordinal view and disables the numeric scales. A switch back to ordinal uses the raw `setFrame()` path.
 
-**Optional log check before adaptation.** `hasNonPositiveYBucket(source)` scans paired Y bounds for `yMin < yMax <= 0`. It reads a lower bound only when the upper bound is nonpositive and not null. It reads no counts or X values. Adaptation and paint do not call it.
-
-The [benchmark](../../scripts/bench-heatmap-log-preflight.mjs) uses the demo generator with seed 1 and `xGapProbability: 0.02`. The table gives warm times per call on Node 26.13.1 and an AMD Ryzen 7 PRO 5850U. Each sample is a batch mean. Times exclude data generation and rendering.
-
-| Synthetic input | Upper bounds read | Median | p95 |
-| --- | ---: | ---: | ---: |
-| Unmodified, all positive | 246,053 | 88.7 µs | 113.7 µs |
-| Negative bin in the first column | 1 | 0.011 µs | 0.012 µs |
-| Negative bin in the last column | 245,943 | 110.9 µs | 126.3 µs |
-
 **Cost of checking distinct upper bounds.** The [Y progression benchmark](../../scripts/bench-heatmap-ymax-progression.mjs) builds `new Set(yMaxValues)`, deletes `null`, and sorts the finite values numerically. It checks every adjacent difference or ratio with relative tolerance `1e-7`. Each operation ran separately on Node 26.13.1 and an AMD Ryzen 7 PRO 5850U. Times exclude input generation and file reads.
 
-| Input | Cells | Distinct finite upper bounds | Set, sort, check: median / p95 | Existing adapter: median |
+| Input | Cells | Distinct finite upper bounds | Set, sort, check: median / p95 | Earlier adapter: median |
 | --- | ---: | ---: | ---: | ---: |
 | Synthetic demo, seed 1, 2% gaps | 246,053 | 169 | 5.66 / 5.85 ms | 1.51 ms |
 | OTel NHCB | 109 | 6 | 1.29 / 1.58 µs | 9.39 µs |
@@ -79,16 +71,16 @@ On fallback, `ranked` collects distinct anchors and paired edges into a map. It 
 
 | Input | Count reads | Output columns |
 | --- | ---: | --- |
-| All `n` counts positive | `n` | Borrows each unchanged column independently. Writes new columns only for conversion or ranking. |
+| All `n` counts positive | `n` | Borrows each unchanged column independently. Writes a new column only for anchors that change. |
 | First omitted count after `p` positive entries | `n + p` | Copies the prefix into three arrays, then appends later positive cells. Each later positive count needs only one read. |
 
-If all counts are positive and X needs conversion, the long-run path converts one anchor per run. It writes the converted anchor by index into each output slot for that run instead of calling `fill`. With omissions, conversion or ranking writes directly to the retained entries.
+A time axis needs no conversion. With all-positive counts, the adapter reuses the source timestamp column. For ordinal X on the all-positive long-run path, it looks up one rank per run and writes that rank into each output slot. With omissions, it writes only the retained anchors and counts.
 
 **Rows and time series.** For series in separate frames, the caller aligns the timestamps and merges the series before the adapter call. The `timeseries-wide` frame has one shared time column. Each series has one field and one value column. The field names label centered Y categories in field order.
 
 `inferHeatmapGrid(source, preferNumericY = false)` builds both axes from the X column and field metadata. It skips the value columns and does not allocate numeric row anchors for emission.
 
-`adaptHeatmapFrame` takes the same single frame and optional boolean. It builds the geometry once. `rowsFromColumns` reads one count per source slot, even for an empty slot. It appends positive values to three arrays in column order. During emission it converts the timestamp at most once per occupied column.
+`adaptHeatmapFrame` takes the same single frame and optional boolean. It builds the geometry once. `rowsFromColumns` reads one count per source slot, even for an empty slot. It appends positive values to three arrays in column order. On a time axis, emission reads the source timestamp once per occupied column and writes it unchanged for each positive value.
 
 **Histogram coordinates.** Ordinal `ge` histograms use zero-based lower-edge ranks. Ordinal `le` histograms use one-based upper-edge ranks. In either representation, the Y grid keeps the source edge strings, not one interval string per cell.
 
@@ -132,7 +124,7 @@ Hover searches projected edges and sorted rows, not counts. The plugin caches th
 
 ## Adapter measurement
 
-The [adapter benchmark](../../scripts/bench-heatmap-frame-adapters.mjs) compares grid inference and full adaptation in the default representation. These warm medians exclude fixture generation and rendering (Node 26.13.1, AMD Ryzen 7 PRO 5850U).
+The [adapter benchmark](../../scripts/bench-heatmap-frame-adapters.mjs) compares grid inference and full adaptation in the default representation. These warm medians describe the earlier adapter that converted time X to seconds. They exclude fixture generation and rendering (Node 26.13.1, AMD Ryzen 7 PRO 5850U).
 
 | Source | Grid only | Full adapter |
 | --- | ---: | ---: |
@@ -142,15 +134,15 @@ The [adapter benchmark](../../scripts/bench-heatmap-frame-adapters.mjs) compares
 | Classic as wide time series | 0.2 µs | 127 µs |
 
 
-**Working-tree measurement (Node 26.13.1).** The [fixture](../../demos/lib/heatmapCellsData.js) contains 246,053 source cells in 2,516 X runs. Each row below counts indexed source reads during one `adaptHeatmapFrame` call. The probe uses the default representation. It excludes generation, frame preparation, and paint.
+**Current read probe (Node 26.13.1, native millisecond X).** The [fixture](../../demos/lib/heatmapCellsData.js) contains 246,053 source cells in 2,516 X runs. Each row below counts indexed source reads during one `adaptHeatmapFrame` call. The probe uses the default representation. It excludes generation, frame preparation, and paint.
 
 | Input counts | Output cells | X reads | Lower Y reads | Upper Y reads | Count reads | Borrowed columns |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| All positive | 246,053 | 77,842 | 5,069 | 35 | 246,053 | Lower Y and counts |
-| Last count zero | 246,052 | 77,842 | 251,121 | 35 | 492,105 | None |
-| First count zero | 246,052 | 77,842 | 251,121 | 35 | 246,053 | None |
+| All positive | 246,053 | 37,664 | 5,069 | 35 | 246,053 | X, lower Y, and counts |
+| Last count zero | 246,052 | 283,716 | 251,121 | 35 | 492,105 | None |
+| First count zero | 246,052 | 283,716 | 251,121 | 35 | 246,053 | None |
 
-On all-positive input, only X needs a new cell-sized column for milliseconds to seconds. To repeat the count from the repository root, use the original millisecond input. The [renderer benchmark helper](../../scripts/bench-heatmap-frames.mjs) converts X to seconds before adaptation and does not measure this path.
+On this all-positive input, only geometry needs X reads. With one omission, compaction reads each of the 246,052 retained X anchors once more. The [renderer benchmark helper](../../scripts/bench-heatmap-frames.mjs) prepares its generated bounds outside renderer timing. This probe uses the source directly.
 
 ```sh
 node --input-type=module <<'JS'
@@ -171,12 +163,12 @@ console.log({cells: counts.length, runs, reads, borrowed: [xs === time, ys === l
 JS
 ```
 
-The fifth source column is `yLayout`. Expect zero indexed reads there and column identity `[false, true, true]` for X, Y, and counts. Use unwrapped columns for timings.
+The probe reads no entries from the fifth source column, `yLayout`. For the all-positive input, it reports `borrowed: [true, true, true]` for X, Y, and counts. Use unwrapped columns for timings.
 
 ## Findings and serial checks
 
 - **Singleton spacing (fixed).** `anchorSpacing` checks the number of distinct sampled anchors before it calculates differences. Without an interval, a lone `xMax` of `5` gives one ordinal bin labeled `5`. With interval `1`, its numeric edges remain `[4, 5]`. The [adapter tests](../../test/integration/heatmap-frame-adapters.mjs) cover both axes and repeated anchors.
-- **Repeated X searches.** On the long-run path, Y extent discovery and X conversion search the same runs separately. The threshold uses all X bins, including empty bins. Use two runs with Y anchors `0` through `63`, unit Y spacing, and all counts `1`. Give time X an interval of `1000` ms. Compare run timestamps `[0, 1000]` against `[0, 16000]`. The first input takes the run path (`128 >= 8 * 2`). The second scans Y directly (`128 < 8 * 17`). Compare indexed reads first. Measure unwrapped timings before proposing cached run ends.
+- **X reads for Y extent.** The long-run path searches X runs for Y extent discovery. On a time axis, emission does not search those runs again. The threshold uses all X bins, including empty bins. Use two runs with Y anchors `0` through `63`, unit Y spacing, and all counts `1`. Give time X an interval of `1000` ms. Compare run timestamps `[0, 1000]` against `[0, 16000]`. The first input takes the run path (`128 >= 8 * 2`). The second scans Y directly (`128 < 8 * 17`). The difference in X reads comes from geometry, not from timestamp conversion.
 - **Late omission.** To reproduce the last two rows of the table, set `raw[3][raw[3].length - 1]` or `raw[3][0]` to zero before wrapping the columns. The sparse-cell timing harness uses all-positive counts. Include a late omission before using its timings to justify a change to prefix copying.
 
 Run these commands one at a time from the repository root:

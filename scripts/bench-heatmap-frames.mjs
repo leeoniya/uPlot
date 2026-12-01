@@ -2,7 +2,7 @@ import { generateHeatmapCells } from '../demos/lib/heatmapCellsData.js';
 import { heatmapCells } from '../demos/lib/heatmapFrameAdapters.js';
 
 // Retain the original bounds for pinned renderers and independent geometry checks.
-// Adapt once, outside timing. X is already in benchmark units (seconds).
+// Adapt once, outside timing. The benchmarks use numeric X scales.
 export function sparseFrame(bounds, step) {
 	const fields = [{name: 'xMax', type: 'number', config: {interval: step}},
 		{name: 'yMin'}, {name: 'yMax'}, {name: 'count'}];
@@ -16,8 +16,7 @@ export function sparseFrame(bounds, step) {
 
 // generateHeatmapCells emits time, lower Y, upper Y, and count in this order.
 export function generatedBounds(source) {
-	const [ms, y0, y1, counts] = source.data.values;
-	return {bounds: [ms.map(t => t / 1000), y0, y1, counts], step: source.schema.fields[0].config.interval / 1000};
+	return {bounds: source.data.values.slice(0, 4), step: source.schema.fields[0].config.interval};
 }
 
 export function generatedFixture(columns, signed = false, zeroBucket = false) {

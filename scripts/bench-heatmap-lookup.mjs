@@ -40,7 +40,7 @@ function random(seed) {
 	};
 }
 
-function describeFixture(name, cells, gridY = { distr: 3 }, xSize = 60) {
+function describeFixture(name, cells, gridY, xSize = generatorOptions.interval) {
 	let minY = Infinity, maxY = -Infinity, threshold = Infinity;
 	const rows = new Set();
 	for (let i = 0; i < cells[0].length; i++) {
@@ -62,7 +62,7 @@ function synthetic(name, columns, edges, signed = false) {
 		for (let start = 0; start < edges.length - 1; start += 4) {
 			const row = Math.min(edges.length - 2, start + Math.floor(rng() * 4));
 			if (edges[row] < 0 && edges[row + 1] > 0) continue;
-			cells[0].push((col + 1) * 60);
+			cells[0].push((col + 1) * generatorOptions.interval);
 			cells[1].push(edges[row]);
 			cells[2].push(edges[row + 1]);
 			cells[3].push(1);

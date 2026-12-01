@@ -22,9 +22,10 @@ it('preserves fractional aggregateHeatmap bounds and uses the original columns',
 
 	assert.equal(u.data, agg.data);
 	columns.forEach((column, i) => assert.equal(u.data[1][i], column));
-	const first = plugin.cellAt(0), last = plugin.cellAt(agg.data[1][2].length - 1);
-	assert.ok(Math.abs(first.x0 - xs[0]) < 1e-12);
-	assert.ok(Math.abs(first.y0 - ys[0]) < 1e-12);
-	assert.ok(Math.abs(last.x1 - xs.at(-1)) < 1e-12);
-	assert.ok(Math.abs(last.y1 - ys.at(-1)) < 1e-12);
+	const {x0, y0} = plugin.cellAt(0);
+	const {x1, y1} = plugin.cellAt(agg.data[1][2].length - 1);
+	assert.ok(Math.abs(x0 - xs[0]) < 1e-12);
+	assert.ok(Math.abs(y0 - ys[0]) < 1e-12);
+	assert.ok(Math.abs(x1 - xs.at(-1)) < 1e-12);
+	assert.ok(Math.abs(y1 - ys.at(-1)) < 1e-12);
 });

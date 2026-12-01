@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {withoutSort} from '../helpers/without-sort.mjs';
 import {snapshot1, snapshot2} from '../../demos/data/heatmap-snapshots.js';
-import {adaptHeatmapFrame as adapt, hasNonPositiveYBucket, heatmapCells, heatmapRows, heatmapTimeSeries, inferHeatmapGrid} from '../../demos/lib/heatmapFrameAdapters.js';
+import {adaptHeatmapFrame as adapt, heatmapCells, heatmapRows, heatmapTimeSeries, inferHeatmapGrid} from '../../demos/lib/heatmapFrameAdapters.js';
 import {compileGridAxis as compile} from '../../demos/lib/heatmapGrid.js';
 import {bucketLabel} from '../../demos/lib/heatmapBuckets.js';
 
@@ -13,8 +13,8 @@ function cells(lo, hi, counts = lo.map(() => 1)) {
 	return frame([{name: 'xMax', config: {interval: 125}}, {name: 'yMin'}, {name: 'yMax'}, {name: 'count'}],
 		[lo.map((_, i) => (i + 1) * 125), lo, hi, counts]);
 }
-function rows(kind, labels, series = labels.map((_, i) => [i + 1]), times = [125]) {
-	return frame([{name: 'Time', config: {interval: 250}}, ...labels.map(v => ({labels: {[kind]: v}}))], [times, ...series]);
+function rows(kind, labels, series = labels.map((_, i) => [i + 1])) {
+	return frame([{name: 'Time', config: {interval: 250}}, ...labels.map(v => ({labels: {[kind]: v}}))], [[125], ...series]);
 }
 function assertGridFromDomain(source) {
 	const values = source.data.values.slice();
@@ -35,17 +35,16 @@ const range = axis => { const {values} = compile(axis); return [values[0], value
 const near = (a, b, tolerance = 1e-12) => assert.ok(Math.abs(a - b) <= Math.abs(b) * tolerance, `${a} != ${b}`);
 function tracked(values) {
 	let reads = 0;
-	const positions = new Set();
 	const col = new Proxy(values, {get(target, key, receiver) {
-		if (typeof key === 'string' && /^\d+$/.test(key)) { reads++; positions.add(key); }
+		if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
 		return Reflect.get(target, key, receiver);
 	}});
-	return {col, positions, reads: () => reads};
+	return {col, reads: () => reads};
 }
 
 // Derive bounds from the emitted grid and anchors so the tests check the frame contract, not Grafana field names.
-function bounds(axis, anchors, log) {
-	const {values, index} = compile(axis, log);
+function bounds(axis, anchors) {
+	const {values, index} = compile(axis);
 	return Array.from(anchors, v => { const i = index(v); return [values[i], values[i + 1]]; });
 }
 
@@ -122,7 +121,7 @@ describe('cell frames', () => {
 		for (const f of [snapshot1, snapshot2]) {
 			const before = structuredClone(f), r = adapt(f), [ms, lo, hi, rates] = f.data.values;
 			const [xs, ys, counts] = r.data[1];
-			assert.deepEqual(xs, ms.map(t => t / 1000));
+			assert.strictEqual(xs, ms);
 			assert.strictEqual(ys, lo);
 			assert.strictEqual(counts, rates);
 			assert.deepEqual(r.grid.y.zeroBucket, [-1e-128, 1e-128]);
@@ -177,37 +176,38 @@ describe('cell frames', () => {
 			const fields = ['count','yMax','xMin','yLayout','xMax','yMin'].map(name => ({name, type,
 				config: {interval: name.endsWith(hint) ? name[0] === 'x' ? 250 : 2 : undefined}}));
 			const f = frame(fields, [[1/285, 0.5], [5, 11], [500, 1250], [0, 0], [510, 1260], [1, 7]]);
-			const r = adapt(f), scale = type === 'time' ? 1000 : 1;
+			const r = adapt(f);
 			assertXTime(r, type === 'time');
-			assert.deepEqual(r.data[1], [[500/scale,1250/scale], [1,7], [1/285,0.5]]);
-			assert.deepEqual(range(r.grid.x), [500/scale, 1500/scale]);
+			assert.deepEqual(r.data[1], [[500,1250], [1,7], [1/285,0.5]]);
+			assert.deepEqual(range(r.grid.x), [500, 1500]);
 			assert.deepEqual(range(r.grid.y), [1, 9]);
 			assert.equal(r.grid.y.step, 2);
 		}
 	});
 
-	it('preserves center, min, and max coordinates on both axes in source units (time in seconds)', () => {
-		for (const type of ['number', 'time']) for (const [x, xv] of [['x',1125],['xMin',1000],['xMax',1250]])
+	it('preserves center, min, and max coordinates in source units, including fractional milliseconds', () => {
+		for (const type of ['number', 'time']) for (const [x, xv] of [['x',-125.25],['xMin',-250.5],['xMax',0]])
 			for (const [y, yv] of [['y',5],['yMin',2],['yMax',8]]) {
-				const r = adapt(frame([{name: y, config: {interval: 6}}, {name: 'count'}, {name: x, type, config: {interval: 250}}], [[yv],[0.125],[xv]]));
-				const scale = type === 'time' ? 1000 : 1;
-				assert.deepEqual(r.data[1], [[xv / scale],[yv],[0.125]]);
-				assert.deepEqual(range(r.grid.x), [1000/scale,1250/scale]);
+				const r = adapt(frame([{name: y, config: {interval: 6}}, {name: 'count'}, {name: x, type, config: {interval: 250.5}}], [[yv],[0.125],[xv]]));
+				assert.equal(r.grid.x.start, xv);
+				assert.equal(r.grid.x.step, 250.5);
+				assert.deepEqual(r.data[1], [[xv],[yv],[0.125]]);
+				assert.deepEqual(range(r.grid.x), [-250.5,0]);
 				assert.deepEqual(range(r.grid.y), [2,8]);
 			}
 	});
 
-	it('converts signed X edges from milliseconds to seconds without converting a missing side to zero', () => {
+	it('keeps signed time bucket edges in milliseconds and missing nearZero edges null', () => {
 		const fields = [{name: 'xMin', type: 'time'}, {name: 'xMax', type: 'time'}, {name: 'y', config: {interval: 1}}, {name: 'count'}];
 		for (const [lo, hi, nearZero] of [
-			[[-8000, -125], [-4000, 250], [-4, null]],
-			[[-125, 3000], [250, 6000], [null, 3]],
-			[[-8000, -125, 3000], [-4000, 250, 6000], [-4, 3]],
+			[[-8000, -125], [-4000, 250], [-4000, null]],
+			[[-125, 3000], [250, 6000], [null, 3000]],
+			[[-8000, -125, 3000], [-4000, 250, 6000], [-4000, 3000]],
 		]) {
 			const r = adapt(frame(fields, [lo, hi, lo.map(() => 0), lo.map(() => 1)]));
 			assert.deepEqual(r.grid.x.nearZero, nearZero);
-			assert.deepEqual(r.grid.x.zeroBucket, [-0.125, 0.25]);
-			assert.deepEqual(bounds(r.grid.x, r.data[1][0]), lo.map((v, i) => [v / 1000, hi[i] / 1000]));
+			assert.deepEqual(r.grid.x.zeroBucket, [-125, 250]);
+			assert.deepEqual(bounds(r.grid.x, r.data[1][0]), lo.map((v, i) => [v, hi[i]]));
 		}
 	});
 
@@ -216,8 +216,8 @@ describe('cell frames', () => {
 		assert.deepEqual(a.grid, b.grid);
 		assert.deepEqual(range(a.grid.y), [2,4]);
 		assert.equal(a.grid.y.factor, undefined);
-		assert.deepEqual(range(b.grid.x), [0,0.25]);
-		assert.deepEqual(b.data[1], [[0.25],[2],[7]]);
+		assert.deepEqual(range(b.grid.x), [0,250]);
+		assert.deepEqual(b.data[1], [[250],[2],[7]]);
 	});
 
 	it('infers geometric and uniform geometry on either axis, without densifying the data', () => {
@@ -281,28 +281,9 @@ describe('cell frames', () => {
 		assert.equal(y.canLog, false);
 	});
 
-	it('finds a positive-width source interval ending at or below zero without reading counts or X', () => {
-		const lower = tracked([0, -1, 0, -1, -4, -9]), upper = tracked([1, 1, 0, -2, 0, -8]);
-		const fields = ['count','yMax','xMax','yMin'].map(name => ({name}));
-		const f = frame(fields, [null, upper.col, null, lower.col]);
-		assert.equal(hasNonPositiveYBucket(f), true);
-		assert.deepEqual(Array.from(upper.positions, Number), [0,1,2,3,4]);
-		assert.deepEqual(Array.from(lower.positions, Number), [2,3,4]);
-		assert.equal(hasNonPositiveYBucket(cells([-4], [-2], [0])), true);
-		assert.equal(hasNonPositiveYBucket(cells([null], [-1])), true);
-		assert.equal(hasNonPositiveYBucket(cells([-1,0], [null,0])), false);
-		assert.equal(hasNonPositiveYBucket(cells([],[])), false);
-	});
-
-	it('distinguishes a missing edge column from a scan with no match, and from log eligibility', () => {
-		for (const schema of [rows('ge',['1','4','16']).schema, {fields: [{name:'xMax'}, {name:'yMin'}, {name:'count'}]}])
-			assert.equal(hasNonPositiveYBucket({schema, get data() { assert.fail('unpaired source read'); }}), undefined);
-		const f = cells([0,1], [1,2]);
-		assert.equal(hasNonPositiveYBucket(f), false);
-		assert.equal(adapt(f).grid.y.canLog, false, 'the arithmetic grid has a zero lower edge and no log floor');
-	});
-
 	it('bases log capability on all input anchors, not the first occupied row', () => {
+		const {y} = adapt(cells([0,1], [1,2], [0,1])).grid;
+		assert.deepEqual(y, {start:0, bins:2, align:1, step:1, canLog:false}, 'the arithmetic grid starts at zero and has no log floor');
 		for (const [name, ys, canLog] of [['yMin',[-1,1],false],['yMax',[2,4],false],['y',[1,3],false],['yMax',[3,5],true]]) {
 			const r = adapt(frame([{name:'xMax',type:'number'}, {name}, {name:'count'}], [[1,2],ys,[0,1]]));
 			assert.equal(r.grid.y.canLog, canLog);
@@ -315,10 +296,10 @@ describe('cell frames', () => {
 		f.data.values[0] = [150,650,650,650,900,1150];
 		const before = structuredClone(f), r = adapt(f);
 		assert.deepEqual(r.grid.y.labels, ['-10','-1.25','0','2','5','10']);
-		assert.deepEqual(r.data[1], [[0.65,0.65,0.9],[2,4,1],[1/285,0.125,2.5]]);
+		assert.deepEqual(r.data[1], [[650,650,900],[2,4,1],[1/285,0.125,2.5]]);
 		assert.equal(bucketLabel(r.grid.y, 4), '(2, 5]');
 		assert.deepEqual(range(r.grid.y), [0,5]);
-		const [a,b] = range(r.grid.x); near(a,0.025); near(b,1.15);
+		assert.deepEqual(range(r.grid.x), [25,1150]);
 		assert.deepEqual(f, before);
 	});
 
@@ -334,7 +315,7 @@ describe('cell frames', () => {
 		}
 	});
 
-	it('borrows unchanged typed columns independently of converted and ranked coordinates', () => {
+	it('borrows unchanged typed columns for numeric and time cells and compacts them for empty counts', () => {
 		const xs = Int32Array.of(125, 250, 375), ys = Uint8Array.of(2, 5, 9), counts = Float32Array.of(1, 2.5, 3);
 		const f = frame([{name:'x', type:'number', config:{interval:125}}, {name:'y', config:{interval:1}}, {name:'count'}], [xs,ys,counts]);
 		const numeric = adapt(f);
@@ -350,12 +331,12 @@ describe('cell frames', () => {
 		f.schema.fields[0].type = 'time';
 		f.schema.fields[1].config = {interval:1};
 		data = adapt(f).data[1];
-		assert.deepEqual(data[0], [0.125,0.25,0.375]);
+		assert.strictEqual(data[0], xs);
 		assert.strictEqual(data[1], ys);
 		assert.strictEqual(data[2], counts);
 		for (const empty of [0,NaN]) {
 			counts[1] = empty;
-			assert.deepEqual(adapt(f).data[1], [[0.125,0.375],[2,9],[1,3]]);
+			assert.deepEqual(adapt(f).data[1], [[125,375],[2,9],[1,3]]);
 		}
 	});
 
@@ -363,9 +344,10 @@ describe('cell frames', () => {
 		const empty = adapt(cells([],[],[])), unoccupied = adapt(cells([1,2],[2,3],[0,null]));
 		assert.deepEqual(empty.data, unoccupied.data);
 		assert.deepEqual(empty.data[1], [[],[],[]]);
+		assert.equal(empty.grid.x.step, 125);
 		assert.deepEqual(compile(empty.grid.x).values, []);
 		assert.deepEqual(compile(empty.grid.y).values, []);
-		assert.deepEqual(range(unoccupied.grid.x), [0,0.25]);
+		assert.deepEqual(range(unoccupied.grid.x), [0,250]);
 		assert.deepEqual(range(unoccupied.grid.y), [1,3]);
 	});
 });
@@ -384,7 +366,7 @@ describe('row frames', () => {
 		assert.deepEqual(inferHeatmapGrid(wide).y.labels, ['A-series','A-series1','A-series2']);
 	});
 
-	for (const api of [adapt, inferHeatmapGrid, hasNonPositiveYBucket, heatmapCells, heatmapRows, heatmapTimeSeries]) {
+	for (const api of [adapt, inferHeatmapGrid, heatmapCells, heatmapRows, heatmapTimeSeries]) {
 		it(`${api.name} rejects calls with two source frames`, () => {
 			const time = {type:'time', config:{interval:250}}, ts = [125,375];
 			const a = frame([time, {name:'A'}], [ts, [1,0]]);
@@ -404,7 +386,7 @@ describe('row frames', () => {
 		assert.deepEqual(adapt(f, false), ordinal);
 		for (const r of [ordinal, numeric]) assert.equal('numeric' in r, false);
 		assert.equal(numeric.grid.y.step, 2);
-		assert.deepEqual(numeric.data[1], [[0.125,0.125],[2,6],[1,3]]);
+		assert.deepEqual(numeric.data[1], [[125,125],[2,6],[1,3]]);
 
 		f.schema.fields[3].labels.ge = '8';
 		const [times, first, second] = f.data.values;
@@ -414,9 +396,9 @@ describe('row frames', () => {
 		const next = adapt(f, true);
 		assert.notStrictEqual(next, numeric);
 		assert.equal(next.grid.y.factor, 2);
-		assert.deepEqual(next.data[1], [[0.375,0.375],[4,8],[7,3]]);
+		assert.deepEqual(next.data[1], [[375,375],[4,8],[7,3]]);
 		assert.deepEqual(numeric.grid.y.labels, ['2','4','6','+Inf']);
-		assert.deepEqual(numeric.data[1], [[0.125,0.125],[2,6],[1,3]]);
+		assert.deepEqual(numeric.data[1], [[125,125],[2,6],[1,3]]);
 	});
 
 	it('maps all 3494 occupied classic cells to their declared upper anchors without differencing or mutating counts', () => {
@@ -425,12 +407,12 @@ describe('row frames', () => {
 		assert.equal(r.grid.y.ordinal, true);
 		assert.deepEqual(r.grid.y.labels, ['-Inf','1.0','2.0','4.0','8.0','+Inf']);
 				assert.equal(r.grid.y.align, -1);
-		assert.deepEqual(range(r.grid.x), [1789840200,1790727900]);
+		assert.deepEqual(range(r.grid.x), [1789840200000,1790727900000]);
 		assert.deepEqual(range(r.grid.y), [0,5]);
 		assert.equal(counts.length, 3494);
 		for (let i = 0; i < counts.length; i++) {
 			assert.ok(i === 0 || xs[i-1] < xs[i] || xs[i-1] === xs[i] && ys[i-1] < ys[i]);
-			assert.equal(counts[i], series[ys[i]-1][(xs[i] - ts[0]/1000) / 300]);
+			assert.equal(counts[i], series[ys[i]-1][(xs[i] - ts[0]) / 300000]);
 			assert.ok(counts[i] > 0);
 		}
 	});
@@ -441,11 +423,11 @@ describe('row frames', () => {
 		nhcb.schema.fields.find(f => f.name === 'count').config.unit = 'reqps';
 		const before = structuredClone([nhcb,classic]), r = adapt(nhcb), c = adapt(classic);
 		assert.deepEqual(r.grid, c.grid);
-		assert.deepEqual(range(r.grid.x), [1779282780,1779283740]);
+		assert.deepEqual(range(r.grid.x), [1779282780000,1779283740000]);
 		const [ts,lo,hi,rates] = nhcb.data.values;
 		assert.equal(rates.length,109);
 		assert.strictEqual(r.data[1][2], rates);
-		assert.deepEqual(r.data[1][0], ts.map(v => v / 1000));
+		assert.strictEqual(r.data[1][0], ts);
 		assert.deepEqual(r.data[1].slice(0,2), c.data[1].slice(0,2));
 		assert.deepEqual(c.data[1][2], ts.map((t, i) => classic.data.values[r.data[1][1][i]][classic.data.values[0].indexOf(t)]));
 		const v = adapt(nhcb, true);
@@ -614,8 +596,8 @@ describe('row frames', () => {
 		assertXTime(r, true);
 		assert.equal(r.valueUnit,'kW');
 		assert.deepEqual(r.grid.y.labels,['West','East','North','Idle']);
-		assert.deepEqual(r.data[1], [[0.1255,0.1255,0.6255,2.6255,2.6255],[0,1,2,0,2],[8.125,3.75,1.625,6.25,14.5]]);
-		assert.deepEqual(range(r.grid.x), [-0.1245,3.1255]);
+		assert.deepEqual(r.data[1], [[125.5,125.5,625.5,2625.5,2625.5],[0,1,2,0,2],[8.125,3.75,1.625,6.25,14.5]]);
+		assert.deepEqual(range(r.grid.x), [-124.5,3125.5]);
 		assert.deepEqual(range(r.grid.y), [-0.5,3.5]);
 		assert.deepEqual(wide, before);
 	});
@@ -629,7 +611,7 @@ describe('sparse emission and source reads', () => {
 			[ts.col, new Uint8Array(n), counts.col]);
 		const r = adapt(f);
 		assert.equal(r.grid.x.bins, n);
-		assert.deepEqual(r.data[1], [[0, (n-2)/8], [0,0], [3,3]]);
+		assert.deepEqual(r.data[1], [[0, (n-2)*125], [0,0], [3,3]]);
 		assert.ok(ts.reads() <= 4, `${ts.reads()} timestamp reads`);
 		assert.ok(counts.reads() <= n+1, 'only the retained prefix may be read again');
 	});
@@ -637,19 +619,19 @@ describe('sparse emission and source reads', () => {
 	it('emits rows and time series with one count read per slot and one timestamp per occupied column', () => {
 		const n = 4096;
 		for (const type of ['heatmap-rows','timeseries-wide']) {
-			const ts = tracked(Array.from({length:n}, (_, i) => i*250));
+			const ts = tracked(Array.from({length:n}, (_, i) => (i-1)*250));
 			const a = tracked(Array.from({length:n}, (_, i) => i === 1 ? 3 : 0));
 			const b = tracked(Array.from({length:n}, (_, i) => i === 1 || i === n-2 ? 4 : 0));
 			const fields = [{type:'time',config:{interval:250}}, {name:'A'}, {name:'B'}];
 			const r = adapt(frame(fields,[ts.col,a.col,b.col],type));
-			assert.deepEqual(r.data[1], [[0.25,0.25,(n-2)/4],[0,1,1],[3,4,4]]);
+			assert.deepEqual(r.data[1], [[0,0,(n-3)*250],[0,1,1],[3,4,4]]);
 			assert.equal(r.grid.x.bins,n);
 			assert.ok(ts.reads() <= 4, `${type}: ${ts.reads()} timestamp reads`);
 			assert.deepEqual([a.reads(),b.reads()], [n,n]);
 		}
 	});
 
-	it('finds signed join edges inside sorted Y runs and converts repeated times by run', () => {
+	it('finds signed join edges inside sorted Y runs and borrows the repeated timestamps', () => {
 		const factor = 2 ** (1/16);
 		const neg = Array.from({length:96}, (_, i) => -(2 ** ((96-i)/16)));
 		const pos = Array.from({length:97}, (_, i) => 2 ** (i/16));
@@ -665,7 +647,7 @@ describe('sparse emission and source reads', () => {
 		assert.deepEqual(axis, {start:-64,bins:194,align:1,nearZero:[-1,1],zeroBucket:[-0.125,0.25],canLog:false});
 		assert.strictEqual(r.data[1][1],lo.col);
 		assert.strictEqual(r.data[1][2],counts);
-		assert.deepEqual(r.data[1][0], [...Array(a.length).fill(0.125), ...Array(b.length).fill(0.25)]);
+		assert.strictEqual(r.data[1][0],ts.col);
 		assert.ok(ts.reads() < 128 && lo.reads() < 128 && hi.reads() < 64, `X/lower/upper: ${[ts.reads(),lo.reads(),hi.reads()]}`);
 	});
 
@@ -676,7 +658,7 @@ describe('sparse emission and source reads', () => {
 		f.data.values[1] = lower.col;
 		const r = adapt(f);
 		assert.deepEqual(r.grid.y.labels, ['-Inf',...hi.map(String)]);
-		assert.deepEqual(r.data[1], [[0.25],[2],[2]]);
+		assert.deepEqual(r.data[1], [[250],[2],[2]]);
 		assert.ok(lower.reads() <= lo.length+2, 'only the first edge, rank discovery, and one retained anchor need reads');
 	});
 
@@ -756,29 +738,32 @@ describe('sparse emission and source reads', () => {
 
 describe('bounded spacing inference', () => {
 	it('marks X as non-time when irregular timestamps fall back to category ranks', () => {
-		const ts = [1000, 2500, 5000], counts = [1, 1, 1];
-		const cellSource = frame([{name: 'xMax', type: 'time'}, {name: 'y', config: {interval: 1}}, {name: 'count'}], [ts, [0, 0, 0], counts]);
+		const ts = [1000, 2500, 2500, 5000], counts = [1, 1, 1, 1];
+		const cellSource = frame([{name: 'xMax', type: 'time'}, {name: 'y', config: {interval: 1}}, {name: 'count'}], [ts, [0, 0, 1, 0], counts]);
 		const rowSource = frame([{name: 'Time', type: 'time'}, {name: 'A'}], [ts, counts]);
 		for (const r of [heatmapCells(cellSource), heatmapRows(rowSource), heatmapTimeSeries(rowSource)]) {
 			assertXTime(r, false);
-			assert.deepEqual(r.grid.x.labels, ts.map(String));
-			assert.deepEqual(r.data[1][0], [0, 1, 2]);
+			assert.equal(r.grid.x.ordinal, true);
+			assert.deepEqual(r.grid.x.labels, ['1000', '2500', '5000']);
+			assert.deepEqual(r.data[1][0], [0, 1, 1, 2]);
 		}
 	});
 
 	it('infers time spacing from distinct timestamps across gaps', () => {
 		for (const kind of ['cells','rows']) {
 			const ts = kind === 'cells' ? [125,125,3125,4125,4125,6125] : [125,3125,4125,6125];
-			const f = kind === 'cells' ? cells([1,3,1,1,3,1], [3,5,3,3,5,3]) : rows('le',['3'],[ts.map(() => 1)],ts);
+			const f = kind === 'cells' ? cells([1,3,1,1,3,1], [3,5,3,3,5,3]) : rows('le',['3'],[ts.map(() => 1)]);
 			f.data.values[0] = ts;
 			delete f.schema.fields[0].config;
-			assert.equal(adapt(f).grid.x.step,1);
-
+			const r = adapt(f);
+			assert.equal(r.grid.x.start, 125);
+			assert.equal(r.grid.x.step, 1000);
+			assert.deepEqual(r.data[1][0], ts);
 		}
 		for (const name of ['parity','parity-zero']) {
 			const [f] = fixture(name), t = tracked(f.data.values[0]); f.data.values[0] = t.col;
 			const r = adapt(f);
-			assert.equal(r.grid.x.step,30);
+			assert.equal(r.grid.x.step,30000);
 			assert.ok(t.reads() < 2 * t.col.length, `${name}: ${t.reads()} reads`);
 		}
 	});
@@ -814,15 +799,16 @@ describe('bounded spacing inference', () => {
 		}
 	});
 
-	it('skips paired width probes when intervals are declared and converts timestamps just once', () => {
+	it('reads only the time endpoints and borrows X when paired intervals are declared', () => {
 		const xs = tracked(Array.from({length:1024}, (_,i) => i*125));
 		const xMax = tracked(Array.from({length:1024}, (_,i) => (i+1)*125)), yMax = tracked(Array(1024).fill(3));
 		const f = frame(['xMin','xMax','yMin','yMax','count'].map(name => ({name,config:{interval:name[0] === 'x' ? 125 : 2}})),
 			[xs.col,xMax.col,Array(1024).fill(1),yMax.col,Array(1024).fill(1)]);
 		const r = adapt(f);
-		assert.equal(r.grid.x.step,0.125); assert.equal(r.grid.y.step,2);
+		assert.equal(r.grid.x.step,125); assert.equal(r.grid.y.step,2);
+		assert.strictEqual(r.data[1][0], xs.col);
 		assert.deepEqual([xMax.reads(),yMax.reads()], [1,1], 'only the outer endpoints are needed to detect open ends');
-		assert.ok(xs.reads() <= xs.col.length + 2);
+		assert.ok(xs.reads() <= 2, `${xs.reads()} timestamp reads`);
 	});
 
 

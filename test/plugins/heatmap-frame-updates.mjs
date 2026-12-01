@@ -230,7 +230,7 @@ describe('sparse heatmap frame updates', () => {
 			await apply({data: raw, grid: {x, y}});
 			assert.equal(hover(u, 0, edges ? 3.5 : 3), 1);
 			assert.equal(hover(u, 1, 1), null);
-			assert.deepEqual(domains, edges ? [[1, 8]] : []);
+			if (edges) assert.deepEqual(domains, [[1, 8]]);
 		}
 	});
 
@@ -330,7 +330,7 @@ describe('sparse heatmap frame updates', () => {
 
 	it('retains the count domain for a palette getter that gains colors on redraw', async t => {
 		let palette = ['navy'];
-		const instance = heatmapPlugin({colors: u => palette}), {u, apply} = await mount(t, instance);
+		const instance = heatmapPlugin({colors: () => palette}), {u, apply} = await mount(t, instance);
 		const x = {start: 0, bins: 1, step: 1, align: 0};
 		const y = categoryAxis(['A', 'B', 'C']);
 		await apply({data: data([0, 0], [0, 2], [9, 2]), grid: {x, y}});

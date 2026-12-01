@@ -48,17 +48,14 @@ export function compileGridAxis(axis, logBase = null, values = []) {
 			v < 0 ? Math.round(Math.log(start / v) / logFactor) :
 			firstPositive + Math.round(Math.log(v / positiveEdge) / logFactor + offset);
 	}
+	else if (factor == null) {
+		for (let i = 0; i <= bins; i++) note(values[size++] = start + (i + offset) * step);
+		index = v => Math.round((v - start) / step);
+	}
 	else {
-		const sign = Math.sign(start);
-		for (let i = 0; i <= bins; i++) {
-			const edge = factor == null ? start + (i + offset) * step : start * factor ** (sign * (i + offset));
-			values[size++] = edge;
-			note(edge);
-		}
-
-		const logFactor = Math.log(factor);
-		index = factor == null ? v => Math.round((v - start) / step) :
-			v => Math.round(Math.log(sign < 0 ? start / v : v / start) / logFactor);
+		const sign = Math.sign(start), logFactor = Math.log(factor);
+		for (let i = 0; i <= bins; i++) note(values[size++] = start * factor ** (sign * (i + offset)));
+		index = v => Math.round(Math.log(sign < 0 ? start / v : v / start) / logFactor);
 	}
 	values.length = size;
 	return {values, index, zeroRow, threshold: threshold === Infinity ? 1 : threshold};

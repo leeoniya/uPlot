@@ -23,7 +23,7 @@ On growth, `rowBuffer` gets `max(n, 2 * oldCapacity)` entries without a copy of 
 
 Only `onPrepare` needs the occupied Y bounds. The [cells demo](../../demos/heatmap-cells.js) supplies this callback only for numeric histograms on a linear Y scale. With the callback, the offset loop reads the first and last row ID of each run, even for a one-cell run. Borrowed rows cost two source Y reads per run, or zero without the callback. Mapped rows use the buffer for both endpoints. An empty frame reports null bounds.
 
-Hover searches the projected edges and the sorted rows of a candidate column. It needs neither counts nor a per-cell spatial index. For a valid source index, `cellAt(i)` searches `starts`, reads one row and one count, and returns `{x0, x1, y0, y1, count}`. These are data-space bounds, not input anchors.
+Hover searches the projected edges and the sorted rows of a candidate column. It needs neither counts nor a per-cell spatial index. For a valid source index, `cellAt(i)` searches `starts`, reads one row and one count, and returns `{x0, x1, y0, y1, count}`. These are data-space bounds, not input anchors. On a time axis, both X bounds use Unix milliseconds.
 
 ## Count scan
 
