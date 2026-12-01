@@ -1,5 +1,5 @@
 import { prepareHeatmapColorScale } from './heatmapColorLut.js';
-import { compileGridAxis } from './heatmapGrid.js';
+import { compileGridAxis, factorInfo } from './heatmapGrid.js';
 import { heatmapRunEnd, onLogGrid } from './heatmapFrame.js';
 
 const optionValue = (option, u) => typeof option == 'function' ? option(u) : option;
@@ -77,19 +77,22 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	const firstLogTick = () => zeroRow === 0 ? y.values[1] : 0;
 
 	function filterLogSplits(u, splits, axisIdx, space, incr) {
+		const {distr, log: base} = u.scales[u.axes[axisIdx].scale];
+		if (distr !== 3) return splits;
 		filterUsed = true;
-		const base = u.scales[u.axes[axisIdx].scale].log;
 		const min = firstLogTick();
 		if (splits[0] < min) splits = splits.map(v => v < min ? null : v);
+		// Different bases can share only one visible tick (e.g. decade buckets on log₂).
+		if (logStep == null || factorInfo(gridY.factor)?.base !== base) return splits;
 		// Even whole powers can subdivide a bucket (e.g. a factor-four grid on log₂).
-		if (logStep != null && incr * Math.log(base) < logStep * (1 - 1e-7))
+		if (incr * Math.log(base) < logStep * (1 - 1e-7))
 			return splits.map(v => onLogGrid(v, logOrigin, logStep) ? v : null);
 		if (Number.isInteger(incr)) return splits;
 		const log = base === 2 ? Math.log2 : Math.log10;
 		return splits.map(v => {
 			const exp = log(v);
 			const whole = Math.abs(exp - Math.round(exp)) <= incr * 1e-7;
-			return whole || (logStep != null && onLogGrid(v, logOrigin, logStep)) ? v : null;
+			return whole || onLogGrid(v, logOrigin, logStep) ? v : null;
 		});
 	}
 

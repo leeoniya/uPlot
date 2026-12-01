@@ -76,10 +76,11 @@ export type HeatmapFrame = {
 			/** True for Unix timestamps in milliseconds. False for numeric X in source units or ordinal X ranks. */
 			time?: boolean;
 		};
-		y: GridAxis;
+		y: GridAxis & {
+			/** Unit of the source Y coordinates, not the ordinal ranks. */
+			unit?: string;
+		};
 	};
-	/** Unit of the Y coordinate. */
-	yUnit?: string;
 	/** Unit of the count or value column. */
 	valueUnit?: string;
 

@@ -120,11 +120,13 @@ For example, `ge` labels `['0.0', '3.00', '12', '48', '+Inf']` give the last sou
 - **Cells:** Inference samples spacing rather than checking every pair. Short X runs can require a full scan of Y anchors. Rank fallback can require all distinct edges.
 - **Dense histograms, categorical frames, and time series:** Inference reads the shared X column and the remaining fields. Dense histogram inference uses every bucket boundary, not a sample. A categorical X axis needs every X label.
 
-**Y scales in the cells demo.** Dense histograms, categorical frames, and wide time series start on Ordinal. Categorical frames and wide time series have no numeric Y coordinates. For a raw histogram, `inferHeatmapGrid(source, true).y` determines which numeric scales the selector offers. A switch between ordinal and numeric coordinates adapts the source once. A switch between numeric scales reuses the cells.
+**Y scales in the cells demo.** Each dataset selection resets the Y scale from the default grid. Ordinal grids start on Ordinal. Numeric grids with arithmetic spacing start on Linear. Geometric grids that cannot use log start on Asinh. Other geometric grids start on Log₂ if `factorInfo(y.factor)` identifies base 2, or Log₁₀ otherwise.
+
+For a raw histogram, `inferHeatmapGrid(source, true).y` determines which numeric scales the selector offers. A dense histogram can start on Ordinal and still offer numeric scales. Categorical frames and wide time series have no numeric Y coordinates. A switch between ordinal and numeric coordinates adapts the source once. A switch between numeric scales reuses the cells.
 
 The demo checks `y = numericY ?? currentY`, where `currentY` is the active frame’s `grid.y`. With only a prepared frame, the demo uses `currentY` and cannot change the coordinate representation. Numeric Y requires `!y.ordinal`. Log Y requires [`canLog(y)`](#log-display-eligibility).
 
-`yUnit` describes coordinates. `valueUnit` describes cell values.
+`grid.y.unit` describes the source Y coordinates. `valueUnit` describes cell values.
 
 ## Zero and log ticks
 
@@ -136,7 +138,9 @@ A `zeroBucket: [lo, hi]` straddles zero. Its edges need not touch the nearest re
 
 The [heatmap demo](../heatmap-cells.js) uses `logExp: true`. uPlot chooses the exponent increment from the available space. `heatmap.filterLogSplits` hides native ticks but never moves or adds them.
 
-If the native spacing is finer than a geometric bucket, only ticks on the bucket progression remain. A fractional power on an edge can also qualify. At equal or wider spacing, whole powers of the display base also qualify. Without a geometric progression, only whole powers qualify. The filter hides ticks below the top of a leading zero marker. Labels, ticks, and grid lines share the same result.
+The filter uses bucket edges only when `factorInfo(y.factor)` identifies the same base as the log scale. For example, decade buckets on Log₂ keep native Log₂ ticks, even between bucket edges. Linear scales also keep native ticks between edges.
+
+For matching bases, a tick increment smaller than a bucket keeps only ticks on bucket edges. At equal or wider spacing, whole powers of the display base also qualify. On either log base, the filter hides ticks below the top of a leading zero marker. Labels, ticks, and grid lines share the same result.
 
 ## Display options
 

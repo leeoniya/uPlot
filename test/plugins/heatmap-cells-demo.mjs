@@ -283,6 +283,7 @@ describe('heatmap cells demo', () => {
 			const original = demo.plot.data[1];
 
 			for (const [source, fixture, size] of [['snapshot1', snapshot1, 204], ['snapshot2', snapshot2, 377]]) {
+				if (source === 'snapshot2') changeYScale(root, 'linear'); // Also valid on the signed dataset, but not its default.
 				selectDataset(root, source);
 				const u = demo.plot;
 				const [xs, lo, hi, counts] = fixture.data.values;
@@ -304,6 +305,7 @@ describe('heatmap cells demo', () => {
 				assert.equal(root.querySelectorAll('#plot canvas').length, 1);
 			}
 			selectDataset(root, 'synthetic');
+			assert.equal(scale.value, 'log');
 			assert.deepEqual(demo.plot.data[1], original);
 			for (const option of logOptions) assert.equal(option.disabled, false);
 			demo.destroy();
@@ -320,7 +322,6 @@ describe('heatmap cells demo', () => {
 		const scale = root.querySelector('#y-scale');
 		let demo;
 		try {
-			scale.value = 'log10';
 			root.querySelector('#color-scale').value = 'sqrt';
 			// Include every row and enough time bins for subpixel X edges at this width/DPR.
 			// Keeping the distant last column would project 2,429 more empty bins on every zoom.
@@ -412,7 +413,7 @@ describe('heatmap cells demo', () => {
 			selectDataset(root, 'duration');
 			assert.equal(demo.plot.scales.x.time, true);
 			assert.equal(scale.disabled, false);
-			assert.equal(scale.value, 'log10');
+			assert.equal(scale.value, 'log');
 			assertOrdinalUnavailable(root);
 		}
 		finally { demo?.destroy(); root.remove(); }
@@ -468,7 +469,6 @@ describe('heatmap cells demo', () => {
 		const [x0, x1, ys, , counts] = numericXY[2].data.values;
 		const root = geometryRoot(360);
 		const scale = root.querySelector('#y-scale');
-		scale.value = 'log10';
 		// Start directly on the first XY source. Only the final switch needs a time axis.
 		const [duration] = demoFrames();
 		const demo = createDemo(root, [], {numericXY, snapshot1: null, snapshot2: null, duration});
@@ -516,7 +516,7 @@ describe('heatmap cells demo', () => {
 			selectDataset(root, 'duration');
 			await settleLayout();
 			assert.equal(scale.disabled, false);
-			assert.equal(scale.value, 'log10');
+			assert.equal(scale.value, 'log');
 			assertNativeTimeLabels(demo.plot);
 			assert.deepEqual(demo.plot.axes[1].values(demo.plot, [.001, 1]), ['1 ms', '1 s']);
 		}
@@ -829,6 +829,17 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
+	for (const factor of [10, 3]) { // A native decade and a geometric ratio with no recognized base.
+		it(`defaults a native factor-${factor} Y grid to log10`, () => {
+			const root = geometryRoot(), demo = createDemo(root, [oneColumn([1, factor], [factor, factor ** 2])]);
+			try {
+				assert.equal(root.querySelector('#y-scale').value, 'log10');
+				assert.deepEqual([demo.plot.scales.y.distr, demo.plot.scales.y.log], [3, 10]);
+			}
+			finally { demo.destroy(); root.remove(); }
+		});
+	}
+
 	it('keeps numeric X on shifted and unshifted geometric Y grids', async () => {
 		const source = lo => ({schema: {fields: [{name: 'xMax', type: 'number', config: {interval: 60}},
 			{name: 'yMin'}, {name: 'yMax'}, {name: 'count'}]}, data: {values: [[60, 120], lo, lo.map(v => 2 * v), [3, 7]]}});
@@ -1121,6 +1132,7 @@ describe('heatmap cells demo', () => {
 
 				const scale = root.querySelector('#y-scale');
 				assert.equal(scale.value, 'ordinal');
+				assert.equal(scale.querySelector('option[value="log10"]').disabled, false);
 				assert.equal(scale.disabled, false);
 			}
 			checkSource('otelClassic', 1.728738673422335);
@@ -1132,6 +1144,7 @@ describe('heatmap cells demo', () => {
 			assert.deepEqual(classic.axes[1]._splits, [2, 3, 4, 5]);
 			assert.deepEqual(classic.axes[1]._values, edges.slice(2, 6));
 
+			changeYScale(root, 'log10');
 			selectDataset(root, 'otelNhcb');
 			checkSource('otelNhcb', 1.7333622227037118);
 			await settleLayout();
@@ -1147,6 +1160,24 @@ describe('heatmap cells demo', () => {
 			assert.doesNotMatch(hover(first + 7 * step, 1), /Count:/);
 		}
 		finally { demo?.destroy(); root.remove(); }
+	});
+
+	it('keeps native Log₂ and linear ticks between OTel classic decade edges', async () => {
+		const root = geometryRoot(), demo = createDemo(root, [wideSample(fixtureFrame('otel-classic'))]);
+		try {
+			for (const mode of ['log', 'linear']) {
+				changeYScale(root, mode);
+				const u = demo.plot, axis = u.axes[1];
+				u.setScale('y', {min: 2, max: 8}); // No decade boundary in view.
+				await settleLayout();
+				const splits = axis._splits, [incr, space] = axis._found;
+				assert.ok(splits.length > 2);
+				assert.deepEqual(splits.filter((_, i) => axis._values[i]), splits, mode);
+				for (const key of ['ticks', 'grid'])
+					assert.deepEqual(axis[key].filter(u, splits, 1, space, incr), splits, `${mode} ${key}`);
+			}
+		}
+		finally { demo.destroy(); root.remove(); }
 	});
 
 	it('preserves open NHCB bucket labels on log10 and hides ticks between decades', async () => {
@@ -1220,13 +1251,13 @@ describe('heatmap cells demo', () => {
 	for (const mode of ['log', 'log10']) {
 		it(`keeps the snapshot1 zero marker flush with the bottom through a ${mode} drag and reset`, async () => {
 			const root = geometryRoot();
-			root.querySelector('#y-scale').value = mode;
 			const demo = createDemo(root, [zeroMarkerFrame(snapshot1)]);
 			try {
+				if (mode === 'log10') changeYScale(root, mode);
 				const u = demo.plot, factor = 2 ** (1/16);
 				await oneDraw(u, 'initial layout');
 				const floor = firstPositive / factor;
-				const onGrid = v => near(v, 2 ** (Math.round(Math.log2(v) * 16) / 16));
+				const keepTick = v => mode === 'log10' || near(v, 2 ** (Math.round(Math.log2(v) * 16) / 16));
 				if (mode === 'log') assert.ok(u.axes[1]._splits.includes(2 ** 3.5), 'the 1/16-octave progression includes half-octave ticks');
 				function checkMarker(gap = 0) {
 					const canvas = u.root.querySelector('canvas');
@@ -1240,7 +1271,7 @@ describe('heatmap cells demo', () => {
 					assertHoverBox(u, box);
 				}
 				assertNear(u.scales.y.min, floor);
-				assertLogMask(u, onGrid, factor, firstPositive);
+				assertLogMask(u, keepTick, factor, firstPositive);
 				checkMarker();
 				// Drag from the first time interval past the plot bottom, as in the reported zoom.
 				await oneDraw(u, 'drag', () => dragPastBottom(u, firstTime - 60000, firstTime + 25000, 3.45));
@@ -1266,7 +1297,7 @@ describe('heatmap cells demo', () => {
 					assert.equal(u.scales.y.max, 1.2);
 					assertNear(u.scales.y.min, floor);
 					assert.ok(u.axes[1]._splits.some(v => near(v, floor)), 'native ticks include the floor before filtering');
-					assertLogMask(u, onGrid, factor, firstPositive);
+					assertLogMask(u, keepTick, factor, firstPositive);
 					checkMarker(.25);
 				}
 				else {
@@ -1297,7 +1328,7 @@ describe('heatmap cells demo', () => {
 				const u = demo.plot;
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], [0.5 / base, 0.5]);
 				assert.deepEqual(u.cursor.drag.setRange(u, 'y', -0.5, 1), [0.5 / base, 0.5]);
-				assertLogMask(u, null, 1, 0.5);
+				assertLogMask(u, () => true, 1, 0.5);
 				assert.equal(hoverBottom(root, u, 0.5), '0–1 · Y: -0.5–0.5 · Count: 7');
 			}
 		}
@@ -1307,10 +1338,10 @@ describe('heatmap cells demo', () => {
 	for (const snapY of [true, false]) {
 		it(`draws and hovers Snapshot 1 upper buckets with snapped X and ${snapY ? 'snapped' : 'subpixel'} Y at DPR 1.5`, async () => {
 			const root = geometryRoot();
-			if (!snapY) root.querySelector('#y-scale').value = 'linear';
 			const frame = snapshotSample(snapshot1);
 			const demo = createDemo(root, [], {snapshot1: frame});
 			try {
+				if (!snapY) changeYScale(root, 'linear');
 				const u = demo.plot;
 				u.setPxRatio(1.5);
 				if (!snapY) u.setScale('y', { min: 0, max: 64 });
@@ -1342,10 +1373,10 @@ describe('heatmap cells demo', () => {
 		for (const mode of ['asinh', 'linear']) {
 			it(`keeps the ${source} zero row ${source === 'snapshot1' ? 'at the edge' : 'centered'} on ${mode} through resize, zoom, and reset`, async () => {
 				const root = geometryRoot();
-				root.querySelector('#y-scale').value = mode;
 				const frame = zeroMarkerFrame(source === 'snapshot1' ? snapshot1 : snapshot2);
 				const demo = createDemo(root, [frame]);
 				try {
+					if (root.querySelector('#y-scale').value !== mode) changeYScale(root, mode);
 					const u = demo.plot;
 					await oneDraw(u, 'initial layout');
 					assert.equal(u.scales.y.distr, mode == 'asinh' ? 4 : 1);
@@ -1665,9 +1696,9 @@ describe('heatmap cells demo', () => {
 			await replace([1.14, 4.14], 1/16);
 			assertLogMask(u); // Same width, but the shifted progression misses the fractional ticks.
 			await replace([1.5, 3.75], .75);
-			assertLogMask(u, atEdges([1.5, 2.25, 3, 3.75, 4.5].map(e => 2 ** e)), 2 ** .75);
+			assertLogMask(u, () => true); // No recognized bucket base: keep the native splits.
 			await replace([1.5], 3);
-			assertLogMask(u); // A single implicit row no longer establishes a progression.
+			assertLogMask(u, () => true); // An arithmetic row has no geometric progression.
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1794,21 +1825,20 @@ describe('heatmap cells demo', () => {
 		const low = 2 ** -10, high = 2 ** -9, middle = (low + high) / 2;
 		const root = geometryRoot();
 		const select = root.querySelector('#y-scale');
-		select.value = 'linear';
 		let demo;
 		try {
 			// Two widths distinguish the geometric grid from one repeated uniform interval.
 			demo = createDemo(root, [oneColumn([low / 2, low], [low, high], 's')], {signed: oneColumn([-high, low / 2, low], [-low, low, high], 's')});
-			await Promise.resolve();
-		const hover = (y, expected) => {
-			const text = hoverText(root, demo.plot, 30000, y);
-			assert.ok(text.endsWith(` · Y: ${expected} · Count: 3`), text);
-		};
+			const hover = (y, expected) => {
+				const text = hoverText(root, demo.plot, 30000, y);
+				assert.ok(text.endsWith(` · Y: ${expected} · Count: 3`), text);
+			};
 			for (const [mode, lo, hi, label] of [['linear', .0005, .001, '500 µs–1 ms'], ['log10', .5, 1, '500 ms–1 s']]) {
-				if (select.value !== mode) await selectYScale(root, mode);
+				changeYScale(root, mode);
 				const u = demo.plot;
 				demo.setFrame(adaptHeatmapFrame(oneColumn([lo / 2, lo], [lo, hi], 's')));
 				await settleLayout();
+				assert.equal(select.value, mode, 'a compatible frame update keeps the manual scale');
 				const linear = rangeY(0, hi, u.bbox.height / u.pxRatio);
 				if (mode === 'linear') assertDurationAxes(u);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode === 'log10' ? uPlot.rangeLog(lo / 2, hi, 10, true) : [linear.min, linear.max]);
@@ -1829,7 +1859,8 @@ describe('heatmap cells demo', () => {
 			selectDataset(root, 'synthetic');
 			await settleLayout();
 			assert.deepEqual(demo.plot.data[1][1], [low / 2, low], 'restores the original frame, not its replacement');
-			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeAsinh(0, high, 2, true));
+			assert.equal(select.value, 'log', 'revisiting the positive dataset selects its binary default');
+			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], [low / 2, high]);
 			hover(middle, '977 µs–1.95 ms');
 		}
 		finally { demo?.destroy(); root.remove(); }
@@ -1837,12 +1868,12 @@ describe('heatmap cells demo', () => {
 
 	it('snaps asinh ranges to magnitudes and keeps outer gridlines beyond every cell', async () => {
 		const root = geometryRoot();
-		root.querySelector('#y-scale').value = 'asinh';
 		const positive = oneColumn([2 ** -17, 2 ** 3.625], [2 ** -16.875, 2 ** 3.75]);
 		const signedFrame = oneColumn([-(2 ** 3.75), 2 ** -17, 2 ** 3.625], [-(2 ** 3.625), 2 ** -16.875, 2 ** 3.75]);
 		let demo;
 		try {
 			demo = createDemo(root, [positive]);
+			changeYScale(root, 'asinh');
 			for (const signed of [false, true]) {
 				if (signed) demo.setFrame(signedFrame);
 				const u = demo.plot;
@@ -1865,10 +1896,10 @@ describe('heatmap cells demo', () => {
 
 	it('uses tick-aware linear bounds through resize, signed data, zoom, and reset', async () => {
 		const root = geometryRoot();
-		root.querySelector('#y-scale').value = 'linear';
 		let demo;
 		try {
 			demo = createDemo(root, [oneColumn([4, 8], [8, 16])]);
+			changeYScale(root, 'linear');
 			await Promise.resolve();
 			for (const signed of [false, true]) {
 				if (signed) {

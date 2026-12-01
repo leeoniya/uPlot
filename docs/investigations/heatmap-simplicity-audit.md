@@ -42,7 +42,7 @@ A working-tree probe compared both compiled Y edges of every occupied synthetic,
 - **Ordinary leading zero:** On log display, a geometric bucket that starts at zero draws from `nearZero[1] / factor` to `nearZero[1]`. It is a full row, not a marker.
 - **Straddling zero:** A `zeroBucket` has independent marker edges. On a one-sided geometric grid, the demo puts the linear or asinh range endpoint at zero. A small marker expands inward there, or around zero between negative and positive bins. Its neighbors limit its expansion. Negative regular bins rule out log display.
 - **Log marker:** A leading marker reserves `[nearZero[1] / factor, nearZero[1]]` but occupies at most `zeroHeight` CSS pixels at the display floor. A lone marker reserves `[hi / logBase, hi]`, where `hi` is its source upper edge.
-- **Tick spacing:** The [cells demo](../../demos/heatmap-cells.js) filters native `logExp` splits. If the native spacing is finer than a geometric bucket, only ticks on the bucket progression remain. Both the first positive regular edge and the factor determine that progression. At equal or wider spacing, whole powers of the display base also qualify. Without a progression, only whole powers qualify.
+- **Tick spacing:** The [cells demo](../../demos/heatmap-cells.js) uses the bucket progression only when its recognized base matches the log scale. With matching bases, ticks closer together than the bucket spacing must fall on bucket edges. At equal or wider spacing, whole powers of the display base also qualify. Other grids keep the native tick spacing.
 - **Tick floor:** For a leading marker, the filter rejects ticks below the upper edge of its reserved log interval, independent of its pixel height. Labels, ticks, and grid lines share this mask. The filter never adds or moves a tick.
 - **Zoom:** Drag limits use the full auto display range, not the current zoom or source marker bounds. On geometric grids with linear display, `rangeY` uses the current plot height. Zoom above the reserved log interval hides the marker. The [demo tests](../../test/plugins/heatmap-cells-demo.mjs) check the floor through drag and reset.
 - **Hover:** Hit testing uses projected edges. `cellAt(i)` returns `{x0, x1, y0, y1, count}`. The coordinate pairs are data-space bounds, not the two input anchors. For a zero marker they include the source Y bounds. For a histogram label the demo looks up the adapted Y anchor, not a reconstructed edge.
@@ -63,7 +63,7 @@ Hover uses `align` and the source labels for interval closure and spelling. A sp
 
 The Grafana adapters always set `grid.x.time` to identify a time axis. A hand-built frame can omit this flag. The demo sets the top-level uPlot option `ms: 1` and passes Unix milliseconds directly to its custom `tzDate`.
 
-The demo checks `y = numericY ?? currentY`. Numeric Y requires `!y.ordinal`. Log Y requires [`canLog(y)`](../../demos/lib/heatmapPlugin.md#log-display-eligibility), not a flag on the frame. `yUnit` and `valueUnit` still belong to the frame: one describes coordinates and the other describes counts.
+The demo checks `y = numericY ?? currentY`. Numeric Y requires `!y.ordinal`. Log Y requires [`canLog(y)`](../../demos/lib/heatmapPlugin.md#log-display-eligibility), not a flag on the frame. `grid.y.unit` describes the source Y coordinates. The frame’s `valueUnit` describes cell values.
 
 ## Audit results
 

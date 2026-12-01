@@ -1,3 +1,18 @@
+// Recognize whole powers and whole numbers of bins per octave or decade. Other ratios have no inferred base.
+export function factorInfo(factor) {
+	if (!Number.isFinite(factor) || factor <= 1) return null;
+	for (const base of [2, 10]) {
+		const exp = base === 2 ? Math.log2(factor) : Math.log10(factor);
+		const power = Math.round(exp);
+		if (power > 0 && Math.abs(exp - power) < 1e-7)
+			return {base, exp: power, disp: `${base}^${power}`};
+		const bins = Math.round(1 / exp);
+		if (bins > 1 && Math.abs(1 / exp - bins) < 1e-7)
+			return {base, exp: 1 / bins, disp: `${base}^(1/${bins})`};
+	}
+	return null;
+}
+
 // Test the supplied grid, not an alternate representation the source might support.
 export function canLog({bins, ordinal, nearZero, zeroBucket, factor, start, align, step, labels}) {
 	if (ordinal || bins === 0) return false;

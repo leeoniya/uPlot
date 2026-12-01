@@ -250,6 +250,8 @@ function cellGeometry(fields, values, preferNumericY, withAnchors) {
 		}
 	}
 
+	const unit = commonUnit(fields.filter(isY));
+	if (unit) y.unit = unit;
 	return {grid: {x, y}, xs: xc.anchors, ys: yc.anchors, xKey, yKey, runs};
 }
 
@@ -339,10 +341,10 @@ export function adaptHeatmapFrame(frame, preferNumericY = false) {
 	requireOneFrame(arguments.length, preferNumericY);
 	const {fields} = frame.schema;
 	const type = sourceType(frame.schema);
-	let result, yUnit, valueUnit;
+	let result, valueUnit;
 	if (type === 'heatmap-cells') {
 		result = heatmapCells(frame, preferNumericY);
-		yUnit = commonUnit(fields.filter(isY));
+
 		valueUnit = fields.find(f => f.name === 'count').config?.unit;
 	}
 	else {
@@ -350,7 +352,7 @@ export function adaptHeatmapFrame(frame, preferNumericY = false) {
 		valueUnit = commonUnit(fields.slice(1));
 	}
 
-	if (yUnit) result.yUnit = yUnit;
+
 	if (valueUnit) result.valueUnit = valueUnit;
 	return result;
 }

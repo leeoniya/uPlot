@@ -4,7 +4,7 @@ import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 import { bucketLabel } from './lib/heatmapBuckets.js';
-import { canLog } from './lib/heatmapGrid.js';
+import { canLog, factorInfo } from './lib/heatmapGrid.js';
 
 
 // Spectral, cool to warm; interpolate when the palette size changes, not for each cell.
@@ -80,8 +80,9 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 }
 
 function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight) {
-	const { grid, yUnit } = activeFrame;
+	const { grid } = activeFrame;
 	const { time } = grid.x;
+	const yUnit = grid.y.unit;
 	const formatY = yUnit === 's' ? formatSeconds : yUnit ? v => `${format(v)} ${yUnit}` : format;
 	let yKind, mode, plot;
 
@@ -125,9 +126,11 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 	const colorScale = root.querySelector('#color-scale');
 	const colorScaleLabel = root.querySelector('#color-scale-label');
 
-	const previousScale = yScale.value;
-	const useDefaultScale = grid.y.factor == null;
-	if (useDefaultScale) yScale.value = 'linear';
+	// Select from the ordinary grid; numericY controls which alternatives the menu offers.
+	if (grid.y.ordinal) yScale.value = 'ordinal';
+	else if (grid.y.factor == null) yScale.value = 'linear';
+	else if (!canLog(grid.y)) yScale.value = 'asinh';
+	else yScale.value = factorInfo(grid.y.factor)?.base === 2 ? 'log' : 'log10';
 
 	function syncYScale() {
 		const y = activeFrame.grid.y;
@@ -360,7 +363,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 		get plot() { return plot; },
 		setFrame,
 		destroy() {
-			if (useDefaultScale) yScale.value = previousScale;
+
 			for (const [control, event, handler] of controls) {
 				control.removeEventListener(event, handler);
 				control.disabled = true;

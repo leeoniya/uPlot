@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {withoutSort} from '../helpers/without-sort.mjs';
 import {snapshot1, snapshot2} from '../../demos/data/heatmap-snapshots.js';
 import {adaptHeatmapFrame as adapt, heatmapCells, heatmapRows, heatmapTimeSeries, inferHeatmapGrid} from '../../demos/lib/heatmapFrameAdapters.js';
-import {canLog, compileGridAxis as compile} from '../../demos/lib/heatmapGrid.js';
+import {canLog, compileGridAxis as compile, factorInfo} from '../../demos/lib/heatmapGrid.js';
 import {bucketLabel} from '../../demos/lib/heatmapBuckets.js';
 
 const fixture = name => JSON.parse(readFileSync(new URL(`../../demos/data/heatmap-${name}.json`, import.meta.url)));
@@ -47,6 +47,20 @@ function bounds(axis, anchors) {
 	const {values, index} = compile(axis);
 	return Array.from(anchors, v => { const i = index(v); return [values[i], values[i + 1]]; });
 }
+
+describe('factorInfo', () => {
+	it('recognizes whole powers and subdivisions of an octave or decade', () => {
+		assert.deepEqual(factorInfo(4), {base: 2, exp: 2, disp: '2^2'});
+		assert.deepEqual(factorInfo(10), {base: 10, exp: 1, disp: '10^1'});
+		assert.deepEqual(factorInfo(inferHeatmapGrid(snapshot1).y.factor), {base: 2, exp: 1/16, disp: '2^(1/16)'});
+		assert.deepEqual(factorInfo(1.2589254117941677), {base: 10, exp: 0.1, disp: '10^(1/10)'});
+	});
+
+	it('does not assign a base to an absent, invalid, or unrecognized factor', () => {
+		for (const factor of [undefined, NaN, Infinity, 0, 0.5, 1, 3, 4.001])
+			assert.equal(factorInfo(factor), null);
+	});
+});
 
 describe('compileGridAxis', () => {
 	it('uses the first source anchor, including centered and upper-edge grids and empty axes', () => {
@@ -431,7 +445,8 @@ describe('row frames', () => {
 		nhcb.schema.fields.find(f => f.name === 'yMax').config.unit = 'bytes';
 		nhcb.schema.fields.find(f => f.name === 'count').config.unit = 'reqps';
 		const before = structuredClone([nhcb,classic]), r = adapt(nhcb), c = adapt(classic);
-		assert.deepEqual(r.grid, c.grid);
+		assert.equal(c.grid.y.unit, undefined);
+		assert.deepEqual(r.grid, {...c.grid, y: {...c.grid.y, unit: 'bytes'}});
 		assert.deepEqual(range(r.grid.x), [1779282780000,1779283740000]);
 		const [ts,lo,hi,rates] = nhcb.data.values;
 		assert.equal(rates.length,109);
@@ -445,9 +460,12 @@ describe('row frames', () => {
 		assert.deepEqual(v.grid.y.labels, adapt(classic, true).grid.y.labels);
 		assert.equal(v.grid.y.ordinal, undefined);
 		assert.deepEqual(compile(v.grid.y).values, [0.1,1,10,100,1000,10000,100000,1000000]);
-		for (const view of [r,v]) {
+		for (const [numeric, view] of [[false,r], [true,v]]) {
 			assertXTime(view, true);
-			assert.equal(view.yUnit, 'bytes'); assert.equal(view.valueUnit, 'reqps');
+			assert.deepEqual(inferHeatmapGrid(nhcb, numeric), view.grid);
+			assert.equal(view.grid.y.unit, 'bytes');
+			assert.equal('yUnit' in view, false);
+			assert.equal(view.valueUnit, 'reqps');
 			assert.strictEqual(view.data[1][2], rates);
 			for (let i = 0; i < rates.length; i++) assert.equal(bucketLabel(view.grid.y, view.data[1][1][i]), `(${lo[i] ?? '-Inf'}, ${hi[i] ?? '+Inf'}]`);
 		}

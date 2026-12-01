@@ -5,7 +5,7 @@ import { cpus } from 'node:os';
 import { snapshot1, snapshot2 } from '../demos/data/heatmap-snapshots.js';
 import { generateHeatmapCells } from '../demos/lib/heatmapCellsData.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from '../demos/lib/heatmapFrameAdapters.js';
-import { canLog } from '../demos/lib/heatmapGrid.js';
+import { canLog, factorInfo } from '../demos/lib/heatmapGrid.js';
 
 const load = name => JSON.parse(readFileSync(new URL(`../demos/data/heatmap-${name}.json`, import.meta.url)));
 const [synthetic] = generateHeatmapCells({seed: 1, xGapProbability: .02});
@@ -26,7 +26,7 @@ const sources = {
 const warmMs = 500, samples = 51;
 console.log(`${process.release.name} ${process.version}; ${cpus()[0].model}`);
 console.log(`inferHeatmapGrid(source, true); ${warmMs} ms warmup per source; ${samples} serial batches. Times are µs/call (batch means).`);
-console.log('dataset\tinput slots\tY spacing\tlog Y\tbatch\tp50\tp95');
+console.log('dataset\tinput slots\tY spacing\tY factor\tlog Y\tbatch\tp50\tp95');
 for (const [name, source] of Object.entries(sources)) {
 	const grid = inferHeatmapGrid(source, true);
 	assert.deepEqual(grid, adaptHeatmapFrame(source, true).grid, name);
@@ -50,5 +50,5 @@ for (const [name, source] of Object.entries(sources)) {
 	const times = Array.from({length: samples}, sample).sort((a, b) => a - b);
 	const q = p => times[Math.ceil(p * samples) - 1].toFixed(2);
 	const {y} = grid, spacing = y.ordinal ? 'ordinal' : y.factor != null ? 'geometric' : 'arithmetic';
-	console.log([name, slots, spacing, canLog(y), batch, q(.5), q(.95)].join('\t'));
+	console.log([name, slots, spacing, factorInfo(y.factor)?.disp ?? '—', canLog(y), batch, q(.5), q(.95)].join('\t'));
 }

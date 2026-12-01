@@ -2052,6 +2052,14 @@ describe('heatmap cells demo integration', () => {
 		return createDemoRoot({width: 320, colorCount});
 	}
 
+	function selectYScale(root, mode) {
+		const select = root.querySelector('#y-scale');
+		if (select.value !== mode) {
+			select.value = mode;
+			select.dispatchEvent(new Event('change'));
+		}
+	}
+
 	// Observe the actual label, grid and tick passes of an already pending draw.
 	async function checkYTickMasks(u) {
 		const axis = u.axes[1], seen = {};
@@ -2085,10 +2093,11 @@ describe('heatmap cells demo integration', () => {
 		let demo;
 		try {
 			root.querySelector('#height').value = '200';
-			select.value = 'log10';
 			demo = createDemo(root, frames, {signed});
-			const {visible: decades} = await checkYTickMasks(demo.plot);
-			assert.ok(decades.every(v => Number.isInteger(Math.log10(v))), 'only whole decades remain without a fractional match');
+			assert.equal(select.value, 'log');
+			selectYScale(root, 'log10');
+			const {visible, candidates} = await checkYTickMasks(demo.plot);
+			assert.deepEqual(visible, candidates, 'binary buckets do not mask native Log₁₀ ticks');
 			dataset.value = 'signed'; dataset.dispatchEvent(new Event('change'));
 			assert.equal(select.value, 'asinh');
 			const u = demo.plot;
@@ -2326,10 +2335,11 @@ describe('heatmap cells demo integration', () => {
 				const hi = lo.map(v => v < 0 ? v / 2 : v * 2);
 				const frames = framesFor([lo.map(() => 60000), lo, hi, lo.map((_, i) => i + 1)]);
 				const f = demoFixture(frames[0]), root = narrowDemoRoot(11);
-				root.querySelector('#y-scale').value = mode;
 				let demo;
 				try {
-					demo = createDemo(root, frames); await Promise.resolve();
+					demo = createDemo(root, frames);
+					selectYScale(root, mode);
+					await Promise.resolve();
 					const u = demo.plot;
 					assert.equal(u.scales.y.asinh(u, 'y'), unit);
 					if (mode == 'asinh') assert.equal(u.scales.y._asinh, unit);
@@ -2352,11 +2362,11 @@ describe('heatmap cells demo integration', () => {
 
 	it('refreshes the cached asinh threshold on replacement, in-place, and empty frame updates', async () => {
 		const root = createDemoRoot();
-		root.querySelector('#y-scale').value = 'asinh';
 		const frames = framesFor([[60000, 60000, 120000, 120000], [1, 2, 1, 4], [2, 4, 2, 8], [1, 1, 1, 1]]);
 		let demo;
 		try {
 			demo = createDemo(root, frames);
+			selectYScale(root, 'asinh');
 			await Promise.resolve();
 			const u = demo.plot;
 			const before = u.valToPos(1, 'y');
@@ -2401,12 +2411,12 @@ describe('heatmap cells demo integration', () => {
 	for (const mode of ['log', 'linear', 'asinh']) {
 		it(`uses prepared ${mode} bounds for auto-range and visible ticks without scanning source columns`, async () => {
 			const root = narrowDemoRoot(11);
-			root.querySelector('#y-scale').value = mode;
 			root.querySelector('#height').value = '240';
 			const frames = framesFor([[60000, 120000, 120000], [1, 2, 128], [2, 4, 256], [1, 1, 1]]);
 			let demo;
 			try {
 				demo = createDemo(root, frames);
+				selectYScale(root, mode);
 				const u = demo.plot;
 				let scanning = false;
 				const scanned = new Set();
@@ -2507,7 +2517,6 @@ describe('heatmap cells demo integration', () => {
 
 	it('refreshes count extrema on setFrame and reuses them on color-only redraws without scanning or preparing geometry', async () => {
 		const root = narrowDemoRoot(11), color = root.querySelector('#color-scale');
-		root.querySelector('#y-scale').value = 'linear';
 		root.querySelector('#height').value = '240';
 		const initial = [1, 2, 4, 8, 32, 64];
 		const frames = framesFor([initial.map((_, i) => (i + 1) * 60000), initial.map(() => 1), initial.map(() => 2), initial]);
