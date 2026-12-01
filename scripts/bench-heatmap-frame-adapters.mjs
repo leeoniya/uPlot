@@ -26,7 +26,7 @@ const ids = new Map(bounds.map((v, i) => [v, i]));
 const rows = bounds.map(() => Array(times.length).fill(0));
 for (let i = 0; i < xs.length; i++) rows[ids.get(hi[i])][(xs[i] - xs[0]) / interval] = counts[i];
 const syntheticRows = {
-	schema: { fields: [{ type: 'time', config: { interval } }, ...bounds.map(v => ({ labels: { le: String(v) } }))] },
+	schema: { meta: { type: 'heatmap-rows' }, fields: [{ type: 'time', config: { interval } }, ...bounds.map(v => ({ labels: { le: String(v) } }))] },
 	data: { values: [times, ...rows] },
 };
 

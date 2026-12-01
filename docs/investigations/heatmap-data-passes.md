@@ -9,7 +9,7 @@ The adapter and renderer keep one entry per occupied cell. Point aggregation is 
 - `data` is `[null, [xs, ys, counts]]`. The columns have equal lengths. Anchors must be finite. Counts must be finite and positive. Fractions are valid.
 - Equal X anchors form a run. X increases between runs. Y increases strictly within each run. The renderer trusts this order. It does not sort or validate the cells.
 - Each axis gives the first source anchor, bin count, alignment, and spacing (`step` or `factor`). Empty source bins count toward `bins`. Display spacers do not.
-- The adapters supply `grid.x.time` and `grid.y.canLog`. On a time axis, the source timestamps, frame anchors, and X bounds use Unix milliseconds. `grid.y.canLog` describes numeric Y coordinates, not the active scale. A hand-built renderer frame can omit both flags.
+- The adapters supply `grid.x.time`. A hand-built frame can omit it. On a time axis, the source timestamps, frame anchors, and X bounds use Unix milliseconds.
 
 ## Frame adapters
 
@@ -17,7 +17,7 @@ The timing tables in this section predate native millisecond X. The [read probe]
 
 **Y scale availability.** On a dataset cache miss or a raw `setFrame()` update, the [cells demo](../../demos/heatmap-cells.js) calls `inferHeatmapGrid(source, true)` independently of adaptation. The demo needs to know which scales the source supports even for an ordinal view. Inference reads coordinates and field metadata, not counts or series values. It emits no cells. A cache hit reuses the prepared grid and cells. With only a prepared frame, the demo uses `frame.grid.y` and cannot adapt the data again.
 
-To switch an existing histogram from ordinal to numeric Y, the demo calls `adaptHeatmapFrame(source, true)` once. It uses the returned `grid.y` to select the available scales without another grid inference call. Numeric Y requires `!y.ordinal`. Log Y also requires `y.canLog !== false`. If the adapter returns an ordinal grid, the demo keeps the ordinal view and disables the numeric scales. A switch back to ordinal uses the raw `setFrame()` path.
+Both switches between ordinal and numeric Y use the raw `setFrame()` path. Each switch adapts the source once. A switch between numeric scales reuses the cells. For `y = numericY ?? currentY`, numeric Y requires `!y.ordinal`. The [log check](../../demos/lib/heatmapPlugin.md#log-display-eligibility), `canLog(y)`, takes O(1) time and scans neither cells nor bucket labels.
 
 **Cost of checking distinct upper bounds.** The [Y progression benchmark](../../scripts/bench-heatmap-ymax-progression.mjs) builds `new Set(yMaxValues)`, deletes `null`, and sorts the finite values numerically. It checks every adjacent difference or ratio with relative tolerance `1e-7`. Each operation ran separately on Node 26.13.1 and an AMD Ryzen 7 PRO 5850U. Times exclude input generation and file reads.
 
@@ -31,7 +31,7 @@ To switch an existing histogram from ordinal to numeric Y, the demo calls `adapt
 
 The adapter accepts the factor-10 NHCB grid without open intervals. It uses ordinal ranks for the irregular control. The Set check is not part of adaptation. Sorted upper bounds alone cannot distinguish a missing regular bin from a wider observed bin. For example, the pairs `(1, 2]`, `(2, 4]`, `(8, 16]` fit a factor-2 grid despite the gap in their upper bounds.
 
-The current adapter samples pairs, so it can miss a finite edge between probes. For example, start with 512 adjacent unit bins from 0 to 512. Moving the shared edge `14` to `14.25` still gives a numeric step of 1. Strict validation needs both bounds of each observed interval, not a null sentinel.
+The sparse cell adapter samples pairs, so it can miss a finite edge between probes. For example, start with 512 adjacent unit bins from 0 to 512. Moving the shared edge `14` to `14.25` still gives a numeric step of 1. Strict validation needs both bounds of each observed interval, not a null sentinel.
 
 **Alternatives to a Set insertion for every cell.** A second run compared three ways to collect the same 169 finite upper bounds. Times include allocation, collection, and the same progression check. The ordered list advances a cursor through known bounds and inserts new bounds in place. It falls back to `Set` if scans and shifts exceed the input length. The cached Set checks an 8 KiB numeric cache before each insertion. A cache collision causes another insertion, not a lost edge.
 
@@ -76,7 +76,13 @@ On fallback, `ranked` collects distinct anchors and paired edges into a map. It 
 
 A time axis needs no conversion. With all-positive counts, the adapter reuses the source timestamp column. For ordinal X on the all-positive long-run path, it looks up one rank per run and writes that rank into each output slot. With omissions, it writes only the retained anchors and counts.
 
-**Rows and time series.** For series in separate frames, the caller aligns the timestamps and merges the series before the adapter call. The `timeseries-wide` frame has one shared time column. Each series has one field and one value column. The field names label centered Y categories in field order.
+**Dense histogram rows.** `inferHeatmapGrid` and `adaptHeatmapFrame` require `schema.meta.type: 'heatmap-rows'` to select the histogram row adapter. Only histograms with `le` or `ge` bucket labels qualify. The first field supplies the shared X column. The remaining fields list all buckets in sequence, even empty buckets.
+
+Dense histogram inference uses every boundary, not a sample of cells. Y field intervals do not supply or override the spacing. The [row adapter rules](../../demos/lib/heatmapPlugin.md#automatic-adapter) determine whether a numeric request returns one numeric bin per field or ordinal ranks.
+
+**Categorical frames.** These frames omit `schema.meta.type`. Inference reads the shared X column and uses the remaining field names as centered Y labels. It does not infer bucket spacing from those names.
+
+**Time series.** For series in separate frames, the caller aligns the timestamps and merges the series before the adapter call. The `timeseries-wide` frame has one shared time column. Each series has one field and one value column. The field names label centered Y categories in field order.
 
 `inferHeatmapGrid(source, preferNumericY = false)` builds both axes from the X column and field metadata. It skips the value columns and does not allocate numeric row anchors for emission.
 
@@ -84,6 +90,7 @@ A time axis needs no conversion. With all-positive counts, the adapter reuses th
 
 **Histogram coordinates.** Ordinal `ge` histograms use zero-based lower-edge ranks. Ordinal `le` histograms use one-based upper-edge ranks. In either representation, the Y grid keeps the source edge strings, not one interval string per cell.
 
+On a labeled arithmetic grid, log display can clip the first lower edge without changing the source anchors or edge strings.
 
 `adaptHeatmapFrame(source, true)` returns one frame: numeric where supported, otherwise ordinal. The row adapter writes the selected Y anchors directly into the output. It does not emit ordinal cells first and then convert them. For paired cell inputs, the adapter can borrow unchanged columns under the rules in the table. The adapter does not retain another representation. A representation change requires another call on the original source.
 

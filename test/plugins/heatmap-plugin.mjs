@@ -1031,6 +1031,19 @@ describe('heatmapPlugin uniform grid', () => {
 		assert.equal(plugin.cellAt(0), null);
 	});
 
+	it('clips the first arithmetic histogram bin on log without changing the bounds returned by cellAt', () => {
+		const {u, plugin} = isolated({});
+		try {
+			Object.assign(u.scales.y, {distr: 3, log: 2});
+			for (const [align, start, labels] of [[-1, 1, ['-Inf', '1', '3']], [1, -1, ['-1', '1', '+Inf']]]) {
+				plugin.setFrame({grid: {x: linearAxis(1, 1, -1), y: {start, bins: 2, step: 2, align, labels}},
+					data: [null, [[1], [start], [7]]]});
+				assert.deepEqual(plugin.cellAt(0), {x0: 0, x1: 1, y0: -1, y1: 1, count: 7});
+			}
+		}
+		finally { plugin.hooks.destroy(); }
+	});
+
 	it('reports source extrema but excludes the signed straddling bucket from the threshold', () => {
 		const prepared = [];
 		const { u, plugin } = isolated({ onPrepare: recordPrepare(prepared) });

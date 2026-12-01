@@ -5,6 +5,7 @@ import { cpus } from 'node:os';
 import { snapshot1, snapshot2 } from '../demos/data/heatmap-snapshots.js';
 import { generateHeatmapCells } from '../demos/lib/heatmapCellsData.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from '../demos/lib/heatmapFrameAdapters.js';
+import { canLog } from '../demos/lib/heatmapGrid.js';
 
 const load = name => JSON.parse(readFileSync(new URL(`../demos/data/heatmap-${name}.json`, import.meta.url)));
 const [synthetic] = generateHeatmapCells({seed: 1, xGapProbability: .02});
@@ -49,5 +50,5 @@ for (const [name, source] of Object.entries(sources)) {
 	const times = Array.from({length: samples}, sample).sort((a, b) => a - b);
 	const q = p => times[Math.ceil(p * samples) - 1].toFixed(2);
 	const {y} = grid, spacing = y.ordinal ? 'ordinal' : y.factor != null ? 'geometric' : 'arithmetic';
-	console.log([name, slots, spacing, !y.ordinal && y.canLog, batch, q(.5), q(.95)].join('\t'));
+	console.log([name, slots, spacing, canLog(y), batch, q(.5), q(.95)].join('\t'));
 }

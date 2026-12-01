@@ -1,3 +1,14 @@
+// Test the supplied grid, not an alternate representation the source might support.
+export function canLog({bins, ordinal, nearZero, zeroBucket, factor, start, align, step, labels}) {
+	if (ordinal || bins === 0) return false;
+	if (nearZero || zeroBucket) return nearZero?.[0] == null;
+	if (factor != null) return start > 0;
+
+	// A labeled histogram can clip its first lower edge if the upper edge is positive.
+	const offset = (align - 1) / 2;
+	return start + (offset + (labels ? 1 : 0)) * step > 0;
+}
+
 // start is the first source anchor; bins includes unoccupied regular bins, not display spacers.
 // align: -1 = upper edge, 0 = center, 1 = lower edge. Geometric centers are in log space.
 export function compileGridAxis(axis, logBase = null, values = []) {
@@ -50,6 +61,9 @@ export function compileGridAxis(axis, logBase = null, values = []) {
 	}
 	else if (factor == null) {
 		for (let i = 0; i <= bins; i++) note(values[size++] = start + (i + offset) * step);
+		// Clip only the display edge of a labeled first bucket. Its source anchor still indexes row zero.
+		if (logBase != null && !axis.ordinal && axis.labels && values[0] <= 0 && values[1] > 0)
+			values[0] = values[1] / logBase;
 		index = v => Math.round((v - start) / step);
 	}
 	else {

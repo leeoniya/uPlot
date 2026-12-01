@@ -123,7 +123,11 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 
 	function rowMin(row) {
 		if (row === zeroRow) return gridY.zeroBucket[0];
-		if (row === 0 && gridY.start === 0 && gridY.nearZero?.[1] != null) return 0;
+		if (row === 0) {
+			// Log display can clip the first lower edge; the source anchor does not move.
+			if (gridY.align === 1) return gridY.start;
+			if (gridY.align === -1 && gridY.step != null) return gridY.start - gridY.step;
+		}
 		return y.values[row];
 	}
 

@@ -29,9 +29,7 @@ export type GridAxis = {
  * A sparse frame for a mode-2 heatmap. `setFrame(frame)` reads only `data` and `grid`.
  * `adaptHeatmapFrame(source)` returns this shape directly. The caller needs no conversion.
  *
- * - The adapters always supply `grid.x.time` and `grid.y.canLog`. A hand-built renderer frame can omit both.
- *   `canLog` describes the capability of numeric Y coordinates, not the active display scale.
- *   The adapters do not supply `grid.x.canLog`.
+ * - The adapters always supply `grid.x.time`. A hand-built frame can omit it.
  * - On a time axis, X anchors and edges use Unix milliseconds, including the bounds from `cellAt(i)`.
  *   `grid.x.start` is a timestamp. An arithmetic `grid.x.step` is a duration in milliseconds.
  *   For a time plot, set `ms: 1` in the top-level uPlot options, not on the frame. A custom `tzDate` receives milliseconds.
@@ -45,14 +43,22 @@ export type GridAxis = {
  * - `adaptHeatmapFrame(source)` and `adaptHeatmapFrame(source, false)` return the ordinary representation.
  *   `adaptHeatmapFrame(source, true)` requests numeric coordinates. Unsupported histograms stay ordinal. Numeric grids stay numeric.
  *   Each adapter call returns one frame. To change representation, call the adapter again on the original source.
+ * - Only dense histograms with `le` or `ge` bucket labels use `schema.meta.type: 'heatmap-rows'`. The automatic adapter requires this type.
+ *   The first field supplies the shared X column. The remaining fields list every bucket in order, even empty buckets.
+ * - Categorical frames omit `schema.meta.type`. The fields after X have no bucket bounds. Their names label centered Y categories.
+ * - For histogram rows, every boundary contributes to the spacing decision. Y field intervals do not set the width.
+ *   On a numeric request, regular bounds give one numeric bin per field. Two distinct finite edges give an arithmetic step.
+ *   Irregular bounds or fewer than two finite edges keep the ordinal grid.
  * - If the series come from separate frames, align their timestamps first. Then merge them into one `timeseries-wide` frame before the adapter call.
  *   The frame has one shared time column. Each series has one field and one value column.
  *   Each field name labels one centered Y category in field order, even on a numeric request.
- * - For a raw source, the demo uses `y = inferHeatmapGrid(source, true).y` to find the available Y scales.
+ * - For a raw source, the demo uses `numericY = inferHeatmapGrid(source, true).y` to find the available Y scales.
  *   Grid inference reads coordinates and field metadata, not counts or series values.
  *   With only a prepared frame, the demo uses `frame.grid.y` and cannot change the coordinate representation.
- *   Numeric Y requires `!y.ordinal`. Log Y requires `!y.ordinal && y.canLog !== false`.
- * - Histogram labels describe source edges. They need no padding for unlisted numeric bins.
+ *   For `y = numericY ?? frame.grid.y`, numeric Y requires `!y.ordinal`. Log Y requires `canLog(y)` from `heatmapGrid.js`.
+ * - On a labeled arithmetic grid, log display requires a positive first upper edge and can clip the first lower edge.
+ *   The source anchors and interval labels stay unchanged.
+ *   Sparse cell grids can have unlisted numeric bins. Their source labels need no padding.
  *
  * @example Request numeric Y coordinates for a Prometheus classic histogram:
  * ```ts
@@ -70,10 +76,7 @@ export type HeatmapFrame = {
 			/** True for Unix timestamps in milliseconds. False for numeric X in source units or ordinal X ranks. */
 			time?: boolean;
 		};
-		y: GridAxis & {
-			canLog?: boolean;
-
-		};
+		y: GridAxis;
 	};
 	/** Unit of the Y coordinate. */
 	yUnit?: string;

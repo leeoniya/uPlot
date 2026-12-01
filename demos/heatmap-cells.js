@@ -4,6 +4,7 @@ import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 import { bucketLabel } from './lib/heatmapBuckets.js';
+import { canLog } from './lib/heatmapGrid.js';
 
 
 // Spectral, cool to warm; interpolate when the palette size changes, not for each cell.
@@ -56,7 +57,7 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 		// Cached frames are already numeric or centered categories; neither has an alternate numeric Y.
 		const numericY = cached?.grid.y ?? inferHeatmapGrid(source, true).y;
 		const dataset = cached ?? adaptHeatmapFrame(source);
-		if (!dataset.grid.y.ordinal || dataset.grid.y.align === 0) datasets.set(id, dataset);
+		if (!cached && (!dataset.grid.y.ordinal || dataset.grid.y.align === 0)) datasets.set(id, dataset);
 		const valueLabel = dataset.valueUnit === 'reqps' ? 'Requests/s' : dataset.valueUnit ??
 			(source.schema.meta?.type?.startsWith('timeseries-') ? 'Value' : 'Count');
 		view?.destroy();
@@ -138,12 +139,12 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 
 		const availableY = numericY ?? y;
 		const numeric = !availableY.ordinal;
-		const ordinal = histogram && (y.ordinal || source != null);
-		const log = numeric && availableY.canLog !== false;
-		const enabled = {ordinal, log, log10: log, linear: centered || numeric, asinh: numeric};
+		const ordinal = !!y.ordinal || histogram && source != null;
+		const log = canLog(availableY);
+		const enabled = {ordinal, log, log10: log, linear: numeric, asinh: numeric};
 		for (const option of yScale.options) option.disabled = !enabled[option.value];
 		yScale.disabled = !numeric;
-		if (y.ordinal) yScale.value = centered ? 'linear' : 'ordinal';
+		if (y.ordinal) yScale.value = 'ordinal';
 		else if (yScale.value === 'ordinal') yScale.value = 'linear';
 		// With no bins there are no bounds to invalidate an already selected log scale.
 		else if (y.bins > 0 && !log && yScale.value.startsWith('log')) yScale.value = 'asinh';
@@ -340,11 +341,8 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 		setColorScale();
 	};
 	const setYScale = () => {
-		if (source && yKind === 'histogram' && (yScale.value === 'ordinal') !== !!activeFrame.grid.y.ordinal) {
-			if (yScale.value === 'ordinal') return setFrame(source);
-			activeFrame = adaptHeatmapFrame(source, true);
-			numericY = activeFrame.grid.y;
-		}
+		if (source && yKind === 'histogram' && (yScale.value === 'ordinal') !== !!activeFrame.grid.y.ordinal)
+			return setFrame(source);
 		installFrame();
 	};
 	const controls = [

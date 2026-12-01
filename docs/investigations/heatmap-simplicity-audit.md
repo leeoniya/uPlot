@@ -14,7 +14,7 @@ Only the [adapters](../../demos/lib/heatmapFrameAdapters.js) interpret source fi
 
 The [grid compiler](../../demos/lib/heatmapGrid.js) maps anchors to bins and derives display edges. Categories label centers. [Histogram labels](../../demos/lib/heatmapBuckets.js) identify edges: ordinal `le` uses upper-edge ranks and ordinal `ge` uses lower-edge ranks. Hover uses the source anchor, so it retains open ends and interval closure.
 
-On a dataset cache miss or a raw `setFrame()` update, the demo uses `y = inferHeatmapGrid(source, true).y`. Grid inference reads coordinates and field metadata, not counts or series values. Even with a numeric request, irregular sparse bounds can give an ordinal Y grid. A dataset cache hit reuses the prepared numeric or centered-category grid without inference or adaptation. With only a prepared frame, the demo uses `frame.grid.y` and cannot change the coordinate representation.
+On a dataset cache miss or a raw `setFrame()` update, the demo uses `numericY = inferHeatmapGrid(source, true).y`. Grid inference reads coordinates and field metadata, not counts or series values. Even with a numeric request, irregular sparse bounds can give an ordinal Y grid. A dataset cache hit reuses the prepared numeric or centered-category grid without inference or adaptation. With only a prepared frame, the demo uses `frame.grid.y` and cannot change the coordinate representation.
 
 For time series in separate frames, the caller aligns the timestamps and merges the series before the adapter call. The `timeseries-wide` frame has one shared time column. Each series has one field and one value column. The field names label centered Y categories in field order, even on a numeric request.
 
@@ -28,7 +28,8 @@ On a representation change, the demo rebuilds cells from the current raw source.
 | Classic, classic latency, classic memory, OTel classic, OTel NHCB | Ordinal intervals or a numeric grid. Their numeric Y factors are 2, 4, approximately 1.259, 10, and 10, respectively. The adapter keeps the open ends in the labels. |
 | Caddy | Its finite bounds include `0.005, 0.01, 0.025, 0.05`. They have no common difference or ratio. The demo shows 12 equal-height rows with the source interval labels. A numeric request still returns an ordinal grid. |
 | All three numeric XY frames | Arithmetic X and Y. For `xyBounds`, a step of 20 on each axis reproduces every supplied edge of every occupied cell exactly. |
-| Categorical, time series | Category centers on Y. X uses category centers or time, respectively. |
+| Categorical (untyped) | Method names label X centers. Status field names label Y centers. |
+| Time series (`timeseries-wide`) | X uses time. Series field names label Y centers. |
 
 All 16 menu datasets use three cell columns regardless of representation. No fixture requires a per-cell edge list in the renderer. Asinh projects the grid without changing the source bin widths. The aggregation demo uses arithmetic bins for all its point distributions.
 
@@ -56,19 +57,25 @@ Both demos mount with `null` data. At mount, the plugin does not prepare cells, 
 
 ## Labels and display metadata
 
-Ordinal ticks show source strings directly. Numeric histogram ticks use numeric formatting, including units. Only a tick at the full grid edge of an open interval takes the `-Inf` or `+Inf` label. When a linear range ends at that edge, the default splits include the endpoint and omit a neighboring numeric tick if it is too close. Log and asinh keep their native splits. Hover uses `align` and the source labels for interval closure and spelling, even on a numeric grid with unlisted bins.
+Ordinal ticks show source strings directly. Numeric histogram ticks use numeric formatting, including units. Only a tick at the full grid edge of an open interval takes the `-Inf` or `+Inf` label. When a linear range ends at that edge, the default splits include the endpoint. If a neighboring numeric tick is too close, the default splits omit it. Log and asinh keep their native splits.
 
-The Grafana adapters always set `grid.x.time` and `grid.y.canLog`. `grid.x.time` identifies a time axis. The demo sets the top-level uPlot option `ms: 1` and passes Unix milliseconds directly to its custom `tzDate`.
+Hover uses `align` and the source labels for interval closure and spelling. A sparse cell grid can have unlisted bins. A dense row histogram has one bin per field after X.
 
-Numeric Y requires `!y.ordinal`. Log Y also requires `y.canLog !== false`. Neither `grid.x.time` nor `grid.y.canLog` selects a scale in `setFrame()`. Hand-built frames can omit both flags. `yUnit` and `valueUnit` still belong to the frame: one describes coordinates and the other describes counts.
+The Grafana adapters always set `grid.x.time` to identify a time axis. A hand-built frame can omit this flag. The demo sets the top-level uPlot option `ms: 1` and passes Unix milliseconds directly to its custom `tzDate`.
+
+The demo checks `y = numericY ?? currentY`. Numeric Y requires `!y.ordinal`. Log Y requires [`canLog(y)`](../../demos/lib/heatmapPlugin.md#log-display-eligibility), not a flag on the frame. `yUnit` and `valueUnit` still belong to the frame: one describes coordinates and the other describes counts.
 
 ## Audit results
 
 ### Bucket geometry and the frame contract
 
-[`bucketGeometry(labels, interval)`](../../demos/lib/heatmapBuckets.js) is private to the bucket module. It derives the bin count from the labels. Its only caller is `bucketAxis`.
+Only dense histograms with `le` or `ge` bucket labels use `schema.meta.type: 'heatmap-rows'`. The automatic adapter requires this type for histogram rows. The fields after the shared X column list every bucket in sequence, even empty buckets. No Y field interval sets a width or adds an unlisted bin.
 
-Ordinal output no longer includes `grid.y.interval`. The [frame contract](../../demos/lib/HeatmapFrame.types.ts) describes rank spacing with `step: 1`. The adapter still uses the **input** `field.config.interval`: a declared width can establish numeric geometry when two labels alone cannot.
+Categorical frames omit `schema.meta.type`. Their fields after X name centered Y categories, not bucket bounds.
+
+On a numeric request, the row adapter checks every boundary for regular spacing. Two distinct finite edges give an arithmetic step. Regular bounds give numeric bins. Irregular bounds or fewer than two finite edges give ordinal ranks with `step: 1`.
+
+For arithmetic histogram rows, a positive first upper edge permits log Y even if the first lower edge needs clipping. The source anchor and label stay unchanged. The [sparse cell adapter](../../demos/lib/heatmapFrameAdapters.js) still uses field intervals and sampled spacing.
 
 ### Indexed X writes on long runs (earlier adapter)
 
@@ -94,7 +101,7 @@ Across two Chrome sessions, each arm ran 1,536 individually timed calls. The gri
 
 ### Scale changes and grid-only inference
 
-On an ordinal-to-numeric switch, the [demo](../../demos/heatmap-cells.js) calls `adaptHeatmapFrame(source, true)` once. The returned cells reflect edits to the raw source. Its grid determines the scale choices, including ordinal fallback. Numeric-to-numeric changes and the same-frame button reuse the cells. New raw inputs still get an independent capability check before adaptation. The synthetic dataset has no ordinal switch.
+On a switch between ordinal and numeric coordinates, the [demo](../../demos/heatmap-cells.js) checks the available scales and adapts the raw source once. The new cells reflect edits to the source. Numeric scale changes and the same-frame button reuse the cells. The synthetic dataset has no ordinal switch.
 
 On a rank fallback, [`inferHeatmapGrid`](../../demos/lib/heatmapFrameAdapters.js) still collects distinct edges and preserves their order and open labels. It skips the rank assignments and lookup function that only cell emission needs. Skipping the assignments in the Node probe reduced the OTel NHCB median from 5.30 to 5.15 µs. A one-column control with 4,096 bins and open ends fell from 609 to 490 µs.
 

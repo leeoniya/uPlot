@@ -13,18 +13,24 @@ export function sampleIndices(n) {
 	return indices;
 }
 
-function progression(edge, bins) {
+function progression(edge, bins, dense) {
 	const first = edge(0) === -Infinity ? 1 : 0;
 	const end = bins + 1 - (edge(bins) === Infinity ? 1 : 0);
 	function fit(from, geometric) {
-		if (end - from < 3) return;
+		if (end - from < (dense ? 2 : 3)) return;
 		const a = edge(from), b = edge(from + 1);
 		const step = b - a, ratio = b / a;
-		if (sampleIndices(end - from).every(i => {
+		function matches(i) {
 			const v = edge(from + i);
 			const rank = geometric ? Math.log(v / a) / Math.log(ratio) : (v - a) / step;
 			return Math.abs(rank - i) <= 1e-6;
-		})) return geometric ? {factor: a > 0 ? ratio : 1 / ratio} : {step};
+		}
+		// Dense fields enumerate every bucket. A skipped interior edge could misplace a whole row.
+		if (dense) {
+			for (let i = 0; i < end - from; i++) if (!matches(i)) return;
+		}
+		else if (!sampleIndices(end - from).every(matches)) return;
+		return geometric ? {factor: a > 0 ? ratio : 1 / ratio} : {step};
 	}
 	return fit(first, false) ?? fit(first === 0 && edge(0) === 0 ? 1 : first, true);
 }
@@ -48,11 +54,12 @@ export function bucketLabel({labels, align, ordinal, start}, anchor) {
 	return le ? `(${labels[row]}, ${labels[row + 1]}]` : `[${labels[row]}, ${labels[row + 1]})`;
 }
 
-function bucketGeometry(labels, interval) {
+function bucketGeometry(labels, cellY) {
+	const interval = cellY?.interval;
 	const bins = labels.length - 1;
 	if (bins < 1 || interval != null && !(Number.isFinite(interval) && interval > 0)) return;
 	const edge = i => edgeValue(labels[i]);
-	const spacing = interval == null ? progression(edge, bins) : {step: interval};
+	const spacing = interval == null ? progression(edge, bins, cellY == null) : {step: interval};
 	if (spacing == null) return;
 
 	const {step, factor} = spacing;
@@ -62,13 +69,11 @@ function bucketGeometry(labels, interval) {
 	if (Number.isFinite(min) && Number.isFinite(max) && min < max) return {spacing, min, max};
 }
 
-export function bucketAxis(labels, le, interval, preferNumericY, withAnchors = true) {
+export function bucketAxis(labels, le, preferNumericY, withAnchors = true, cellY) {
 	const bins = labels.length - 1, align = le ? -1 : 1, offset = le ? 1 : 0;
-	const geometry = bucketGeometry(labels, interval);
-	const leadingZero = geometry?.min === 0 && geometry.spacing.factor != null;
-	const canLog = geometry != null && (geometry.min > 0 || leadingZero);
-	if (!preferNumericY || !geometry)
-		return {axis: {start: offset, bins, align, step: 1, ordinal: true, labels, canLog}};
+	const geometry = preferNumericY && bucketGeometry(labels, cellY);
+	if (!geometry)
+		return {axis: {start: offset, bins, align, step: 1, ordinal: true, labels}};
 
 	const {spacing, min, max} = geometry;
 	const anchorAt = rank => rank === 0 ? min : rank === bins ? max : edgeValue(labels[rank]);
@@ -79,8 +84,8 @@ export function bucketAxis(labels, le, interval, preferNumericY, withAnchors = t
 		anchors[0] = start;
 		for (let row = 1; row < bins; row++) anchors[row] = anchorAt(row + offset);
 	}
-	// A declared arithmetic grid can have unlisted bins between source labels.
-	const numericBins = interval == null ? bins : Math.round((max - min) / interval);
-	return {axis: {start, bins: numericBins, align, ...spacing, labels, canLog,
-		...(leadingZero && {nearZero: [null, edgeValue(labels[1])]})}, anchors};
+	// Only a sparse cell frame can declare an interval with unlisted bins.
+	const numericBins = cellY?.interval == null ? bins : Math.round((max - min) / cellY.interval);
+	return {axis: {start, bins: numericBins, align, ...spacing, labels,
+		...(min === 0 && spacing.factor != null && {nearZero: [null, edgeValue(labels[1])]})}, anchors};
 }

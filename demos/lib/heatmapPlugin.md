@@ -41,7 +41,7 @@ Initialization does not prepare a frame. Each `setFrame()` call prepares its fra
 | `zeroBucket` | Source bounds `[lo, hi]` of the bucket that straddles zero. |
 | `ordinal` | `true` for integer ranks on a unit grid. Omit it for numeric coordinates, even when the numeric step is one. |
 | `time` | The adapters set `grid.x.time` to `true` for Unix timestamps in milliseconds. On a time axis, `start` is a timestamp and `step` is a duration in milliseconds. Numeric and ordinal X axes use `time: false`. |
-| `canLog` | The adapters set `grid.y.canLog` to indicate whether numeric Y coordinates support log display. It does not select the coordinate representation. |
+
 | `labels` | Source strings in order. Centered categories have one label per rank. Histograms have one label per source edge, including any open ends. |
 
 For example, `{start: 10, bins: 4, align: -1, step: 10}` has anchors `10, 20, 30, 40`. If only the second bin contains data, the outer edges are still `0` and `40`.
@@ -56,13 +56,31 @@ For hover text, [`bucketLabel(frame.grid.y, u.data[1][1][i])`](heatmapBuckets.js
 
 The [data-pass audit](../../docs/investigations/heatmap-data-passes.md) lists the cell scans, borrowed columns, and allocations for adapters and the renderer.
 
+### Log display eligibility
+
+```js
+import { canLog } from './lib/heatmapGrid.js';
+```
+
+`canLog(axis)` checks only the supplied axis in O(1) time. It never looks for a numeric alternative to an ordinal axis. The demo ignores the former `grid.y.canLog` override on hand-built frames.
+
+The first matching row determines the result:
+
+| Axis | `canLog(axis)` returns `true` when |
+| --- | --- |
+| No bins or ordinal coordinates | Never. |
+| `zeroBucket` or `nearZero` | No regular bins lie on the negative side (`axis.nearZero?.[0] == null`). |
+| Geometric | `axis.start > 0`. |
+| Arithmetic with labels | The first upper edge is positive. Log display can clip the first lower edge without changing the source anchor or label. |
+| Arithmetic without labels | The first lower edge is positive. |
+
 ## Automatic adapter
 
 In [`heatmapFrameAdapters.js`](heatmapFrameAdapters.js), both `adaptHeatmapFrame(source)` and `adaptHeatmapFrame(source, false)` return the ordinary representation. For an ordinal histogram, the Y coordinates are ranks. `adaptHeatmapFrame(source, true)` requests numeric coordinates. If the histogram does not support numeric coordinates, it stays ordinal. An already numeric grid stays numeric.
 
 Each call returns one frame. The adapter does not keep an alternate representation. To change representation, call the adapter again on the original source. The [cells demo](../heatmap-cells.js) does this for a representation change, not for paint.
 
-**Cells.** The adapter finds `count` and both axes by field name. X accepts `x`, `xMin`, `xMax`, or the `xMin` and `xMax` pair. Y follows the same rule. Regular pairs use the lower edge as the anchor.
+**Sparse cells (`heatmap-cells`).** The adapter finds `count` and both axes by field name. X accepts `x`, `xMin`, `xMax`, or the `xMin` and `xMax` pair. Y follows the same rule. Regular pairs use the lower edge as the anchor.
 
 Time and untyped X fields supply Unix timestamps in milliseconds. The adapter keeps those timestamps on a time axis. Numeric X and Y keep their source units.
 
@@ -72,9 +90,20 @@ Without an interval, a single distinct unpaired anchor becomes one category. A s
 
 The adapter determines both axes before it omits null and nonpositive counts. Empty end bins retain their extent. An all-empty grid needs no placeholder cells. If all counts are positive, the adapter reuses each unchanged column. On a time axis with these counts, it neither converts timestamps nor allocates another X column.
 
-**Rows and time series.** On a time axis, each source timestamp gives the upper edge in Unix milliseconds. The adapter emits that timestamp unchanged for each occupied row in the column. Other X columns use category centers in source order, even for numeric category codes. Row fields without bounds use their names as category labels. For histogram rows, the adapter emits the selected Y coordinates directly.
+**Dense histogram rows (`heatmap-rows`).** Only histograms with `le` or `ge` bucket labels qualify for this type. The automatic adapter requires `schema.meta.type: 'heatmap-rows'` to select the histogram row adapter. Bucket labels alone do not select it.
 
-If the series come from separate frames, align their timestamps first. Then merge the series into one `timeseries-wide` frame before you call the adapter.
+The first field supplies X for all buckets. On a time axis, each timestamp gives the upper edge in Unix milliseconds. Other X columns use category centers in source order, even for numeric category codes. Each subsequent field supplies one bucket, with one value per X.
+
+The fields list every bucket in ascending order, even buckets with no positive counts. Either all bucket fields use `labels.le` for upper bounds or all use `labels.ge` for lower bounds. Consecutive fields describe adjacent buckets. The row format has no Y field `config.interval`. A time X field can still specify its interval.
+
+By default, histogram rows use ordinal ranks. On a numeric request, the adapter uses every boundary to decide whether the spacing is arithmetic or geometric. Exactly two distinct finite boundaries give an arithmetic step rather than a factor. Regular bounds give one numeric bin per field. Irregular bounds or fewer than two finite boundaries keep the ordinal grid.
+
+
+For example, `le` fields `1`, `3`, and `+Inf` give a step of `2`. The first bin extends from `-1` to `1` on a linear scale. A log scale clips its lower display edge to a positive value. The upper anchor stays `1`, and hover still shows `(-Inf, 1]`.
+
+**Categorical frames.** A categorical frame omits `schema.meta.type`. Its first field supplies the shared X column. The remaining fields have no bucket bounds. Their names label centered Y categories in field order, even on a numeric request.
+
+**Time series (`timeseries-wide`).** If the series come from separate frames, align their timestamps first. Then merge the series into one `timeseries-wide` frame before you call the adapter.
 
 The first column holds the shared timestamps. Each series has one field in `schema.fields` and one corresponding value column in `data.values`. Each field name labels one centered Y category in field order, even with `preferNumericY` set to `true`. The adapter retains positive sample values without resampling.
 
@@ -89,9 +118,11 @@ For example, `ge` labels `['0.0', '3.00', '12', '48', '+Inf']` give the last sou
 **Grid without cells.** `inferHeatmapGrid(source, preferNumericY = false)` takes the same single frame and optional boolean as `adaptHeatmapFrame`. It returns the same `{x, y}` grid. It reads coordinates and field metadata, but no counts or series values. It does not emit cells.
 
 - **Cells:** Inference samples spacing rather than checking every pair. Short X runs can require a full scan of Y anchors. Rank fallback can require all distinct edges.
-- **Rows and time series:** Inference reads the X column and the row or series fields. Histogram bounds and category names come from the fields. A categorical X axis needs every X label.
+- **Dense histograms, categorical frames, and time series:** Inference reads the shared X column and the remaining fields. Dense histogram inference uses every bucket boundary, not a sample. A categorical X axis needs every X label.
 
-**Y scales in the cells demo.** On a dataset cache miss or a raw `setFrame()` update, the demo uses `y = inferHeatmapGrid(source, true).y`. A dataset cache hit reuses the prepared grid and cells. With only a prepared frame, it uses `y = frame.grid.y`. Without the raw source, it cannot change the coordinate representation. In both cases, `!y.ordinal` enables numeric Y. Log Y also requires `y.canLog !== false`. The adapters always supply this flag. On a switch from ordinal to numeric, the demo rebuilds the cells and uses the returned `grid.y` without a separate inference call.
+**Y scales in the cells demo.** Dense histograms, categorical frames, and wide time series start on Ordinal. Categorical frames and wide time series have no numeric Y coordinates. For a raw histogram, `inferHeatmapGrid(source, true).y` determines which numeric scales the selector offers. A switch between ordinal and numeric coordinates adapts the source once. A switch between numeric scales reuses the cells.
+
+The demo checks `y = numericY ?? currentY`, where `currentY` is the active frame’s `grid.y`. With only a prepared frame, the demo uses `currentY` and cannot change the coordinate representation. Numeric Y requires `!y.ordinal`. Log Y requires [`canLog(y)`](#log-display-eligibility).
 
 `yUnit` describes coordinates. `valueUnit` describes cell values.
 
@@ -99,7 +130,7 @@ For example, `ge` labels `['0.0', '3.00', '12', '48', '+Inf']` give the last sou
 
 `heatmap.asinhThreshold` returns the smallest nonzero absolute edge of a regular Y bin, or `1` if none exists. `setFrame()` updates this read-only value for every display scale. Reading it does not require `onPrepare` or a scan of the occupied rows.
 
-A geometric row that starts at zero is an ordinary bucket. Its grid has `nearZero: [null, positiveEdge]`. Log display clips its lower edge to `positiveEdge / factor`. Its source anchor stays zero.
+A lower-anchored geometric bucket that starts at zero is an ordinary bucket. Its grid has `nearZero: [null, positiveEdge]`. Log display clips its lower edge to `positiveEdge / factor`. Its source anchor stays zero.
 
 A `zeroBucket: [lo, hi]` straddles zero. Its edges need not touch the nearest regular bins. For example, with `zeroBucket: [-0.125, 0.25]` and `nearZero: [-2, 3]`, the negative bins end at `-2` and the positive bins start at `3`. Regular negative bins rule out log display. On linear and asinh scales, `zeroHeight` expands a small marker around zero or inward from a one-sided zero endpoint. On log scales, the marker starts one geometric step below the first positive bin and occupies at most `zeroHeight` pixels. A lone zero bucket uses its upper edge and the display base instead. A height of zero hides the log marker. Hover retains the source bounds and count.
 

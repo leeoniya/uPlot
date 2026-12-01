@@ -242,17 +242,14 @@ function cellGeometry(fields, values, preferNumericY, withAnchors) {
 	const runs = xc.anchors.length >= 8 * x.bins ? xc.anchors : null;
 	let {axis: y, key: yKey, labels} = axisKeys(yc, withAnchors, runs);
 	if (labels) {
-		const {axis, anchors} = bucketAxis(labels, true, yc.interval, preferNumericY, withAnchors);
+		const {axis, anchors} = bucketAxis(labels, true, preferNumericY, withAnchors, yc);
 		y = axis;
 		if (anchors) {
 			const rank = yKey;
 			yKey = v => anchors[rank(v) - 1]; // Paired Y buckets use one-based upper-edge ranks.
 		}
 	}
-	else {
-		const lower = y.start + (y.align - 1) / 2 * (y.step ?? 0);
-		y.canLog = y.bins > 0 && !y.ordinal && (lower > 0 || (y.nearZero != null || y.zeroBucket != null) && y.nearZero?.[0] == null);
-	}
+
 	return {grid: {x, y}, xs: xc.anchors, ys: yc.anchors, xKey, yKey, runs};
 }
 
@@ -268,41 +265,33 @@ export function heatmapCells({schema: {fields}, data: {values}}, preferNumericY 
 	return {grid, data: [null, positiveCells(xs, ys, counts, xKey, yKey, runs)]};
 }
 
-const boundKind = labels => labels?.le != null ? 'le' : labels?.ge != null ? 'ge' : null;
-
-function rowGeometry(fields, domain, timeSeries, preferNumericY, withAnchors) {
+function rowGeometry(fields, domain, type, preferNumericY, withAnchors) {
 	const xField = fields[0];
-	const time = timeSeries || xField.type === 'time' || (xField.type == null && xField.name?.toLowerCase() === 'time');
+	const histogram = type === 'heatmap-rows';
+	const time = (type != null && !histogram) || xField.type === 'time' || (xField.type == null && xField.name?.toLowerCase() === 'time');
 	const {axis: x, key} = time ? axisKeys({key: 'x', anchors: domain, align: -1, time, interval: xField.config?.interval}, withAnchors) :
 		{axis: categoryAxis(Array.from(domain, String))};
 	x.time = time && !x.ordinal;
-	const kind = !timeSeries && boundKind(fields[1]?.labels);
-	const le = kind === 'le', offset = le ? 1 : 0;
 	let y, anchors;
-	if (kind) {
+	if (histogram) {
+		const le = fields[1].labels.le != null, kind = le ? 'le' : 'ge';
 		const labels = le ? ['-Inf'] : [];
-		let interval;
-		for (let i = 1; i < fields.length; i++) {
-			const f = fields[i];
-			labels.push(String(f.labels[kind]));
-			interval ??= f.config?.interval;
-		}
+		for (let i = 1; i < fields.length; i++) labels.push(String(fields[i].labels[kind]));
 		if (!le) labels.push('+Inf');
-		({axis: y, anchors} = bucketAxis(labels, le, interval, preferNumericY, withAnchors));
+		({axis: y, anchors} = bucketAxis(labels, le, preferNumericY, withAnchors));
 	}
 	else {
 		const labels = [];
 		for (let i = 1; i < fields.length; i++) labels.push(fields[i].name);
-
 		y = categoryAxis(labels);
-		y.canLog = false;
 	}
-	return {grid: {x, y}, key, anchors, offset};
+	return {grid: {x, y}, key, anchors};
 }
 
-function rowsFromColumns(fields, values, timeSeries, preferNumericY) {
+function rowsFromColumns(fields, values, type, preferNumericY) {
 	const domain = values[0];
-	const {grid, key, anchors, offset} = rowGeometry(fields, domain, timeSeries, preferNumericY);
+	const {grid, key, anchors} = rowGeometry(fields, domain, type, preferNumericY);
+	const offset = grid.y.align === -1 ? 1 : 0;
 	const rows = fields.length - 1;
 	const xs = [], ys = [], counts = [];
 	for (let col = 0; col < domain.length; col++) {
@@ -320,12 +309,12 @@ function rowsFromColumns(fields, values, timeSeries, preferNumericY) {
 
 export function heatmapRows({schema, data}, preferNumericY = false) {
 	requireOneFrame(arguments.length, preferNumericY);
-	return rowsFromColumns(schema.fields, data.values, false, preferNumericY);
+	return rowsFromColumns(schema.fields, data.values, 'heatmap-rows', preferNumericY);
 }
 
 export function heatmapTimeSeries({schema, data}) {
 	requireOneFrame(arguments.length);
-	return rowsFromColumns(schema.fields, data.values, true);
+	return rowsFromColumns(schema.fields, data.values, 'timeseries-wide');
 }
 
 function commonUnit(fields) {
@@ -334,7 +323,7 @@ function commonUnit(fields) {
 }
 
 function sourceType({fields, meta}) {
-	return meta?.type ?? (fields.some(f => f.name === 'count') && fields.some(isX) ? 'heatmap-cells' : 'heatmap-rows');
+	return meta?.type ?? (fields.some(f => f.name === 'count') && fields.some(isX) ? 'heatmap-cells' : null);
 }
 
 
@@ -343,7 +332,7 @@ export function inferHeatmapGrid({schema, data}, preferNumericY = false) {
 	requireOneFrame(arguments.length, preferNumericY);
 	const type = sourceType(schema);
 	if (type === 'heatmap-cells') return cellGeometry(schema.fields, data.values, preferNumericY, false).grid;
-	return rowGeometry(schema.fields, data.values[0], type !== 'heatmap-rows', preferNumericY, false).grid;
+	return rowGeometry(schema.fields, data.values[0], type, preferNumericY, false).grid;
 }
 
 export function adaptHeatmapFrame(frame, preferNumericY = false) {
@@ -357,7 +346,7 @@ export function adaptHeatmapFrame(frame, preferNumericY = false) {
 		valueUnit = fields.find(f => f.name === 'count').config?.unit;
 	}
 	else {
-		result = type === 'heatmap-rows' ? heatmapRows(frame, preferNumericY) : heatmapTimeSeries(frame);
+		result = rowsFromColumns(fields, frame.data.values, type, preferNumericY);
 		valueUnit = commonUnit(fields.slice(1));
 	}
 

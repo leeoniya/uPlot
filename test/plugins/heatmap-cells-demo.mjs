@@ -345,8 +345,7 @@ describe('heatmap cells demo', () => {
 				const centered = source === 'categorical';
 				assertOrdinalPaint(u, xStep, centered ? .5 : 0, centered ? .5 : 1);
 				assert.equal(scale.disabled, centered);
-				assert.equal(scale.value, centered ? 'linear' : 'ordinal');
-				if (centered) assertOrdinalUnavailable(root);
+				assert.equal(scale.value, 'ordinal');
 				assert.equal(root.querySelector('#color-scale-label').textContent, 'Count · √ scale');
 				for (const id of ['dataset', 'set-data', 'color-scale', 'color-count', 'cell-gap', 'height'])
 					assert.equal(root.querySelector(`#${id}`).disabled, false, id);
@@ -433,9 +432,8 @@ describe('heatmap cells demo', () => {
 			assert.equal(root.querySelector('#dataset option[value="timeseries"]').disabled, false);
 			await settleLayout();
 			const u = demo.plot;
-			assertOrdinalUnavailable(root);
 			assert.equal(root.querySelector('#y-scale').disabled, true);
-			assert.equal(root.querySelector('#y-scale').value, 'linear');
+			assert.equal(root.querySelector('#y-scale').value, 'ordinal');
 			assert.deepEqual(u.data[1], [times.flatMap(t => [t, t, t]), times.flatMap(() => [0, 1, 2]), samples]);
 			assert.equal(u.scales.x.time, true);
 			assert.deepEqual([u.scales.x.min, u.scales.x.max], [times[0] - step, times.at(-1)]);
@@ -565,30 +563,32 @@ describe('heatmap cells demo', () => {
 		};
 	}
 
-	it('re-reads Grafana rows only when switching bucket representations', async () => {
+	it('adapts row values once per bucket representation change', async () => {
 		const source = rows('ge', ['1', '4', '16']);
+		let reads = 0, count = 12;
+		Object.defineProperty(source.data.values[2], 0, {get() { reads++; return count; }});
 		const root = geometryRoot(), demo = createDemo(root, [source]);
 		try {
 			assert.deepEqual(demo.plot.data[1], [[60000, 60000, 60000], [0, 1, 2], [11, 12, 13]]);
-			let edgeReads = 0, middle = '4';
-			source.schema.fields[2].labels = {get ge() { edgeReads++; return middle; }};
-			source.data.values[2][0] = 0;
+			assert.equal(reads, 1, 'initial ordinal frame');
+			count = 0;
 			changeYScale(root, 'linear');
-			assert.equal(edgeReads, 1, 'numeric adaptation needs no separate grid inference');
+			assert.equal(reads, 2, 'switch to numeric coordinates');
 			const numeric = demo.plot.data;
 			assert.deepEqual(numeric[1], [[60000, 60000], [1, 16], [11, 13]]);
 
-			source.data.values[2][0] = 42;
+			count = 42;
 			changeYScale(root, 'log');
 			assert.equal(demo.plot.data, numeric);
 			root.querySelector('#set-data').click();
 			await settleLayout();
 			assert.equal(demo.plot.data, numeric);
 			assert.deepEqual(numeric[1][2], [11, 13]);
-			assert.equal(edgeReads, 1, 'numeric scale changes and reapplication reuse the cells and grid');
+			assert.equal(reads, 2, 'numeric scale changes and reapplication reuse the cells');
 
-			middle = '3';
+			source.schema.fields[2].labels.ge = '3';
 			changeYScale(root, 'ordinal');
+			assert.equal(reads, 3, 'switch back to ordinal coordinates');
 			assert.deepEqual(demo.plot.data[1], [[60000, 60000, 60000], [0, 1, 2], [11, 42, 13]]);
 			assert.equal(root.querySelector('#y-scale').disabled, true, 'ordinal switch rechecks current numeric capabilities');
 		}
@@ -697,7 +697,7 @@ describe('heatmap cells demo', () => {
 			changeYScale(root, 'linear');
 			assert.deepEqual(demo.plot.data[1][1], [-4, -2]);
 			demo.setFrame(categories);
-			choices('linear', ['linear']);
+			choices('ordinal', ['ordinal']);
 			await settleLayout();
 			assert.deepEqual(demo.plot.axes[1]._values, ['a', 'b']);
 
@@ -952,28 +952,42 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
-	for (const n of [2, 3]) {
-		it(n === 2 ? 'keeps two finite positive classic edges ordinal' : 'filters classic log ticks with three finite positive edges', async () => {
-			const frame = wideSample(fixtureFrame('classic-log'));
-			// Keep time, zero, and the first n positive edges. The projected open ends are not evidence.
-			frame.schema.fields.length = frame.data.values.length = n + 2;
-			const root = geometryRoot(), demo = createDemo(root, [frame]);
-			try {
-				if (n === 2) {
-					const scale = root.querySelector('#y-scale');
-					assert.equal(scale.value, 'ordinal');
-					assert.equal(scale.disabled, true, 'two finite positive edges do not establish a progression');
-				}
-				else {
-					changeYScale(root, 'log');
-					demo.plot.setScale('y', {min: 1, max: 4});
-					await settleLayout();
-					assertLogMask(demo.plot, atEdges([1, 4]), 4);
-				}
-			}
-			finally { demo.destroy(); root.remove(); }
-		});
-	}
+	it('uses arithmetic spacing for two finite upper bounds and clips the first row on log', async () => {
+		const root = geometryRoot(), demo = createDemo(root, [rows('le', ['1', '4'])]);
+		try {
+			await selectYScale(root, 'linear');
+			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], [-2, 4]);
+			assert.match(hoverText(root, demo.plot, 30000, -1), /Y: \(-Inf, 1\] · Count: 11$/);
+
+			await selectYScale(root, 'log');
+			const u = demo.plot, {min, max, distr} = u.scales.y;
+			assert.equal(distr, 3);
+			assert.ok(min > 0 && min < 1, 'the first row has a positive display interval');
+			assert.equal(max, 4);
+			const left = paintedEdge(u, 'x', 0), right = paintedEdge(u, 'x', 60000);
+			const top = paintedEdge(u, 'y', 1), bottom = paintedEdge(u, 'y', min);
+			const box = [left, top, right - left, bottom - top];
+			assert.ok(rectangles(u).some(rect => rect.every((v, i) => near(v, box[i]))), `missing clipped row ${box}`);
+			assert.match(hoverText(root, u, 30000, Math.sqrt(min)), /Y: \(-Inf, 1\] · Count: 11$/);
+			assertHoverBox(u, box);
+			assert.match(hoverText(root, u, 30000, 2), /Y: \(1, 4\] · Count: 12$/);
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('filters classic log ticks with three finite positive edges', async () => {
+		const frame = wideSample(fixtureFrame('classic-log'));
+		// Keep time and the lower bounds 0, 1, 4, 16.
+		frame.schema.fields.length = frame.data.values.length = 5;
+		const root = geometryRoot(), demo = createDemo(root, [frame]);
+		try {
+			changeYScale(root, 'log');
+			demo.plot.setScale('y', {min: 1, max: 4});
+			await settleLayout();
+			assertLogMask(demo.plot, atEdges([1, 4]), 4);
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
 
 	it('does not subdivide Classic latency’s factor-four buckets with whole log₂ ticks', async () => {
 		const root = geometryRoot(), demo = createDemo(root, [wideSample(fixtureFrame('classic-log'), 318)]);
