@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
-import { readCells, gridShape, gridCells, cellLookup, colorPosition, colorBoundary, palette, cellText, setupControls } from '../../demos/heatmap-cells-compare.js';
+import { readCells, gridShape, gridCells, cellLookup, colorPosition, colorBoundary, palette, paletteRGB, cellText, setupControls } from '../../demos/heatmap-cells-compare.js';
 import { prepareData as bokehData, createDemo as createBokeh } from '../../demos/heatmap-cells-bokeh.js';
 import { prepareData as plotlyData, colorScale, createDemo as createPlotly } from '../../demos/heatmap-cells-plotly.js';
+import { createDemo as createSwiftPlot } from '../../demos/heatmap-cells-swiftplot.js';
 import { prepareData as d3fcData, createDemo as createD3FC } from '../../demos/heatmap-cells-d3fc.js';
 import { prepareData as observableData, rasterOptions, createDemo as createObservable } from '../../demos/heatmap-cells-observable.js';
 
@@ -42,6 +43,29 @@ function trackReadout(root) {
 		assert.equal(readout.firstChild, text, 'hover updates retain the same text node');
 		if (expected !== undefined) assert.equal(text.data, expected);
 	};
+}
+
+function mountSwiftPlot(t, input) {
+	const root = rootFor('swiftplot');
+	const options = {};
+	const chart = { update: t.mock.fn(patch => Object.assign(options, patch)), destroy: t.mock.fn() };
+	const feature = () => () => {};
+	const swiftplot = {
+		plot(host, initial) { Object.assign(options, initial); return chart; },
+		heatmap: options => ({ type: 'heatmap', options }),
+		log({ base = 10, domain = 'nice' } = {}) {
+			const col = edges => Array.from(edges, v => Math.log(v) / Math.log(base));
+			return { col, domain: typeof domain === 'string' ? domain : col(domain) };
+		},
+		time: options => ({ utc: true, ...options }), brush: feature, zoom: feature, dark: {},
+	};
+	let demo;
+	t.after(() => {
+		try { if (!chart.destroy.mock.callCount()) demo?.destroy(); }
+		finally { root.remove(); }
+	});
+	demo = createSwiftPlot(root, input, swiftplot);
+	return { root, demo, chart, options, mark: () => options.marks.find(m => m.type === 'heatmap').options };
 }
 
 describe('native-library heatmap comparisons', () => {
@@ -260,6 +284,92 @@ describe('native-library heatmap comparisons', () => {
 		}
 		finally { root.remove(); }
 	});
+
+	it('passes SwiftPlot a row-major grid and reads original cell bounds from native hover hits', t => {
+		const input = frames(), { times, y0, y1 } = readCells(input);
+		const start = Date.UTC(2025, 0, 1, 12);
+		times[2] += 60000; // Four columns and three rows distinguish the two strides.
+		for (let i = 0; i < times.length; i++) { times[i] += start; y0[i] *= 2; y1[i] *= 2; }
+		const grid = gridCells(readCells(input));
+		const { root, options, mark } = mountSwiftPlot(t, input);
+		const { values, columns, x, y } = mark();
+		assert.ok(values instanceof Float64Array);
+		assert.deepEqual(values, grid.values);
+		assert.equal(columns, grid.nx);
+		assert.equal(options.x.utc, true);
+		assert.deepEqual(Array.from(x), [start, start + 240000]);
+		const expectedY = options.y.col([2, 16]);
+		close(y[0], expectedY[0]); close(y[1], expectedY[1]);
+
+		const hint = root.querySelector('#hover').textContent, checkReadout = trackReadout(root);
+		assert.ok(hint.trim());
+		options.onHover({ hit: { row: 0 } });
+		checkReadout(cellText(start, start + 60000, 2, 4, 3.5));
+		options.onHover({ hit: { row: 8 } }); // Row 2, column 0; source index 1.
+		checkReadout(cellText(start, start + 60000, 8, 16, 29.75));
+		options.onHover(null);
+		checkReadout(hint);
+		options.onHover({ hit: { row: 11 } });
+		checkReadout(cellText(start + 180000, start + 240000, 8, 16, 17.25));
+		options.onHover({ hit: null });
+		checkReadout(hint);
+	});
+
+	it('resizes the SwiftPlot host, refreshes the data view, and detaches controls on destroy', t => {
+		const input = frames(), expected = gridCells(readCells(input)).values;
+		const { root, demo, chart, mark } = mountSwiftPlot(t, input);
+		const host = root.querySelector('#plot'), button = root.querySelector('#set-data');
+		assert.equal(demo.plot, chart);
+		change(root, '#height', '720', 'input');
+		assert.equal(host.style.height, '720px');
+		const original = mark().values;
+		button.click();
+		const fresh = mark().values;
+		assert.notEqual(fresh, original);
+		assert.equal(fresh.buffer, original.buffer);
+		assert.deepEqual(fresh, expected);
+
+		demo.destroy();
+		assert.equal(chart.destroy.mock.callCount(), 1);
+		for (const control of root.querySelectorAll('#height, #color-scale, #set-data')) {
+			assert.equal(control.disabled, true);
+			control.disabled = false; // Test listener removal, not disabled input behavior.
+		}
+		const updates = chart.update.mock.callCount(), height = host.style.height;
+		change(root, '#height', '640', 'input');
+		window.dispatchEvent(new Event('resize'));
+		change(root, '#color-scale', 'sqrt');
+		button.click();
+		assert.equal(host.style.height, height);
+		assert.equal(chart.update.mock.callCount(), updates);
+	});
+
+	for (const constant of [false, true]) {
+		it(`maps ${constant ? 'constant' : 'varying'} counts through native SwiftPlot color tables without changing the grid`, t => {
+			const input = frames();
+			if (constant) input[1].data.values[0].fill(7);
+			const cells = readCells(input), { minCount: min, maxCount: max } = cells;
+			const expected = gridCells(cells).values;
+			const { root, mark } = mountSwiftPlot(t, input), { buffer } = mark().values;
+			for (const mode of ['linear', 'sqrt', 'log']) {
+				if (mode !== 'linear') change(root, '#color-scale', mode);
+				const { color, values } = mark();
+				assert.equal(values.buffer, buffer);
+				assert.deepEqual(values, expected);
+				assert.deepEqual(color.domain, [min, max]);
+				assert.ok(Array.isArray(color.stops) && color.stops.length && color.stops.every(s => typeof s === 'string'));
+				assert.ok(color.table instanceof Uint32Array);
+				assert.equal(color.table.length, 256);
+				// SwiftPlot indexes the table linearly by count and reads each pixel as RGBA bytes.
+				const rgba = new Uint8Array(color.table.buffer, color.table.byteOffset, color.table.byteLength);
+				for (const i of [0, 64, 128, 255]) {
+					const position = colorPosition(min + (max - min) * i / 255, min, max, mode);
+					const rgb = paletteRGB[Math.round(position * (paletteRGB.length - 1))];
+					assert.deepEqual(Array.from(rgba.subarray(i * 4, i * 4 + 4)), [...rgb, 255], `${mode} table[${i}]`);
+				}
+			}
+		});
+	}
 
 	it('uses native Plotly heatmap options and partial updates with UTC edges', async () => {
 		const root = rootFor('plotly'), calls = [], listeners = new Map();

@@ -343,10 +343,20 @@ describe('benchmark demo asset loader', () => {
 
 	it('loads the pinned SwiftPlot module without a chart wrapper or framework', () => {
 		const {dependencies} = loadBenchDemoSources(root, 'swiftplot');
-		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.7.0', 'module']]);
-		assert.match(dependencies[0].url, /\/swiftplot@0\.7\.0(?:[/?]|$)/);
+		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.8.0', 'module']]);
+		assert.equal(new URL(dependencies[0].url).pathname, `/swiftplot@${dependencies[0].version}`);
 		assert.equal(new URL(dependencies[0].url).searchParams.get('exports'), 'legend,line,plot,time,tooltip');
 		assert.doesNotMatch(dependencies[0].url, /\/(?:charts|element)(?:[/?]|$)/);
+	});
+
+	it('uses the shared SwiftPlot version and the area export for the standalone stream', () => {
+		const [{version}] = demoDependencies.swiftplot;
+		const html = readFileSync(new URL('bench/SwiftPlot-sine-stream.html', root), 'utf8');
+		const [, src] = html.match(/from ['"](https:\/\/esm\.sh\/swiftplot[^'"]+)['"]/);
+		const url = new URL(src);
+		assert.equal(url.pathname, `/swiftplot@${version}`);
+		assert.equal(url.searchParams.get('exports'), 'area,legend,line,plot,time,tooltip');
+		assert.ok(html.includes(`(SwiftPlot ${version})</title>`));
 	});
 
 	it('preserves the old six pinned production dependency order and style types', () => {
