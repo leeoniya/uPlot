@@ -345,7 +345,7 @@ describe('benchmark trace availability checks', () => {
 		}
 	});
 
-	for (const id of ['chartgpu', 'deckgl']) {
+	for (const id of ['chartgpu', 'deckgl', 'swiftplot']) {
 		it(`permits explicitly selected ${id}`, async () => {
 			assert.deepEqual([...await check(id)], [id]);
 		});
@@ -357,10 +357,10 @@ describe('benchmark trace availability checks', () => {
 				error.message === `${variant}: ${benchmarkRestrictions[variant]}`);
 	});
 
-	it('defaults to the 44 runnable variants plus idle, without restricted adapters', async () => {
+	it('defaults to the runnable variants plus idle, without restricted adapters', async () => {
 		const selected = [...await check(null)];
 		assert.deepEqual(selected, [...benchmarkVariants, 'idle']);
-		assert.equal(selected.length, 45);
+		assert.ok(selected.includes('swiftplot'));
 		assert.equal(selected.includes('g2-webgl'), false);
 		assert.equal(selected.includes('googlecharts'), false);
 		assert.equal(selected.includes('jscharting'), false);
@@ -405,6 +405,18 @@ describe('unmeasured benchmark trace startup', () => {
 			adapter: {...noChartWork, async prepareRuntime() { throw error; }},
 			fetch() { assert.fail('data must wait for successful preparation'); },
 		}), actual => actual === error);
+	});
+
+	it('rejects the SwiftPlot chart wrapper before it requests fixture data', async () => {
+		await assert.rejects(traceStartup('swiftplot', {
+			globals: {benchmarkSwiftplot: {lineChart() {}}},
+			adapter: noChartWork,
+			async prepareDemoRuntime() {},
+			async fetch(url) {
+				assert.equal(url, '/bench/module-assets.json');
+				return {ok: true, json: async () => []};
+			},
+		}), /SwiftPlot.*plot.*line/i);
 	});
 
 	it('checks the ChartGPU namespace only after awaited module assignment', async () => {

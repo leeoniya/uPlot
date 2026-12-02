@@ -103,6 +103,12 @@ if (VARIANTS.some(id => demoDependencies[id].some(dependency => dependency.type 
 }
 if (VARIANTS.includes('chartgpu') && typeof globalThis.benchmarkChartGPU?.ChartGPU?.create !== 'function')
 	throw new Error('ChartGPU runtime must expose benchmarkChartGPU.ChartGPU.create.');
+if (VARIANTS.includes('swiftplot')) {
+	const runtime = globalThis.benchmarkSwiftplot;
+	if (!['plot', 'line', 'time', 'tooltip', 'legend'].every(name => typeof runtime?.[name] === 'function'))
+		throw new Error('SwiftPlot runtime must expose plot, line, time, tooltip, and legend on benchmarkSwiftplot.');
+
+}
 const sources = Object.fromEntries(await Promise.all(VARIANTS.filter(id => id !== 'idle')
 	.map(async id => {
 		const source = await import(`/bench/${id}.mjs`);
@@ -151,7 +157,7 @@ function prepFor(variant) {
 	return variant === 'idle' ? () => null : sources[variant].prepData;
 }
 
-function validateInput({variant, input, operation}) {
+function validateInput({variant, input, operation}, packedInput) {
 	const ROWS = operation === 'small-init' ? 2 : 55550;
 	if (variant === 'uplot' || variant === 'uplot-release' || variant === 'd3' || variant === 'd3-minmax' || variant === 'd3-svg' || variant === 'd3-svg-minmax' || variant === 'plotly' || variant === 'plotly-svg') {
 		if (input.length !== 4 || !input.every(values => values.length === ROWS && values.every(Number.isFinite)))
@@ -160,6 +166,14 @@ function validateInput({variant, input, operation}) {
 	else if (variant === 'chartjs' || variant === 'canvasjs') {
 		if (input.length !== 3 || !input.every(values => values.length === ROWS && values.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))))
 			throw new Error(`Expected three Chart.js series of ${ROWS.toLocaleString("en-US")} finite {x, y} points.`);
+	}
+	else if (variant === 'swiftplot') {
+		if (!['x', 'cpu', 'ram', 'tcp'].every(key => ArrayBuffer.isView(input?.[key]) &&
+			input[key].length === ROWS && input[key].every(Number.isFinite)))
+			throw new Error(`Expected four SwiftPlot typed columns of ${ROWS.toLocaleString('en-US')} finite values.`);
+		const fields = packedInput[0];
+		if (!input.x.every((x, i) => x === packedInput[fields + 1 + i * fields] * 60000))
+			throw new Error('SwiftPlot x values must match the fixture timestamps in epoch milliseconds.');
 	}
 	else if (variant === 'chartgpu') {
 		if (!['x', 'cpu', 'ram', 'tcp'].every(key => input?.[key] instanceof Float64Array &&
@@ -264,6 +278,15 @@ function validateChart({variant, chart, host, input, operation}) {
 	const height = resized ? RESIZE_HEIGHT : HEIGHT;
 	if (sources[variant]?.destroyChart && (!chart || !hasChartSurface(host)))
 		throw new Error(`${variant} did not return a rendered chart.`);
+	if (variant === 'swiftplot') {
+		const marks = chart.native.marks();
+		if (marks.length !== 3 || ['cpu', 'ram', 'tcp'].some((key, i) =>
+			marks[i].channels.x[0] !== input.x || marks[i].channels.y[0] !== input[key] || marks[i].points !== ROWS))
+			throw new Error(`SwiftPlot must retain three lines of ${ROWS} points from the prepared columns.`);
+		const {canvas} = chart.native;
+		if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round((height - 24) * dpr))
+			throw new Error(`SwiftPlot canvas backing size does not match DPR ${dpr}.`);
+	}
 	if (variant === 'chartgpu') {
 		if (chart.error || chart.destroyed !== false || !chart.device || !chart.element || !chart.instance ||
 			chart.instance.disposed !== false || typeof chart.instance.renderFrame !== 'function' ||
@@ -428,6 +451,7 @@ function environment() {
 				deckglVersion: globalThis.deck?.Deck?.VERSION ?? null,
 		chartjsVersion: globalThis.Chart?.version ?? null,
 		chartgpuVersion: globalThis.benchmarkChartGPU?.version ?? null,
+
 		echartsVersion: globalThis.echarts?.version ?? null,
 		flotRuntimeVersion: globalThis.jQuery?.plot?.version ?? null,
 		jqueryVersion: globalThis.jQuery?.fn?.jquery ?? null,
@@ -520,7 +544,7 @@ globalThis.benchmarkLifecycle = {
 				const start = performance.now();
 				state.input = prepData(packedInput);
 				state.dataPrepMs = performance.now() - start;
-				validateInput(state);
+				validateInput(state, packedInput);
 			}
 			else if (operation === 'hover-10') {
 				const plan = state.variant === 'idle' ? {
@@ -729,6 +753,7 @@ function reportMetadata(raf = false) {
 				'g2-webgl': 'rows of {time, cpu, ram, tcp}',
 				scichart: '{x, cpu, ram, tcp} Float64Array columns; native ingestion inside init',
 				chartgpu: '{x, cpu, ram, tcp} Float64Array columns; three full series, sampling disabled',
+				swiftplot: '{x, cpu, ram, tcp} typed columns; x in epoch milliseconds',
 								deckgl: '{x, cpu, ram, tcp} Float64Array columns; D3 scales/axes and full PathLayer projection inside init, no sampling',
 				agcharts: 'rows of {time, cpu, ram, tcp}', vega: 'rows of {time, cpu, ram, tcp}; tuple copy inside init',
 				billboard: 'four named columns, each with 55,550 numeric values', g2: 'rows of {time, cpu, ram, tcp}',
@@ -744,7 +769,7 @@ function reportMetadata(raf = false) {
 			ySeries: 3,
 			yValues: ROWS * 3,
 			xUnit: 'uPlot, SciChart and Lightweight Charts: seconds since Unix epoch. Other available libraries: milliseconds since Unix epoch.',
-			strokeWidthDevicePixels: {uplot: 1, d3: 1, 'd3-minmax': 1, 'd3-svg-minmax': 1, chartgpu: 1, deckgl: 1},
+			strokeWidthDevicePixels: {uplot: 1, swiftplot: 1, d3: 1, 'd3-minmax': 1, 'd3-svg-minmax': 1, chartgpu: 1, deckgl: 1},
 			strokeWidthCssPixels: {chartjs: 1, echarts: 1},
 		},
 		expectedInstances: {

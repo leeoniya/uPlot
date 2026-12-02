@@ -90,15 +90,15 @@ function assertFailureUI(h, pattern) {
 }
 
 describe('dashboard manual demo', () => {
-	it('has adapters for all 44 baseline variants plus LightningChart', async () => {
-		assert.equal(benchmarkVariants.length, 44);
+	it('has adapters for all baseline variants plus LightningChart', async () => {
+		assert.ok(benchmarkVariants.includes('swiftplot'));
 		for (const variant of [...benchmarkVariants, 'lightningchart']) {
 			await access(new URL(`../../bench/dashboard/${variant}.mjs`, import.meta.url));
 			assert.ok(Object.hasOwn(demoDependencies, variant));
 		}
 	});
 
-	// Each of the 45 adapters launches a separate Node process for its module syntax check.
+	// Each adapter launches a separate Node process for its module syntax check.
 	it('provides a matched HTML entry and index link for every dashboard adapter', {timeout: 10000}, async () => {
 		const directory = new URL('../../bench/dashboard/', import.meta.url);
 		const variants = [...benchmarkVariants, 'lightningchart'];

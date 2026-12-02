@@ -86,7 +86,8 @@ function checkAssets(result, variants, assetRoot = root) {
 describe('benchmark demo asset loader', () => {
 	it('indexes every single-chart variant with the correct HTML filename and links both demo indexes', () => {
 		const index = readFileSync(new URL('bench/index.html', root), 'utf8');
-		const links = [...index.matchAll(/<a href="([^"]+\.html)">([^<]+)<\/a>/g)];
+		const [, adapters] = index.match(/<ul id="adapters">([\s\S]*?)<\/ul>/);
+		const links = [...adapters.matchAll(/<a href="([^"]+\.html)">([^<]+)<\/a>/g)];
 		assert.deepEqual(links.map(([, , variant]) => variant).sort(), [...variants].sort());
 		assert.equal(new Set(links.map(([, path]) => path)).size, variants.length);
 		for (const [, path, variant] of links) {
@@ -340,6 +341,14 @@ describe('benchmark demo asset loader', () => {
 		checkAssets(loadBenchDemoSources(root, 'idle'), []);
 	});
 
+	it('loads the pinned SwiftPlot module without a chart wrapper or framework', () => {
+		const {dependencies} = loadBenchDemoSources(root, 'swiftplot');
+		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.7.0', 'module']]);
+		assert.match(dependencies[0].url, /\/swiftplot@0\.7\.0(?:[/?]|$)/);
+		assert.equal(new URL(dependencies[0].url).searchParams.get('exports'), 'legend,line,plot,time,tooltip');
+		assert.doesNotMatch(dependencies[0].url, /\/(?:charts|element)(?:[/?]|$)/);
+	});
+
 	it('preserves the old six pinned production dependency order and style types', () => {
 		const dependencies = demos.flatMap(([id]) => loadBenchDemoSources(root, id).dependencies);
 		assert.deepEqual(dependencies.map(({name, version}) => [name, version]), [
@@ -375,7 +384,7 @@ describe('benchmark demo asset loader', () => {
 		for (const dep of dependencies) {
 			assert.equal(dep.route, '/bench/vendor/' + dep.cacheName);
 			if (dep.type === 'module')
-				assert.match(dep.cacheName, /^[\w.-]+\.mjs-(?:chartgpu|recharts|muicharts|financialcharts|visx)$/);
+				assert.match(dep.cacheName, /^[\w.-]+\.mjs-(?:chartgpu|swiftplot|recharts|muicharts|financialcharts|visx)$/);
 			else {
 				const extension = dep.type === 'wasm' ? 'wasm' : dep.type === 'style' ? 'css' : 'js';
 				assert.match(dep.cacheName, new RegExp('^[\\w.-]+\\.' + extension + '$'));

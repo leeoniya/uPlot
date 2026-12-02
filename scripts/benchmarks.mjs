@@ -71,7 +71,7 @@ There is no JS-heap sampling or GPU device-memory measurement.
 No measurement flags means trace + memory. --trace and --memory can be combined. --raf requires a separate pass.
 --variant NAME selects only that variant. No mode runs idle automatically.
 Use --variant idle for an explicit diagnostic, not a memory subtraction offset.
-Default chart variants (44): ${benchmarkVariants.join(', ')}.
+Default chart variants (${benchmarkVariants.length}): ${benchmarkVariants.join(', ')}.
 LIGHTNINGCHART_LICENSE adds licensed LightningChart. LIGHTNINGCHART_LICENSE_INFORMATION accepts vendor metadata as JSON.
 SCICHART_LICENSE optionally supplies a SciChart runtime key. Existing benchmark restrictions still apply.
 Each variant uses a fresh browser and shared cached vendor assets.
@@ -110,7 +110,7 @@ There is no JS-heap benchmark or heap-usage sampling.
 Use bun run bench:dash or --dashboard for 20 five-series charts at 1920x1080, with no resize or hover.
 Use --dashboard --help for that workload. The lifecycle details below describe the single-chart benchmark.
 
-Default chart variants (44): ${benchmarkVariants.join(', ')}.
+Default chart variants (${benchmarkVariants.length}): ${benchmarkVariants.join(', ')}.
 No mode runs idle automatically. Explicit --variant idle runs a diagnostic, not a memory subtraction offset.
 uplot uses the local IIFE build. uplot-release uses pinned uPlot ${demoDependencies['uplot-release'][0].version} IIFE/CSS from jsDelivr and runs immediately after it.
 The release keeps its native behavior, including path caching when cache.paths:false is unsupported.

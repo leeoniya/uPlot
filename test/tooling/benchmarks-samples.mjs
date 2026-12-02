@@ -778,6 +778,12 @@ describe('shared browser sample lifecycle', () => {
 				}}};
 				const api = runInNewContext(source + '\n({validateChart, teardown});', {sources, dpr: 1.5, ROWS: 55550, WIDTH: 1920, HEIGHT: 600});
 				const sample = {variant, chart, host};
+				if (variant === 'swiftplot') {
+					const input = sample.input = Object.fromEntries(['x', 'cpu', 'ram', 'tcp'].map(key => [key, new Float64Array(55550)]));
+					const marks = ['cpu', 'ram', 'tcp'].map(key => ({channels: {x: [input.x], y: [input[key]]}, points: input.x.length}));
+					chart.native = {canvas: {width: 2880, height: 864}, marks: () => marks};
+					assert.throws(() => api.validateChart({...sample, input: {...input, cpu: input.ram}}), /retain three lines/);
+				}
 				assert.equal(api.validateChart(sample), 1.5);
 				assert.throws(() => api.validateChart({...sample, chart: null}), /did not return a rendered chart/);
 				assert.throws(() => api.validateChart({...sample, host: {querySelector: () => null, querySelectorAll: () => []}}), /did not return a rendered chart/);
@@ -786,6 +792,22 @@ describe('shared browser sample lifecycle', () => {
 				assert.deepEqual(events, ['destroy', 'clear', 'remove']);
 			}
 		}
+	});
+
+	it('requires four finite SwiftPlot columns and exact epoch milliseconds for the small fixture', () => {
+		const source = browserSource.slice(browserSource.indexOf('function validateInput('), browserSource.indexOf('function construct('));
+		const validate = runInNewContext(source + '\nvalidateInput;', {});
+		const packed = [7, 'epoch', 'idl', 'recv', 'send', 'writ', 'used', 'free',
+			28000000, 75, 2, 3, 4, 1, 3, 28000011, 50, 2, 6, 4, 1, 1];
+		const input = {x: new Float64Array([1680000000000, 1680000660000]),
+			cpu: new Float64Array([25, 50]), ram: new Float64Array([25, 50]), tcp: new Float64Array([3, 6])};
+		const check = patch => validate({variant: 'swiftplot', operation: 'small-init', input: {...input, ...patch}}, packed);
+		check({});
+		for (const [key, column] of Object.entries(input)) {
+			for (const invalid of [Array.from(column), column.subarray(1), Float64Array.of(column[0], NaN)])
+				assert.throws(() => check({[key]: invalid}), /SwiftPlot/);
+		}
+		assert.throws(() => check({x: input.x.map(x => x / 1000)}), /epoch milliseconds/);
 	});
 
 	it('validates every ChartGPU value and requires four full Float64 columns', () => {
@@ -1021,6 +1043,11 @@ describe('shared browser sample lifecycle', () => {
 			assert.throws(() => teardown(sample), /resources or exposed contexts survived destruction/);
 			assert.deepEqual(events.slice(-2), ['clear', 'remove']);
 		}
+	});
+
+	it('describes the SwiftPlot input timestamp unit', () => {
+		const report = browserFixture({variants: ['swiftplot']}).api.begin();
+		assert.match(report.source.dataRepresentations.swiftplot, /epoch milliseconds/i);
 	});
 
 	it('exports deck.gl runtime version, representation, stroke and sample-count metadata', () => {

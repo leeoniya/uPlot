@@ -21,6 +21,7 @@ Bun forwards script arguments directly. No extra `--` separator is necessary.
 | `bun run bench:dash --memory` | Process memory only, without tracing |
 | `bun run bench:dash --raf` | Untraced rAF latency, without process polling or forced GC |
 | `bun run bench:dash --variant uplot` | Local uPlot only |
+| `bun run bench:dash --variant swiftplot` | SwiftPlot only |
 | `bun run bench:dash --variant chartjs --dpr 2` | Chart.js only, at DPR 2 |
 | `bun run bench:dash --variant idle` | Explicit idle diagnostic only |
 | `bun run bench:dash --verbose` | Include `main ms` and `gpu ms` in the trace table |
@@ -28,7 +29,7 @@ Bun forwards script arguments directly. No extra `--` separator is necessary.
 | `bun run bench:dash --memory --summarize-only` | Recompute the saved memory-only summary |
 | `bun run bench:dash --no-vulkan` | Disable automatic Vulkan selection, but retain `--gpu` |
 
-The default suite runs 44 chart variants, plus optional LightningChart with a runtime license key.
+The default suite runs 45 chart variants. A runtime license key adds LightningChart.
 No mode runs `idle` automatically. `--variant NAME` selects only that variant.
 Explicit `--variant idle` runs a diagnostic. No timing or memory result subtracts idle measurements.
 
@@ -217,7 +218,7 @@ Combined-mode tracing and process polling can affect the measured workload.
 
 ## Adapters and vendor policy
 
-There are 45 matched dashboard variant modules: 44 default chart variants plus license-gated LightningChart.
+The dashboard has 46 chart adapters: 45 default variants plus license-gated LightningChart.
 Idle uses the shared lifecycle and has no chart module.
 The dashboard reuses pinned vendors, native update methods, cleanup methods, and readiness helpers where applicable.
 React adapters reuse `bench/framework-runtime.mjs` and `bench/lifecycle-frameworks.mjs` for committed roots, retained updates, and cleanup.
@@ -234,6 +235,10 @@ The suite applies these restrictions:
 - `g2-webgl` and `googlecharts` remain disabled after benchmark timeouts.
 - `jscharting` remains disabled because repeated samples retain destroyed charts and listeners.
 - `lightningchart` requires `LIGHTNINGCHART_LICENSE`. Without a key, the suite records a skip and explicit selection fails.
+
+In each [SwiftPlot tile](swiftplot.mjs), five `line()` marks share a typed time column and one y axis.
+SwiftPlot draws the lines on Canvas 2D and uses its native x tooltip.
+The update passes the full columns to the same plot.
 
 The [`highcharts` adapter](highcharts.mjs) retains the native Boost thresholds.
 At five series and 300 rows, it uses native SVG. Dashboard metadata records `context: 'svg'`, `sampling: 'none'`, and `lossy: false`.

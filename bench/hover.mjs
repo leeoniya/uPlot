@@ -6,7 +6,7 @@ export const hoverVariants = [
 	'd3fc', 'd3fc-canvas', 'deckgl', 'chartjs', 'dygraphs',
 	'highcharts-svg', 'plotly', 'plotly-svg', 'lightweight',
 	'bokeh', 'bokeh-canvas', 'canvasjs', 'apexcharts', 'billboard', 'anychart',
-	'recharts', 'devextreme',
+	'recharts', 'devextreme', 'swiftplot',
 ];
 
 export function hoverTargets(length, project) {

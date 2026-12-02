@@ -9,7 +9,7 @@ Unless a section explicitly describes the dashboard, chart configuration and lif
 The HTML demos and benchmark import the same `bench/<variant>.mjs` modules.
 The [dependency manifest](../bench/demo-dependencies.mjs) defines the variants, dependency pins, execution order, metadata, and restrictions.
 
-The default suite contains 44 chart variants, including local uPlot and the pinned `uplot-release`.
+The default suite contains 45 chart variants. These include local uPlot, the pinned `uplot-release`, and `swiftplot`.
 A runtime license key adds the optional LightningChart variant.
 No mode runs `idle` automatically. `--variant NAME` selects only that variant.
 Explicit `--variant idle` runs a diagnostic. No timing or memory result subtracts idle measurements.
@@ -65,6 +65,7 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | --- | --- |
 | `uplot` | Local production assets in `dist/` |
 | `uplot-release` | `uplot` 1.6.32, production JS and CSS |
+| `swiftplot` | `swiftplot` 0.7.0, production ESM through esm.sh |
 | `chartjs` | `chart.js` 4.6.1, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
 | `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.0 |
 | `echarts` | `echarts` 6.1.0 |
@@ -130,6 +131,7 @@ The modules use these performance choices:
 | Variant | Chart configuration |
 | --- | --- |
 | `uplot` | Aligned columns, native pixel-level path reduction, and `cache.paths: false`. |
+| `swiftplot` | `plot()` draws three `line()` marks on Canvas 2D. Each line uses native min/max reduction per device-pixel column. The chart uses the native x tooltip. |
 | `d3` | Aligned columns and a canvas line generator, without point objects or external sampling. |
 | `d3-minmax` | The same canvas renderer, with streaming min/max reduction at roughly four samples per device pixel. No intermediate sampled arrays. |
 | `d3-svg` | The same aligned columns, scales, ticks, and pixel rounding. Three full-data SVG paths, SVG axes/grid, and an SVG cursor. No sampling or Canvas layer. |
@@ -275,6 +277,7 @@ No adapter rewrites the input, caches prepared data between samples, or removes 
 | Library | Prepared representation | Reason |
 | --- | --- | --- |
 | uPlot, D3 | Four aligned numeric arrays | Shared timestamps, without point records. |
+| SwiftPlot | Four typed columns: `{x, cpu, ram, tcp}` | All three lines share `x` in milliseconds since the Unix epoch. `line()` receives the full columns. |
 | Highcharts | Four Float64 columns in three data-table configurations | Boost supports typed columns. All tables share the prepared x column. |
 | Plotly | Four Float64 columns | `scattergl` accepts separate x and y arrays. All traces share x. |
 | LightningChart | Four Float64 columns | The progressive dataset API accepts typed columns without row objects. |
@@ -318,6 +321,7 @@ These limits prevent a claim of identical output or interaction costs across lib
 These references describe the supported data formats and configuration:
 
 - [uPlot data contract](../docs/README.md#data-format) and [D3 canvas line generators](https://d3js.org/d3-shape/line#line_context).
+- [SwiftPlot large-data guide](https://swiftplot.dev/guides/large-data) and [two-axis example](https://swiftplot.dev/examples/two-y-axes).
 - [Chart.js performance](https://www.chartjs.org/docs/latest/general/performance.html) and [sampling requirements](https://www.chartjs.org/docs/latest/configuration/decimation.html).
 - [ECharts dataset formats](https://echarts.apache.org/handbook/en/concepts/dataset/) and [6.1.0 typed-data implementation](https://github.com/apache/echarts/blob/6.1.0/src/data/helper/dataProvider.ts).
 - [Flot data and axis API](https://www.flotcharts.org/flot/docs/API/) and [Dygraphs native formats](https://dygraphs.com/data.html).
@@ -461,7 +465,7 @@ All 20 charts and their full prepared inputs remain alive at `live`.
 There is no post-update polling phase, cleanup snapshot, or cleanup GC. Normal chart destruction still occurs.
 No process reads or forced GC occur after `live`.
 
-There are 45 matched dashboard variant modules: 44 default variants plus license-gated LightningChart.
+The dashboard has 46 chart adapters: 45 default variants plus license-gated LightningChart.
 They reuse pinned vendors, native updates, cleanup, readiness helpers, and the existing React helpers where applicable.
 The suite skips `g2-webgl`, `googlecharts`, `jscharting`, and unlicensed LightningChart.
 
@@ -617,7 +621,7 @@ Focused runs without ChartGPU do not automatically select Vulkan. Reports from d
 
 ## Library scope and progress
 
-The default suite runs the 44 chart variants in `benchmarkVariants` from `bench/demo-dependencies.mjs`.
+The default suite runs the 45 chart variants in `benchmarkVariants` from `bench/demo-dependencies.mjs`.
 No mode adds an automatic idle run.
 
 LightningChart follows these libraries when `LIGHTNINGCHART_LICENSE` supplies a runtime key.
@@ -823,11 +827,12 @@ Diagnostic DOM checks include visibility, ancestor visibility, and nonzero geome
 Chart.js diagnostic verification uses active points, formatted tooltip text, opacity, and dimensions.
 No harness value, DOM, canvas, screenshot, or pixel-readback checks occur during measured hover.
 
-The supported set contains 23 chart variants:
+The supported set contains 24 chart variants:
 
 | Library | Supported variants | Display |
 | --- | --- | --- |
 | uPlot | `uplot`, `uplot-release` | Live legend |
+| SwiftPlot | `swiftplot` | Native tooltip at the nearest timestamp |
 | D3 | `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | Live legend |
 | d3fc | `d3fc`, `d3fc-canvas` | Live legend |
 | Deck.gl | `deckgl` | D3-based live legend |
@@ -1050,7 +1055,7 @@ The labels also cover existing native reduction:
 
 | Sampling label | Configuration |
 | --- | --- |
-| `minmax` | uPlot pixel-level path reduction, Chart.js/ECharts native min/max sampling, and SciChart `Auto` resampling (observed MinMax-equivalent). |
+| `minmax` | uPlot and SwiftPlot reduce paths by pixel column. Chart.js and ECharts use native min/max sampling. SciChart uses `Auto` resampling (observed MinMax-equivalent). |
 | `pixel-distance` | Highcharts Boost reduction. |
 | `pixel-tolerance` | Syncfusion line reduction. |
 | `conflation` | Lightweight Charts line conflation. |

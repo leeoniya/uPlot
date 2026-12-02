@@ -17,8 +17,8 @@ describe('benchmark hover helpers', () => {
 	it('exports the full fixed capability snapshot including idle', () => {
 		assert.deepEqual(hoverVariants, ['idle', 'uplot', 'uplot-release', 'd3', 'd3-minmax', 'd3-svg', 'd3-svg-minmax',
 			'd3fc', 'd3fc-canvas', 'deckgl', 'chartjs', 'dygraphs', 'highcharts-svg', 'plotly', 'plotly-svg', 'lightweight',
-			'bokeh', 'bokeh-canvas', 'canvasjs', 'apexcharts', 'billboard', 'anychart', 'recharts', 'devextreme']);
-		assert.equal(new Set(hoverVariants).size, 24);
+			'bokeh', 'bokeh-canvas', 'canvasjs', 'apexcharts', 'billboard', 'anychart', 'recharts', 'devextreme', 'swiftplot']);
+		assert.equal(new Set(hoverVariants).size, 25);
 	});
 
 	it('registers only adapters with hover plans and leaves sampled variants and Kendo unsupported', async () => {

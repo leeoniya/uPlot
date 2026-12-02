@@ -50,7 +50,7 @@ function expectedExports(id) {
 	if (!['jscharting', 'googlecharts'].includes(id)) names.push('resizeChart');
 	if (['uplot', 'uplot-release', 'd3', 'chartjs', 'dygraphs', 'apexcharts', 'highcharts', 'lightweight', 'plotly',
 		'canvasjs', 'bokeh', 'd3fc', 'deckgl', 'billboard', 'devextreme', 'anychart', 'recharts', 'd3-svg',
-		'd3-minmax', 'd3-svg-minmax', 'plotly-svg', 'highcharts-svg', 'bokeh-canvas', 'd3fc-canvas'].includes(id))
+		'd3-minmax', 'd3-svg-minmax', 'plotly-svg', 'highcharts-svg', 'bokeh-canvas', 'd3fc-canvas', 'swiftplot'].includes(id))
 		names.push('getHoverPlan');
 	if (['d3', 'plotly', 'highcharts', 'bokeh', 'd3fc', 'g2', 'apexcharts', 'amcharts', 'devextreme', 'anychart', 'fusiontime'].includes(id))
 		names.push('makeChartWithOptions');

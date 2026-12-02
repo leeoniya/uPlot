@@ -68,6 +68,21 @@ Sampling labels describe configuration, not an accuracy guarantee or a measured 
 Min/max preserves bucket extrema, not every oscillation, endpoint, gap boundary, timestamp, or rasterized pixel.
 Average aggregation can attenuate or remove peaks. LTTB can omit one of two opposite extrema in a bucket.
 
+### SwiftPlot
+
+The `swiftplot` benchmark uses `plot()` and three `line()` marks from [SwiftPlot 0.7.0](https://www.npmjs.com/package/swiftplot/v/0.7.0).
+The adapter passes four full typed columns: `{x, cpu, ram, tcp}`.
+All three lines share `x`, which holds milliseconds since the Unix epoch.
+CPU and RAM use the percentage axis. TCP Out uses a separate axis in megabytes.
+The chart uses the native x tooltip.
+
+The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.7.0/dist/marks/line.js) reduces the data during path construction, not during input preparation.
+It [groups samples by the nearest device-pixel column](https://cdn.jsdelivr.net/npm/swiftplot@0.7.0/dist/marks/common.js) and draws both the minimum and maximum in each group.
+The `minmax` label describes this reduction. It does not mean that the line shows every change within a column.
+
+The [SwiftPlot large-data guide](https://swiftplot.dev/guides/large-data) explains why `plot()` takes typed columns directly.
+The [two-axis example](https://swiftplot.dev/examples/two-y-axes) shows how separate axes display values with different units.
+
 ### ApexCharts
 
 The base adapter disables `chart.dataReducer`. The sampled adapter enables scalar-line LTTB.

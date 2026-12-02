@@ -9,6 +9,10 @@ export const demoDependencies = {
 		{name: 'uplot', version: '1.6.32', path: 'dist/uPlot.iife.min.js', global: 'uPlot', alias: 'uPlotRelease'},
 		{name: 'uplot', version: '1.6.32', path: 'dist/uPlot.min.css', type: 'style'},
 	],
+	swiftplot: [
+		{name: 'swiftplot', version: '0.7.0', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
+			url: 'https://esm.sh/swiftplot@0.7.0?bundle&target=es2022&exports=legend,line,plot,time,tooltip'},
+	],
 	d3: [
 		{name: 'd3', version: '7.9.0', path: 'dist/d3.min.js'},
 	],
@@ -205,6 +209,7 @@ export const benchmarkVariants = [
 	'uplot',
 	'uplot-release',
 	'd3-minmax',
+	'swiftplot', // No reference timing yet; run with the other min/max Canvas adapters.
 	'scichart',
 	'chartjs',
 	'echarts',
@@ -253,6 +258,7 @@ export const benchmarkVariants = [
 export const benchmarkMetadata = {
 	uplot: {sampling: 'minmax', context: '2d', lossy: false},
 	'uplot-release': {sampling: 'minmax', context: '2d', lossy: false},
+	swiftplot: {sampling: 'minmax', context: '2d', lossy: false},
 	chartjs: {sampling: 'minmax', context: '2d', lossy: false},
 	apexcharts: {sampling: 'none', context: '2d', lossy: false},
 	'apexcharts-sampled': {sampling: 'LTTB (1920)', context: '2d', lossy: true},

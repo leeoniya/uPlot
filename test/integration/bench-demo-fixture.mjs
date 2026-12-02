@@ -8,7 +8,7 @@ import { demoDependencies, benchmarkVariants, demoRestrictions, benchmarkRestric
 const root = new URL('../../', import.meta.url);
 const extraHtml = {
 	'uplot-release': 'uplot-release.html',
-	chartgpu: 'ChartGPU.html', deckgl: 'deckgl.html',
+	chartgpu: 'ChartGPU.html', deckgl: 'deckgl.html', swiftplot: 'SwiftPlot.html',
 	'apexcharts-sampled': 'ApexCharts-Sampled.html', 'amcharts-sampled': 'amCharts-Sampled.html',
 	'devextreme-sampled': 'DevExtreme-Sampled.html', 'anychart-sampled': 'AnyChart-Sampled.html',
 	'fusiontime-sampled': 'FusionTime-Sampled.html',
@@ -136,18 +136,18 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 		`);
 	});
 
-	it('keeps default runnable variants ordered, including ChartGPU, and excludes restricted adapters and idle', () => {
+	it('keeps default runnable variants ordered and excludes restricted adapters and idle', () => {
 		assert.deepEqual(benchmarkVariants, [
-			'uplot', 'uplot-release', 'd3-minmax', 'scichart', 'chartjs', 'echarts', 'd3-svg-minmax', 'd3',
+			'uplot', 'uplot-release', 'd3-minmax', 'swiftplot', 'scichart', 'chartjs', 'echarts', 'd3-svg-minmax', 'd3',
 			'apexcharts-sampled', 'd3fc', 'chartgpu', 'flot', 'apexcharts', 'financialcharts', 'deckgl', 'agcharts',
 			'd3fc-canvas', 'bokeh', 'bokeh-canvas', 'visx', 'dygraphs', 'd3-svg', 'anychart-sampled', 'plotly',
 			'canvasjs', 'fusiontime-sampled', 'plotly-svg', 'devextreme-sampled', 'highcharts', 'muicharts', 'vega',
 			'lightweight', 'billboard', 'g2', 'recharts', 'zingchart', 'anychart', 'highcharts-svg', 'syncfusion',
 			'amcharts-sampled', 'amcharts', 'kendo', 'fusiontime', 'devextreme',
 		]);
-		assert.equal(benchmarkVariants.length, 44);
-		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release))+$/, ''))).size, 31);
-		assert.equal(Object.keys(demoDependencies).length, 49);
+		assert.equal(benchmarkVariants.length, 45);
+		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release))+$/, ''))).size, 32);
+		assert.equal(Object.keys(demoDependencies).length, 50);
 		assert.deepEqual(Object.keys(demoRestrictions), ['lightningchart']);
 		assert.deepEqual(Object.keys(benchmarkRestrictions), ['g2-webgl', 'googlecharts', 'jscharting']);
 

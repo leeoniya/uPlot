@@ -305,7 +305,7 @@ describe('dashboard benchmark suite', () => {
 		}
 	});
 
-	it('runs all 44 defaults without idle, adding only licensed LightningChart', async () => {
+	it('runs all defaults without idle, adding only licensed LightningChart', async () => {
 		for (const licensed of [false, true]) {
 			const h = harness();
 			const report = await runBenchmarkSuite({raf: true, dashboard: true,
@@ -313,7 +313,7 @@ describe('dashboard benchmark suite', () => {
 			assert.deepEqual(h.requests.map(request => request.variant), [...benchmarkVariants, ...(licensed ? ['lightningchart'] : [])]);
 			assert.ok(h.requests.every(request => request.args.includes('--dashboard') && request.args.includes('--vulkan')));
 			assert.deepEqual(report.workload, dashboardWorkload);
-			assert.equal(report.progress.total, licensed ? 45 : 44);
+			assert.equal(report.progress.total, benchmarkVariants.length + (licensed ? 1 : 0));
 			assert.equal(report.failures.length, 0);
 		}
 	});

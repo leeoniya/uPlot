@@ -618,14 +618,15 @@ describe('benchmark execution order', () => {
 			recharts: 1057.3, zingchart: 1114.2, syncfusion: 1317.7, 'amcharts-sampled': 1670.0,
 			amcharts: 1952.5, kendo: 4122.9,
 		};
-		const expected = Object.keys(updateMs).sort((a, b) => updateMs[a] - updateMs[b]);
-		// Release has no reference timing yet; its second chart slot is fixed.
-		expected.splice(1, 0, 'uplot-release');
-		assert.deepEqual(benchmarkVariants, expected);
+		// SwiftPlot was not in the reference run. Test its membership, not an inferred rank.
+		assert.deepEqual(benchmarkVariants.slice(0, 2), ['uplot', 'uplot-release']);
+		assert.ok(benchmarkVariants.includes('swiftplot'));
+		assert.deepEqual(benchmarkVariants.filter(id => id !== 'uplot-release' && id !== 'swiftplot'),
+			Object.keys(updateMs).sort((a, b) => updateMs[a] - updateMs[b]));
 		const h = harness();
 		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
-		assert.deepEqual(h.requests.map(request => request.variant), expected);
-		assert.deepEqual(report.protocol.variants, expected);
+		assert.deepEqual(h.requests.map(request => request.variant), benchmarkVariants);
+		assert.deepEqual(report.protocol.variants, benchmarkVariants);
 	});
 });
 
@@ -749,13 +750,14 @@ describe('benchmark library grouping', () => {
 });
 
 describe('benchmark metadata snapshots', () => {
-	it('covers all 49 demo IDs and 44 default variants without idle', () => {
-		assert.equal(Object.keys(benchmarkMetadata).length, 49);
+	it('covers all 50 demo IDs and 45 default variants without idle', () => {
+		assert.equal(Object.keys(benchmarkMetadata).length, 50);
 		assert.deepEqual(Object.keys(benchmarkMetadata).sort(), Object.keys(demoDependencies).sort());
-		assert.equal(variants.length, 44);
-		assert.equal(new Set(variants).size, 44);
+		assert.equal(variants.length, 45);
+		assert.equal(new Set(variants).size, variants.length);
 		assert.equal(variants.includes('idle'), false);
-		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 32);
+		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 33);
+		assert.equal(benchmarkLibraryName('swiftplot'), 'swiftplot');
 		assert.deepEqual(Object.keys(demoDependencies).slice(0, 2), ['uplot', 'uplot-release']);
 		assert.equal(benchmarkLibraryName('uplot'), 'uplot');
 		assert.equal(benchmarkLibraryName('uplot-release'), 'uplot-release');
@@ -785,7 +787,7 @@ describe('benchmark metadata snapshots', () => {
 		const unknown = new Set(['lightningchart']);
 		for (const [id, metadata] of Object.entries(benchmarkMetadata))
 			assert.equal(metadata.lossy, unknown.has(id) ? null : lossy.has(id), id);
-		for (const id of ['uplot', 'uplot-release', 'chartjs', 'echarts'])
+		for (const id of ['uplot', 'uplot-release', 'chartjs', 'echarts', 'swiftplot'])
 			assert.deepEqual(benchmarkMetadata[id], {sampling: 'minmax', context: '2d', lossy: false});
 		assert.deepEqual(benchmarkMetadata.agcharts, {sampling: 'aggregation', context: '2d', lossy: false});
 		assert.deepEqual(benchmarkMetadata.scichart, {sampling: 'minmax', context: 'webgl2', lossy: false});
@@ -1277,7 +1279,7 @@ describe('benchmark suite modes and workers', () => {
 		assert.deepEqual(result.progress.completed, variants);
 		assert.deepEqual(result.protocol.variants.slice(-12), variants.slice(-12));
 		assert.deepEqual(result.skipped.map(entry => entry.variant), ['lightningchart', 'g2-webgl', 'googlecharts', 'jscharting']);
-		assert.equal(result.protocol.variants.length, 44, '44 runnable variants without idle');
+		assert.ok(result.protocol.variants.includes('swiftplot'));
 		assert.equal('idleFirst' in result.protocol, false);
 		assert.equal('sameRunControlsOnly' in result.protocol, false);
 		assert.match(result.protocol.perBrowserBaseline, /same browser report's blank checkpoint/);
