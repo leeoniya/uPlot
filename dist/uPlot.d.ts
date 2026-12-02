@@ -89,14 +89,14 @@ declare class uPlot {
 	setScale(scaleKey: string, limits: { min: number | null; max: number | null }): void;
 
 	/** sets the cursor position (relative to plotting area) */
-	setCursor(opts: {left: number, top: number}, fireHook?: boolean): void;
+	setCursor(opts: {left: number, top: number}, fireHook?: boolean, publish?: boolean): void;
 
 	/** Refreshes the live component and reselects the stats legend from cached values. {} leaves indices unchanged. */
 	setLegend(opts: {idx?: number | null, idxs?: (number | null)[]}, fireHook?: boolean): void;
 
 	// TODO: include other series style opts which are dynamically pulled?
 	/** toggles series visibility or focus */
-	setSeries(seriesIdx: number | null, opts: {show?: boolean, focus?: boolean}, fireHook?: boolean): void;
+	setSeries(seriesIdx: number | null, opts: uPlot.Series.Action, fireHook?: boolean, publish?: boolean): void;
 
 	/** adds a series */
 	addSeries(opts: uPlot.Series, seriesIdx?: number): void;
@@ -114,7 +114,7 @@ declare class uPlot {
 	delBand(bandIdx?: number | null): void;
 
 	/** sets visually selected region without triggering setScale (zoom). (default fireHook = true) */
-	setSelect(opts: {left: number, top: number, width: number, height: number}, fireHook?: boolean): void;
+	setSelect(opts: {left?: number, top?: number, width?: number, height?: number}, fireHook?: boolean): void;
 
 	/** sets the width & height of the plotting area + axes (excludes title & legend height) */
 	setSize(opts: { width: number; height: number }): void;
@@ -178,8 +178,8 @@ declare class uPlot {
 	/** creates an efficient formatter for Date objects from a template string, e.g. {YYYY}-{MM}-{DD} */
 	static fmtDate(tpl: string, names?: uPlot.DateNames): (date: Date) => string;
 
-	/** converts a Date or ms timestamp into new Date that's time-adjusted for the given IANA Time Zone Name */
-	static tzDate(dateOrTs: Date | number, tzName: string): DateZoned;
+	/** returns the same instant with calendar fields for the given IANA zone; local time can use a native Date */
+	static tzDate(dateOrTs: Date | number, tzName?: string | null): Date | uPlot.DateZoned;
 
 	/** outerJoins multiple data tables on table[0] values */
 	static join(tables: uPlot.AlignedData[], nullModes?: uPlot.JoinNullMode[][]): uPlot.AlignedData;
@@ -240,7 +240,7 @@ declare namespace uPlot {
 		Remove = 0,
 		/** retain explicit nulls gaps (default) */
 		Retain = 1,
-		/** expand explicit null gaps to include adjacent alignment artifacts (undefined values) */
+		/** when X columns differ, extend nulls through adjacent undefined values; unchanged when all X columns match */
 		Expand = 2,
 	}
 
@@ -415,7 +415,7 @@ declare namespace uPlot {
 
 	export type DateFormatterFactory = (tpl: string) => (date: Date) => string;
 
-	export type LocalDateFromUnix = (ts: number) => DateZoned;
+	export type LocalDateFromUnix = (ts: number) => Date | DateZoned;
 
 	export const enum DrawOrderKey {
 		Axes   = 'axes',
@@ -565,7 +565,8 @@ declare namespace uPlot {
 		key:   string;
 		sub:   (client: uPlot) => void;
 		unsub: (client: uPlot) => void;
-		pub:   (type: string, client: uPlot, x: number, y: number, w: number, h: number, i: number) => void;
+		pub(...message: Cursor.Sync.Message): void;
+		pub(type: string, client: uPlot, x: number, y: number, w: number, h: number, i: number): void;
 		plots: uPlot[];
 	}
 
@@ -574,7 +575,7 @@ declare namespace uPlot {
 
 		export type MouseListener        = (e: MouseEvent) => void;
 
-		export type MouseListenerFactory = (self: uPlot, targ: HTMLElement, handler: MouseListener) => MouseListener | null;
+		export type MouseListenerFactory<T extends HTMLElement | Document = HTMLElement> = (self: uPlot, targ: T, handler: MouseListener, onlyTarget?: boolean) => MouseListener | null;
 
 		export type DataIdxRefiner       = (self: uPlot, seriesIdx: number, closestIdx: number, xValue: number) => number | null;
 
@@ -582,11 +583,11 @@ declare namespace uPlot {
 
 		export interface Bind {
 			mousedown?:   MouseListenerFactory;
-			mouseup?:     MouseListenerFactory;
+			mouseup?:     MouseListenerFactory<HTMLElement | Document>;
 			click?:       MouseListenerFactory;
 			dblclick?:    MouseListenerFactory;
 
-			mousemove?:   MouseListenerFactory;
+			mousemove?:   MouseListenerFactory<HTMLElement | Document>;
 			mouseleave?:  MouseListenerFactory;
 			mouseenter?:  MouseListenerFactory;
 		}
@@ -638,7 +639,14 @@ declare namespace uPlot {
 		export namespace Sync {
 			export type Scales = [xScaleKey: string | null, yScaleKey: string | null];
 
-			export type Filter = (type: string, client: uPlot, x: number, y: number, w: number, h: number, i: number) => boolean;
+			export type MouseMessage = [type: 'mousedown' | 'mousemove' | 'mouseup' | 'dblclick', client: uPlot, x: number, y: number, w: number, h: number, i: number | null | undefined];
+			export type SeriesMessage = [type: 'setSeries', client: uPlot, seriesIdx: number | null, opts: Series.Action];
+			export type Message = MouseMessage | [...SeriesMessage, w?: undefined, h?: undefined, i?: undefined];
+
+			export interface Filter {
+				(...message: MouseMessage): boolean;
+				(...message: [...SeriesMessage, w: undefined, h: undefined, i: undefined]): boolean;
+			}
 
 			export interface Filters {
 				/** filters emitted events */
@@ -649,11 +657,11 @@ declare namespace uPlot {
 
 			export type ScaleKeyMatcher = (subScaleKey: string | null, pubScaleKey: string | null) => boolean;
 
-			export type SeriesIdxMatcher = (sub: uPlot, pub: uPlot, pubSeriesIdx: number) => number | null;
+			export type SeriesIdxMatcher = (sub: uPlot, pub: uPlot, pubSeriesIdx: number | null) => number | null;
 
 			export type Match = [matchX: ScaleKeyMatcher, matchY: ScaleKeyMatcher, matchSeriesIdx?: SeriesIdxMatcher];
 
-			export type Values = [xScaleValue: number, yScaleValue: number];
+			export type Values = [xScaleValue: number | null, yScaleValue: number | null];
 		}
 
 		export interface Sync {
@@ -937,7 +945,7 @@ declare namespace uPlot {
 		export type PathBuilderColor = CanvasRenderingContext2D['fillStyle'] | null | undefined;
 
 		/** enum values and per-datapoint indices, indexed by the original data index */
-		export type PathBuilderDiscreteValues<T = unknown> = readonly [enum: readonly T[], idxs: ArrayLike<number>];
+		export type PathBuilderDiscreteValues<T = unknown> = readonly [values: readonly T[], idxs: ArrayLike<number>];
 
 		/** one value for the entire series */
 		export interface PathBuilderUnaryFacet<T> {
@@ -1159,6 +1167,8 @@ declare namespace uPlot {
 		export type PathBuilder = (self: uPlot, seriesIdx: number, idx0: number, idx1: number) => Paths | null;
 
 		export type MinMaxIdxs = [minIdx: number, maxIdx: number];
+
+		export type Action = {show?: boolean, focus?: boolean};
 
 		export type Value = string | ((self: uPlot, rawValue: number | null, seriesIdx: number, idx: number | null) => string | number | false | null | undefined);
 
@@ -1505,7 +1515,7 @@ declare namespace uPlot {
 			setSelect?:  (self: uPlot) => void;
 
 			/** fires after a series is toggled or focused */
-			setSeries?:  (self: uPlot, seriesIdx: number | null, opts: {show?: boolean, focus?: boolean}) => void;
+			setSeries?:  (self: uPlot, seriesIdx: number | null, opts: Series.Action) => void;
 
 			/** fires after data is updated updated */
 			setData?:    (self: uPlot) => void;

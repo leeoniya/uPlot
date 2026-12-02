@@ -1099,6 +1099,26 @@ describe('single-pass layout', () => {
 		finally { u.destroy(); }
 	});
 
+	it('passes original ordinal values and spacing to line filters after a mutating label filter', async () => {
+		const calls = [];
+		function lineFilter(u, splits, i, space, incr) {
+			calls.push([splits.slice(), incr]);
+			return splits;
+		}
+		const { u } = plot({
+			scales: { x: { time: false, distr: 2 } },
+			axes: [axis([], 2, 30, 30, {
+				filter: (u, splits) => splits.fill(null),
+				ticks: { filter: lineFilter }, grid: { filter: lineFilter },
+			})],
+		}, [[10, 30, 40], [1, 2, 3]]);
+		try {
+			await Promise.resolve();
+			assert.deepEqual(calls, [[[10, 30, 40], 20], [[10, 30, 40], 20]]);
+		}
+		finally { u.destroy(); }
+	});
+
 	it('refreshes ordinal labels and overflow when equal-length data leaves index bounds unchanged', async () => {
 		const events = [];
 		const { u, bitmap } = plot({

@@ -244,6 +244,55 @@ describe('mouse-driven drag selection', () => {
 		}
 	});
 
+	it('syncs relative X and projects a Y-only drag from a rotated plot with its Y axis first', async () => {
+		const drag = { x: false, y: true };
+		const cursor = { sync: { key: 'rotated-y', scales: [null, 'y'] } };
+		const source = await plot(drag, 1, false, [{ scale: 'y', side: 2, size: 30 }, { scale: 'x', side: 3, size: 60 }], undefined,
+			{ x: { ori: 1, dir: -1 }, y: { ori: 0 } }, cursor);
+		const target = await plot(drag, 1, false, undefined, undefined, {}, cursor);
+		try {
+			const { width: sw, height: sh } = source.box();
+			const { width: tw, height: th } = target.box();
+			source.mouse('mousemove', sw / 4, sh / 2);
+			source.mouse('mousedown', sw / 4, sh / 2);
+			source.mouse('mousemove', sw * 3 / 4, sh / 2);
+			assert.deepEqual([target.u.cursor.left, target.u.cursor.top], [tw / 2, th / 4]);
+			const expected = { left: 0, width: tw, top: th / 4, height: th / 2 };
+			assertSelection(target.u, expected);
+			source.mouse('mouseup', sw * 3 / 4, sh / 2, document);
+			assert.deepEqual(target.selections, [expected]);
+			await Promise.resolve();
+			assert.deepEqual(ranges(target.u), { x: [0, 100], y: [25, 75] });
+		}
+		finally { source.destroy(); target.destroy(); }
+	});
+
+	it('keeps named sync groups distinct from private groups and inherited property names', () => {
+		const named = uPlot.sync('null');
+		assert.notEqual(uPlot.sync(null), named);
+		assert.notEqual(uPlot.sync(null), uPlot.sync(null));
+		const group = uPlot.sync('constructor');
+		const plot = {};
+		group.sub(plot);
+		assert.deepEqual(group.plots, [plot]);
+		group.unsub(plot);
+		assert.equal(uPlot.sync('constructor'), group);
+		assert.deepEqual(group.plots, []);
+	});
+
+	it('patches only the supplied selection coordinates', async () => {
+		const f = await plot();
+		try {
+			f.u.setSelect({ left: 10, top: 20, width: 50, height: 100 }, false);
+			f.u.setSelect({ width: 0, height: 0, show: false });
+			const expected = { left: 10, top: 20, width: 0, height: 0 };
+			assert.equal(f.u.select.show, true);
+			assertSelection(f.u, expected);
+			assert.deepEqual(f.selections, [expected]);
+		}
+		finally { f.destroy(); }
+	});
+
 	it('cancels a drag range when its callback returns null', async () => {
 		const requests = [];
 		const f = await plot({

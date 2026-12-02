@@ -83,6 +83,29 @@ function makePlot(mode, distr, cache, source, input, optionData) {
 
 describe('data cache disposal', () => {
 
+	it('retains data for a redraw requested during rendering, then disposes it', async () => {
+		const input = makeData(1, false);
+		const { u, trace } = makePlot(1, 1, { data: false, paths: false }, 'positional', input);
+		u.hooks.draw.push(self => {
+			if (trace.draws.length == 1)
+				self.redraw();
+		});
+		try {
+			for (const current of [input, makeData(1, false, 20, 4)]) {
+				if (current !== input)
+					u.setData(current);
+				await Promise.resolve();
+				await Promise.resolve();
+				assert.deepEqual(trace.draws.map(draw => draw.values), [current, current], 'both draws see the complete dataset');
+				assertEmpty(u.data, current, 1);
+				trace.draws.length = 0;
+			}
+		}
+		finally {
+			u.destroy();
+		}
+	});
+
 	for (const [name, mode, distr] of [['linear', 1, 1], ['ordinal', 1, 2], ['faceted', 2, 1]]) {
 		for (const typed of [false, true]) {
 			for (const source of ['positional', 'options', 'both']) {

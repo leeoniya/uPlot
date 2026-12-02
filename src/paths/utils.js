@@ -111,42 +111,35 @@ export function seriesFillTo(self, seriesIdx, dataMin, dataMax, bandFillDir) {
 	);
 }
 
-// creates inverted band clip path (from stroke path -> yMax || yMin)
-// clipDir is always inverse of fillDir
-// default clip dir is upwards (1), since default band fill is downwards/fillBelowTo (-1) (highIdx -> lowIdx)
+// A lower edge clips in the direction opposite each owner's fill.
+// For owners on both sides, keep the clips in [negative, positive] order.
 export function clipBandLine(self, seriesIdx, idx0, idx1, strokePath, clipDir) {
-	return orient(self, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+	if (clipDir == 0)
+		return null;
+
+	return orient(self, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 		let pxRound = series.pxRound;
 
 		const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
-		const lineTo = scaleX.ori == 0 ? lineToH : lineToV;
-
-		let frIdx, toIdx;
-
-		if (dir == 1) {
-			frIdx = idx0;
-			toIdx = idx1;
-		}
-		else {
-			frIdx = idx1;
-			toIdx = idx0;
-		}
+		if (dir == -1)
+			[idx0, idx1] = [idx1, idx0];
 
 		// path start
-		let x0 = pxRound(valToPosX(dataX[frIdx], scaleX, xDim, xOff));
-		let y0 = pxRound(valToPosY(dataY[frIdx], scaleY, yDim, yOff));
+		let x0 = pxRound(valToPosX(dataX[idx0], scaleX, xDim, xOff));
+		let y0 = pxRound(valToPosY(dataY[idx0], scaleY, yDim, yOff));
 		// path end x
-		let x1 = pxRound(valToPosX(dataX[toIdx], scaleX, xDim, xOff));
-		// upper or lower y limit
-		let yLimit = pxRound(valToPosY(clipDir == 1 ? scaleY.max : scaleY.min, scaleY, yDim, yOff));
+		let x1 = pxRound(valToPosX(dataX[idx1], scaleX, xDim, xOff));
 
-		let clip = new Path2D(strokePath);
+		function clipTo(limit) {
+			let yLimit = pxRound(valToPosY(limit, scaleY, yDim, yOff));
+			let clip = new Path2D(strokePath);
+			lineTo(clip, x1, yLimit);
+			lineTo(clip, x0, yLimit);
+			lineTo(clip, x0, y0);
+			return clip;
+		}
 
-		lineTo(clip, x1, yLimit);
-		lineTo(clip, x0, yLimit);
-		lineTo(clip, x0, y0);
-
-		return clip;
+		return clipDir == 2 ? [clipTo(scaleY.min), clipTo(scaleY.max)] : clipTo(clipDir == 1 ? scaleY.max : scaleY.min);
 	});
 }
 
@@ -194,46 +187,21 @@ export function addGap(gaps, fromX, toX) {
 }
 
 export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align) {
-	let gaps = [];
-	let len = xs.length;
+	const gaps = [];
 
 	for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
-		let yVal = ys[i];
+		if (ys[i] !== null)
+			continue;
 
-		if (yVal === null) {
-			let fr = i, to = i;
+		// Callers trim both endpoints with nonNullIdxs, so every null run has a neighbor on each side.
+		let fr = i;
+		while (ys[i + dir] === null)
+			i += dir;
 
-			if (dir == 1) {
-				while (++i <= idx1 && ys[i] === null)
-					to = i;
-			}
-			else {
-				while (--i >= idx0 && ys[i] === null)
-					to = i;
-			}
-
-			let frPx = pixelForX(xs[fr]);
-			let toPx = to == fr ? frPx : pixelForX(xs[to]);
-
-			// if value adjacent to edge null is same pixel, then it's partially
-			// filled and gap should start at next pixel
-			let fri2 = fr - dir;
-			let frPx2 = align <= 0 && fri2 >= 0 && fri2 < len ? pixelForX(xs[fri2]) : frPx;
-		//	if (frPx2 == frPx)
-		//		frPx++;
-		//	else
-				frPx = frPx2;
-
-			let toi2 = to + dir;
-			let toPx2 = align >= 0 && toi2 >= 0 && toi2 < len ? pixelForX(xs[toi2]) : toPx;
-		//	if (toPx2 == toPx)
-		//		toPx--;
-		//	else
-				toPx = toPx2;
-
-			if (toPx >= frPx)
-				gaps.push([frPx, toPx]); // addGap
-		}
+		const frPx = pixelForX(xs[align <= 0 ? fr - dir : fr]);
+		const toPx = pixelForX(xs[align >= 0 ? i + dir : i]);
+		if (toPx >= frPx)
+			gaps.push([frPx, toPx]);
 	}
 
 	return gaps;

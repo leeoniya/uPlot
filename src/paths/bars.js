@@ -1,5 +1,5 @@
 import { abs, floor, min, max, inf, EMPTY_OBJ, fnOrSelf, clamp, retArg0, EMPTY_ARR } from '../utils.js';
-import { orient, rectV, rectH } from './utils.js';
+import { orient } from './utils.js';
 import { colorPaths, paintPaths, dispReader } from './disp.js';
 
 function percentToPos(pct, scale, dim, off) {
@@ -61,7 +61,7 @@ export function bars(opts) {
 	return (u, seriesIdx, idx0, idx1) => {
 		let { pxRatio } = u;
 
-		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
 			let pxRound = series.pxRound;
 			let _align = align;
 
@@ -72,8 +72,6 @@ export function bars(opts) {
 			let [valRadius, baseRadius] = radiusFn(u, seriesIdx);
 
 			const _dirX = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
-
-			let rect = scaleX.ori == 0 ? rectH : rectV;
 
 			let each = scaleX.ori == 0 ? _each : (u, seriesIdx, i, top, lft, hgt, wid) => {
 				_each(u, seriesIdx, i, lft, top, wid, hgt);
@@ -183,14 +181,12 @@ export function bars(opts) {
 				if (yVal == null)
 					continue;
 
-				if (hasY0) {
-					let yVal0 = y0Value(dataY0, i) ?? 0;
+				let baseline = hasY0 ? y0Value(dataY0, i) ?? 0 : fillTo;
+				if (yVal == baseline)
+					continue;
 
-					if (yVal - yVal0 == 0)
-						continue;
-
-					fillToY = valToPosY(yVal0, scaleY, yDim, yOff);
-				}
+				if (hasY0)
+					fillToY = valToPosY(baseline, scaleY, yDim, yOff);
 
 				let xVal = xValue(dataX, i);
 
@@ -204,21 +200,19 @@ export function bars(opts) {
 				// this includes the stroke
 				let barHgt = btm - top;
 
-				if (yVal != fillTo) {
-					let rv = yPos < fillToY ? radVal : radBase;
-					let rb = yPos < fillToY ? radBase : radVal;
+				let rv = yPos < fillToY ? radVal : radBase;
+				let rb = yPos < fillToY ? radBase : radVal;
 
-					const path = colors == null ? stroke : colors.path(i);
-					if (path != null)
-						rect(path, lft, top + floor(strokeWidth / 2), barWid, max(0, barHgt - strokeWidth), rv, rb);
+				const path = colors == null ? stroke : colors.path(i);
+				if (path != null)
+					rect(path, lft, top + floor(strokeWidth / 2), barWid, max(0, barHgt - strokeWidth), rv, rb);
 
-					each(u, seriesIdx, i,
-						lft    - strokeWidth / 2,
-						top,
-						barWid + strokeWidth,
-						barHgt,
-					);
-				}
+				each(u, seriesIdx, i,
+					lft    - strokeWidth / 2,
+					top,
+					barWid + strokeWidth,
+					barHgt,
+				);
 			}
 
 			if (strokeWidth > 0)

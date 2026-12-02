@@ -83,6 +83,27 @@ async function checkLazyTime(firstRemote) {
 	}
 	assert.equal(calls.length, 2, 'UTC conversion needs no per-zone Intl formatter');
 
+	const stamp = fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');
+	const late = Date.parse('2024-07-15T23:34:56.789Z');
+	const utc = tzDate(late, 'Etc/UTC');
+	const tokyo = tzDate(utc, 'Asia/Tokyo');
+	assert.equal(stamp(tokyo), 'Tue 2024-07-16 08:34:56.789');
+	assert.equal(tokyo.getTime(), late);
+	for (const input of [utc, tokyo]) {
+		assert.equal(stamp(tzDate(input)), stamp(input));
+		assert.equal(stamp(tzDate(input, null)), stamp(input));
+		const result = tzDate(input, local);
+		assert.equal(Object.getPrototypeOf(result), Date.prototype);
+		assert.equal(stamp(result), stamp(new Date(late)));
+		assert.equal(result.getTime(), late);
+	}
+	assert.equal(stamp(utc), 'Mon 2024-07-15 23:34:56.789', 're-zoning leaves the input alone');
+	tokyo.setTimeZone('UTC');
+	assert.equal(stamp(tokyo), stamp(utc));
+	tokyo.setTimeZone('Asia/Tokyo');
+	assert.equal(stamp(tokyo), stamp(tzDate(late, 'Asia/Tokyo')));
+	assert.equal(calls.length, 2, 're-zoning reuses the same formatters');
+
 	assert.throws(() => tzDate(ts, 'Not/A_Zone'), RangeError);
 	assert.equal(calls.length, 3);
 	assert.equal(tzDate(date, local), date);

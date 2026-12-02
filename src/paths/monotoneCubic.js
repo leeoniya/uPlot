@@ -21,14 +21,12 @@ function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo, pxRound) {
 	else {
 		let ms  = Array(n),
 			ds  = Array(n - 1),
-			dys = Array(n - 1),
 			dxs = Array(n - 1);
 
 		// calc deltas and derivative
 		for (let i = 0; i < n - 1; i++) {
-			dys[i] = ys[i + 1] - ys[i];
 			dxs[i] = xs[i + 1] - xs[i];
-			ds[i]  = dys[i] / dxs[i];
+			ds[i]  = (ys[i + 1] - ys[i]) / dxs[i];
 		}
 
 		// determine desired slope (m) at each point using Fritsch-Carlson method

@@ -62,7 +62,6 @@ import {
 	EMPTY_ARR,
 	nullNullTuple,
 	retEq,
-	autoRangePart,
 	rangePad,
 	hasData,
 	isUndef,
@@ -408,12 +407,17 @@ function scanCachedX(self, scaleKey) {
 	return scanScaleInternal(self, scaleKey, null, null, true, true);
 }
 
+function adaptiveAsinh(minAbs) {
+	// A negative scan cutoff can admit zero as a magnitude, but not as a divisor.
+	return minAbs == null || minAbs === 0 ? 1 : minAbs;
+}
+
 function asinhScale(self, scaleKey) {
 	if (self.scales[scaleKey].scan == scanNone)
 		return 1;
 
 	let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
-	return scanCached(self, scaleKey, idxs[0], idxs[1])[2] ?? 1;
+	return adaptiveAsinh(scanCached(self, scaleKey, idxs[0], idxs[1])[2]);
 }
 
 function scanNone() {
@@ -600,28 +604,18 @@ export default function uPlot(opts, data, then) {
 				if (scaleKey != xScaleKey || (mode == 2 && !isTime)) {
 					// if range array has null limits, it should be auto
 					if (rangeIsArr && (rn[0] == null || rn[1] == null)) {
-						let partial = rn;
-						let min = partial[0] == null ? autoRangePart : {
-							hard: partial[0],
-							soft: partial[0],
-						};
-						let max = partial[1] == null ? autoRangePart : {
-							hard: partial[1],
-							soft: partial[1],
-						};
-						rangeYPolicy = {
+						let [min, max] = rn;
+						rn = {
 							zeroIf: rangeYAuto.zeroIf,
-							min: partial[0] == null ? rangeYAuto.min : min,
-							max: partial[1] == null ? rangeYAuto.max : max,
+							min: min == null ? rangeYAuto.min : {hard: min, soft: min},
+							max: max == null ? rangeYAuto.max : {hard: max, soft: max},
 						};
-						rn = {min, max};
 						rangeIsArr = false;
 					}
 
 					if (!rangeIsArr && isObj(rn)) {
 						let cfg = rn;
-						// Keep the tick-aware policy assembled above for a partial range.
-						if (rangeYPolicy == null && cfg.flat == null)
+						if (cfg.flat == null)
 							rangeYPolicy = cfg;
 						// this is similar to snapNumY
 						rn = (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg);
@@ -1104,6 +1098,12 @@ export default function uPlot(opts, data, then) {
 		});
 	}
 
+	function refreshScaleCursorAndLegend() {
+		if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0)
+			shouldSetCursor = shouldSetLegend = true;
+		shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+	}
+
 	function rangeYScales(ori, dim, changedY) {
 		for (let k in scales) {
 			let sc = scales[k];
@@ -1122,10 +1122,6 @@ export default function uPlot(opts, data, then) {
 				sc.min = sc._min = min;
 				sc.max = sc._max = max;
 				changedY.push(k);
-				resetScalePaths({[k]: true});
-				if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0)
-					shouldSetCursor = shouldSetLegend = true;
-				shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
 			}
 		}
 	}
@@ -1203,6 +1199,15 @@ export default function uPlot(opts, data, then) {
 
 		if (plotChanged || pxRatioChanged)
 			resetYSeries(false);
+		else if (changedY.length > 0) {
+			let changed = Object.create(null);
+			for (let k of changedY)
+				changed[k] = true;
+			resetScalePaths(changed);
+		}
+
+		if (changedY.length > 0)
+			refreshScaleCursorAndLegend();
 
 		if (plotChanged)
 			resizeOverlays(prevWidth, prevHeight);
@@ -1221,20 +1226,12 @@ export default function uPlot(opts, data, then) {
 
 	function calcAxesRects() {
 		let changed = false;
-		// will accum +
-		let off1 = plotLftCss + plotWidCss;
-		let off2 = plotTopCss + plotHgtCss;
-		// will accum -
-		let off3 = plotLftCss;
-		let off0 = plotTopCss;
+		let offsets = [plotTopCss, plotLftCss + plotWidCss, plotTopCss + plotHgtCss, plotLftCss];
 
 		function incrOffset(side, size) {
-			switch (side) {
-				case 1: off1 += size; return off1 - size;
-				case 2: off2 += size; return off2 - size;
-				case 3: off3 -= size; return off3 + size;
-				case 0: off0 -= size; return off0 + size;
-			}
+			let pos = offsets[side];
+			offsets[side] += side == 0 || side == 3 ? -size : size;
+			return pos;
 		}
 
 		axes.forEach((axis, i) => {
@@ -1607,7 +1604,7 @@ export default function uPlot(opts, data, then) {
 						timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) :
 					// fmtDate string tpl
 					isStr(av) ?
-						timeAxisVal(_tzDate, av) :
+						timeAxisVal(_tzDate, _fmtDate(av)) :
 					av || _timeAxisVals
 				) : av || numAxisVals
 			);
@@ -1625,7 +1622,6 @@ export default function uPlot(opts, data, then) {
 
 			axis._space  =
 			axis._rotate =
-			axis._incrs  =
 			axis._found  =	// foundIncrSpace
 			axis._splits =
 			axis._values =
@@ -2053,7 +2049,7 @@ export default function uPlot(opts, data, then) {
 			}
 
 			if (distr == 4) {
-				let linthresh = sc.asinh == asinhScale && wsc._minAbs !== undefined ? wsc._minAbs ?? 1 : sc.asinh(self, k);
+				let linthresh = sc.asinh == asinhScale && wsc._minAbs !== undefined ? adaptiveAsinh(wsc._minAbs) : sc.asinh(self, k);
 
 				if (sc._asinh != linthresh) {
 					// _asinh is the effective transform threshold from configuration or adaptive selection, including fallback 1.
@@ -2076,9 +2072,7 @@ export default function uPlot(opts, data, then) {
 				fire("setScale", k);
 			}
 
-			if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0)
-				shouldSetCursor = shouldSetLegend = true;
-			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+			refreshScaleCursorAndLegend();
 		}
 
 		for (let k in pendScales)
@@ -2416,35 +2410,14 @@ export default function uPlot(opts, data, then) {
 			gapsClip && ctx.clip(gapsClip);
 		}
 
+		// Band owners have separate fill and stroke passes. A combined pass has no band clip.
 		if (bandClip) {
-			if ((flags & CLIP_FILL_STROKE) == CLIP_FILL_STROKE) {
-				ctx.clip(bandClip);
-				gapsClip2 && ctx.clip(gapsClip2);
-				doFill(fillStyle, fillPath);
-				canStroke && doStroke(strokeStyle, strokePath);
-			}
-			else if (flags & BAND_CLIP_STROKE) {
-				doFill(fillStyle, fillPath);
-				ctx.clip(bandClip);
-				canStroke && doStroke(strokeStyle, strokePath);
-			}
-			else if (flags & BAND_CLIP_FILL) {
-				canStroke && ctx.save();
-				ctx.clip(bandClip);
-				gapsClip2 && ctx.clip(gapsClip2);
-				doFill(fillStyle, fillPath);
-				if (canStroke) {
-					ctx.restore();
-					ctxFill = _ctxFill;
-					ctxStroke = _ctxStroke;
-					doStroke(strokeStyle, strokePath);
-				}
-			}
+			ctx.clip(bandClip);
+			(flags & BAND_CLIP_FILL) && gapsClip2 && ctx.clip(gapsClip2);
 		}
-		else {
-			doFill(fillStyle, fillPath);
-			canStroke && doStroke(strokeStyle, strokePath);
-		}
+
+		canFill && doFill(fillPath);
+		canStroke && doStroke(strokeStyle, strokePath);
 
 		if (boundsClip || gapsClip || bandClip) {
 			ctx.restore();
@@ -2467,7 +2440,7 @@ export default function uPlot(opts, data, then) {
 			ctx.stroke(strokePath);
 	}
 
-	function doFill(fillStyle, fillPath) {
+	function doFill(fillPath) {
 		if (fillPath instanceof Map) {
 			fillPath.forEach((fillPath, fillStyle) => {
 				ctx.fillStyle = ctxFill = fillStyle;
@@ -2478,7 +2451,7 @@ export default function uPlot(opts, data, then) {
 			});
 		}
 		else
-			fillPath != null && fillStyle != null && ctx.fill(fillPath);
+			ctx.fill(fillPath);
 	}
 
 	function getIncrSpace(axisIdx, min, max, fullDim) {
@@ -2491,13 +2464,12 @@ export default function uPlot(opts, data, then) {
 			let result = sc._rangeY;
 			incrSpace = result?.count > 0 ? [result.incr, fullDim / result.count] : [0, 0];
 			axis._space = incrSpace[1];
-			axis._incrs = numIncrs;
 		}
 		else if (fullDim <= 0)
 			incrSpace = [0, 0];
 		else {
 			let minSpace = axis._space = axis.space(self, axisIdx, min, max, fullDim);
-			let incrs    = axis._incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
+			let incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
 			// Callbacks see the data bounds. Only increment selection uses exponents.
 			if (axis._log) {
 				min = axis._log(min);
@@ -2549,6 +2521,11 @@ export default function uPlot(opts, data, then) {
 		pxAlign == 1 && offset != 0 && ctx.translate(-offset, -offset);
 	}
 
+	function ordinalTicks(indices) {
+		let splits = indices.map(i => data0[i]);
+		return [splits, splits[1] - splits[0]];
+	}
+
 	function axesCalc(ori) {
 		axes.forEach((axis, i) => {
 			if (!axis._show || axis.side % 2 != ori)
@@ -2569,15 +2546,13 @@ export default function uPlot(opts, data, then) {
 			let rangedY = scale._rawY != null && scale.axis == i;
 			let forceMin = scale.distr == 2 || rangedY;
 
-			let _splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] :
+			let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] :
 				axis.splits(self, i, min, max, _incr, _space, forceMin);
 
-			// tick labels
-			// BOO this assumes a specific data/series
-			let splits = scale.distr == 2 ? _splits.map(i => data0[i]) : _splits;
-			let incr   = scale.distr == 2 ? data0[_splits[1]] - data0[_splits[0]] : _incr;
+			if (scale.distr == 2)
+				[splits, _incr] = ordinalTicks(splits);
 
-			let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, incr), i, _space, incr);
+			let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);
 
 			// rotating of labels only supported on bottom x axis
 			axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
@@ -2645,12 +2620,12 @@ export default function uPlot(opts, data, then) {
 
 			let _splits = axis._splits;
 
-			// tick labels
-			// BOO this assumes a specific data/series
-			let splits = scale.distr == 2 ? _splits.map(i => data0[i]) : _splits;
-			let incr   = scale.distr == 2 ? data0[_splits[1]] - data0[_splits[0]] : _incr;
-
 			let ticks = axis.ticks;
+			let splits = _splits;
+			// Line filters must not see edits made by the ordinal label filter.
+			if (scale.distr == 2 && (ticks.show || axis.grid.show))
+				[splits, _incr] = ordinalTicks(splits);
+
 			let border = axis.border;
 			let _tickSize = ticks.show ? ticks.size : 0;
 			let tickSize = round(_tickSize * pxRatio);
@@ -2715,7 +2690,7 @@ export default function uPlot(opts, data, then) {
 			if (ticks.show) {
 				drawOrthoLines(
 					canOffs,
-					ticks.filter(self, splits, i, _space, incr),
+					ticks.filter(self, splits, i, _space, _incr),
 					ori,
 					side,
 					basePos,
@@ -2733,7 +2708,7 @@ export default function uPlot(opts, data, then) {
 			if (grid.show) {
 				drawOrthoLines(
 					canOffs,
-					grid.filter(self, splits, i, _space, incr),
+					grid.filter(self, splits, i, _space, _incr),
 					ori,
 					ori == 0 ? 2 : 1,
 					ori == 0 ? plotTop : plotLft,
@@ -2804,7 +2779,7 @@ export default function uPlot(opts, data, then) {
 	let destroyed = false;
 	let queuedCommit = false;
 
-	function syncLegend() {
+	function syncLegend(position = false) {
 		if (ready && !destroyed && shouldRenderLegend && !shouldSelectLegend) {
 			shouldRenderLegend = false;
 			if (showLegend && (!showStats || shouldRenderStats)) {
@@ -2814,8 +2789,10 @@ export default function uPlot(opts, data, then) {
 				syncRect(true);
 			}
 			tooltipView?.render(tooltip.values, focusedSeries);
-			tooltipPosition?.update();
+			position = true;
 		}
+		if (position)
+			tooltipPosition?.update();
 	}
 
 	let deferHooks = false;
@@ -2876,21 +2853,19 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
+	function setPlotRect(el) {
+		if (el != null) {
+			setStylePx(el, LEFT,   plotLftCss);
+			setStylePx(el, TOP,    plotTopCss);
+			setStylePx(el, WIDTH,  plotWidCss);
+			setStylePx(el, HEIGHT, plotHgtCss);
+		}
+	}
+
 	function applyLayout(plotChanged, axesChanged) {
 		if (plotChanged) {
-			if (under != null) {
-				setStylePx(under, LEFT,   plotLftCss);
-				setStylePx(under, TOP,    plotTopCss);
-				setStylePx(under, WIDTH,  plotWidCss);
-				setStylePx(under, HEIGHT, plotHgtCss);
-			}
-
-			if (over != null) {
-				setStylePx(over, LEFT,   plotLftCss);
-				setStylePx(over, TOP,    plotTopCss);
-				setStylePx(over, WIDTH,  plotWidCss);
-				setStylePx(over, HEIGHT, plotHgtCss);
-			}
+			setPlotRect(under);
+			setPlotRect(over);
 		}
 
 		if (plotChanged || axesChanged) {
@@ -3012,12 +2987,13 @@ export default function uPlot(opts, data, then) {
 			setLegend();
 		else {
 			const selectionChanged = selectLegend() && hasLegendSelection();
-			syncLegend();
+			syncLegend(true);
 			if (selectionChanged)
 				fire("setLegend");
 		}
 
-		tooltipPosition?.update();
+		if (rect == null)
+			tooltipPosition?.update();
 
 		// Late hooks can request work after its phase has already finished.
 		if (stackDirty.size > 0 || shouldSetScales || shouldLayout || shouldRefreshStats || shouldSetLegendColumns)
@@ -3196,11 +3172,9 @@ export default function uPlot(opts, data, then) {
 
 	function setSelect(opts, _fire) {
 		if (select.show) {
-			for (let prop in opts) {
-				select[prop] = opts[prop];
-
-				if (prop in _hideProps)
-					setStylePx(selectDiv, prop, opts[prop]);
+			for (let prop in _hideProps) {
+				if (prop in opts)
+					setStylePx(selectDiv, prop, select[prop] = opts[prop]);
 			}
 
 			_fire !== false && fire("setSelect");
@@ -3413,6 +3387,15 @@ export default function uPlot(opts, data, then) {
 	let setSelX = scaleX.ori == 0 ? setSelH : setSelV;
 	let setSelY = scaleX.ori == 1 ? setSelH : setSelV;
 
+	function projectDrag(src, srcKey, key, horizontal, setSel) {
+		let sel = src.select;
+		let off = horizontal ? sel.left : sel.top;
+		let end = off + (horizontal ? sel.width : sel.height);
+		let a = self.valToPos(src.posToVal(off, srcKey), key);
+		let b = self.valToPos(src.posToVal(end, srcKey), key);
+		setSel(min(a, b), abs(b - a));
+	}
+
 	// Indices target the live owner; explicit calls also reselect cached stats.
 	function setLegend(opts, _fire) {
 		if (shouldSetLegendColumns)
@@ -3443,8 +3426,7 @@ export default function uPlot(opts, data, then) {
 		if (opts != null && showStats)
 			selectLegend(true, true);
 		shouldSetLegend = false;
-		syncLegend();
-		tooltipPosition?.update();
+		syncLegend(true);
 
 		_fire !== false && fire("setLegend");
 	}
@@ -3453,7 +3435,6 @@ export default function uPlot(opts, data, then) {
 
 	function setLegendValues(sidx, idx) {
 		let s = series[sidx];
-		let src = self.data[sidx];
 
 		if (multiValLegend) {
 			let vals = s.values(self, sidx, idx) ?? NULL_LEGEND_VALUES;
@@ -3470,7 +3451,8 @@ export default function uPlot(opts, data, then) {
 			return changed;
 		}
 		else {
-			let val = s.value(self, idx == null ? null : src[idx], sidx, idx) ?? LEGEND_DISP;
+			let src = self.data[sidx];
+			let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], sidx, idx) ?? LEGEND_DISP;
 			let vals = liveLegend.values[sidx] ??= {};
 			let changed = val !== vals._;
 			vals._ = val;
@@ -3552,6 +3534,24 @@ export default function uPlot(opts, data, then) {
 		elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
 	}
 
+	function placeCursorPoint(slot, si, left, top, width, height, centered, fill, stroke) {
+		let pt = cursorPts[slot];
+		if (pt != null) {
+			cursorPtsLft[slot] = left;
+			cursorPtsTop[slot] = top;
+			cursorPtsWid[slot] = width;
+			cursorPtsHgt[slot] = height;
+			elSize(pt, width, height, centered);
+			elColor(pt, fill, stroke);
+			if (cursorOnePt) {
+				cursorPtSeries = si;
+				if (cursorPtMembers?.length)
+					(cursorPtMembers[si] ? remClass : addClass)(pt, LEGEND_EXCLUDE);
+			}
+			setCursorPointPos(pt, si, left, top, width, height);
+		}
+	}
+
 	function syncCursorPoints() {
 		cursorPts.forEach((pt, i) => {
 			if (pt != null && cursorPtsLft[i] != null)
@@ -3606,7 +3606,7 @@ export default function uPlot(opts, data, then) {
 			if (cursorOnePt)
 				cursorPtSeries = null;
 
-			if (live || cursorDists != null || hasLegendSelection()) {
+			if (live || cursorDists != null) {
 				activeIdxs.fill(idx);
 				shouldSetLegend = true;
 			}
@@ -3732,20 +3732,8 @@ export default function uPlot(opts, data, then) {
 								_ptStroke = ptStroke;
 							}
 						}
-						else {
-							let pt = cursorPts[i];
-
-							if (pt != null) {
-								cursorPtsLft[i] = ptLft;
-								cursorPtsTop[i] = ptTop;
-								cursorPtsWid[i] = ptWid;
-								cursorPtsHgt[i] = ptHgt;
-
-								elSize(pt, ptWid, ptHgt, centered);
-								elColor(pt, ptFill, ptStroke);
-								setCursorPointPos(pt, i, ptLft, ptTop, ptWid, ptHgt);
-							}
-						}
+						else
+							placeCursorPoint(i, i, ptLft, ptTop, ptWid, ptHgt, centered, ptFill, ptStroke);
 					}
 				}
 			}
@@ -3755,23 +3743,8 @@ export default function uPlot(opts, data, then) {
 			if (cursorOnePt) {
 				let pointSeries = closestDist <= focus.prox ? closestSeries : null;
 
-				if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || points.bbox != null) {
-					let pt = cursorPts[0];
-
-					if (pt != null) {
-						cursorPtsLft[0] = _ptLft;
-						cursorPtsTop[0] = _ptTop;
-						cursorPtsWid[0] = _ptWid;
-						cursorPtsHgt[0] = _ptHgt;
-
-						elSize(pt, _ptWid, _ptHgt, _centered);
-						elColor(pt, _ptFill, _ptStroke);
-						cursorPtSeries = pointSeries;
-						if (cursorPtMembers?.length)
-							(cursorPtMembers[cursorPtSeries] ? remClass : addClass)(pt, LEGEND_EXCLUDE);
-						setCursorPointPos(pt, cursorPtSeries, _ptLft, _ptTop, _ptWid, _ptHgt);
-					}
-				}
+				if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || points.bbox != null)
+					placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
 			}
 		}
 
@@ -3788,53 +3761,16 @@ export default function uPlot(opts, data, then) {
 				dragY = sdrag._y;
 
 				if (dragX || dragY) {
-					let { left, top, width, height } = src.select;
-
-					let sori = src.scales[xKeySrc].ori;
-					let sPosToVal = src.posToVal;
-
-					let sOff, sDim, sc, a, b;
-
-					let matchingX = xKey != null && matchXKeys(xKey, xKeySrc);
-					let matchingY = yKey != null && matchYKeys(yKey, yKeySrc);
-
-					if (matchingX && dragX) {
-						if (sori == 0) {
-							sOff = left;
-							sDim = width;
-						}
-						else {
-							sOff = top;
-							sDim = height;
-						}
-
-						sc = scales[xKey];
-
-						a = valToPosX(sPosToVal(sOff, xKeySrc),        sc, xDim, 0);
-						b = valToPosX(sPosToVal(sOff + sDim, xKeySrc), sc, xDim, 0);
-
-						setSelX(min(a,b), abs(b-a));
-					}
+					let rotated = src.cursor.sync._rotated;
+					let matchingX = xKey != null && xKeySrc != null && matchXKeys(xKey, xKeySrc);
+					let matchingY = yKey != null && yKeySrc != null && matchYKeys(yKey, yKeySrc);
+					if (matchingX && dragX)
+						projectDrag(src, xKeySrc, xKey, !rotated, setSelX);
 					else
 						setSelX(0, xDim);
 
-					if (matchingY && dragY) {
-						if (sori == 1) {
-							sOff = left;
-							sDim = width;
-						}
-						else {
-							sOff = top;
-							sDim = height;
-						}
-
-						sc = scales[yKey];
-
-						a = valToPosY(sPosToVal(sOff, yKeySrc),        sc, yDim, 0);
-						b = valToPosY(sPosToVal(sOff + sDim, yKeySrc), sc, yDim, 0);
-
-						setSelY(min(a,b), abs(b-a));
-					}
+					if (matchingY && dragY)
+						projectDrag(src, yKeySrc, yKey, rotated, setSelY);
 					else
 						setSelY(0, yDim);
 				}
@@ -3930,7 +3866,7 @@ export default function uPlot(opts, data, then) {
 		}
 		else {
 			const selectionChanged = selectLegend(hasLegendSelection());
-			syncLegend();
+			syncLegend(true);
 			if (selectionChanged)
 				fire("setLegend");
 		}
@@ -3953,7 +3889,9 @@ export default function uPlot(opts, data, then) {
 				pubSync("setSeries", self, focusIdx, FOCUS_TRUE);
 		}
 
-		tooltipPosition?.update();
+		// A legend hook or sync peer can invalidate the rect after placement.
+		if (rect == null)
+			tooltipPosition?.update();
 		_fire !== false && fire("setCursor");
 	}
 
@@ -4025,7 +3963,7 @@ export default function uPlot(opts, data, then) {
 			let [xKeySrc, yKeySrc] = syncOptsSrc.scales;
 			let [matchXKeys, matchYKeys] = syncOpts.match;
 
-			let rotSrc = src.axes[0].side % 2 == 1;
+			let rotSrc = syncOptsSrc._rotated;
 
 			let xDim = scaleX.ori == 0 ? plotWidCss : plotHgtCss,
 				yDim = scaleX.ori == 1 ? plotWidCss : plotHgtCss,
@@ -4366,6 +4304,8 @@ export default function uPlot(opts, data, then) {
 	if (syncOpts.match.length == 2)
 		syncOpts.match.push(seriesIdxMatcher);
 
+	// Physical orientation is independent of axis order and nullable sync keys.
+	syncOpts._rotated = scaleX.ori == 1;
 	cursor.sync = syncOpts;
 
 	const syncKey = syncOpts.key;
@@ -4451,13 +4391,10 @@ export default function uPlot(opts, data, then) {
 	}
 
 	if (showTooltip) {
-		tooltipPosition = createTooltip(self, tooltip);
+		tooltipPosition = createTooltip(self, tooltip, () => rect);
 		tooltipView = createLegend(self, over, {
 			tooltip: true,
-			legend: {...tooltip, live: true, mount: (u, table) => {
-				tooltipPosition.mount(u, table);
-				tooltip.mount(u, table);
-			}},
+			legend: {...tooltip, live: true, mount: tooltipPosition.mount},
 			series,
 			columns: legendCols,
 			multi: multiValLegend,

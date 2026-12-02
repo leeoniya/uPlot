@@ -17,18 +17,17 @@ export function dispReader(kind) {
 // Core lifecycle operations clear series._disp when data or series indices change.
 export function cacheDisp(u, seriesIdx, facet, prepare) {
 	const cache = u.series[seriesIdx]._disp ??= new WeakMap();
-	let entry = cache.get(facet);
+	let value = cache.get(facet);
 
-	if (entry == null) {
+	if (value == null) {
 		const data = u.mode == 2 ? u.data[seriesIdx] : u.data;
-		let value = facet.values(u, seriesIdx, 0, data[0].length - 1);
+		value = facet.values(u, seriesIdx, 0, data[0].length - 1);
 		if (prepare != null)
 			value = prepare(value);
-		entry = {value};
-		cache.set(facet, entry);
+		cache.set(facet, value);
 	}
 
-	return entry.value;
+	return value;
 }
 
 function unaryColor(color) {
@@ -93,7 +92,7 @@ export function colorPaths(u, seriesIdx, disp, fillStyle, strokeStyle, stroke = 
 export function paintPaths(groups, channel) {
 	const paths = new Map();
 	groups.forEach(group => {
-		if (group != null && group.path != null && group[channel] != null) {
+		if (group?.[channel] != null) {
 			const color = group[channel];
 			const prev = paths.get(color);
 			if (prev == null)

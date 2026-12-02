@@ -39,7 +39,7 @@ function build({u, paths, rects}, si) {
 	}
 
 	try {
-		paths(u, si, 0, u.data[0].length - 1);
+		return paths(u, si, 0, u.data[0].length - 1);
 	}
 	finally {
 		if (descriptor == null)
@@ -155,23 +155,26 @@ describe('bar stack baselines', () => {
 		});
 	}
 
-	it('keeps disp.y0/y1 null fallback and zero baselines unchanged', async () => {
-		const data = [[0, 1, 2, 3, 4, 5], [9, 9, 9, 9, 9, 9]];
+	it('draws disp.y0/y1 intervals to zero and skips only missing ends or equal baselines', async () => {
+		const data = [[0, 1, 2, 3, 4, 5, 6], [9, 9, 9, 9, 9, 9, 9]];
 		const plot = makePlot(data, {}, {
 			disp: {
-				y0: {values: () => [null, undefined, 0, -2, 2, 2]},
-				y1: {values: () => [5, -5, 5, -5, 2, null]},
+				y0: {values: () => [null, undefined, 0, -2, 2, 2, 2]},
+				y1: {values: () => [5, -5, 5, -5, 2, null, 0]},
 			},
 		});
 
 		try {
 			await frame();
-			build(plot, 1);
-			assert.equal(plot.rects.size, 4);
+			const {fill} = build(plot, 1);
+			assert.deepEqual([...plot.rects.keys()], [0, 1, 2, 3, 6]);
 			checkRect(plot, 0, 0, 5);
 			checkRect(plot, 1, 0, -5);
 			checkRect(plot, 2, 0, 5);
 			checkRect(plot, 3, -2, -5);
+						checkRect(plot, 6, 2, 0);
+						const {left, top, width, height} = plot.rects.get(6);
+						assert.deepEqual(fill.log.at(-1).at(-1), [left, top, width, height], 'fill contains the 2 → 0 rectangle');
 		}
 		finally {
 			plot.u.destroy();

@@ -45,7 +45,7 @@ import {
 	setStylePx,
 } from './dom.js';
 
-import { DateZoned, fmtDate, floorSOP, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
+import { floorSOP, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
 
 //export const series = [];
 
@@ -223,27 +223,12 @@ function genTimeStuffs(ms) {
 				} while (1);
 			}
 			else if (isMo || isYr) {
-				let subIncrs = 1;
-				let subIncrDays = 1;
-				let periodType = 0;
-				let periodMin = 0;
+				// Step into the target month or year before flooring to its first day.
+				let days = isMo ? 32 : 366;
+				let periodType = isMo ? PERIOD_MONTH : PERIOD_YEAR;
+				foundIncr = foundIncr / (isMo ? mo : y) * days * d;
 
-				if (isMo) {
-					subIncrs = foundIncr / mo;
-					subIncrDays = 32;
-					periodType = PERIOD_MONTH;
-					periodMin = minDate.getMonth();
-				}
-				else if (isYr) {
-					subIncrs = foundIncr / y;
-					subIncrDays = 366;
-					periodType = PERIOD_YEAR;
-					periodMin = minDate.getYear();
-				}
-
-				foundIncr = subIncrs * subIncrDays * d;
-
-				let skip = floor(periodMin / subIncrDays);
+				let skip = isMo ? 0 : floor(minDate.getYear() / days);
 				let split = minMinTs + (foundIncr * skip);
 
 				do {
@@ -379,14 +364,10 @@ export function timeAxisVals(tzDate, stamps) {
 }
 
 // for when axis.values is defined as a static fmtDate template string
-export function timeAxisVal(tzDate, dateTpl) {
-	let stamp = fmtDate(dateTpl);
+export function timeAxisVal(tzDate, stamp) {
 	return (self, splits, axisIdx, foundSpace, foundIncr) => splits.map(split => stamp(tzDate(split)));
 }
 
-function mkDate(y, m, d) {
-	return new Date(y, m, d);
-}
 
 export function timeSeriesStamp(stampCfg, fmtDate) {
 	return fmtDate(stampCfg);
@@ -739,20 +720,19 @@ export function asinhAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, fo
 	return negSplits.reverse().map(v => -v).concat(zero, posSplits);
 }
 
-const RE_ALL   = /./;
-const RE_12357 = /[12357]/;
-const RE_125   = /[125]/;
-const RE_1     = /1/;
-
-const _filt = (splits, distr, re, keepMod, logFn) => {
+const _filt = (splits, distr, digits, keepMod, logFn) => {
 	let asinh = distr == 4;
+	let last = splits.length - 1;
 	// Share the asinh skip phase across signs, counting powers rather than base-10 mantissas.
-	let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits.at(-1))))) : null;
+	let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits[last])))) : null;
 
-	return splits.map((v, i) => (asinh && v == 0 ||
-		re.test(v.toExponential()[v < 0 ? 1 : 0]) &&
-		(mag == null ? i : mag - round(logFn(abs(v)))) % keepMod == 0
-	) ? v : null);
+	return splits.map((v, i) => {
+		if (asinh && v == 0)
+			return v;
+		let digit = v.toExponential()[v < 0 ? 1 : 0];
+		return (digits == null || digits.includes(digit)) &&
+			(mag == null ? last - i : mag - round(logFn(abs(v)))) % keepMod == 0 ? v : null;
+	});
 };
 
 export function log10AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
@@ -773,21 +753,21 @@ export function log10AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) 
 
 	let _10 = valToPos(10 * linthresh, scaleKey);
 
-	let re = (
-		abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? RE_ALL :
-		abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? RE_12357 :
-		abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? RE_125 :
-		RE_1
+	let digits = (
+		abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? null :
+		abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? '12357' :
+		abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? '125' :
+		'1'
 	);
 
-	if (re == RE_1) {
+	if (digits == '1') {
 		let magSpace = abs(valToPos(linthresh, scaleKey) - _10);
 
 		if (magSpace < minSpace)
-			return _filt(splits.slice().reverse(), sc.distr, re, ceil(minSpace / magSpace), log10).reverse(); // max->min skip
+			return _filt(splits, sc.distr, digits, ceil(minSpace / magSpace), log10);
 	}
 
-	return _filt(splits, sc.distr, re, 1);
+	return _filt(splits, sc.distr, digits, 1);
 }
 
 export function log2AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
@@ -805,7 +785,7 @@ export function log2AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
 	let magSpace = abs(valToPos(linthresh, scaleKey) - valToPos(2 * linthresh, scaleKey));
 
 	if (magSpace < minSpace)
-		return _filt(splits.slice().reverse(), sc.distr, RE_ALL, ceil(minSpace / magSpace), log2).reverse(); // max->min skip
+		return _filt(splits, sc.distr, null, ceil(minSpace / magSpace), log2);
 
 	return splits;
 }

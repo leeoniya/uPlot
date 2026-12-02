@@ -1,12 +1,12 @@
 // binary search for index of closest value
 export function closestIdx(num, arr, lo, hi) {
-	let mid;
-	lo = lo || 0;
-	hi = hi || arr.length - 1;
-	let bitwise = hi <= 2147483647;
+	lo ??= 0;
+	hi ??= arr.length - 1;
+	// The sum fits an unsigned 32-bit integer when both endpoints fit signed ones.
+	const bitwise = hi <= 0x7fffffff;
 
 	while (hi - lo > 1) {
-		mid = bitwise ? (lo + hi) >> 1 : floor((lo + hi) / 2);
+		let mid = bitwise ? (lo + hi) >>> 1 : lo + floor((hi - lo) / 2);
 
 		if (arr[mid] < num)
 			lo = mid;
@@ -21,28 +21,18 @@ export function closestIdx(num, arr, lo, hi) {
 }
 
 function makeIndexOfs(predicate) {
-	 let indexOfs = (data, _i0, _i1) => {
-		let i0 = -1;
-		let i1 = -1;
-
-		for (let i = _i0; i <= _i1; i++) {
-			if (predicate(data[i])) {
-				i0 = i;
-				break;
-			}
+	return (data, i0, i1) => {
+		while (i0 <= i1 && !predicate(data[i0]))
+			i0++;
+		if (i0 <= i1) {
+			while (i1 > i0 && !predicate(data[i1]))
+				i1--;
 		}
-
-		for (let i = _i1; i >= _i0; i--) {
-			if (predicate(data[i])) {
-				i1 = i;
-				break;
-			}
-		}
+		else
+			i0 = i1 = -1;
 
 		return [i0, i1];
-	 };
-
-	 return indexOfs;
+	};
 }
 
 const notNullish = v => v != null;
@@ -59,33 +49,27 @@ export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
 
 	[_i0, _i1] = getEdgeIdxs(data, _i0, _i1);
 
+	if (_i0 == -1)
+		return [inf, -inf];
+	if (sorted == 1)
+		return [data[_i0], data[_i1]];
+	if (sorted == -1)
+		return [data[_i1], data[_i0]];
+
 	let _min = data[_i0];
-	let _max = data[_i0];
+	let _max = _min;
+	for (let i = _i0 + 1; i <= _i1; i++) {
+		let v = data[i];
 
-	if (_i0 > -1) {
-		if (sorted == 1) {
-			_min = data[_i0];
-			_max = data[_i1];
-		}
-		else if (sorted == -1) {
-			_min = data[_i1];
-			_max = data[_i0];
-		}
-		else {
-			for (let i = _i0; i <= _i1; i++) {
-				let v = data[i];
-
-				if (predicate(v)) {
-					if (v < _min)
-						_min = v;
-					else if (v > _max)
-						_max = v;
-				}
-			}
+		if (predicate(v)) {
+			if (v < _min)
+				_min = v;
+			else if (v > _max)
+				_max = v;
 		}
 	}
 
-	return [_min ?? inf, _max ?? -inf]; // todo: fix to return nulls
+	return [_min, _max];
 }
 
 export function getMinMaxAsinh(data, i0, i1, sorted = 0, cutoff = 0) {
@@ -188,11 +172,6 @@ function atMostWithEpsilon(value, limit) {
 }
 
 export function rangeAnchors(dataMin, dataMax, softMin, softMax, zeroIf = rangeZeroIf) {
-	zeroIf ??= rangeZeroIf;
-
-	if (!isFinite(zeroIf) || zeroIf < 0)
-		return [null, null];
-
 	let minAnchor = softMin != null && dataMin >= softMin ? softMin : null;
 	let maxAnchor = softMax != null && dataMax <= softMax ? softMax : null;
 	let rawSpan = dataMax - dataMin;
@@ -658,6 +637,19 @@ function nullExpand(yVals, nullIdxs, alignedLen) {
 	}
 }
 
+function removeNulls(ys, borrowed) {
+	let i = ys.indexOf(null);
+	if (i < 0)
+		return ys;
+
+	let out = borrowed ? ys.slice() : ys;
+	do {
+		out[i] = undefined;
+		i = ys.indexOf(null, i + 1);
+	} while (i >= 0);
+	return out;
+}
+
 function mergeXVals(tables) {
 	let xRows = tables.map(t => t[0]);
 
@@ -725,17 +717,29 @@ function mergeXVals(tables) {
 // nullModes is a tables-matched array indicating how to treat nulls in each series
 // input join fields (table[0]) are sampled for ASC order and sorted when needed
 // output is sorted ASC and matching join values across tables are collapsed
+// order repair is best-effort: the sample can miss disorder
 export function join(tables, nullModes) {
 	if (allHeadersSame(tables)) {
-	//	console.log('cheap join!');
-
 		let table = tables[0].slice();
 
 		for (let i = 1; i < tables.length; i++)
 			table.push(...tables[i].slice(1));
 
-		if (!isAsc(table[0]))
+		let ordered = isAsc(table[0]);
+		if (!ordered)
 			table = sortCols(table);
+
+		// Matching X introduces no alignment gaps. Only Remove needs to inspect Y.
+		if (nullModes) {
+			let col = 1;
+			for (let ti = 0; ti < tables.length; ti++) {
+				let t = tables[ti];
+				for (let si = 1; si < t.length; si++, col++) {
+					if (nullModes[ti][si] == NULL_REMOVE && isArr(t[si]))
+						table[col] = removeNulls(table[col], ordered);
+				}
+			}
+		}
 
 		return table;
 	}

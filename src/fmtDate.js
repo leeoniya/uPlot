@@ -89,7 +89,7 @@ const subs = {
 	// 3
 	H:		d => d.getHours(),
 	// 9 (12hr, unpadded)
-	h:		d => {let h = d.getHours(); return h == 0 ? 12 : h > 12 ? h - 12 : h;},
+	h:		d => (d.getHours() + 11) % 12 + 1,
 	// AM
 	AA:		d => d.getHours() >= 12 ? 'PM' : 'AM',
 	// am
@@ -135,8 +135,8 @@ export function fmtDate(tpl, names) {
 	return d => {
 		let out = '';
 
-		for (let i = 0; i < parts.length; i++)
-			out += typeof parts[i] == "string" ? parts[i] : parts[i](d, names);
+		for (let part of parts)
+			out += typeof part == "string" ? part : part(d, names);
 
 		return out;
 	}
@@ -145,8 +145,12 @@ export function fmtDate(tpl, names) {
 let localTz;
 
 export function tzDate(dateOrTs, tz) {
-	if (tz == null || tz == (localTz ??= new Intl.DateTimeFormat().resolvedOptions().timeZone))
-		return typeof dateOrTs == 'number' ? new Date(dateOrTs) : dateOrTs;
+	if (tz == null || tz == (localTz ??= new Intl.DateTimeFormat().resolvedOptions().timeZone)) {
+		// Only an explicit local zone should replace a zoned input's getters.
+		if (typeof dateOrTs == 'number' || (tz != null && dateOrTs instanceof DateZoned))
+			return new Date(dateOrTs);
+		return dateOrTs;
+	}
 
 	let d = new DateZoned(dateOrTs);
 	d.setTimeZone(tz);
@@ -226,6 +230,7 @@ export class DateZoned extends Date {
                 f += '+00:00';
 
             this.#str = f;
+            this.#utc = false;
         }
     }
 
@@ -286,9 +291,6 @@ function getDayOfYear(date) {
 	return --m*31-(m>1?(1054267675>>m*3-6&7)-(y&3||!(y%25)&&y&15?0:1):0)+d;
 }
 
-function leapYear(year) {
-  return ((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0);
-}
 
 // these can be done through just incrRoundDn of 1e3 or 60 * 1e3
 // export const PERIOD_SECOND = 0;

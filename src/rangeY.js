@@ -53,7 +53,7 @@ function incrStart(minimum) {
 	return max(0, lo - 1);
 }
 
-function prepareRangeY(dataMin, dataMax, range) {
+function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 	range ??= rangeYAuto;
 
 	let zeroIf = range.zeroIf ?? rangeYAuto.zeroIf;
@@ -93,30 +93,17 @@ function prepareRangeY(dataMin, dataMax, range) {
 	if (boundedMin > boundedMax)
 		return null;
 
-	return {
-		minAnchor,
-		maxAnchor,
-		span,
-		boundedMin,
-		boundedMax,
-		// Padding uses raw extrema, never the fallback span or selected ticks.
-		paddedMin: max(fallbackMin - rawSpan * minPolicy.pad, minPolicy.hard),
-		paddedMax: min(fallbackMax + rawSpan * maxPolicy.pad, maxPolicy.hard),
-		minPolicy,
-		maxPolicy,
-	};
-}
-
-function selectRangeY(request, count, exactCount) {
-	let { span, minAnchor, maxAnchor, minPolicy, maxPolicy } = request;
-	let boundedMin = minAnchor == null ? request.paddedMin : request.boundedMin;
-	let boundedMax = maxAnchor == null ? request.paddedMax : request.boundedMax;
+	// Padding uses raw extrema, never the fallback span or selected ticks.
+	if (minAnchor == null)
+		boundedMin = max(fallbackMin - rawSpan * minPolicy.pad, minPolicy.hard);
+	if (maxAnchor == null)
+		boundedMax = min(fallbackMax + rawSpan * maxPolicy.pad, maxPolicy.hard);
 	let hardMin = minPolicy.hard;
 	let hardMax = maxPolicy.hard;
 	let requiredMin = minAnchor ?? boundedMin;
 	let requiredMax = maxAnchor ?? boundedMax;
 	let requiredSpan = requiredMax - requiredMin;
-	if (!isFinite(requiredMin) || !isFinite(requiredMax) || !isFinite(requiredSpan))
+	if (!isFinite(requiredSpan))
 		return null;
 
 	let start = incrStart(requiredSpan / count);
@@ -226,13 +213,8 @@ export function rangeY(dataMin, dataMax, dim, range = rangeYAuto, ramp = 1, exac
 		return { min: null, max: null, incr: 0, count: 0 };
 
 	let count = rangeYCount(dim, ramp, space);
-	if (!Number.isSafeInteger(count) || count < 1 || dataMin == null || dataMax == null ||
-		!isFinite(dataMin) || !isFinite(dataMax) || dataMax < dataMin)
+	if (!Number.isSafeInteger(count) || count < 1 || !isFinite(dataMin) || !isFinite(dataMax) || dataMax < dataMin)
 		return null;
 
-	let request = prepareRangeY(dataMin, dataMax, range);
-	if (request == null)
-		return null;
-
-	return selectRangeY(request, count, exactCount);
+	return calculateRangeY(dataMin, dataMax, range, count, exactCount);
 }

@@ -1,8 +1,8 @@
-import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, lineToH, lineToV, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
+import { EMPTY_OBJ, nonNullIdxs } from '../utils.js';
+import { orient, clipGaps, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
 
 // BUG: align: -1 behaves like align: 1 when scale.dir: -1
-export function stepped(opts) {
+export function stepped(opts = EMPTY_OBJ) {
 	const align = opts.align ?? 1;
 	// whether to draw ascenders/descenders at null/gap bondaries
 	const ascDesc = opts.ascDesc ?? false;
@@ -11,7 +11,7 @@ export function stepped(opts) {
 	return (u, seriesIdx, idx0, idx1) => {
 		let { pxRatio } = u;
 
-		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 			[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
 
 			if (idx0 == -1)
@@ -19,12 +19,10 @@ export function stepped(opts) {
 
 			let pxRound = series.pxRound;
 
-			let alignGaps = opts?.alignGaps ?? series.alignGaps ?? 0;
+			let alignGaps = opts.alignGaps ?? series.alignGaps ?? 0;
 
 			let pixelForX = val => pxRound(valToPosX(val, scaleX, xDim, xOff));
 			let pixelForY = val => pxRound(valToPosY(val, scaleY, yDim, yOff));
-
-			let lineTo = scaleX.ori == 0 ? lineToH : lineToV;
 
 			const _paths = {stroke: new Path2D(), fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL};
 			const stroke = _paths.stroke;
@@ -112,12 +110,7 @@ export function stepped(opts) {
 				_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 			}
 
-			if (bandClipDir != 0) {
-				_paths.band = bandClipDir == 2 ? [
-					clipBandLine(u, seriesIdx, idx0, idx1, stroke, -1),
-					clipBandLine(u, seriesIdx, idx0, idx1, stroke,  1),
-				] : clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
-			}
+			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
 
 			return _paths;
 		});

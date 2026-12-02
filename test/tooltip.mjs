@@ -1089,6 +1089,26 @@ describe('tooltip', () => {
 		assert.equal(tooltip(u).style.display, 'none');
 	});
 
+	it('passes the raw mode 2 Y scalar and hit index to the live formatter', async () => {
+		const calls = [];
+		let hit = 0;
+		const { u } = await plot({
+			mode: 2,
+			cursor: { dataIdx: () => hit },
+			series: [{}, { stroke: 'red', value(self, value, si, idx) {
+				calls.push([value, idx]);
+				return idx == null ? 'miss' : String(value);
+			} }],
+		}, [null, [[10, 20, 30], [0, null, 7]]]);
+		for (const [idx, value, text] of [[0, 0, '0'], [1, null, 'null'], [2, 7, '7'], [null, null, 'miss']]) {
+			hit = idx;
+			u.setCursor({ left: 100, top: 100 });
+			assert.deepEqual(calls.at(-1), [value, idx]);
+			assert.deepEqual(cells(tooltip(u)), [[text]]);
+			assert.equal(tooltip(u).style.display, idx == null ? 'none' : '');
+		}
+	});
+
 	it('preserves scalar live null, false, zero, and empty-string formatting semantics', async () => {
 		let result = 0;
 		const calls = [];
@@ -1170,6 +1190,55 @@ describe('tooltip', () => {
 		assert.deepEqual(cells(stats(u)), [['6'], ['15']]);
 		await commit();
 		assert.deepEqual(calls, [1, 2], 'no redundant stats pass after the batch');
+	});
+
+	it('positions once per move before hooks and sync, and synchronously for standalone setLegend', async () => {
+		const cursor = { sync: { key: 'tooltip-position', scales: ['x', 'y'] } };
+		const { u } = await plot({ legend: { show: false }, cursor });
+		const { u: peer } = await plot({ legend: { show: false }, cursor });
+		const node = tooltip(u);
+		const events = [];
+		let reads = 0;
+		replace(document.documentElement, 'clientWidth', { get() { reads++; return viewport.width; } });
+		u.hooks.setLegend = [() => events.push(['legend', node.style.display, node.style.transform])];
+		peer.hooks.setCursor = [() => {
+			const { left, top } = peer.cursor;
+			assert.equal(tooltip(peer).style.transform, `translate(${20 + left + peer.tooltip.gap}px, ${30 + top + peer.tooltip.gap}px)`);
+			events.push(['peer', node.style.transform]);
+		}];
+		u.hooks.setCursor = [() => events.push(['cursor', node.style.transform])];
+		for (const [left, top, changed] of [[40, 50, true], [200, 150, true], [201, 152, false]]) {
+			reads = events.length = 0;
+			u.setCursor({ left, top }, true, true);
+			const transform = `translate(${20 + left + u.tooltip.gap}px, ${30 + top + u.tooltip.gap}px)`;
+			assert.deepEqual(events, [...(changed ? [['legend', '', transform]] : []), ['peer', transform], ['cursor', transform]]);
+			assert.ok(reads <= 2, 'at most one placement per chart');
+		}
+		events.length = 0;
+		u.batch(() => {
+			u.setLegend({ idx: null });
+			assert.equal(node.style.display, 'none');
+			u.setLegend({ idx: 1 });
+			assert.equal(node.style.display, '');
+		});
+		assert.deepEqual(events.map(([event, display]) => [event, display]), [['legend', 'none'], ['legend', '']]);
+	});
+
+	it('honors rect invalidations from observing hooks and from a standalone batch', async () => {
+		const { u, rect } = await plot({ legend: { show: false }, tooltip: { gap: 5 } });
+		const node = tooltip(u);
+		u.hooks.setLegend = [() => {
+			assert.equal(node.style.transform, 'translate(65px, 85px)');
+			rect.left += 10;
+			u.syncRect(true);
+		}];
+		u.hooks.setCursor = [() => assert.equal(node.style.transform, 'translate(75px, 85px)')];
+		u.setCursor({ left: 40, top: 50 });
+		u.batch(() => {
+			rect.top += 10;
+			u.syncRect(true);
+		});
+		assert.equal(node.style.transform, 'translate(75px, 95px)');
 	});
 
 	it('uses independent tooltip sizes and cursor state for two charts', async () => {

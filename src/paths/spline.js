@@ -1,9 +1,9 @@
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, moveToH, moveToV, lineToH, lineToV, bezierCurveToH, bezierCurveToV, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
 
 export function splineInterp(interp, opts) {
 	return (u, seriesIdx, idx0, idx1) => {
-		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect, arc, bezierCurveTo) => {
 			[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
 
 			if (idx0 == -1)
@@ -15,19 +15,6 @@ export function splineInterp(interp, opts) {
 
 			let pixelForX = val => pxRound(valToPosX(val, scaleX, xDim, xOff));
 			let pixelForY = val => pxRound(valToPosY(val, scaleY, yDim, yOff));
-
-			let moveTo, bezierCurveTo, lineTo;
-
-			if (scaleX.ori == 0) {
-				moveTo = moveToH;
-				lineTo = lineToH;
-				bezierCurveTo = bezierCurveToH;
-			}
-			else {
-				moveTo = moveToV;
-				lineTo = lineToV;
-				bezierCurveTo = bezierCurveToV;
-			}
 
 			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 
@@ -47,7 +34,7 @@ export function splineInterp(interp, opts) {
 					let xPos = pixelForX(xVal);
 
 					xCoords.push(prevXPos = xPos);
-					yCoords.push(pixelForY(dataY[i]));
+					yCoords.push(pixelForY(yVal));
 				}
 				else if (yVal === null)
 					hasGap = true;
@@ -81,12 +68,7 @@ export function splineInterp(interp, opts) {
 				_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 			}
 
-			if (bandClipDir != 0) {
-				_paths.band = bandClipDir == 2 ? [
-					clipBandLine(u, seriesIdx, idx0, idx1, stroke, -1),
-					clipBandLine(u, seriesIdx, idx0, idx1, stroke,  1),
-				] : clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
-			}
+			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
 
 			return _paths;
 

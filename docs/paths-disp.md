@@ -25,8 +25,7 @@ The builders select readers once per rebuild, without return-shape checks or per
 Unary values do not require data-length arrays.
 Colors accept CSS color strings, `CanvasGradient`, and `CanvasPattern`.
 A `null` or `undefined` color suppresses that channel for the datapoint.
-Points use their normal style for an omitted color descriptor.
-Bars retain the existing color-channel rule: `disp.fill` requires `disp.stroke` when the series has a nonzero stroke width.
+If a color descriptor is absent, bars use the corresponding series style and points use their normal point style.
 
 The types accept readonly color arrays and other `ArrayLike` color collections.
 Bar and point colors use `PathBuilderColorFacet`, whose return type depends on `kind`.
@@ -79,10 +78,8 @@ const barPaths = uPlot.paths.bars({disp: {fill}});
 Index `2` selects `null`, so that datapoint has no fill.
 Index `9` is outside the palette.
 The palette lookup returns `undefined`, so that datapoint also has no fill.
-For bars, palette entries `0` and `3` contain the same color and share one `Path2D`.
-Points with `disp` do not group colors into shared paths.
+Palette entries `0` and `3` contain the same fill color. Bars and [batched points](#paint-order-and-overlap) share one `Path2D` for that color.
 Point sizes and bar `x0`, `y0`, and `y1` accept the same tuple format with numeric enum values.
-Bar Y endpoints also retain their null semantics: null `y1` skips a bar, and nullish `y0` means zero.
 Discrete indices must select valid numeric entries for point sizes and bar X positions.
 
 ## Bar gaps
@@ -135,6 +132,9 @@ Bar geometry callbacks still run on each path rebuild.
 The `x0` and `size` descriptors work together.
 The `y0` and `y1` descriptors work together and always supply Y-scale values.
 Native stack baselines and fill bands take precedence over these Y descriptors.
+
+With `disp.y0` and `disp.y1`, a `null` or `undefined` start means zero. A `null` or `undefined` end skips the bar.
+The builder compares the end with the active baseline to skip zero-height bars. For example, a bar from 2 to 0 still draws with `fillTo: 0`.
 
 ## Point sizes and bounds
 
@@ -212,7 +212,7 @@ const pointSeries = {
 
 This example uses one point series and three datapoints.
 The wrapper removes stale bounds before each point builder call.
-With `disp`, that call draws the points immediately and returns `null`.
+In this example, the builder paints each point separately and returns `null`.
 An application can replace the map with its spatial index.
 
 ## Scale-backed point sizes
@@ -308,15 +308,14 @@ That call disposes the source data.
 
 ## Paint order and overlap
 
-The bar builder groups matching colors into shared paths, including duplicate colors in a palette.
-Bar color batches can change draw order and the alpha result where same-color bars overlap.
-They do not guarantee the result of separate paint calls for each bar.
+With `disp`, the point builder paints directly and returns `null` in both modes:
 
-With `disp`, the point builder draws each point immediately in data order.
-It makes one fill call, then one stroke call, for each point with both channels enabled.
-A suppressed channel has no paint call.
-There is no color batching for these points, even with an indexed palette.
-This preserves per-point alpha accumulation at overlaps and the data-order paint sequence.
-The builder returns `null`, not a path or a color map.
+- `batch: false` (default with `disp`) paints each point separately, fill then stroke, in data order or filter order. It skips suppressed channels.
+- `uPlot.paths.points({disp, batch: true})` paints all group fills before any group strokes. Overlapping points can differ in paint order, opacity, and antialiasing.
 
-Without `disp`, the default point builder retains its original single-path behavior.
+For bars and batched points, `disp.fill` sets the group color. With only `disp.stroke`, the stroke color sets the group.
+Each group shares one path for fill and stroke. The first drawn member supplies the other color, so every member must use the same color pair.
+As with points, bar batches can change the opacity where bars overlap.
+
+Without `disp`, the point builder defaults to `batch: true`. It returns a paths object with one shared path for the plot to paint.
+`batch: false` paints each point separately and returns `null` even without `disp`.

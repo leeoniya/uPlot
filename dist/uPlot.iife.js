@@ -11,12 +11,11 @@ var uPlot = (function() {
 
 // uPlot
 	function closestIdx(num, arr, lo, hi) {
-		let mid;
-		lo = lo || 0;
-		hi = hi || arr.length - 1;
-		let bitwise = hi <= 0x7fffffff;
+		lo ??= 0;
+		hi ??= arr.length - 1;
+		const bitwise = hi <= 0x7fffffff;
 		while (hi - lo > 1) {
-			mid = bitwise ? lo + hi >> 1 : floor((lo + hi) / 2);
+			let mid = bitwise ? lo + hi >>> 1 : lo + floor((hi - lo) / 2);
 			if (arr[mid] < num) lo = mid;
 			else hi = mid;
 		}
@@ -24,20 +23,12 @@ var uPlot = (function() {
 		return hi;
 	}
 	function makeIndexOfs(predicate) {
-		let indexOfs = (data, _i0, _i1) => {
-			let i0 = -1;
-			let i1 = -1;
-			for (let i = _i0; i <= _i1; i++) if (predicate(data[i])) {
-				i0 = i;
-				break;
-			}
-			for (let i = _i1; i >= _i0; i--) if (predicate(data[i])) {
-				i1 = i;
-				break;
-			}
+		return (data, i0, i1) => {
+			while (i0 <= i1 && !predicate(data[i0])) i0++;
+			if (i0 <= i1) while (i1 > i0 && !predicate(data[i1])) i1--;
+			else i0 = i1 = -1;
 			return [i0, i1];
 		};
-		return indexOfs;
 	}
 	const notNullish = (v) => v != null;
 	const isPositive = (v) => v != null && v > 0;
@@ -47,24 +38,19 @@ var uPlot = (function() {
 		let getEdgeIdxs = log ? positiveIdxs : nonNullIdxs;
 		let predicate = log ? isPositive : notNullish;
 		[_i0, _i1] = getEdgeIdxs(data, _i0, _i1);
+		if (_i0 == -1) return [inf, -inf];
+		if (sorted == 1) return [data[_i0], data[_i1]];
+		if (sorted == -1) return [data[_i1], data[_i0]];
 		let _min = data[_i0];
-		let _max = data[_i0];
-		if (_i0 > -1) {
-			if (sorted == 1) {
-				_min = data[_i0];
-				_max = data[_i1];
-			} else if (sorted == -1) {
-				_min = data[_i1];
-				_max = data[_i0];
-			} else for (let i = _i0; i <= _i1; i++) {
-				let v = data[i];
-				if (predicate(v)) {
-					if (v < _min) _min = v;
-					else if (v > _max) _max = v;
-				}
+		let _max = _min;
+		for (let i = _i0 + 1; i <= _i1; i++) {
+			let v = data[i];
+			if (predicate(v)) {
+				if (v < _min) _min = v;
+				else if (v > _max) _max = v;
 			}
 		}
-		return [_min ?? 1e400, _max ?? -1e400];
+		return [_min, _max];
 	}
 	function getMinMaxAsinh(data, i0, i1, sorted = 0, cutoff = 0) {
 		let _min = inf;
@@ -133,8 +119,6 @@ var uPlot = (function() {
 		return value <= limit || value - limit <= max(abs(value), abs(limit)) * Number.EPSILON * 2;
 	}
 	function rangeAnchors(dataMin, dataMax, softMin, softMax, zeroIf = rangeZeroIf) {
-		zeroIf ??= rangeZeroIf;
-		if (!isFinite$1(zeroIf) || zeroIf < 0) return [null, null];
 		let minAnchor = softMin != null && dataMin >= softMin ? softMin : null;
 		let maxAnchor = softMax != null && dataMax <= softMax ? softMax : null;
 		let rawSpan = dataMax - dataMin;
@@ -415,6 +399,16 @@ var uPlot = (function() {
 			}
 		}
 	}
+	function removeNulls(ys, borrowed) {
+		let i = ys.indexOf(null);
+		if (i < 0) return ys;
+		let out = borrowed ? ys.slice() : ys;
+		do {
+			out[i] = void 0;
+			i = ys.indexOf(null, i + 1);
+		} while (i >= 0);
+		return out;
+	}
 	function mergeXVals(tables) {
 		let xRows = tables.map((t) => t[0]);
 		while (xRows.length > 1) {
@@ -464,7 +458,15 @@ var uPlot = (function() {
 		if (allHeadersSame(tables)) {
 			let table = tables[0].slice();
 			for (let i = 1; i < tables.length; i++) table.push(...tables[i].slice(1));
-			if (!isAsc(table[0])) table = sortCols(table);
+			let ordered = isAsc(table[0]);
+			if (!ordered) table = sortCols(table);
+			if (nullModes) {
+				let col = 1;
+				for (let ti = 0; ti < tables.length; ti++) {
+					let t = tables[ti];
+					for (let si = 1; si < t.length; si++, col++) if (nullModes[ti][si] == NULL_REMOVE && isArr(t[si])) table[col] = removeNulls(table[col], ordered);
+				}
+			}
 			return table;
 		}
 		tables = tables.map((table) => isAsc(table[0]) ? table : sortCols(table));
@@ -648,9 +650,13 @@ var uPlot = (function() {
 	}
 	const sizeCache = /* @__PURE__ */ new WeakMap();
 	function elSize(el, newWid, newHgt, centered) {
-		let newSize = newWid + "" + newHgt;
-		if (newSize != sizeCache.get(el)) {
-			sizeCache.set(el, newSize);
+		let prev = sizeCache.get(el);
+		if (prev == null || prev[0] !== newWid || prev[1] !== newHgt || prev[2] !== centered) {
+			sizeCache.set(el, [
+				newWid,
+				newHgt,
+				centered
+			]);
 			el.style.height = newHgt + "px";
 			el.style.width = newWid + "px";
 			el.style.marginLeft = centered ? -newWid / 2 + "px" : 0;
@@ -721,10 +727,7 @@ var uPlot = (function() {
 		WWW: (d, names) => names.WWW[d.getDay()],
 		HH: (d) => zeroPad2(d.getHours()),
 		H: (d) => d.getHours(),
-		h: (d) => {
-			let h = d.getHours();
-			return h == 0 ? 12 : h > 12 ? h - 12 : h;
-		},
+		h: (d) => (d.getHours() + 11) % 12 + 1,
 		AA: (d) => d.getHours() >= 12 ? "PM" : "AM",
 		aa: (d) => d.getHours() >= 12 ? "pm" : "am",
 		a: (d) => d.getHours() >= 12 ? "p" : "a",
@@ -741,13 +744,16 @@ var uPlot = (function() {
 		while (m = R.exec(tpl)) parts.push(m[0][0] == "{" ? subs[m[1]] : m[0]);
 		return (d) => {
 			let out = "";
-			for (let i = 0; i < parts.length; i++) out += typeof parts[i] == "string" ? parts[i] : parts[i](d, names);
+			for (let part of parts) out += typeof part == "string" ? part : part(d, names);
 			return out;
 		};
 	}
 	let localTz;
 	function tzDate(dateOrTs, tz) {
-		if (tz == null || tz == (localTz ??= new Intl.DateTimeFormat().resolvedOptions().timeZone)) return typeof dateOrTs == "number" ? new Date(dateOrTs) : dateOrTs;
+		if (tz == null || tz == (localTz ??= new Intl.DateTimeFormat().resolvedOptions().timeZone)) {
+			if (typeof dateOrTs == "number" || tz != null && dateOrTs instanceof DateZoned) return new Date(dateOrTs);
+			return dateOrTs;
+		}
 		let d = new DateZoned(dateOrTs);
 		d.setTimeZone(tz);
 		return d;
@@ -794,6 +800,7 @@ var uPlot = (function() {
 				let f = getFormatter(tz)(this);
 				if (f.endsWith("GMT")) f += "+00:00";
 				this.#str = f;
+				this.#utc = false;
 			}
 		}
 		getFullYear() {
@@ -1027,23 +1034,10 @@ var uPlot = (function() {
 						split += foundIncr;
 					} while (1);
 				} else if (isMo || isYr) {
-					let subIncrs = 1;
-					let subIncrDays = 1;
-					let periodType = 0;
-					let periodMin = 0;
-					if (isMo) {
-						subIncrs = foundIncr / mo;
-						subIncrDays = 32;
-						periodType = 4;
-						periodMin = minDate.getMonth();
-					} else if (isYr) {
-						subIncrs = foundIncr / y;
-						subIncrDays = 366;
-						periodType = 5;
-						periodMin = minDate.getYear();
-					}
-					foundIncr = subIncrs * subIncrDays * d;
-					let skip = floor(periodMin / subIncrDays);
+					let days = isMo ? 32 : 366;
+					let periodType = isMo ? 4 : 5;
+					foundIncr = foundIncr / (isMo ? mo : y) * days * d;
+					let skip = isMo ? 0 : floor(minDate.getYear() / days);
 					let split = minMinTs + foundIncr * skip;
 					do {
 						split = floorSOP(tzDate(split), periodType).getTime() * ms;
@@ -1116,8 +1110,7 @@ var uPlot = (function() {
 			});
 		};
 	}
-	function timeAxisVal(tzDate, dateTpl) {
-		let stamp = fmtDate(dateTpl);
+	function timeAxisVal(tzDate, stamp) {
 		return (self, splits, axisIdx, foundSpace, foundIncr) => splits.map((split) => stamp(tzDate(split)));
 	}
 	function timeSeriesStamp(stampCfg, fmtDate) {
@@ -1366,14 +1359,15 @@ var uPlot = (function() {
 		let zero = scaleMax >= 0 && scaleMin <= 0 ? [0] : [];
 		return (scaleMin <= -linthresh ? logAxisSplits(self, axisIdx, max(linthresh, -scaleMax), -scaleMin, foundIncr, foundSpace, forceMin) : []).reverse().map((v) => -v).concat(zero, posSplits);
 	}
-	const RE_ALL = /./;
-	const RE_12357 = /[12357]/;
-	const RE_125 = /[125]/;
-	const RE_1 = /1/;
-	const _filt = (splits, distr, re, keepMod, logFn) => {
+	const _filt = (splits, distr, digits, keepMod, logFn) => {
 		let asinh = distr == 4;
-		let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits.at(-1))))) : null;
-		return splits.map((v, i) => asinh && v == 0 || re.test(v.toExponential()[v < 0 ? 1 : 0]) && (mag == null ? i : mag - round(logFn(abs(v)))) % keepMod == 0 ? v : null);
+		let last = splits.length - 1;
+		let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits[last])))) : null;
+		return splits.map((v, i) => {
+			if (asinh && v == 0) return v;
+			let digit = v.toExponential()[v < 0 ? 1 : 0];
+			return (digits == null || digits.includes(digit)) && (mag == null ? last - i : mag - round(logFn(abs(v)))) % keepMod == 0 ? v : null;
+		});
 	};
 	function log10AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
 		let axis = self.axes[axisIdx];
@@ -1384,12 +1378,12 @@ var uPlot = (function() {
 		let minSpace = axis._space;
 		let linthresh = sc.distr == 4 ? sc._asinh : 1;
 		let _10 = valToPos(10 * linthresh, scaleKey);
-		let re = abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? RE_ALL : abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? RE_12357 : abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? RE_125 : RE_1;
-		if (re == RE_1) {
+		let digits = abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? null : abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? "12357" : abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? "125" : "1";
+		if (digits == "1") {
 			let magSpace = abs(valToPos(linthresh, scaleKey) - _10);
-			if (magSpace < minSpace) return _filt(splits.slice().reverse(), sc.distr, re, ceil(minSpace / magSpace), log10).reverse();
+			if (magSpace < minSpace) return _filt(splits, sc.distr, digits, ceil(minSpace / magSpace), log10);
 		}
-		return _filt(splits, sc.distr, re, 1);
+		return _filt(splits, sc.distr, digits, 1);
 	}
 	function log2AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
 		let axis = self.axes[axisIdx];
@@ -1400,7 +1394,7 @@ var uPlot = (function() {
 		let valToPos = self.valToPos;
 		let linthresh = sc.distr == 4 ? sc._asinh : 1;
 		let magSpace = abs(valToPos(linthresh, scaleKey) - valToPos(2 * linthresh, scaleKey));
-		if (magSpace < minSpace) return _filt(splits.slice().reverse(), sc.distr, RE_ALL, ceil(minSpace / magSpace), log2).reverse();
+		if (magSpace < minSpace) return _filt(splits, sc.distr, null, ceil(minSpace / magSpace), log2);
 		return splits;
 	}
 	function numSeriesVal(self, val, seriesIdx, dataIdx) {
@@ -1526,7 +1520,7 @@ var uPlot = (function() {
 		}
 		return max(0, lo - 1);
 	}
-	function prepareRangeY(dataMin, dataMax, range) {
+	function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 		range ??= rangeYAuto;
 		let zeroIf = range.zeroIf ?? rangeYAuto.zeroIf;
 		let minPolicy = limitPolicy(range.min, 0);
@@ -1552,28 +1546,14 @@ var uPlot = (function() {
 		let boundedMin = max(dataMin, minPolicy.hard);
 		let boundedMax = min(dataMax, maxPolicy.hard);
 		if (boundedMin > boundedMax) return null;
-		return {
-			minAnchor,
-			maxAnchor,
-			span,
-			boundedMin,
-			boundedMax,
-			paddedMin: max(fallbackMin - rawSpan * minPolicy.pad, minPolicy.hard),
-			paddedMax: min(fallbackMax + rawSpan * maxPolicy.pad, maxPolicy.hard),
-			minPolicy,
-			maxPolicy
-		};
-	}
-	function selectRangeY(request, count, exactCount) {
-		let { span, minAnchor, maxAnchor, minPolicy, maxPolicy } = request;
-		let boundedMin = minAnchor == null ? request.paddedMin : request.boundedMin;
-		let boundedMax = maxAnchor == null ? request.paddedMax : request.boundedMax;
+		if (minAnchor == null) boundedMin = max(fallbackMin - rawSpan * minPolicy.pad, minPolicy.hard);
+		if (maxAnchor == null) boundedMax = min(fallbackMax + rawSpan * maxPolicy.pad, maxPolicy.hard);
 		let hardMin = minPolicy.hard;
 		let hardMax = maxPolicy.hard;
 		let requiredMin = minAnchor ?? boundedMin;
 		let requiredMax = maxAnchor ?? boundedMax;
 		let requiredSpan = requiredMax - requiredMin;
-		if (!isFinite$1(requiredMin) || !isFinite$1(requiredMax) || !isFinite$1(requiredSpan)) return null;
+		if (!isFinite$1(requiredSpan)) return null;
 		let start = incrStart(requiredSpan / count);
 		let approximate = !exactCount && count > 1;
 		let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
@@ -1646,10 +1626,8 @@ var uPlot = (function() {
 			count: 0
 		};
 		let count = rangeYCount(dim, ramp, space);
-		if (!Number.isSafeInteger(count) || count < 1 || dataMin == null || dataMax == null || !isFinite$1(dataMin) || !isFinite$1(dataMax) || dataMax < dataMin) return null;
-		let request = prepareRangeY(dataMin, dataMax, range);
-		if (request == null) return null;
-		return selectRangeY(request, count, exactCount);
+		if (!Number.isSafeInteger(count) || count < 1 || !isFinite$1(dataMin) || !isFinite$1(dataMax) || dataMax < dataMin) return null;
+		return calculateRangeY(dataMin, dataMax, range, count, exactCount);
 	}
 	function createKeyedList(parent, getKey, mount, before = null) {
 		const records = /* @__PURE__ */ new Map();
@@ -1960,13 +1938,13 @@ var uPlot = (function() {
 			}
 		};
 	}
-	function createTooltip(self, options) {
+	function createTooltip(self, options, cachedRect) {
 		const { gap } = options;
 		let node, observer;
 		let width = 0, height = 0;
-		function update(rect) {
+		function update(rect = cachedRect()) {
 			if (node == null) return;
-			rect ??= self.rect;
+			if (rect == null) return syncRect();
 			const { left, top } = self.cursor;
 			const x = rect.left + left;
 			const y = rect.top + top;
@@ -1982,9 +1960,8 @@ var uPlot = (function() {
 		}
 		const syncRect = () => self.syncRect();
 		return {
-			mount(u, el) {
+			mount(self, el) {
 				node = el;
-				self.over.appendChild(node);
 				window.addEventListener("scroll", syncRect, true);
 				window.addEventListener("resize", syncRect);
 				observer = new ResizeObserver(([entry]) => {
@@ -1997,6 +1974,7 @@ var uPlot = (function() {
 				});
 				observer.observe(node, { box: "border-box" });
 				update();
+				options.mount(self, el);
 			},
 			update,
 			destroy() {
@@ -2129,9 +2107,9 @@ var uPlot = (function() {
 		let rightMax = isArr(right) ? right[1] : _padding[1];
 		if (leftMax > _padding[3] || rightMax > _padding[1]) autoPad(self, _padding.slice(), leftSize, rightSize, leftMax, rightMax);
 	}
-	const syncs = {};
-	function _sync(key, opts) {
-		let s = syncs[key];
+	const syncs = Object.create(null);
+	function _sync(key) {
+		let s = key != null && syncs[key];
 		if (!s) {
 			s = {
 				key,
@@ -2181,27 +2159,22 @@ var uPlot = (function() {
 		return bandFillDir == -1 ? scale.min : bandFillDir == 1 ? scale.max : scale.distr == 3 ? scale.dir == 1 ? scale.min : scale.max : 0;
 	}
 	function clipBandLine(self, seriesIdx, idx0, idx1, strokePath, clipDir) {
-		return orient(self, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+		if (clipDir == 0) return null;
+		return orient(self, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 			let pxRound = series.pxRound;
-			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
-			const lineTo = scaleX.ori == 0 ? lineToH : lineToV;
-			let frIdx, toIdx;
-			if (dir == 1) {
-				frIdx = idx0;
-				toIdx = idx1;
-			} else {
-				frIdx = idx1;
-				toIdx = idx0;
+			if (scaleX.dir * (scaleX.ori == 0 ? 1 : -1) == -1) [idx0, idx1] = [idx1, idx0];
+			let x0 = pxRound(valToPosX(dataX[idx0], scaleX, xDim, xOff));
+			let y0 = pxRound(valToPosY(dataY[idx0], scaleY, yDim, yOff));
+			let x1 = pxRound(valToPosX(dataX[idx1], scaleX, xDim, xOff));
+			function clipTo(limit) {
+				let yLimit = pxRound(valToPosY(limit, scaleY, yDim, yOff));
+				let clip = new Path2D(strokePath);
+				lineTo(clip, x1, yLimit);
+				lineTo(clip, x0, yLimit);
+				lineTo(clip, x0, y0);
+				return clip;
 			}
-			let x0 = pxRound(valToPosX(dataX[frIdx], scaleX, xDim, xOff));
-			let y0 = pxRound(valToPosY(dataY[frIdx], scaleY, yDim, yOff));
-			let x1 = pxRound(valToPosX(dataX[toIdx], scaleX, xDim, xOff));
-			let yLimit = pxRound(valToPosY(clipDir == 1 ? scaleY.max : scaleY.min, scaleY, yDim, yOff));
-			let clip = new Path2D(strokePath);
-			lineTo(clip, x1, yLimit);
-			lineTo(clip, x0, yLimit);
-			lineTo(clip, x0, y0);
-			return clip;
+			return clipDir == 2 ? [clipTo(scaleY.min), clipTo(scaleY.max)] : clipTo(clipDir == 1 ? scaleY.max : scaleY.min);
 		});
 	}
 	function clipGaps(gaps, ori, plotLft, plotTop, plotWid, plotHgt) {
@@ -2230,18 +2203,13 @@ var uPlot = (function() {
 		else gaps.push([fromX, toX]);
 	}
 	function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align) {
-		let gaps = [];
-		let len = xs.length;
-		for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) if (ys[i] === null) {
-			let fr = i, to = i;
-			if (dir == 1) while (++i <= idx1 && ys[i] === null) to = i;
-			else while (--i >= idx0 && ys[i] === null) to = i;
-			let frPx = pixelForX(xs[fr]);
-			let toPx = to == fr ? frPx : pixelForX(xs[to]);
-			let fri2 = fr - dir;
-			frPx = align <= 0 && fri2 >= 0 && fri2 < len ? pixelForX(xs[fri2]) : frPx;
-			let toi2 = to + dir;
-			toPx = align >= 0 && toi2 >= 0 && toi2 < len ? pixelForX(xs[toi2]) : toPx;
+		const gaps = [];
+		for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
+			if (ys[i] !== null) continue;
+			let fr = i;
+			while (ys[i + dir] === null) i += dir;
+			const frPx = pixelForX(xs[align <= 0 ? fr - dir : fr]);
+			const toPx = pixelForX(xs[align >= 0 ? i + dir : i]);
 			if (toPx >= frPx) gaps.push([frPx, toPx]);
 		}
 		return gaps;
@@ -2323,15 +2291,14 @@ var uPlot = (function() {
 	}
 	function cacheDisp(u, seriesIdx, facet, prepare) {
 		const cache = u.series[seriesIdx]._disp ??= /* @__PURE__ */ new WeakMap();
-		let entry = cache.get(facet);
-		if (entry == null) {
+		let value = cache.get(facet);
+		if (value == null) {
 			const data = u.mode == 2 ? u.data[seriesIdx] : u.data;
-			let value = facet.values(u, seriesIdx, 0, data[0].length - 1);
+			value = facet.values(u, seriesIdx, 0, data[0].length - 1);
 			if (prepare != null) value = prepare(value);
-			entry = { value };
-			cache.set(facet, entry);
+			cache.set(facet, value);
 		}
-		return entry.value;
+		return value;
 	}
 	function unaryColor(color) {
 		return [[color], 0];
@@ -2389,7 +2356,7 @@ var uPlot = (function() {
 	function paintPaths(groups, channel) {
 		const paths = /* @__PURE__ */ new Map();
 		groups.forEach((group) => {
-			if (group != null && group.path != null && group[channel] != null) {
+			if (group?.[channel] != null) {
 				const color = group[channel];
 				const prev = paths.get(color);
 				if (prev == null) paths.set(color, group.path);
@@ -2539,21 +2506,13 @@ var uPlot = (function() {
 	const drawAccV = _drawAcc(lineToV);
 	function linear(opts) {
 		return (u, seriesIdx, idx0, idx1) => {
-			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 				[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
 				if (idx0 == -1) return null;
 				let pxRound = series.pxRound;
 				let alignGaps = opts?.alignGaps ?? series.alignGaps ?? 0;
 				let pixelForX = (val) => pxRound(valToPosX(val, scaleX, xDim, xOff));
 				let pixelForY = (val) => pxRound(valToPosY(val, scaleY, yDim, yOff));
-				let lineTo, drawAcc;
-				if (scaleX.ori == 0) {
-					lineTo = lineToH;
-					drawAcc = drawAccH;
-				} else {
-					lineTo = lineToV;
-					drawAcc = drawAccV;
-				}
 				const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 				const _paths = {
 					stroke: new Path2D(),
@@ -2566,12 +2525,11 @@ var uPlot = (function() {
 				const stroke = _paths.stroke;
 				let hasGap = false;
 				if (idx1 - idx0 >= xDim * 4) {
+					let drawAcc = scaleX.ori == 0 ? drawAccH : drawAccV;
 					let xForPixel = (pos) => u.posToVal(pos, scaleX.key, true);
-					let minY = null, maxY = null, inY, outY, drawnAtX;
+					let minY = null, maxY = null, inY, outY;
 					let accX = pixelForX(dataX[dir == 1 ? idx0 : idx1]);
-					let idx0px = pixelForX(dataX[idx0]);
-					let idx1px = pixelForX(dataX[idx1]);
-					let nextAccXVal = xForPixel(dir == 1 ? idx0px + 1 : idx1px - 1);
+					let nextAccXVal = xForPixel(accX + dir);
 					for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
 						let xVal = dataX[i];
 						let x = (dir == 1 ? xVal < nextAccXVal : xVal > nextAccXVal) ? accX : pixelForX(xVal);
@@ -2599,7 +2557,7 @@ var uPlot = (function() {
 							nextAccXVal = xForPixel(accX + dir);
 						}
 					}
-					if (minY != null && minY != maxY && drawnAtX != accX) drawAcc(stroke, accX, pixelForY(minY), pixelForY(maxY), pixelForY(inY), pixelForY(outY));
+					if (minY != null && minY != maxY) drawAcc(stroke, accX, pixelForY(minY), pixelForY(maxY), pixelForY(inY), pixelForY(outY));
 				} else for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
 					let yVal = dataY[i];
 					if (yVal === null) hasGap = true;
@@ -2620,25 +2578,24 @@ var uPlot = (function() {
 					_paths.gaps = gaps = series.gaps(u, seriesIdx, idx0, idx1, gaps);
 					_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 				}
-				if (bandClipDir != 0) _paths.band = bandClipDir == 2 ? [clipBandLine(u, seriesIdx, idx0, idx1, stroke, -1), clipBandLine(u, seriesIdx, idx0, idx1, stroke, 1)] : clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
+				_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
 				return _paths;
 			});
 		};
 	}
-	function stepped(opts) {
+	function stepped(opts = EMPTY_OBJ) {
 		const align = opts.align ?? 1;
 		const ascDesc = opts.ascDesc ?? false;
 		const extend = opts.extend ?? false;
 		return (u, seriesIdx, idx0, idx1) => {
 			let { pxRatio } = u;
-			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 				[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
 				if (idx0 == -1) return null;
 				let pxRound = series.pxRound;
-				let alignGaps = opts?.alignGaps ?? series.alignGaps ?? 0;
+				let alignGaps = opts.alignGaps ?? series.alignGaps ?? 0;
 				let pixelForX = (val) => pxRound(valToPosX(val, scaleX, xDim, xOff));
 				let pixelForY = (val) => pxRound(valToPosY(val, scaleY, yDim, yOff));
-				let lineTo = scaleX.ori == 0 ? lineToH : lineToV;
 				const _paths = {
 					stroke: new Path2D(),
 					fill: null,
@@ -2697,7 +2654,7 @@ var uPlot = (function() {
 					_paths.gaps = gaps = series.gaps(u, seriesIdx, idx0, idx1, gaps);
 					_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 				}
-				if (bandClipDir != 0) _paths.band = bandClipDir == 2 ? [clipBandLine(u, seriesIdx, idx0, idx1, stroke, -1), clipBandLine(u, seriesIdx, idx0, idx1, stroke, 1)] : clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
+				_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
 				return _paths;
 			});
 		};
@@ -2743,7 +2700,7 @@ var uPlot = (function() {
 		const { fill: dispFills, stroke: dispStrokes } = disp;
 		return (u, seriesIdx, idx0, idx1) => {
 			let { pxRatio } = u;
-			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
 				let pxRound = series.pxRound;
 				let _align = align;
 				let extraGap = _extraGap * pxRatio;
@@ -2751,7 +2708,6 @@ var uPlot = (function() {
 				let minWidth = _minWidth * pxRatio;
 				let [valRadius, baseRadius] = radiusFn(u, seriesIdx);
 				const _dirX = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
-				let rect = scaleX.ori == 0 ? rectH : rectV;
 				let each = scaleX.ori == 0 ? _each : (u, seriesIdx, i, top, lft, hgt, wid) => {
 					_each(u, seriesIdx, i, lft, top, wid, hgt);
 				};
@@ -2817,11 +2773,9 @@ var uPlot = (function() {
 				for (let i = _dirX == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += _dirX) {
 					let yVal = yValue(dataY, i);
 					if (yVal == null) continue;
-					if (hasY0) {
-						let yVal0 = y0Value(dataY0, i) ?? 0;
-						if (yVal - yVal0 == 0) continue;
-						fillToY = valToPosY(yVal0, scaleY, yDim, yOff);
-					}
+					let baseline = hasY0 ? y0Value(dataY0, i) ?? 0 : fillTo;
+					if (yVal == baseline) continue;
+					if (hasY0) fillToY = valToPosY(baseline, scaleY, yDim, yOff);
 					let xVal = xValue(dataX, i);
 					let xPos = xToPos(xVal, scaleX, xDim, xOff);
 					let yPos = valToPosY(yVal, scaleY, yDim, yOff);
@@ -2829,13 +2783,11 @@ var uPlot = (function() {
 					let btm = pxRound(max(yPos, fillToY));
 					let top = pxRound(min(yPos, fillToY));
 					let barHgt = btm - top;
-					if (yVal != fillTo) {
-						let rv = yPos < fillToY ? radVal : radBase;
-						let rb = yPos < fillToY ? radBase : radVal;
-						const path = colors == null ? stroke : colors.path(i);
-						if (path != null) rect(path, lft, top + floor(strokeWidth / 2), barWid, max(0, barHgt - strokeWidth), rv, rb);
-						each(u, seriesIdx, i, lft - strokeWidth / 2, top, barWid + strokeWidth, barHgt);
-					}
+					let rv = yPos < fillToY ? radVal : radBase;
+					let rb = yPos < fillToY ? radBase : radVal;
+					const path = colors == null ? stroke : colors.path(i);
+					if (path != null) rect(path, lft, top + floor(strokeWidth / 2), barWid, max(0, barHgt - strokeWidth), rv, rb);
+					each(u, seriesIdx, i, lft - strokeWidth / 2, top, barWid + strokeWidth, barHgt);
 				}
 				if (strokeWidth > 0) _paths.stroke = colors == null ? stroke : paintPaths(colors.groups, "stroke");
 				else if (colors == null) {
@@ -2849,23 +2801,13 @@ var uPlot = (function() {
 	}
 	function splineInterp(interp, opts) {
 		return (u, seriesIdx, idx0, idx1) => {
-			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+			return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect, arc, bezierCurveTo) => {
 				[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
 				if (idx0 == -1) return null;
 				let pxRound = series.pxRound;
 				let alignGaps = opts?.alignGaps ?? series.alignGaps ?? 0;
 				let pixelForX = (val) => pxRound(valToPosX(val, scaleX, xDim, xOff));
 				let pixelForY = (val) => pxRound(valToPosY(val, scaleY, yDim, yOff));
-				let moveTo, bezierCurveTo, lineTo;
-				if (scaleX.ori == 0) {
-					moveTo = moveToH;
-					lineTo = lineToH;
-					bezierCurveTo = bezierCurveToH;
-				} else {
-					moveTo = moveToV;
-					lineTo = lineToV;
-					bezierCurveTo = bezierCurveToV;
-				}
 				const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 				let firstXPos = pixelForX(dataX[dir == 1 ? idx0 : idx1]);
 				let prevXPos = firstXPos;
@@ -2877,7 +2819,7 @@ var uPlot = (function() {
 					if (yVal != null) {
 						let xPos = pixelForX(dataX[i]);
 						xCoords.push(prevXPos = xPos);
-						yCoords.push(pixelForY(dataY[i]));
+						yCoords.push(pixelForY(yVal));
 					} else if (yVal === null) hasGap = true;
 				}
 				const _paths = {
@@ -2901,7 +2843,7 @@ var uPlot = (function() {
 					_paths.gaps = gaps = series.gaps(u, seriesIdx, idx0, idx1, gaps);
 					_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 				}
-				if (bandClipDir != 0) _paths.band = bandClipDir == 2 ? [clipBandLine(u, seriesIdx, idx0, idx1, stroke, -1), clipBandLine(u, seriesIdx, idx0, idx1, stroke, 1)] : clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
+				_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
 				return _paths;
 			});
 		};
@@ -2916,11 +2858,10 @@ var uPlot = (function() {
 		moveTo(path, xs[0], ys[0]);
 		if (n == 2) lineTo(path, xs[1], ys[1]);
 		else {
-			let ms = Array(n), ds = Array(n - 1), dys = Array(n - 1), dxs = Array(n - 1);
+			let ms = Array(n), ds = Array(n - 1), dxs = Array(n - 1);
 			for (let i = 0; i < n - 1; i++) {
-				dys[i] = ys[i + 1] - ys[i];
 				dxs[i] = xs[i + 1] - xs[i];
-				ds[i] = dys[i] / dxs[i];
+				ds[i] = (ys[i + 1] - ys[i]) / dxs[i];
 			}
 			ms[0] = ds[0];
 			for (let i = 1; i < n - 1; i++) if (ds[i] === 0 || ds[i - 1] === 0 || ds[i - 1] > 0 !== ds[i] > 0) ms[i] = 0;
@@ -3065,10 +3006,13 @@ var uPlot = (function() {
 	function scanCachedX(self, scaleKey) {
 		return scanScaleInternal(self, scaleKey, null, null, true, true);
 	}
+	function adaptiveAsinh(minAbs) {
+		return minAbs == null || minAbs === 0 ? 1 : minAbs;
+	}
 	function asinhScale(self, scaleKey) {
 		if (self.scales[scaleKey].scan == scanNone) return 1;
 		let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
-		return scanCached(self, scaleKey, idxs[0], idxs[1])[2] ?? 1;
+		return adaptiveAsinh(scanCached(self, scaleKey, idxs[0], idxs[1])[2]);
 	}
 	function scanNone() {
 		return nullNullTuple;
@@ -3190,29 +3134,23 @@ var uPlot = (function() {
 					let rangeIsArr = isArr(rn);
 					if (scaleKey != xScaleKey || mode == 2 && !isTime) {
 						if (rangeIsArr && (rn[0] == null || rn[1] == null)) {
-							let partial = rn;
-							let min = partial[0] == null ? autoRangePart : {
-								hard: partial[0],
-								soft: partial[0]
-							};
-							let max = partial[1] == null ? autoRangePart : {
-								hard: partial[1],
-								soft: partial[1]
-							};
-							rangeYPolicy = {
-								zeroIf: rangeYAuto.zeroIf,
-								min: partial[0] == null ? rangeYAuto.min : min,
-								max: partial[1] == null ? rangeYAuto.max : max
-							};
+							let [min, max] = rn;
 							rn = {
-								min,
-								max
+								zeroIf: rangeYAuto.zeroIf,
+								min: min == null ? rangeYAuto.min : {
+									hard: min,
+									soft: min
+								},
+								max: max == null ? rangeYAuto.max : {
+									hard: max,
+									soft: max
+								}
 							};
 							rangeIsArr = false;
 						}
 						if (!rangeIsArr && isObj(rn)) {
 							let cfg = rn;
-							if (rangeYPolicy == null && cfg.flat == null) rangeYPolicy = cfg;
+							if (cfg.flat == null) rangeYPolicy = cfg;
 							rn = (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg);
 						}
 					}
@@ -3536,6 +3474,10 @@ var uPlot = (function() {
 				if (mode == 2 ? i > 0 && s.facets.some((f) => changed[f.scale]) : changed[s.scale]) s._paths = null;
 			});
 		}
+		function refreshScaleCursorAndLegend() {
+			if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0) shouldSetCursor = shouldSetLegend = true;
+			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+		}
 		function rangeYScales(ori, dim, changedY) {
 			for (let k in scales) {
 				let sc = scales[k];
@@ -3550,9 +3492,6 @@ var uPlot = (function() {
 					sc.min = sc._min = min;
 					sc.max = sc._max = max;
 					changedY.push(k);
-					resetScalePaths({ [k]: true });
-					if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0) shouldSetCursor = shouldSetLegend = true;
-					shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
 				}
 			}
 		}
@@ -3617,6 +3556,12 @@ var uPlot = (function() {
 			shouldSetCanvas = false;
 			if (resized) setCanvasSize();
 			if (plotChanged || pxRatioChanged) resetYSeries(false);
+			else if (changedY.length > 0) {
+				let changed = Object.create(null);
+				for (let k of changedY) changed[k] = true;
+				resetScalePaths(changed);
+			}
+			if (changedY.length > 0) refreshScaleCursorAndLegend();
 			if (plotChanged) resizeOverlays(prevWidth, prevHeight);
 			if (showCursor && !shouldSetCursor && (plotChanged || resized)) syncCursorPoints();
 			if (resized || plotChanged || axesChanged) {
@@ -3628,25 +3573,16 @@ var uPlot = (function() {
 		}
 		function calcAxesRects() {
 			let changed = false;
-			let off1 = plotLftCss + plotWidCss;
-			let off2 = plotTopCss + plotHgtCss;
-			let off3 = plotLftCss;
-			let off0 = plotTopCss;
+			let offsets = [
+				plotTopCss,
+				plotLftCss + plotWidCss,
+				plotTopCss + plotHgtCss,
+				plotLftCss
+			];
 			function incrOffset(side, size) {
-				switch (side) {
-					case 1:
-						off1 += size;
-						return off1 - size;
-					case 2:
-						off2 += size;
-						return off2 - size;
-					case 3:
-						off3 -= size;
-						return off3 + size;
-					case 0:
-						off0 -= size;
-						return off0 + size;
-				}
+				let pos = offsets[side];
+				offsets[side] += side == 0 || side == 3 ? -size : size;
+				return pos;
 			}
 			axes.forEach((axis, i) => {
 				if (axis._labelValues == null) axis._labelTexts = axis._labelWidths = null;
@@ -3892,14 +3828,14 @@ var uPlot = (function() {
 				axis.ticks.stroke = fnOrSelf(axis.ticks.stroke);
 				axis.border.stroke = fnOrSelf(axis.border.stroke);
 				let av = axis.values;
-				axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, av) : av || _timeAxisVals : av || numAxisVals;
+				axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, _fmtDate(av)) : av || _timeAxisVals : av || numAxisVals;
 				axis.filter = fnOrSelf(axis.filter || (logExp ? retArg1 : sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt : (sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
 				axis.font = pxRatioFont(axis.font, pxRatio$1);
 				axis.labelFont = pxRatioFont(axis.labelFont, pxRatio$1);
 				axis.labelGap ??= isVt ? 8 : 0;
 				axis.labelSize ??= isVt ? (axis.labelFont[2] ?? 12) + axis.labelGap : 30;
 				axis._size = 0;
-				axis._space = axis._rotate = axis._incrs = axis._found = axis._splits = axis._values = axis._labelValues = axis._labelWidths = null;
+				axis._space = axis._rotate = axis._found = axis._splits = axis._values = axis._labelValues = axis._labelWidths = null;
 				if (domRoot && axis.dom && axis._sizeHint > 0) axis._el = placeDiv(AXIS, wrap);
 			}
 		}
@@ -4177,7 +4113,7 @@ var uPlot = (function() {
 					changed[k] = anyChanged = true;
 				}
 				if (distr == 4) {
-					let linthresh = sc.asinh == asinhScale && wsc._minAbs !== void 0 ? wsc._minAbs ?? 1 : sc.asinh(self, k);
+					let linthresh = sc.asinh == asinhScale && wsc._minAbs !== void 0 ? adaptiveAsinh(wsc._minAbs) : sc.asinh(self, k);
 					if (sc._asinh != linthresh) {
 						sc._asinh = linthresh;
 						changed[k] = anyChanged = true;
@@ -4194,8 +4130,7 @@ var uPlot = (function() {
 					shouldLayout = true;
 					fire("setScale", k);
 				}
-				if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0) shouldSetCursor = shouldSetLegend = true;
-				shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+				refreshScaleCursorAndLegend();
 			}
 			for (let k in pendScales) pendScales[k] = null;
 		}
@@ -4395,31 +4330,11 @@ var uPlot = (function() {
 				gapsClip && ctx.clip(gapsClip);
 			}
 			if (bandClip) {
-				if ((flags & CLIP_FILL_STROKE) == CLIP_FILL_STROKE) {
-					ctx.clip(bandClip);
-					gapsClip2 && ctx.clip(gapsClip2);
-					doFill(fillStyle, fillPath);
-					canStroke && doStroke(strokeStyle, strokePath);
-				} else if (flags & 2) {
-					doFill(fillStyle, fillPath);
-					ctx.clip(bandClip);
-					canStroke && doStroke(strokeStyle, strokePath);
-				} else if (flags & 1) {
-					canStroke && ctx.save();
-					ctx.clip(bandClip);
-					gapsClip2 && ctx.clip(gapsClip2);
-					doFill(fillStyle, fillPath);
-					if (canStroke) {
-						ctx.restore();
-						ctxFill = _ctxFill;
-						ctxStroke = _ctxStroke;
-						doStroke(strokeStyle, strokePath);
-					}
-				}
-			} else {
-				doFill(fillStyle, fillPath);
-				canStroke && doStroke(strokeStyle, strokePath);
+				ctx.clip(bandClip);
+				flags & 1 && gapsClip2 && ctx.clip(gapsClip2);
 			}
+			canFill && doFill(fillPath);
+			canStroke && doStroke(strokeStyle, strokePath);
 			if (boundsClip || gapsClip || bandClip) {
 				ctx.restore();
 				ctxFill = _ctxFill;
@@ -4434,13 +4349,13 @@ var uPlot = (function() {
 			});
 			else ctx.stroke(strokePath);
 		}
-		function doFill(fillStyle, fillPath) {
+		function doFill(fillPath) {
 			if (fillPath instanceof Map) fillPath.forEach((fillPath, fillStyle) => {
 				ctx.fillStyle = ctxFill = fillStyle;
 				if (isArr(fillPath)) fillPath.forEach((path) => ctx.fill(path));
 				else ctx.fill(fillPath);
 			});
-			else fillPath != null && fillStyle != null && ctx.fill(fillPath);
+			else ctx.fill(fillPath);
 		}
 		function getIncrSpace(axisIdx, min, max, fullDim) {
 			let axis = axes[axisIdx];
@@ -4450,11 +4365,10 @@ var uPlot = (function() {
 				let result = sc._rangeY;
 				incrSpace = result?.count > 0 ? [result.incr, fullDim / result.count] : [0, 0];
 				axis._space = incrSpace[1];
-				axis._incrs = numIncrs;
 			} else if (fullDim <= 0) incrSpace = [0, 0];
 			else {
 				let minSpace = axis._space = axis.space(self, axisIdx, min, max, fullDim);
-				let incrs = axis._incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
+				let incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
 				if (axis._log) {
 					min = axis._log(min);
 					max = axis._log(max);
@@ -4486,6 +4400,10 @@ var uPlot = (function() {
 			ctx.stroke();
 			pxAlign == 1 && offset != 0 && ctx.translate(-offset, -offset);
 		}
+		function ordinalTicks(indices) {
+			let splits = indices.map((i) => data0[i]);
+			return [splits, splits[1] - splits[0]];
+		}
 		function axesCalc(ori) {
 			axes.forEach((axis, i) => {
 				if (!axis._show || axis.side % 2 != ori) return;
@@ -4499,10 +4417,9 @@ var uPlot = (function() {
 				}
 				let rangedY = scale._rawY != null && scale.axis == i;
 				let forceMin = scale.distr == 2 || rangedY;
-				let _splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] : axis.splits(self, i, min, max, _incr, _space, forceMin);
-				let splits = scale.distr == 2 ? _splits.map((i) => data0[i]) : _splits;
-				let incr = scale.distr == 2 ? data0[_splits[1]] - data0[_splits[0]] : _incr;
-				let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, incr), i, _space, incr);
+				let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] : axis.splits(self, i, min, max, _incr, _space, forceMin);
+				if (scale.distr == 2) [splits, _incr] = ordinalTicks(splits);
+				let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);
 				axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
 			});
 		}
@@ -4538,9 +4455,9 @@ var uPlot = (function() {
 				let plotDim = ori == 0 ? plotWid : plotHgt;
 				let plotOff = ori == 0 ? plotLft : plotTop;
 				let _splits = axis._splits;
-				let splits = scale.distr == 2 ? _splits.map((i) => data0[i]) : _splits;
-				let incr = scale.distr == 2 ? data0[_splits[1]] - data0[_splits[0]] : _incr;
 				let ticks = axis.ticks;
+				let splits = _splits;
+				if (scale.distr == 2 && (ticks.show || axis.grid.show)) [splits, _incr] = ordinalTicks(splits);
 				let border = axis.border;
 				let _tickSize = ticks.show ? ticks.size : 0;
 				let tickSize = round(_tickSize * pxRatio$1);
@@ -4573,9 +4490,9 @@ var uPlot = (function() {
 						}
 					}
 				}
-				if (ticks.show) drawOrthoLines(canOffs, ticks.filter(self, splits, i, _space, incr), ori, side, basePos, tickSize, roundDec(ticks.width * pxRatio$1, 3), ticks.stroke(self, i), ticks.dash, ticks.cap);
+				if (ticks.show) drawOrthoLines(canOffs, ticks.filter(self, splits, i, _space, _incr), ori, side, basePos, tickSize, roundDec(ticks.width * pxRatio$1, 3), ticks.stroke(self, i), ticks.dash, ticks.cap);
 				let grid = axis.grid;
-				if (grid.show) drawOrthoLines(canOffs, grid.filter(self, splits, i, _space, incr), ori, ori == 0 ? 2 : 1, ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid, roundDec(grid.width * pxRatio$1, 3), grid.stroke(self, i), grid.dash, grid.cap);
+				if (grid.show) drawOrthoLines(canOffs, grid.filter(self, splits, i, _space, _incr), ori, ori == 0 ? 2 : 1, ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid, roundDec(grid.width * pxRatio$1, 3), grid.stroke(self, i), grid.dash, grid.cap);
 				if (border.show) drawOrthoLines([basePos], [1], ori == 0 ? 1 : 0, ori == 0 ? 1 : 2, ori == 1 ? plotTop : plotLft, ori == 1 ? plotHgt : plotWid, roundDec(border.width * pxRatio$1, 3), border.stroke(self, i), border.dash, border.cap);
 			}
 			fire("drawAxes");
@@ -4609,7 +4526,7 @@ var uPlot = (function() {
 		}
 		let destroyed = false;
 		let queuedCommit = false;
-		function syncLegend() {
+		function syncLegend(position = false) {
 			if (ready && !destroyed && shouldRenderLegend && !shouldSelectLegend) {
 				shouldRenderLegend = false;
 				if (showLegend && (!showStats || shouldRenderStats)) {
@@ -4618,8 +4535,9 @@ var uPlot = (function() {
 					syncRect(true);
 				}
 				tooltipView?.render(tooltip.values, focusedSeries);
-				tooltipPosition?.update();
+				position = true;
 			}
+			if (position) tooltipPosition?.update();
 		}
 		let deferHooks = false;
 		let hooksQueue = [];
@@ -4659,20 +4577,18 @@ var uPlot = (function() {
 				ctxAlpha = 1;
 			}
 		}
+		function setPlotRect(el) {
+			if (el != null) {
+				setStylePx(el, LEFT, plotLftCss);
+				setStylePx(el, "top", plotTopCss);
+				setStylePx(el, WIDTH, plotWidCss);
+				setStylePx(el, HEIGHT, plotHgtCss);
+			}
+		}
 		function applyLayout(plotChanged, axesChanged) {
 			if (plotChanged) {
-				if (under != null) {
-					setStylePx(under, LEFT, plotLftCss);
-					setStylePx(under, "top", plotTopCss);
-					setStylePx(under, WIDTH, plotWidCss);
-					setStylePx(under, HEIGHT, plotHgtCss);
-				}
-				if (over != null) {
-					setStylePx(over, LEFT, plotLftCss);
-					setStylePx(over, "top", plotTopCss);
-					setStylePx(over, WIDTH, plotWidCss);
-					setStylePx(over, HEIGHT, plotHgtCss);
-				}
+				setPlotRect(under);
+				setPlotRect(over);
 			}
 			if (plotChanged || axesChanged) axes.forEach(({ _el, _show, _size, _pos, side }) => {
 				if (_el != null) {
@@ -4757,10 +4673,10 @@ var uPlot = (function() {
 			else if (shouldSetLegend && (showLive || hasLegendSelection())) setLegend();
 			else {
 				const selectionChanged = selectLegend() && hasLegendSelection();
-				syncLegend();
+				syncLegend(true);
 				if (selectionChanged) fire("setLegend");
 			}
-			tooltipPosition?.update();
+			if (rect == null) tooltipPosition?.update();
 			if (stackDirty.size > 0 || shouldSetScales || shouldLayout || shouldRefreshStats || shouldSetLegendColumns) commit();
 			if (!usePathCache) clearPathCache();
 			if (!useDataCache && didDraw && !queuedCommit && stackDirty.size == 0 && !shouldSetScales && !shouldLayout) clearDataCache();
@@ -4879,10 +4795,7 @@ var uPlot = (function() {
 		const selectDiv = select.show ? placeDiv(SELECT, selectParent) : null;
 		function setSelect(opts, _fire) {
 			if (select.show) {
-				for (let prop in opts) {
-					select[prop] = opts[prop];
-					if (prop in _hideProps) setStylePx(selectDiv, prop, opts[prop]);
-				}
+				for (let prop in _hideProps) if (prop in opts) setStylePx(selectDiv, prop, select[prop] = opts[prop]);
 				_fire !== false && fire("setSelect");
 			}
 		}
@@ -5013,6 +4926,14 @@ var uPlot = (function() {
 		}
 		let setSelX = scaleX.ori == 0 ? setSelH : setSelV;
 		let setSelY = scaleX.ori == 1 ? setSelH : setSelV;
+		function projectDrag(src, srcKey, key, horizontal, setSel) {
+			let sel = src.select;
+			let off = horizontal ? sel.left : sel.top;
+			let end = off + (horizontal ? sel.width : sel.height);
+			let a = self.valToPos(src.posToVal(off, srcKey), key);
+			let b = self.valToPos(src.posToVal(end, srcKey), key);
+			setSel(min(a, b), abs(b - a));
+		}
 		function setLegend(opts, _fire) {
 			if (shouldSetLegendColumns) setLegendColumns();
 			if (opts != null) {
@@ -5028,14 +4949,12 @@ var uPlot = (function() {
 			selectLegend(hasLegendSelection() || opts != null && legendCandidates != null);
 			if (opts != null && showStats) selectLegend(true, true);
 			shouldSetLegend = false;
-			syncLegend();
-			tooltipPosition?.update();
+			syncLegend(true);
 			_fire !== false && fire("setLegend");
 		}
 		self.setLegend = setLegend;
 		function setLegendValues(sidx, idx) {
 			let s = series[sidx];
-			let src = self.data[sidx];
 			if (multiValLegend) {
 				let vals = s.values(self, sidx, idx) ?? NULL_LEGEND_VALUES;
 				liveLegend.values[sidx] = showTooltip ? assign({}, vals) : vals;
@@ -5049,7 +4968,8 @@ var uPlot = (function() {
 				}
 				return changed;
 			} else {
-				let val = s.value(self, idx == null ? null : src[idx], sidx, idx) ?? "--";
+				let src = self.data[sidx];
+				let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], sidx, idx) ?? "--";
 				let vals = liveLegend.values[sidx] ??= {};
 				let changed = val !== vals._;
 				vals._ = val;
@@ -5111,6 +5031,22 @@ var uPlot = (function() {
 			}
 			elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
 		}
+		function placeCursorPoint(slot, si, left, top, width, height, centered, fill, stroke) {
+			let pt = cursorPts[slot];
+			if (pt != null) {
+				cursorPtsLft[slot] = left;
+				cursorPtsTop[slot] = top;
+				cursorPtsWid[slot] = width;
+				cursorPtsHgt[slot] = height;
+				elSize(pt, width, height, centered);
+				elColor(pt, fill, stroke);
+				if (cursorOnePt) {
+					cursorPtSeries = si;
+					if (cursorPtMembers?.length) (cursorPtMembers[si] ? remClass : addClass)(pt, LEGEND_EXCLUDE);
+				}
+				setCursorPointPos(pt, si, left, top, width, height);
+			}
+		}
 		function syncCursorPoints() {
 			cursorPts.forEach((pt, i) => {
 				if (pt != null && cursorPtsLft[i] != null) setCursorPointPos(pt, cursorOnePt ? cursorPtSeries : i, cursorPtsLft[i], cursorPtsTop[i], cursorPtsWid[i], cursorPtsHgt[i]);
@@ -5143,7 +5079,7 @@ var uPlot = (function() {
 					pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 				}
 				if (cursorOnePt) cursorPtSeries = null;
-				if (live || cursorDists != null || hasLegendSelection()) {
+				if (live || cursorDists != null) {
 					activeIdxs.fill(idx);
 					shouldSetLegend = true;
 				}
@@ -5227,37 +5163,13 @@ var uPlot = (function() {
 									_ptFill = ptFill;
 									_ptStroke = ptStroke;
 								}
-							} else {
-								let pt = cursorPts[i];
-								if (pt != null) {
-									cursorPtsLft[i] = ptLft;
-									cursorPtsTop[i] = ptTop;
-									cursorPtsWid[i] = ptWid;
-									cursorPtsHgt[i] = ptHgt;
-									elSize(pt, ptWid, ptHgt, centered);
-									elColor(pt, ptFill, ptStroke);
-									setCursorPointPos(pt, i, ptLft, ptTop, ptWid, ptHgt);
-								}
-							}
+							} else placeCursorPoint(i, i, ptLft, ptTop, ptWid, ptHgt, centered, ptFill, ptStroke);
 						}
 					}
 				}
 				if (cursorOnePt) {
 					let pointSeries = closestDist <= focus.prox ? closestSeries : null;
-					if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || points.bbox != null) {
-						let pt = cursorPts[0];
-						if (pt != null) {
-							cursorPtsLft[0] = _ptLft;
-							cursorPtsTop[0] = _ptTop;
-							cursorPtsWid[0] = _ptWid;
-							cursorPtsHgt[0] = _ptHgt;
-							elSize(pt, _ptWid, _ptHgt, _centered);
-							elColor(pt, _ptFill, _ptStroke);
-							cursorPtSeries = pointSeries;
-							if (cursorPtMembers?.length) (cursorPtMembers[cursorPtSeries] ? remClass : addClass)(pt, LEGEND_EXCLUDE);
-							setCursorPointPos(pt, cursorPtSeries, _ptLft, _ptTop, _ptWid, _ptHgt);
-						}
-					}
+					if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || points.bbox != null) placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
 				}
 			}
 			if (select.show && dragging) {
@@ -5269,38 +5181,13 @@ var uPlot = (function() {
 					dragX = sdrag._x;
 					dragY = sdrag._y;
 					if (dragX || dragY) {
-						let { left, top, width, height } = src.select;
-						let sori = src.scales[xKeySrc].ori;
-						let sPosToVal = src.posToVal;
-						let sOff, sDim, sc, a, b;
-						let matchingX = xKey != null && matchXKeys(xKey, xKeySrc);
-						let matchingY = yKey != null && matchYKeys(yKey, yKeySrc);
-						if (matchingX && dragX) {
-							if (sori == 0) {
-								sOff = left;
-								sDim = width;
-							} else {
-								sOff = top;
-								sDim = height;
-							}
-							sc = scales[xKey];
-							a = valToPosX(sPosToVal(sOff, xKeySrc), sc, xDim, 0);
-							b = valToPosX(sPosToVal(sOff + sDim, xKeySrc), sc, xDim, 0);
-							setSelX(min(a, b), abs(b - a));
-						} else setSelX(0, xDim);
-						if (matchingY && dragY) {
-							if (sori == 1) {
-								sOff = left;
-								sDim = width;
-							} else {
-								sOff = top;
-								sDim = height;
-							}
-							sc = scales[yKey];
-							a = valToPosY(sPosToVal(sOff, yKeySrc), sc, yDim, 0);
-							b = valToPosY(sPosToVal(sOff + sDim, yKeySrc), sc, yDim, 0);
-							setSelY(min(a, b), abs(b - a));
-						} else setSelY(0, yDim);
+						let rotated = src.cursor.sync._rotated;
+						let matchingX = xKey != null && xKeySrc != null && matchXKeys(xKey, xKeySrc);
+						let matchingY = yKey != null && yKeySrc != null && matchYKeys(yKey, yKeySrc);
+						if (matchingX && dragX) projectDrag(src, xKeySrc, xKey, !rotated, setSelX);
+						else setSelX(0, xDim);
+						if (matchingY && dragY) projectDrag(src, yKeySrc, yKey, rotated, setSelY);
+						else setSelY(0, yDim);
 					} else hideSelect();
 				} else {
 					let rawDX = abs(rawMouseLeft1 - rawMouseLeft0);
@@ -5361,7 +5248,7 @@ var uPlot = (function() {
 				setLegend();
 			} else {
 				const selectionChanged = selectLegend(hasLegendSelection());
-				syncLegend();
+				syncLegend(true);
 				if (selectionChanged) fire("setLegend");
 			}
 			if (src == null && _pub) {
@@ -5376,7 +5263,7 @@ var uPlot = (function() {
 				fire("setSeries", focusIdx, FOCUS_TRUE);
 				if (src == null && _pub && syncOpts.setSeries) pubSync("setSeries", self, focusIdx, FOCUS_TRUE);
 			}
-			tooltipPosition?.update();
+			if (rect == null) tooltipPosition?.update();
 			_fire !== false && fire("setCursor");
 		}
 		let rect = null;
@@ -5417,7 +5304,7 @@ var uPlot = (function() {
 				let [xValSrc, yValSrc] = syncOptsSrc.values;
 				let [xKeySrc, yKeySrc] = syncOptsSrc.scales;
 				let [matchXKeys, matchYKeys] = syncOpts.match;
-				let rotSrc = src.axes[0].side % 2 == 1;
+				let rotSrc = syncOptsSrc._rotated;
 				let xDim = scaleX.ori == 0 ? plotWidCss : plotHgtCss, yDim = scaleX.ori == 1 ? plotWidCss : plotHgtCss, _xDim = rotSrc ? _h : _w, _yDim = rotSrc ? _w : _h, _xPos = rotSrc ? _t : _l, _yPos = rotSrc ? _l : _t;
 				if (xKeySrc != null) _l = matchXKeys(xKey, xKeySrc) ? getPos(xValSrc, scales[xKey], xDim, 0) : -10;
 				else _l = xDim * (_xPos / _xDim);
@@ -5614,6 +5501,7 @@ var uPlot = (function() {
 			values: [null, null]
 		}, cursor.sync);
 		if (syncOpts.match.length == 2) syncOpts.match.push(seriesIdxMatcher);
+		syncOpts._rotated = scaleX.ori == 1;
 		cursor.sync = syncOpts;
 		const syncKey = syncOpts.key;
 		const sync = _sync(syncKey);
@@ -5672,16 +5560,13 @@ var uPlot = (function() {
 			emit: handleLegendEvent
 		});
 		if (showTooltip) {
-			tooltipPosition = createTooltip(self, tooltip);
+			tooltipPosition = createTooltip(self, tooltip, () => rect);
 			tooltipView = createLegend(self, over, {
 				tooltip: true,
 				legend: {
 					...tooltip,
 					live: true,
-					mount: (u, table) => {
-						tooltipPosition.mount(u, table);
-						tooltip.mount(u, table);
-					}
+					mount: tooltipPosition.mount
 				},
 				series,
 				columns: legendCols,

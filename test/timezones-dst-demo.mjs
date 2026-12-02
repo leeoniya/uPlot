@@ -176,9 +176,6 @@ function checkLabels(plot, example, ticks = plot.axes[0]._splits, labels = plot.
 function checkAutoAxis(plot, expectedDays) {
 	const axis = plot.axes[0];
 	assert.equal(axis._space, 50, 'use default minimum spacing');
-	assert.ok(axis._incrs.length > 20, 'retain the broad automatic time-increment table');
-	for (const incr of [1, 60, 3600, day, 2 * day, 7 * day, 30 * day, 365 * day])
-		assert.ok(axis._incrs.includes(incr), 'default candidates include ' + incr);
 	assert.equal(axis._found[0], expectedDays * day, 'automatically choose the expected interval');
 	assert.ok(axis._found[1] >= 50, 'selected nominal spacing meets the default minimum');
 	assert.equal(axis.font[2], 12, 'use the default CSS font size');

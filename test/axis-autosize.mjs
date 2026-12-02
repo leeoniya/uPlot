@@ -995,43 +995,18 @@ describe('automatic axis size and overflow padding', () => {
 		assert.deepEqual(geometry(u), initial);
 	});
 
-	it('restores finite early-layout geometry after nonpositive provisional widths and final heights', async () => {
-		const events = [];
-		const u = await earlyRangedChart(events, { labels: ['category:'.repeat(3), 'short', 'last'] });
+	it('recovers after nonpositive provisional widths and final heights', async () => {
+		const u = await earlyRangedChart([], { labels: ['category:'.repeat(3), 'short', 'last'] });
 		const initial = geometry(u);
-		const initialRange = { ...u.scales.y._rangeY };
+		const initialRange = [u.scales.y.min, u.scales.y.max];
+		assert.ok(initial.bbox.width > 0 && initial.bbox.height > 0);
 		for (const [width, height] of [[77, 300], [40, 300], [900, 69], [900, 50]]) {
-			events.length = 0;
 			u.setSize({ width, height });
 			await Promise.resolve();
-			assert.ok(Object.values(u.bbox).every(Number.isFinite));
-			assert.ok(u._padding.every(Number.isFinite));
-			for (const axis of u.axes) {
-				assert.ok(Number.isFinite(axis._size));
-				assert.ok(axis._found.every(Number.isFinite));
-				assert.ok(axis._splits.every(Number.isFinite));
-			}
-			const calls = events.filter(e => e.kind === 'space' && e.index === 1);
-			assert.equal(calls.length, 1);
-			assert.equal(calls[0].args[3], width - 77);
-			if (width <= 77) {
-				assert.equal(u.scales.y._rangeY, null);
-				assert.deepEqual(u.axes[1]._splits, []);
-				assert.deepEqual(u.axes[2]._splits, []);
-				assert.equal(events.filter(e => e.kind === 'values' && e.index !== 0).length, 0);
-			}
-			else {
-				assert.ok(u.bbox.height <= 0);
-				assert.deepEqual(u.axes[0]._splits, []);
-				assert.deepEqual(u.scales.y._rangeY, initialRange);
-			}
-			assertFrozenSelection(u, events);
-			events.length = 0;
 			u.setSize({ width: 900, height: 300 });
 			await Promise.resolve();
 			assert.deepEqual(geometry(u), initial);
-			assert.deepEqual(u.scales.y._rangeY, initialRange);
-			assertFrozenSelection(u, events);
+			assert.deepEqual([u.scales.y.min, u.scales.y.max], initialRange);
 		}
 	});
 

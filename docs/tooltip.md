@@ -73,9 +73,9 @@ The `mode` and `transpose` settings select the initial layout, not a runtime lay
 
 ## Live values and stats
 
-The live component uses the existing per-series cursor indices and value callbacks.
-A numeric index can identify a null-valued datum. A null index means that the series has no selected datum.
-Both cursor exit and a missing scatter hit produce null indices. The callbacks retain this existing behavior.
+The live legend or tooltip uses the cursor index for each series.
+In mode 2, `series.value(u, rawValue, seriesIdx, idx)` receives the selected Y value from `u.data[seriesIdx][1][idx]`.
+A numeric `idx` can select a `null` Y value. If the cursor leaves the plot or misses the series, both `idx` and `rawValue` are `null`.
 
 With an explicit `valueSrc`, the non-live legend calls `series.value(u, null, seriesIdx, null)` or `series.values(u, seriesIdx, null)`.
 It refreshes after initialization, `setData`, `setSeries`, `setScale`, `addSeries`, and `delSeries`.

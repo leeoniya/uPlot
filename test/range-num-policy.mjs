@@ -183,9 +183,7 @@ describe('ordinary numeric range policy', () => {
 	});
 
 	it('returns absent bounds for invalid zeroIf even with explicit soft anchors', () => {
-		for (const zeroIf of [-0.1, NaN, Infinity, -Infinity]) {
-			assert.deepEqual(rangeAnchors(2, 12, 0, 20, zeroIf), [null, null]);
+		for (const zeroIf of [-0.1, NaN, Infinity, -Infinity, '0.1'])
 			assert.deepEqual(rangeNum(2, 12, { zeroIf, min: { soft: 0 }, max: { soft: 20 } }), [null, null]);
-		}
 	});
 });

@@ -5,6 +5,7 @@
 - [Data Modes: Aligned and Faceted](data-modes.md)
 - [Basics](#basics)
 - [Numeric Formatting](#numeric-formatting)
+- [Date Formatting](#date-formatting)
 - [Optional DOM](#optional-dom)
 - [Live Legend Selection](investigations/legend-selection.md)
 - [Tooltip and Stats Legend](tooltip.md)
@@ -43,9 +44,9 @@ let data = [
 
 Mode 1 uses the columnar data format shown above.
 
-- x-values must be numbers, unique, and in ascending order.
-- y-values must be numbers (or `null`s for missing data).
-- x-values and y-values arrays must have equal lengths. Empty and single-point datasets are supported.
+- X values must be unique numbers in ascending order.
+- A Y column holds numbers, `null` for explicit gaps, or `undefined` for missing samples.
+- The X and Y arrays must have equal lengths. They can be empty or contain one sample.
 
 By default, x-values are assumed to be [unix timestamps](https://en.wikipedia.org/wiki/Unix_time) (seconds since 1970-01-01 00:00:00) but can be treated as plain numbers via `scales.x.time = false`.
 JavaScript uses millisecond-precision timestamps, but this precision is rarely necessary on calendar-aware `time: true` scales/plots, which honor DST, timezones, leap years, etc.
@@ -54,13 +55,23 @@ If you truly need calendar-aware ms level precision, simply provide the timestam
 [More info...](https://github.com/leeoniya/uPlot/issues/60#issuecomment-561158077).
 
 Alignment can increase storage for series with different X values.
-Mode 1 needs the union of their X values and corresponding `null` entries in each Y array.
-Mode 2 retains separate X arrays and avoids cross-series null padding, but its interaction and ranging behavior differs.
+In mode 1, each Y column needs an entry for every X value across all series.
+Mode 2 keeps separate X arrays and needs no such padding, but its interaction and ranging behavior differs.
 
 This does not mean that all series must have identical x-values - just that they are alignable.
 For instance, it is possible to plot [series that express different time periods](https://leeoniya.github.io/uPlot/demos/time-periods.html), because the data is equally spaced.
 
 For unaligned or unordered data, see [mode 2 and its current behavior](data-modes.md).
+
+`uPlot.join(tables, nullModes)` aligns tables by X value. For each Y column, `nullModes[tableIdx][seriesIdx]` selects how the join treats gaps:
+
+- `0` (Remove) replaces each explicit `null` with `undefined`.
+- `1` (Retain, the default) keeps explicit `null` values and leaves alignment gaps as `undefined`.
+- `2` (Expand) extends each explicit `null` through adjacent `undefined` values when the X columns differ. This includes input values and alignment gaps.
+
+If all X columns match, the join introduces no alignment gaps. Unless X needs reordering, Retain and Expand return the original Y columns without reading their values. Remove searches only ordinary Y arrays. It copies an array only after it finds a `null`. Typed Y arrays cannot contain `null`.
+
+`join()` samples X order. If the sample detects disorder, the join sorts X and reorders the Y columns with it. The sample does not guarantee detection of every out-of-order pair.
 
 ---
 #### Basics
@@ -109,11 +120,6 @@ let uplot = new uPlot(opts, data, document.body);
 
 Default numeric labels use English formatting, independent of the browser locale: `1,234.5`, not `1.234,5`.
 This replaces the previous locale-dependent defaults. Default numeric formatting no longer constructs `Intl.NumberFormat` objects.
-Date and timezone formatting also avoid eager `Intl` initialization.
-`tzDate()` resolves and caches the local timezone on its first explicit timezone argument.
-An omitted or `null` timezone bypasses this lookup.
-An explicit timezone that matches the cached local name uses native `Date` operations, not `DateZoned`.
-Explicit `UTC` and `Etc/UTC` arguments perform the same initial lookup, but need no additional per-zone formatter.
 
 - `uPlot.fmtNum(value)` and default legend values use comma grouping and up to three fractional digits.
 - Numeric axes use the precision of their visible splits, with equal fractional padding across labels.
@@ -148,6 +154,18 @@ function localizedSeriesValue(u, value, seriesIdx, dataIdx) {
 
 Set each numeric axis's `values` to `localizedAxisValues` and each numeric series's `value` to `localizedSeriesValue`.
 These callbacks opt back into `Intl` and its initialization cost.
+
+---
+#### Date Formatting
+
+Time axes use `opts.fmtDate` to compile both a single `axes.values` template and the templates in a breakpoint table.
+With `values: "{HH}:{mm}"`, the axis compiles the template once and reuses the formatter for each tick.
+In mode 1, `series.value` templates on time scales also use `opts.fmtDate`.
+
+`uPlot.tzDate()` looks up the local timezone name only on the first call with an explicit zone.
+For a zoned date, an omitted or `null` zone keeps its calendar fields.
+With the explicit local zone name, `uPlot.tzDate()` returns a native `Date` for the same instant.
+`UTC` and `Etc/UTC` need no additional per-zone formatter.
 
 ---
 #### Optional DOM
@@ -214,26 +232,23 @@ Borders and padding belong on an external host, not the merged root or canvas.
 ---
 #### High/Low Bands
 
-High/Low bands are defined by two adjacent `data` series in low,high order and matching opts with `series.band = true`.
+Each entry in `opts.bands` names its edges by series index: `[fromSeriesIdx, toSeriesIdx]`. The series need not be adjacent.
+This example fills from the high line toward the low line. The sample line is not a band edge.
 
 ```js
 const opts = {
   series: [
     {},
-    {
-      label: "Low",
-      fill: "rgba(0, 255, 0, .2)",
-      band: true,
-
-    },
-    {
-      label: "High",
-      fill: "rgba(0, 255, 0, .2)",
-      band: true,
-    },
+    {label: "High", stroke: "green"},
+    {label: "Sample", stroke: "black"},
+    {label: "Low", stroke: "green"},
   ],
+  bands: [{series: [1, 3], fill: "rgba(0, 255, 0, .2)"}],
 };
 ```
+
+`dir: -1` (the default) fills toward the Y minimum. `dir: 1` fills toward the Y maximum.
+With `[1, null]`, there is no second edge. The default `series.fillTo` extends the fill to that visible scale limit.
 
 ---
 #### Series, Scales, Axes, Grid
@@ -587,8 +602,9 @@ let opts = {
   - `dst: true` realigns multi-hour ticks to a local-midnight cadence across DST transitions. `false` keeps uniform elapsed-time intervals. Day-based ticks retain their local-midnight correction with either setting.
   - `first: true` enforces month-start ticks for multi-day increments and removes a preceding tick if the spacing is too small. `false` continues the cadence across month boundaries without forcing a tick on the first. Monthly and yearly increments are unchanged.
 - `values` can be:
-  - a function with the form `(self, ticks, space) => values` where `ticks` is an array of raw values along the axis' scale, `space` is the determined tick spacing in CSS pixels and `values` is an array of formatted tick labels.
-  - array of tick formatters with breakpoints.
+  - an array of tick labels.
+  - a callback `(self, splits, axisIdx, foundSpace, foundIncr) => labels` that formats the tick values in `splits`.
+  - for a time axis, a [date template](#date-formatting) or a table of templates with breakpoints.
 
 ---
 #### Axis Layout & Padding

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
+import { closestIdx } from '../src/utils.js';
 
 function makePlot({ scale = {}, data = [[10], [1]], key = 'x', mode = 1, ms } = {}) {
 	return new uPlot({
@@ -27,6 +28,29 @@ function paddedRange(calls) {
 		return min == null ? [-1, 1] : [min - 1, max + 1];
 	};
 }
+
+describe('bounded closest-index search', () => {
+	it('honors a zero upper bound and resolves ties toward the lower index', () => {
+		assert.equal(closestIdx(10, [0, 10], 0, 0), 0);
+		assert.equal(closestIdx(15, [0, 10, 20], 1, 2), 1);
+	});
+
+	it('stays within the search interval on large array-like inputs', () => {
+		for (const length of [2 ** 31, 2 ** 32 + 100]) {
+			let reads = 0;
+			const data = new Proxy({ length }, {
+				get(target, key) {
+					if (key == 'length') return length;
+					assert.ok(++reads < 64, 'binary search must converge');
+					const i = Number(key);
+					assert.ok(Number.isInteger(i) && i >= 0 && i < length, `out-of-bounds read at ${i}`);
+					return i;
+				},
+			});
+			assert.equal(closestIdx(length - 1.75, data), length - 2);
+		}
+	});
+});
 
 describe('single-point X range', () => {
 	// Captured from HEAD before moving equal-extrema expansion into the default rangers.

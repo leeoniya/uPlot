@@ -99,11 +99,10 @@ export function elColor(el, background, borderColor) {
 const sizeCache = new WeakMap();
 
 export function elSize(el, newWid, newHgt, centered) {
-	let newSize = newWid + "" + newHgt;
-	let oldSize = sizeCache.get(el);
+	let prev = sizeCache.get(el);
 
-	if (newSize != oldSize) {
-		sizeCache.set(el, newSize);
+	if (prev == null || prev[0] !== newWid || prev[1] !== newHgt || prev[2] !== centered) {
+		sizeCache.set(el, [newWid, newHgt, centered]);
 		el.style.height = newHgt + "px";
 		el.style.width = newWid + "px";
 		el.style.marginLeft = centered ? -newWid/2 + "px" : 0;

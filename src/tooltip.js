@@ -1,13 +1,15 @@
-export function createTooltip(self, options) {
+export function createTooltip(self, options, cachedRect) {
 	const {gap} = options;
 	let node, observer;
 	let width = 0, height = 0;
 
-	function update(rect) {
+	function update(rect = cachedRect()) {
 		if (node == null)
 			return;
 
-		rect ??= self.rect;
+		// Refresh and position before the syncRect hook; don't run a second pass on return.
+		if (rect == null)
+			return syncRect();
 		const {left, top} = self.cursor;
 		const x = rect.left + left;
 		const y = rect.top + top;
@@ -30,9 +32,8 @@ export function createTooltip(self, options) {
 	const syncRect = () => self.syncRect();
 
 	return {
-		mount(u, el) {
+		mount(self, el) {
 			node = el;
-			self.over.appendChild(node);
 			window.addEventListener('scroll', syncRect, true);
 			window.addEventListener('resize', syncRect);
 			observer = new ResizeObserver(([entry]) => {
@@ -46,6 +47,7 @@ export function createTooltip(self, options) {
 			});
 			observer.observe(node, {box: 'border-box'});
 			update();
+			options.mount(self, el);
 		},
 		update,
 		destroy() {

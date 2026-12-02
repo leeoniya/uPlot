@@ -8,7 +8,7 @@ function tracked(values) {
 	const indices = new Set();
 	const data = new Proxy(values, {
 		get(target, key, receiver) {
-			if (typeof key == 'string' && /^(0|[1-9]\d*)$/.test(key)) {
+			if (typeof key == 'string' && /^-?(0|[1-9]\d*)$/.test(key)) {
 				count++;
 				indices.add(+key);
 			}
@@ -189,7 +189,7 @@ describe('scale scan element-access cost', () => {
 		}
 	});
 
-	it('permits a full edge search when every value is nullish', async () => {
+	it('stops after one edge search when every value is nullish', async () => {
 		const reads = tracked(Array.from({ length: 4096 }, (_, i) => i % 2 ? null : undefined));
 		const u = makePlot(reads.data, { sorted: 1 });
 		try {
@@ -198,7 +198,7 @@ describe('scale scan element-access cost', () => {
 			assert.deepEqual(uPlot.scan(u, 'y'), [null, null]);
 			const actual = reads.snapshot();
 			assert.equal(actual.indices.length, 4096);
-			assert.ok(actual.count <= 2 * 4096 + 4, 'at most two edge searches, not repeated rescans');
+			assert.equal(actual.count, 4096, 'one read per element, no sentinel reads');
 		}
 		finally {
 			u.destroy();

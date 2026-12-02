@@ -1,7 +1,7 @@
-export const syncs = {};
+export const syncs = Object.create(null);
 
-export function _sync(key, opts) {
-	let s = syncs[key];
+export function _sync(key) {
+	let s = key != null && syncs[key];
 
 	if (!s) {
 		s = {

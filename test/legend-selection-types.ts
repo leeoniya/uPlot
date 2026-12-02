@@ -88,3 +88,34 @@ const invalidTooltipSide: uPlot.Tooltip = { side: 2 };
 u.setLegend({});
 u.setLegend({ idx: null }, false);
 u.setLegend({ idxs: [0, null, 2] });
+
+u.setSelect({ width: 0, height: 0 }, false);
+// @ts-expect-error Only selection geometry can be patched.
+u.setSelect({ show: false });
+
+const bind: uPlot.Cursor.Bind = {
+	mousemove: (self, target, handler, onlyTarget) => target === document && !onlyTarget ? null : handler,
+	click: (self, target, handler) => target.classList.contains('disabled') ? null : handler,
+};
+
+const moveOnly: uPlot.Cursor.Sync.Filter = type => type === 'mousemove';
+const filter: uPlot.Cursor.Sync.Filter = (...[type, client, x, y, w, h, i]: uPlot.Cursor.Sync.Message) => {
+	if (type === 'setSeries')
+		return x === null || y.focus === true;
+	return i == null || x >= 0 && x <= w && y >= 0 && y <= h;
+};
+const group = uPlot.sync('constructor');
+group.pub('setSeries', u, null, { focus: true });
+group.pub('mousemove', u, 30, 20, 300, 200, null);
+declare const pluginMessage: string;
+group.pub(pluginMessage, u, 30, 20, 300, 200, 0);
+bind.click?.(u, document.body, () => {});
+// @ts-expect-error Series visibility must be a boolean.
+group.pub('setSeries', u, 1, { show: 1 });
+
+const localDate: uPlot.LocalDateFromUnix = ts => new Date(ts * 1e3);
+const local = uPlot.tzDate(localDate(0));
+const keepZone: Date = uPlot.tzDate(local, null);
+const zoned = uPlot.tzDate(keepZone, 'Asia/Tokyo');
+if ('setTimeZone' in zoned)
+	zoned.setTimeZone('UTC');

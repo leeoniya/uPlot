@@ -122,6 +122,17 @@ describe('asinh scale scan', () => {
 			});
 		}
 
+		it(`mode ${mode}: keeps a zero scan statistic without using it as a divisor`, async () => {
+			const u = makePlot(mode, [-2, 0, 2], { scan: { minAbs: -1 } });
+			try {
+				await Promise.resolve();
+				assert.deepEqual(uPlot.scan(u, 'y'), [-2, 2, 0]);
+				assert.equal(u.scales.y.valToPct(0), 0.5);
+				assert.equal(u.scales.y.asinh(u, 'y'), 1, 'cached adaptive selection');
+			}
+			finally { u.destroy(); }
+		});
+
 		for (const asinh of [2, () => 2]) {
 			it(`mode ${mode}: public scans include minAbs with ${typeof asinh} asinh`, async () => {
 				const u = makePlot(mode, [-9, -2, 0, 3, 8], { asinh, scan: { minAbs: 2 } });

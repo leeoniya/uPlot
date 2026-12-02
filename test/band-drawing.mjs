@@ -10,7 +10,7 @@ async function probeBandCaches() {
 	const url = new URL('../src/uPlot.js', import.meta.url);
 	let source = readFileSync(url, 'utf8');
 	for (const [anchor, addition] of [
-		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, firstBand, nextBand, bandHasData, stackGroups, groupBuilds: 0, drawPath, strokeFill, drawOrthoLines });'],
+		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, firstBand, nextBand, bandHasData, stackGroups, groupBuilds: 0, strokeFill, drawOrthoLines });'],
 		['if (bandGroupsDirty) {', '\n caches.get(self).groupBuilds++;'],
 	]) {
 		assert.equal(source.split(anchor).length, 2, 'private cache probe has one insertion point: ' + anchor);
@@ -1087,29 +1087,26 @@ describe('band-local drawing', () => {
 		});
 	}
 
-	it('restores Map styles across nested fill clipping and outer clipping (private combined-pass probe)', async () => {
+	it('clips the Map fill but not the following stroke pass across a cached redraw', async () => {
 		const mapPaths = customPaths(BAND_CLIP_FILL, true);
 		const scalarPaths = customPaths(BAND_CLIP_FILL, false);
-		const f = makeProbedPlot({
-			count: 2, bands: [{ series: [1, 2], fill: 'purple' }],
+		const f = makePlot({
+			count: 2, points: false, bands: [{ series: [1, 2], fill: 'purple' }],
 			paths: (u, si) => (si == 1 ? mapPaths : scalarPaths)(),
 			series: si => ({ width: 3, fill: si == 1 ? null : 'orange', stroke: si == 1 ? null : 'green' }),
 		});
 		try {
 			await Promise.resolve();
 			f.events.length = 0;
-			// Grouped series use split passes. Invoke the combined path privately to
-			// exercise the nested fill-only clip followed by an unclipped stroke.
-			const { drawPath } = caches.get(f.u);
-			drawPath(1, false);
-			drawPath(2, false);
-			assertOrder(f, ['fill1:0', 'fill1:1', 'stroke1:0', 'stroke1:1', 'fill2', 'stroke2'], () => 0.5);
+			f.u.redraw(false);
+			await Promise.resolve();
+			assertOrder(f, ['fill1:0', 'fill1:1', 'fill2', 'stroke1:0', 'stroke1:1', 'stroke2', 'hook1', 'hook2'], () => 0.5);
 			const lower = f.u.series[2]._paths;
-			for (const e of f.events) {
+			for (const e of f.events.filter(e => e.kind != 'hook')) {
 				const colors = e.kind == 'fill' ? ['red', 'orange'] : ['blue', 'green'];
 				assert.equal(e.style, colors[e.segment ?? 1]);
-				assert.equal(e.clips.includes(lower.band[1]), e.si == 1 && e.kind == 'fill', 'nested band clip is restored before stroking');
-				assert.equal(e.clips.includes(lower.clip), e.si == 2 || e.kind == 'fill', 'nested lower gaps do not leak to the upper stroke');
+				assert.equal(e.clips.includes(lower.band[1]), e.si == 1 && e.kind == 'fill', 'only the owner fill uses the band clip');
+				assert.equal(e.clips.includes(lower.clip), e.si == 2 || e.kind == 'fill', 'lower gaps do not leak to the upper stroke');
 			}
 		}
 		finally { f.u.destroy(); }

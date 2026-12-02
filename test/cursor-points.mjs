@@ -265,6 +265,28 @@ describe('cursor point alignment', () => {
 			finally { u.destroy(); }
 		});
 
+		it(`refreshes marker size and centering independently with one=${one}`, async () => {
+			const u = await plot({ one });
+			try {
+				hover(u, 1);
+				const style = u.over.querySelector('.u-cursor-pt').style;
+				const bounds = { left: 10, top: 20, width: parseFloat(style.width), height: parseFloat(style.height) };
+				assert.equal(parseFloat(style.marginLeft), -bounds.width / 2);
+				u.cursor.points.bbox = () => bounds;
+				hover(u, 2);
+				assert.equal(parseFloat(style.marginLeft), 0);
+				assert.equal(parseFloat(style.marginTop), 0);
+
+				for (const [width, height] of [[1, 23], [12, 3]]) {
+					Object.assign(bounds, { width, height });
+					hover(u, 2);
+					assert.equal(style.width, `${width}px`);
+					assert.equal(style.height, `${height}px`);
+				}
+			}
+			finally { u.destroy(); }
+		});
+
 		it(`uses rectangle intersection for custom bbox visibility with one=${one}`, async () => {
 			const bounds = { left: -0.03, top: -0.07, width: 8.5, height: 12.75 };
 			const u = await plot({ one, pxRatio: 1.5, bbox: () => bounds });

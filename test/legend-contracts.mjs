@@ -83,13 +83,12 @@ for (const table of [false, true]) {
 			assert.equal(scheduledFrames.canceled.length, 0, 'legend destruction has no animation frames to cancel');
 		});
 
-		async function plot({ label = 'Alpha', mount = () => {}, bind = {}, cursor = {}, hooks = {}, legend = {}, series = {}, scales = {}, mode = 1, focusAlpha = 0.25, cache } = {}) {
+		async function plot({ label = 'Alpha', mount = () => {}, bind = {}, cursor = {}, hooks = {}, legend = {}, series = {}, scales = {}, mode = 1, focusAlpha = 0.25 } = {}) {
 			const u = new uPlot({
 				width: 600,
 				height: 400,
 				pxRatio: 1,
 				mode,
-				...(cache == null ? {} : { cache }),
 				legend: { mount, ...legend },
 				cursor: { focus: { prox: 1 }, bind, ...cursor },
 				focus: { alpha: focusAlpha },
@@ -350,100 +349,95 @@ for (const table of [false, true]) {
 			}
 		});
 
-		for (const cache of [undefined, { paths: false, data: false }]) {
-			for (const mounted of [false, true]) {
-				it(`completes commit-hook focus selection on ${mounted ? 'a mounted' : 'an initial'} plot with ${cache == null ? 'default' : 'disabled'} caches`, async () => {
-					const lifecycle = [];
-					const drawData = [];
-					let changedFocus = false;
-					let mounts = 0;
-					let ready = 0;
-					let legendElement;
-					const assertSelection = self => {
-						assert.deepEqual(self.legend.order, [2]);
-						assert.deepEqual(self.series.slice(1).map(s => s._focus), [false, true]);
-						assert.equal(self.root.querySelector('.u-legend'), legendElement);
-						const rows = [...legendElement.querySelectorAll('tbody tr')];
-						assert.deepEqual(rows.map(tr => tr.querySelector('.u-label').textContent), table ? ['Beta'] : ['Time', 'Beta']);
-						const beta = rows.at(-1);
-						assertRowFocus(beta, true);
-						assert.equal(beta.classList.contains('u-off'), false);
-						if (mounted)
-							assertValues(beta, 51);
-						else
-							assert.deepEqual([...beta.querySelectorAll('td')].map(td => td.textContent), table ? ['--', '--'] : ['--']);
-					};
-					const changeFocus = self => {
-						if (changedFocus)
-							return;
-						changedFocus = true;
-						lifecycle.push('focus');
-						assert.equal(drawData.length, 1, 'the hook runs after the initiating commit draws');
-						self.setSeries(2, { focus: true });
-						assert.deepEqual(self.legend.order, [1, 2], 'focus-dependent selection waits for the followup commit');
-						assert.equal(mounts, mounted ? 1 : 0);
-						assert.equal(ready, mounted ? 1 : 0);
+		for (const mounted of [false, true]) {
+			it(`completes commit-hook focus selection on ${mounted ? 'a mounted' : 'an initial'} plot with default caches`, async () => {
+				const lifecycle = [];
+				const drawData = [];
+				let changedFocus = false;
+				let mounts = 0;
+				let ready = 0;
+				let legendElement;
+				const assertSelection = self => {
+					assert.deepEqual(self.legend.order, [2]);
+					assert.deepEqual(self.series.slice(1).map(s => s._focus), [false, true]);
+					assert.equal(self.root.querySelector('.u-legend'), legendElement);
+					const rows = [...legendElement.querySelectorAll('tbody tr')];
+					assert.deepEqual(rows.map(tr => tr.querySelector('.u-label').textContent), table ? ['Beta'] : ['Time', 'Beta']);
+					const beta = rows.at(-1);
+					assertRowFocus(beta, true);
+					assert.equal(beta.classList.contains('u-off'), false);
+					if (mounted)
+						assertValues(beta, 51);
+					else
+						assert.deepEqual([...beta.querySelectorAll('td')].map(td => td.textContent), table ? ['--', '--'] : ['--']);
+				};
+				const changeFocus = self => {
+					if (changedFocus)
+						return;
+					changedFocus = true;
+					lifecycle.push('focus');
+					assert.equal(drawData.length, 1, 'the hook runs after the initiating commit draws');
+					self.setSeries(2, { focus: true });
+					assert.deepEqual(self.legend.order, [1, 2], 'focus-dependent selection waits for the followup commit');
+					assert.equal(mounts, mounted ? 1 : 0);
+					assert.equal(ready, mounted ? 1 : 0);
+					if (!mounted)
+						assert.equal(self.root.querySelector('.u-legend'), null);
+				};
+				const u = await plot({
+					cursor: { focus: { prox: -1 } },
+					legend: { filter: (self, si) => self.series[si]._focus !== false },
+					mount(self, element) {
+						mounts++;
+						legendElement = element;
+						lifecycle.push('mount');
+						assert.equal(self.status, 1);
+						assert.equal(ready, 0);
 						if (!mounted)
-							assert.equal(self.root.querySelector('.u-legend'), null);
-					};
-					const u = await plot({
-						cache,
-						cursor: { focus: { prox: -1 } },
-						legend: { filter: (self, si) => self.series[si]._focus !== false },
-						mount(self, element) {
-							mounts++;
-							legendElement = element;
-							lifecycle.push('mount');
-							assert.equal(self.status, 1);
-							assert.equal(ready, 0);
+							assertSelection(self);
+					},
+					hooks: {
+						draw: [self => {
+							lifecycle.push('draw');
+							drawData.push(self.data.map(column => column.length));
+						}],
+						setLegend: mounted ? [] : [changeFocus],
+						ready: [self => {
+							ready++;
+							lifecycle.push('ready');
+							assert.equal(mounts, 1);
 							if (!mounted)
 								assertSelection(self);
-						},
-						hooks: {
-							draw: [self => {
-								lifecycle.push('draw');
-								drawData.push(self.data.map(column => column.length));
-							}],
-							setLegend: mounted ? [] : [changeFocus],
-							ready: [self => {
-								ready++;
-								lifecycle.push('ready');
-								assert.equal(mounts, 1);
-								if (!mounted)
-									assertSelection(self);
-							}],
-						},
-					});
-					let beta;
-					if (mounted) {
-						assert.deepEqual(lifecycle, ['draw', 'mount', 'ready']);
-						beta = row(u, 2);
-						// Refill disposed data before positioning the cursor without a canvas commit.
-						u.setData(data, false);
-						u.setCursor({ left: u.valToPos(1, 'x'), top: 20 });
-						drawData.length = 0;
-						u.hooks.setLegend = [changeFocus];
-						u.setData([data[0], [11, 21, 31], [41, 51, 61]]);
-					}
-					await commit();
-					await commit();
-					assert.equal(changedFocus, true);
-					assertSelection(u);
-					if (mounted)
-						assert.equal(legendElement.querySelector('tbody').lastElementChild, beta);
-					assert.deepEqual(drawData, [[3, 3, 3], [3, 3, 3]], 'both the initiating draw and followup draw retain data');
-					assert.deepEqual(lifecycle, mounted
-						? ['draw', 'mount', 'ready', 'draw', 'focus', 'draw']
-						: ['draw', 'focus', 'draw', 'mount', 'ready']);
-					assert.equal(mounts, 1);
-					assert.equal(ready, 1);
-					assert.deepEqual(u.data.map(column => column.length), cache == null ? [3, 3, 3] : [0, 0, 0]);
-					await commit();
-					assert.equal(drawData.length, 2, 'the followup settles without another draw');
-					assert.equal(scheduledFrames.queued.length, 0);
-					assert.equal(scheduledFrames.pending.size, 0);
+						}],
+					},
 				});
-			}
+				let beta;
+				if (mounted) {
+					assert.deepEqual(lifecycle, ['draw', 'mount', 'ready']);
+					beta = row(u, 2);
+					u.setCursor({ left: u.valToPos(1, 'x'), top: 20 });
+					drawData.length = 0;
+					u.hooks.setLegend = [changeFocus];
+					u.setData([data[0], [11, 21, 31], [41, 51, 61]]);
+				}
+				await commit();
+				await commit();
+				assert.equal(changedFocus, true);
+				assertSelection(u);
+				if (mounted)
+					assert.equal(legendElement.querySelector('tbody').lastElementChild, beta);
+				assert.deepEqual(drawData, [[3, 3, 3], [3, 3, 3]], 'both the initiating draw and followup draw retain data');
+				assert.deepEqual(lifecycle, mounted
+					? ['draw', 'mount', 'ready', 'draw', 'focus', 'draw']
+					: ['draw', 'focus', 'draw', 'mount', 'ready']);
+				assert.equal(mounts, 1);
+				assert.equal(ready, 1);
+				assert.deepEqual(u.data.map(column => column.length), [3, 3, 3]);
+				await commit();
+				assert.equal(drawData.length, 2, 'the followup settles without another draw');
+				assert.equal(scheduledFrames.queued.length, 0);
+				assert.equal(scheduledFrames.pending.size, 0);
+			});
 		}
 
 		it('cancels a pending chart commit when the plot is destroyed', async () => {
@@ -1239,7 +1233,7 @@ for (const table of [false, true]) {
 						const value = yValue(self, si, idx);
 						return { Value: value == null ? '--' : `v=${value}`, Double: value == null ? '--' : `d=${2 * value}` };
 					},
-				} : { value: (self, value, si, idx) => idx == null ? null : `v=${yValue(self, si, idx)}` },
+				} : { value: (self, value, si, idx) => idx == null ? null : `v=${value}` },
 			});
 			let rowReads = 0;
 			Object.defineProperty(u.series[1], 'class', { get() { rowReads++; return ''; } });

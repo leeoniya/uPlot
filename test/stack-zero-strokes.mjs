@@ -72,6 +72,28 @@ describe('stack zero stroke paths', () => {
 		});
 	}
 
+	it('aligns trimmed null runs on either side of an undefined sample in screen order', async () => {
+		const xs = [0, 1, 2, 2.001, 3, 3.001, 4, 5, 6];
+		const raw = [null, 0, null, null, undefined, null, 1, undefined, null];
+		for (const [dir, alignGaps, edges] of [
+			[ 1, -1, [[1, 3], [4, 5]]], [ 1, 0, [[1, 4], [4, 6]]], [ 1, 1, [[2, 4], [5, 6]]],
+			[-1, -1, [[6, 5], [4, 2]]], [-1, 0, [[6, 4], [4, 1]]], [-1, 1, [[5, 4], [3, 1]]],
+		]) {
+			await withPlot(raw, { xs, dir, paths: uPlot.paths.linear({ alignGaps }) }, u => {
+				assert.deepEqual(u.series[2]._paths.gaps, edges.map(pair => pair.map(i => pixel(u, xs[i]))));
+			});
+		}
+	});
+
+	it('stepped() uses the default step-after alignment', async () => {
+		await withPlot([5, 0, null, 3], { paths: uPlot.paths.stepped() }, u => {
+			const expected = uPlot.paths.stepped({ align: 1 })(u, 2, 0, 3);
+			const actual = u.series[2]._paths;
+			assert.deepEqual(actual.stroke.log, expected.stroke.log);
+			assert.deepEqual(actual.gaps, expected.gaps);
+		});
+	});
+
 	it('linear: preserves an isolated zero and a same-pixel nonzero spike', async () => {
 		for (const [xs, raw, ys] of [
 			[[0, 1, 2], [5, 0, 5], [8, 3, 8]],

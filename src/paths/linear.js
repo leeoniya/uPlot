@@ -19,7 +19,7 @@ const drawAccV = _drawAcc(lineToV);
 
 export function linear(opts) {
 	return (u, seriesIdx, idx0, idx1) => {
-		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
+		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 			[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
 
 			if (idx0 == -1)
@@ -32,17 +32,6 @@ export function linear(opts) {
 			let pixelForX = val => pxRound(valToPosX(val, scaleX, xDim, xOff));
 			let pixelForY = val => pxRound(valToPosY(val, scaleY, yDim, yOff));
 
-			let lineTo, drawAcc;
-
-			if (scaleX.ori == 0) {
-				lineTo = lineToH;
-				drawAcc = drawAccH;
-			}
-			else {
-				lineTo = lineToV;
-				drawAcc = drawAccV;
-			}
-
 			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 
 			const _paths = {stroke: new Path2D(), fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL};
@@ -54,19 +43,17 @@ export function linear(opts) {
 			const decimate = idx1 - idx0 >= xDim * 4;
 
 			if (decimate) {
+				let drawAcc = scaleX.ori == 0 ? drawAccH : drawAccV;
 				let xForPixel = pos => u.posToVal(pos, scaleX.key, true);
 
 				let minY = null,
 					maxY = null,
-					inY, outY, drawnAtX;
+					inY, outY;
 
 				let accX = pixelForX(dataX[dir == 1 ? idx0 : idx1]);
 
-				let idx0px = pixelForX(dataX[idx0]);
-				let idx1px = pixelForX(dataX[idx1]);
-
 				// tracks limit of current x bucket to avoid having to get x pixel for every x value
-				let nextAccXVal = xForPixel(dir == 1 ? idx0px + 1 : idx1px - 1);
+				let nextAccXVal = xForPixel(accX + dir);
 
 				for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
 					let xVal = dataX[i];
@@ -115,7 +102,7 @@ export function linear(opts) {
 					}
 				}
 
-				if (minY != null && minY != maxY && drawnAtX != accX)
+				if (minY != null && minY != maxY)
 					drawAcc(stroke, accX, pixelForY(minY), pixelForY(maxY), pixelForY(inY), pixelForY(outY));
 			}
 			else {
@@ -160,12 +147,7 @@ export function linear(opts) {
 				_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 			}
 
-			if (bandClipDir != 0) {
-				_paths.band = bandClipDir == 2 ? [
-					clipBandLine(u, seriesIdx, idx0, idx1, stroke, -1),
-					clipBandLine(u, seriesIdx, idx0, idx1, stroke,  1),
-				] : clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
-			}
+			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
 
 			return _paths;
 		});
