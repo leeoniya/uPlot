@@ -25,7 +25,7 @@ const baselineDrawSeries = `
 						if (ctxAlpha != s.alpha)
 							ctx.globalAlpha = ctxAlpha = s.alpha;
 
-						let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i]);
+						let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
 						s._paths = s.paths(self, i, _idxs[0], _idxs[1]);
 
 						if (ctxAlpha != _ctxAlpha)

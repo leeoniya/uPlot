@@ -57,7 +57,6 @@ import {
 	noop,
 	retArg0,
 	retArg1,
-	retNull,
 	retTrue,
 	EMPTY_OBJ,
 	EMPTY_ARR,
@@ -135,7 +134,6 @@ import {
 } from './fmtDate.js';
 
 import {
-	ptDia,
 	cursorOpts,
 
 	xAxisOpts,
@@ -197,7 +195,25 @@ import { bars     } from './paths/bars.js';
 import { monotoneCubic     as spline  } from './paths/monotoneCubic.js';
 import { catmullRomCentrip as spline2 } from './paths/catmullRomCentrip.js';
 
-import { addGap, clipGaps, moveToH, moveToV, arcH, arcV, orient, pointPos, pxOffset, pxRoundGen, seriesFillTo, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './paths/utils.js';
+import { addGap, clipGaps, moveToH, moveToV, arcH, arcV, orient, pointPos, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './paths/utils.js';
+
+import {
+	seriesIdxMatcher,
+	initSeriesPaths,
+	initBand,
+	stackData,
+	stackStrokeOrder,
+	getOuterIdxs,
+	hasPaint,
+	getHPos,
+	getVPos,
+	getPos,
+	isFullyExplicit,
+	isFullyImplicit,
+	applyCalculatedRange,
+	ordinalTicks,
+	axesCalc,
+} from './helpers.js';
 
 function log(name, args) {
 	console.log.apply(console, [name].concat(Array.prototype.slice.call(args)));
@@ -216,9 +232,6 @@ if (domEnv) {
 	on(scroll, win, invalidateRects, true);
 	on(dppxchange, win, () => { uPlot.pxRatio = pxRatioGlobal; });
 }
-
-const linearPath = FEAT_PATHS && FEAT_PATHS_LINEAR ? linear() : null;
-const pointsPath = FEAT_POINTS ? points() : null;
 
 function setDefaults(d, xo, yo, initY) {
 	let d2 = initY ? [d[0], d[1]].concat(d.slice(2)) : [d[0]].concat(d.slice(1));
@@ -260,26 +273,6 @@ function snapAsinhY(self, dataMin, dataMax, scale) {
 }
 
 const snapAsinhX = snapAsinhY;
-
-// dim is logical (getClientBoundingRect) pixels, not canvas pixels
-function findIncr(minVal, maxVal, incrs, dim, minSpace) {
-	// Exclude half-ULP ties as well as increments that cannot advance at all.
-	let minIncr = max(abs(minVal), abs(maxVal)) * (Number.EPSILON / 2);
-
-	let delta = maxVal - minVal;
-
-	let incrIdx = closestIdx((minSpace / dim) * delta, incrs);
-
-	do {
-		let foundIncr = incrs[incrIdx];
-		let foundSpace = dim * foundIncr / delta;
-
-		if (foundSpace >= minSpace && foundIncr > minIncr)
-			return [foundIncr, foundSpace];
-	} while (++incrIdx < incrs.length);
-
-	return [0, 0];
-}
 
 function pxRatioFont(font, pxRatio) {
 	let fontSize, fontSizeCss;
@@ -457,20 +450,6 @@ export default function uPlot(opts, data, then) {
 
 	self.setPxRatio = setPxRatio;
 
-	function getHPos(val, scale, dim, off) {
-		let pct = scale.valToPct(val);
-		return off + dim * (scale.dir == -1 ? (1 - pct) : pct);
-	}
-
-	function getVPos(val, scale, dim, off) {
-		let pct = scale.valToPct(val);
-		return off + dim * (scale.dir == -1 ? pct : (1 - pct));
-	}
-
-	function getPos(val, scale, dim, off) {
-		return scale.ori == 0 ? getHPos(val, scale, dim, off) : getVPos(val, scale, dim, off);
-	}
-
 	self.valToPosH = getHPos;
 	self.valToPosV = getVPos;
 
@@ -538,11 +517,6 @@ export default function uPlot(opts, data, then) {
 	const hasStack = stackGroups.length > 0;
 	const stackPercent = mode == 1 && opts.stack?.percent === true;
 	const bands   = self.bands  = hasStack ? [] : opts.bands || [];
-
-	function initBand(b) {
-		b.fill = fnOrSelf(b.fill || null);
-		b.dir = b.dir ?? -1;
-	}
 
 	bands.forEach(initBand);
 
@@ -721,20 +695,6 @@ export default function uPlot(opts, data, then) {
 
 	const pendScales = {};
 	const redrawDirty = new Set();
-
-	let isFullyExplicit = (min, max) => min != null && max != null;
-	let isFullyImplicit = (min, max) => min == null && max == null;
-
-	function applyCalculatedRange(wsc, psc, minMax, key) {
-		let min = psc.min ?? minMax[0];
-		let max = psc.max ?? minMax[1];
-
-		if (min > max && isFullyExplicit(min, max) && (psc.min == null) != (psc.max == null))
-			({min, max} = scales[key]);
-
-		wsc.min = min;
-		wsc.max = max;
-	}
 
 	// explicitly-set initial scales
 	for (let k in scales) {
@@ -1159,7 +1119,7 @@ export default function uPlot(opts, data, then) {
 			reserveVerticalAxes(sizes);
 			calcPlotDim(0, sizes);
 			rangeYScales(0, plotWidCss, changedY);
-			axesCalc(0);
+			axesCalc(self, 0, plotWidCss, data0, _timeAxisSplits);
 			axesChanged = sizeAxes(0, sizes) || axesChanged;
 			sizes[1] = sizes[3] = 0;
 		}
@@ -1167,13 +1127,13 @@ export default function uPlot(opts, data, then) {
 		// Height is final before vertical tick selection and measurement.
 		calcPlotDim(1, sizes);
 		rangeYScales(1, plotHgtCss, changedY);
-		axesCalc(1);
+		axesCalc(self, 1, plotHgtCss, data0, _timeAxisSplits);
 
 		axesChanged = sizeAxes(1, sizes) || axesChanged;
 		if (!early) {
 			calcPlotDim(0, sizes);
 			rangeYScales(0, plotWidCss, changedY);
-			axesCalc(0);
+			axesCalc(self, 0, plotWidCss, data0, _timeAxisSplits);
 		}
 
 		// Overflow changes only width, not the selected ticks or axis sizes.
@@ -1408,36 +1368,8 @@ export default function uPlot(opts, data, then) {
 			s.label = s.label || (isTime ? timeSeriesLabel : numSeriesLabel);
 		}
 
-		if (cursorOnePt || i > 0) {
-			s.width  = s.width ?? 1;
-			s.paths  = s.paths || linearPath || retNull;
-			s.fillTo = fnOrSelf(s.fillTo || seriesFillTo);
-			s.pxAlign = +(s.pxAlign ?? pxAlign);
-			s.pxRound = pxRoundGen(s.pxAlign);
-
-			s.stroke = fnOrSelf(s.stroke || null);
-			s.fill   = fnOrSelf(s.fill || null);
-			s._stroke = s._fill = s._paths = s._focus = null;
-
-			let _ptDia = ptDia(max(1, s.width), 1);
-			let points = s.points = assign({}, {
-				shape: 1,
-				size: _ptDia,
-				width: max(1, _ptDia * .2),
-				stroke: s.stroke,
-				space: _ptDia * 2,
-				paths: pointsPath,
-				_stroke: null,
-				_fill: null,
-			}, s.points);
-			points.show   = fnOrSelf(points.show);
-			points.filter = fnOrSelf(points.filter);
-			points.fill   = fnOrSelf(points.fill);
-			points.stroke = fnOrSelf(points.stroke);
-			points.paths  = fnOrSelf(points.paths);
-			points.pxAlign = s.pxAlign;
-		}
-
+		if (cursorOnePt || i > 0)
+			initSeriesPaths(s, pxAlign);
 
 		activeIdxs.splice(i, 0, null);
 		cursorDists?.splice(i, 0, inf);
@@ -1646,82 +1578,18 @@ export default function uPlot(opts, data, then) {
 	// Generated edges depend on stack membership and visibility, not sample values.
 	let stackBandsDirty = true;
 
-	function stackData(rawData) {
-		if (stackBandsDirty) {
-			bands.length = 0;
-			invalidateBandGroups();
-		}
+	function setScaleData() {
+		let rawData = self.data;
+		let scaleData = rawData;
 
-		let stackedData = rawData.slice();
-		let baseData = self._base = Array(rawData.length).fill(null);
-
-		stackGroups.forEach(group => {
-			let mixed = group.dir == 0;
-			let accum = Array(dataLen).fill(0);
-			let negAccum = mixed ? Array(dataLen).fill(0) : null;
-			let prevSeriesIdx = null;
-
-			group.series.forEach(si => {
-				let s = series[si];
-
-				if (!s.show)
-					return;
-
-				let raw = rawData[si];
-
-				if (raw != null) {
-					let stacked = stackedData[si] = Array(raw.length);
-					let base = mixed ? baseData[si] = Array(raw.length) : null;
-
-					for (let i = 0; i < raw.length; i++) {
-						let value = raw[i];
-						let sums = mixed && value < 0 ? negAccum : accum;
-
-						if (mixed)
-							base[i] = value == null ? value : sums[i];
-
-						stacked[i] = value == null ? value : (sums[i] += value);
-					}
-				}
-
-				if (stackBandsDirty && !mixed) {
-					if (prevSeriesIdx != null)
-						bands.push({series: [si, prevSeriesIdx], dir: -group.dir, fill: retNull});
-					prevSeriesIdx = si;
-				}
-			});
-
-			if (stackPercent) {
-				let negTotals = mixed ? negAccum : group.dir == -1 ? accum : null;
-				if (negTotals != null) {
-					for (let i = 0; i < negTotals.length; i++)
-						negTotals[i] = abs(negTotals[i]);
-				}
-
-				group.series.forEach(si => {
-					let stacked = stackedData[si];
-
-					if (series[si].show && stacked != null) {
-						for (let i = 0; i < stacked.length; i++) {
-							if (stacked[i] != null) {
-								let total = mixed && stacked[i] < 0 ? negAccum[i] : accum[i];
-								stacked[i] = total == 0 ? 0 : stacked[i] / total;
-								if (mixed)
-									baseData[si][i] = total == 0 ? 0 : baseData[si][i] / total;
-							}
-						}
-					}
-				});
+		if (hasStack) {
+			if (stackBandsDirty) {
+				bands.length = 0;
+				invalidateBandGroups();
 			}
-		});
-
-		stackBandsDirty = false;
-
-		return stackedData;
-	}
-
-	function setScaleData(rawData) {
-		let scaleData = hasStack ? stackData(rawData) : rawData;
+			scaleData = stackData(self, stackGroups, stackPercent, dataLen, stackBandsDirty ? bands : null);
+			stackBandsDirty = false;
+		}
 
 		if (xScaleDistr == 2) {
 			if (scaleData == rawData)
@@ -1764,7 +1632,7 @@ export default function uPlot(opts, data, then) {
 			self.data = rawData;
 			data0 = rawData[0];
 			dataLen = data0.length;
-			setScaleData(rawData);
+			setScaleData();
 		}
 
 		resetYSeries(true);
@@ -1864,7 +1732,7 @@ export default function uPlot(opts, data, then) {
 			shouldLayout = true;
 		}
 		else
-			applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), key);
+			applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key]);
 	}
 
 	const AUTOSCALE = {min: null, max: null};
@@ -1960,7 +1828,7 @@ export default function uPlot(opts, data, then) {
 							let minMax = wsc.scan == scanAuto || wsc.scan == scanCached ? scanCachedX(self, k) : wsc.scan(self, k, undefined, undefined, viaAutoScaleX);
 							wsc._minAbs = minMax[2];
 
-							applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], k), k);
+							applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], k), scales[k]);
 						}
 
 						i0 = closestIdx(wsc.min, data[0]);
@@ -2062,20 +1930,6 @@ export default function uPlot(opts, data, then) {
 			pendScales[k] = null;
 	}
 
-	// grabs the nearest indices with y data outside of x-scale limits
-	function getOuterIdxs(ydata) {
-		let _i0 = clamp(i0 - 1, 0, dataLen - 1);
-		let _i1 = clamp(i1 + 1, 0, dataLen - 1);
-
-		while (ydata[_i0] == null && _i0 > 0)
-			_i0--;
-
-		while (ydata[_i1] == null && _i1 < dataLen - 1)
-			_i1++;
-
-		return [_i0, _i1];
-	}
-
 	const bandEnds = [];
 	const firstBand = [];
 	const nextBand = [];
@@ -2086,23 +1940,6 @@ export default function uPlot(opts, data, then) {
 	function invalidateBandGroups() {
 		bandGroupsDirty = true;
 		bandEnds.length = firstBand.length = nextBand.length = bandHasData.length = 0;
-	}
-
-	function stackStrokeOrder() {
-		let slots = [];
-		for (let group of stackGroups) {
-			if (group.dir != 0) {
-				// Generated bands connect all visible members of a stack in one draw interval.
-				let end = bandEnds[group.series.find(si => series[si].show)];
-				if (end > 0) {
-					let members = group.series.filter(si => bandEnds[si] == end);
-					for (let si of members)
-						slots[si] = members;
-				}
-			}
-		}
-		// Visit numeric slots in order, consuming each stack in reverse declaration order.
-		return slots.map(members => members.pop());
 	}
 
 	function drawSeries() {
@@ -2123,7 +1960,7 @@ export default function uPlot(opts, data, then) {
 						if (ctxAlpha != s.alpha)
 							ctx.globalAlpha = ctxAlpha = s.alpha;
 
-						let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i]);
+						let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
 						s._paths = s.paths(self, i, _idxs[0], _idxs[1]);
 
 						if (ctxAlpha != _ctxAlpha)
@@ -2168,7 +2005,7 @@ export default function uPlot(opts, data, then) {
 					}
 				}
 
-				stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder() : EMPTY_ARR;
+				stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder(stackGroups, series, bandEnds) : EMPTY_ARR;
 
 				bandGroupsDirty = false;
 			}
@@ -2287,10 +2124,6 @@ export default function uPlot(opts, data, then) {
 		strokeFill(strokeStyle, width, s.dash, s.cap, fillStyle, stroke, fill, flags, gapsClip);
 
 		offset != 0 && ctx.translate(-offset, -offset);
-	}
-
-	function hasPaint(path, style) {
-		return path instanceof Map ? path.size > 0 : path != null && style != null;
 	}
 
 	function fillStroke(si, strokeStyle, lineWidth, lineDash, lineCap, fillStyle, strokePath, fillPath, flags, gapsClip, draw, offset) {
@@ -2425,38 +2258,6 @@ export default function uPlot(opts, data, then) {
 			ctx.fill(fillPath);
 	}
 
-	function getIncrSpace(axisIdx, min, max, fullDim) {
-		let axis = axes[axisIdx];
-
-		let incrSpace;
-		let sc = scales[axis.scale];
-
-		if (sc._rawY != null && sc.axis == axisIdx) {
-			let result = sc._rangeY;
-			incrSpace = result?.count > 0 ? [result.incr, fullDim / result.count] : [0, 0];
-			axis._space = incrSpace[1];
-		}
-		else if (fullDim <= 0)
-			incrSpace = [0, 0];
-		else {
-			let minSpace = axis._space = axis.space(self, axisIdx, min, max, fullDim);
-			let incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
-			// Callbacks see the data bounds. Only increment selection uses exponents.
-			if (axis._log) {
-				min = axis._log(min);
-				max = axis._log(max);
-			}
-			// Bound the number of generated ticks, not how far the scale can zoom.
-			let splits = axis.splits;
-			if (minSpace < 1 && (splits == numAxisSplits || splits == _timeAxisSplits || splits == asinhAxisSplits ||
-				axis._log && (splits == logAxisSplits || minSpace <= 0)))
-				minSpace = 1;
-			incrSpace = axis._log && !(min < max) ? [0, 0] : findIncr(min, max, incrs, fullDim, minSpace);
-		}
-
-		return (axis._found = incrSpace);
-	}
-
 	function drawOrthoLines(offs, filts, ori, side, pos0, len, width, stroke, dash, cap) {
 		let offset = (width % 2) / 2;
 
@@ -2493,46 +2294,6 @@ export default function uPlot(opts, data, then) {
 
 		pxAlign == 1 && offset != 0 && ctx.translate(-offset, -offset);
 	}
-
-	function ordinalTicks(indices) {
-		let splits = indices.map(i => data0[i]);
-		return [splits, splits[1] - splits[0]];
-	}
-
-	function axesCalc(ori) {
-		axes.forEach((axis, i) => {
-			if (!axis._show || axis.side % 2 != ori)
-				return;
-
-			let scale = scales[axis.scale];
-			let {min, max} = scale;
-
-			let [_incr, _space] = getIncrSpace(i, min, max, ori == 0 ? plotWidCss : plotHgtCss);
-
-			if (_space == 0) {
-				axis._splits = axis._values = [];
-				axis._rotate = 0;
-				return;
-			}
-
-			// if we're using index positions, force first tick to match passed index
-			let rangedY = scale._rawY != null && scale.axis == i;
-			let forceMin = scale.distr == 2 || rangedY;
-
-			let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] :
-				axis.splits(self, i, min, max, _incr, _space, forceMin);
-
-			if (scale.distr == 2)
-				[splits, _incr] = ordinalTicks(splits);
-
-			let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);
-
-			// rotating of labels only supported on bottom x axis
-			axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
-
-		});
-	}
-
 
 	function drawAxesGrid() {
 		for (let i = 0; i < axes.length; i++) {
@@ -2597,7 +2358,7 @@ export default function uPlot(opts, data, then) {
 			let splits = _splits;
 			// Line filters must not see edits made by the ordinal label filter.
 			if (scale.distr == 2 && (ticks.show || axis.grid.show))
-				[splits, _incr] = ordinalTicks(splits);
+				[splits, _incr] = ordinalTicks(splits, data0);
 
 			let border = axis.border;
 			let _tickSize = ticks.show ? ticks.size : 0;
@@ -2911,7 +2672,7 @@ export default function uPlot(opts, data, then) {
 
 		if (stackDirty.size > 0) {
 			stackDirty.forEach(resetScaleSeries);
-			setScaleData(self.data);
+			setScaleData();
 			resetYSeries(false);
 			shouldSetScales = true;
 		}
@@ -4257,8 +4018,6 @@ export default function uPlot(opts, data, then) {
 		for (let evName in p.hooks)
 			hooks[evName] = (hooks[evName] || []).concat(p.hooks[evName]);
 	});
-
-	const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 
 	const syncOpts = assign({
 		key: null,
