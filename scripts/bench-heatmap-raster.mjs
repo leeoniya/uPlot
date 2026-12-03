@@ -13,20 +13,31 @@ import {parseArgs} from 'node:util';
 import {killBenchmarkBrowser} from './bench-browser-process.mjs';
 import {cachedChromeBinary} from './chrome-headless-shell.mjs';
 import {CDP} from './profile-manual.mjs';
+import {measureTick} from './bench-heatmap-tick.mjs';
+import {prepareSwiftplot} from './bench-heatmap-swiftplot.mjs';
 
 const {values} = parseArgs({options: {dpr: {type: 'string', default: '1,2'}, samples: {type: 'string'}, quick: {type: 'boolean'},
-	workload: {type: 'string'}, view: {type: 'string', default: 'full'}, baseline: {type: 'string'}}});
+	workload: {type: 'string'}, rounds: {type: 'string'}, view: {type: 'string', default: 'full'}, baseline: {type: 'string'}, arms: {type: 'string'}, trace: {type: 'boolean'}}});
 const dprs = values.dpr.split(',').map(Number), samples = Number(values.samples ?? (values.quick ? 1 : 5));
 assert(dprs.every(n => n === 1 || n === 2) && new Set(dprs).size === dprs.length, 'Use --dpr 1, 2 or 1,2');
 assert(Number.isSafeInteger(samples) && samples > 0, '--samples must be a positive integer');
 const allKinds = ['width', 'height', 'both', 'redraw'];
 const kinds = values.workload == null ? allKinds : [values.workload], view = values.view;
-assert(kinds.every(k => allKinds.includes(k)) && ['full', 'zoom', 'zoom-gap', 'mid-gap'].includes(view), 'Invalid workload or view');
+const isolated = ['slider', 'setData'].includes(values.workload);
+assert(values.rounds == null || (isolated && ['1', '5'].includes(values.rounds)), '--rounds 1 or 5 requires --workload slider or setData');
+const rounds = Number(values.rounds ?? 1), burst = rounds === 5;
+assert((isolated || kinds.every(k => allKinds.includes(k))) && ['full', 'zoom', 'zoom-gap', 'mid-gap'].includes(view), 'Invalid workload or view');
+assert(isolated || (!values.trace && values.arms == null), '--trace and --arms require --workload slider or setData');
+assert(!isolated || (view === 'full' && !values.baseline), 'The slider and setData comparisons require --view full and no frozen baseline');
 const root = fileURLToPath(new URL('../', import.meta.url));
 const rasterPath = '/demos/lib/heatmapRasterPlugin.js';
 const hasRaster = existsSync(join(root, rasterPath));
 assert(!values.baseline || hasRaster, '--baseline requires the raster renderer');
-const arms = values.baseline ? ['path', 'baseline', 'raster'] : hasRaster ? ['path', 'raster'] : ['path'];
+const available = hasRaster ? ['path', 'raster'] : ['path'];
+if (isolated) available.push('swiftplot');
+const arms = values.arms != null ? values.arms.split(',') : values.baseline ? ['path', 'baseline', 'raster'] : available;
+assert(arms.every(arm => available.includes(arm) || (arm === 'baseline' && values.baseline)) && new Set(arms).size === arms.length,
+	`Select distinct available arms: ${available.join(', ')} (use a checkout with heatmapRasterPlugin.js for raster)`);
 const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null;
 const binary = await cachedChromeBinary(); // Includes CHROME_BIN; never install/update as a side effect.
 assert(binary, 'No cached Chrome. Set CHROME_BIN to a local Chrome or chrome-headless-shell executable.');
@@ -36,11 +47,14 @@ const dir = mkdtempSync(join(cache, new Date().toISOString().replaceAll(':', '-'
 const save = (name, data) => writeFileSync(join(dir, name + '.json'), JSON.stringify(data, null, 2) + '\n');
 const driver = '/scripts/bench-heatmap-raster-page.mjs', assets = new Map();
 if (values.baseline) assets.set('baseline', readFileSync(values.baseline));
+const swiftPage = '/demos/heatmap-cells-swiftplot.html';
+const swift = arms.includes('swiftplot') ? await prepareSwiftplot(root, cache) : null;
+if (swift) { assets.set(swiftPage, swift.html); assets.set(swift.modulePath, swift.module); }
 let servingBaseline = false; // Each fresh browser completes before the next arm starts.
 const mime = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.html': 'text/html'};
 const server = createServer((req, res) => {
 	const path = new URL(req.url, 'http://localhost').pathname;
-	if (req.method !== 'GET' || !(path === driver || /^\/(?:src|demos)\/(?:[\w-]+\/)*[\w.-]+\.(?:html|css|js|json)$/.test(path)))
+	if (req.method !== 'GET' || !(path === driver || path === swift?.modulePath || /^\/(?:src|demos)\/(?:[\w-]+\/)*[\w.-]+\.(?:html|css|js|json)$/.test(path)))
 		return res.writeHead(404).end();
 	try {
 		// Freeze served bytes across all arms, including the seeded dataset generator.
@@ -82,7 +96,7 @@ const median = arr => {
 	return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-async function sample(url, arm, kind, dpr) {
+async function sample(url, arm, kind, dpr, id) {
 	const profile = mkdtempSync(join(tmpdir(), 'uplot-heatmap-raster-'));
 	const flags = ['--headless', '--enable-gpu', '--disable-background-networking', '--disable-component-update', '--no-first-run',
 		'--no-default-browser-check', '--window-size=1200,1200', `--force-device-scale-factor=${dpr}`,
@@ -127,7 +141,8 @@ async function sample(url, arm, kind, dpr) {
 		await page.send('Page.enable');
 		await page.send('Emulation.setDeviceMetricsOverride', {width: 1200, height: 1200, deviceScaleFactor: dpr, mobile: false});
 		await Promise.all([page.wait('Page.loadEventFired'), page.send('Page.navigate', {url})]);
-		const fixture = await ev(`import('${driver}').then(b => (window.bench = b).prepare('${kind}', '${view}'))`);
+		const prepare = isolated ? `prepareTick('${arm}', '${kind}', ${rounds})` : `prepare('${kind}', '${view}')`;
+		const fixture = await ev(`import('${driver}').then(b => (window.bench = b).${prepare})`);
 		assert.equal(fixture.dpr, dpr, 'Unexpected page DPR');
 		assert.deepEqual(fixture.viewport, [1200, 1200]);
 		const version = await browser.send('Browser.getVersion');
@@ -142,6 +157,13 @@ async function sample(url, arm, kind, dpr) {
 			await delay(200, undefined, {signal});
 			return page.send('Runtime.getHeapUsage');
 		};
+		const sampleInfo = {url, flags, version, gpu: {gl, devices, featureStatus}, fixture};
+		if (isolated) {
+			const result = await measureTick({page, browser, ev, liveHeap, arm, kind, rounds, signal,
+				tracePath: values.trace && join(dir, id + '.trace.json.gz')});
+			assert.deepEqual(errors, [], 'Uncaught page exception(s)');
+			return {...sampleInfo, ...result};
+		}
 		const preLiveHeap = await liveHeap(), beforeCPU = await processInfo();
 		const startPssMiB = rendererPssMiB(beforeCPU);
 		const frames = await ev(`bench.sweep('${kind}')`);
@@ -160,7 +182,7 @@ async function sample(url, arm, kind, dpr) {
 		const metrics = {sweepMs: ts.at(-1) - ts[0], p95FrameMs: intervals.sort((a, b) => a - b)[Math.ceil(intervals.length * .95) - 1],
 			medianSubmitMs: median(submitMs), rendererCpuMs: cpuMs('renderer', beforeCPU, afterCPU), gpuCpuMs: cpuMs('gpu', beforeCPU, afterCPU),
 			startPssMiB, endPssMiB, idlePssMiB, heapMiB: postLiveHeap.usedSize / 2**20, backingMiB: postLiveHeap.backingStorageSize == null ? null : postLiveHeap.backingStorageSize / 2**20};
-		return {url, flags, version, gpu: {gl, devices, featureStatus}, fixture, evidence, frames, beforeCPU, afterCPU, preLiveHeap, postLiveHeap, metrics};
+		return {...sampleInfo, evidence, frames, beforeCPU, afterCPU, preLiveHeap, postLiveHeap, metrics};
 	}
 	catch (e) { throw Error(`${arm}/${kind}/DPR ${dpr}: ${(signal.reason ?? e).message}\n${log}`, {cause: e}); }
 	finally {
@@ -174,7 +196,7 @@ async function sample(url, arm, kind, dpr) {
 	}
 }
 
-const rows = [], report = [];
+const rows = [], report = [], traceReport = [];
 let reference;
 try {
 	process.once('SIGINT', interrupt);
@@ -188,31 +210,44 @@ try {
 		const first = (i + k) % arms.length;
 		for (const arm of [...arms.slice(first), ...arms.slice(0, first)]) {
 			stop.signal.throwIfAborted();
-			const id = `${i + 1}-dpr${dpr}-${kind}-${arm}`;
+			const id = `${i + 1}-dpr${dpr}-${kind}${burst ? '-burst5' : ''}-${arm}`;
 			servingBaseline = arm === 'baseline';
-			const result = await sample(url + (arm === 'path' ? '' : '?renderer=raster'), arm === 'path' ? arm : 'raster', kind, dpr);
-			save(id, {sample: i + 1, dpr, kind, arm, ...result});
+			const renderer = servingBaseline ? 'raster' : arm;
+			const pageUrl = renderer === 'swiftplot' ? new URL(swiftPage, url).href : url + (renderer === 'raster' ? '?renderer=raster' : '');
+			const result = await sample(pageUrl, renderer, kind, dpr, id);
+			save(id, {sample: i + 1, dpr, kind, arm, ...(burst && {rounds}), ...result});
 			const {fixture, gpu, version, metrics} = result;
-			const identity = {controls: fixture.controls, cellsAndColumns: fixture.cellsAndColumns, gl: gpu.gl, chrome: version.product};
+			const identity = {...(isolated ? fixture.identity : {controls: fixture.controls, cellsAndColumns: fixture.cellsAndColumns}), gl: gpu.gl, chrome: version.product};
 			if (!reference) { reference = identity; console.log(identity); }
 			assert.deepEqual(identity, reference, `Fixture or browser mismatch in ${id}`);
-			rows.push({id, dpr, kind, arm, metrics});
-			console.log(`${id}: ${metrics.sweepMs.toFixed(1)} ms`);
+			const gc = result.trace?.gc;
+			const workMs = gc ? {...result.trace.workMs, minorGCs: gc.minorCount, majorGCs: gc.majorCount,
+				gcFreedMiB: gc.estimatedFreedBytes == null ? null : gc.estimatedFreedBytes / 2**20} : result.trace?.workMs;
+			rows.push({id, dpr, kind, arm, metrics, workMs});
+			console.log(`${id}: ${burst ? metrics.meanRoundSubmitMs.toFixed(2) + ' ms mean submit over 5 rounds' : isolated ? metrics.submitMs.toFixed(2) + ' ms through handler microtask' : metrics.sweepMs.toFixed(1) + ' ms'}`);
 		}
 	}
 	for (const dpr of dprs) for (const kind of kinds) for (const arm of arms) {
 		const group = rows.filter(r => r.dpr === dpr && r.kind === kind && r.arm === arm);
-		const row = {dpr, kind, arm, samples: group.length};
-		for (const key of Object.keys(group[0].metrics)) {
-			const values = group.map(r => r.metrics[key]);
-			row[key] = values.includes(null) ? null : +median(values).toFixed(2);
-		}
-		report.push(row);
+		const medians = field => Object.fromEntries(Object.keys(group[0][field]).map(key => {
+			const nums = group.map(r => r[field][key]);
+			return [key, nums.includes(null) ? null : +median(nums).toFixed(2)];
+		}));
+		const row = {dpr, kind, arm, samples: group.length, ...(burst && {rounds})};
+		report.push({...row, ...medians('metrics')});
+		if (values.trace) traceReport.push({...row, ...medians('workMs')});
 	}
 	const sha256 = Object.fromEntries([...assets].map(([name, bytes]) => [name, createHash('sha256').update(bytes).digest('hex')]));
 	save('summary', {binary, head, arms, view, reference, sha256, order: rows.map(r => r.id), medians: report,
-		units: 'Per fresh sample: 24 updates, sweep to next rAF (not presentation); submit through uPlot commit microtask. Process CPU ms include 250ms drain; GPU CPU is host time, not device time. Live post-GC V8 heap and backing storage in MiB, not total canvas/VRAM.'});
-	console.table(report);
+		...(isolated && {protocol: `heatmap-${values.workload}-${burst ? 'burst5' : 'tick'}-v1`, ...(burst && {rounds, intervalMs: 300}), traced: !!values.trace, traceMedians: traceReport,
+			swiftplot: swift && {source: swift.sourceUrl, sha256: swift.sha256}}),
+		units: burst ? 'One trusted button activation starts five timer updates at nominal 300 ms intervals. Round means and maxima use update timings, not timer waits. Remaining task/CPU/GC totals and memory deltas cover the batch, including gaps and drain. launcherKeyEventMs describes the launcher only. PSS/private in decimal MB; V8 heap and GC byte estimates in MiB. Heap deltas are net changes, not total allocations. Trace work overlaps and is not GPU device time.' : isolated ? 'One trusted control activation; submit starts at slider input or button click and ends at the handler microtask, not completed painting. Three rAF callbacks + 250ms drain. Event Timing rounded, 16ms threshold; missing is null. CPU counters are host CPU ms; trace intervals overlap and are not GPU device time. Native PSS/private in decimal MB; post-GC V8 in MiB.' : 'Per fresh sample: 24 updates, sweep to next rAF (not presentation); submit through uPlot commit microtask. Process CPU ms include 250ms drain; GPU CPU is host time, not device time. Live post-GC V8 heap and backing storage in MiB, not total canvas/VRAM.'});
+	if (isolated) {
+		console.table(report, ['dpr', 'arm', 'samples', ...(burst ? ['rounds', 'meanRoundSubmitMs', 'maxRoundSubmitMs', 'meanRoundFirstRafMs', 'meanRoundThirdRafMs', 'launchToLastEndMs'] : ['submitMs', 'firstRafMs', 'thirdRafMs', 'keyEventMs']), 'taskMs', 'scriptMs', 'styleMs', 'layoutMs']);
+		console.table(report, ['dpr', 'arm', 'browserCpuMs', 'rendererCpuMs', 'gpuCpuMs', 'knownCpuMs', 'treePssDeltaMB', 'privateDeltaMB', 'heapMiB', 'backingMiB', ...(burst ? ['heapDeltaMiB', 'postGcHeapDeltaMiB'] : [])]);
+		if (values.trace) console.table(traceReport);
+	}
+	else console.table(report);
 }
 finally {
 	server.close();

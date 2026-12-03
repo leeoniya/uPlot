@@ -315,6 +315,63 @@ describe('native-library heatmap comparisons', () => {
 		checkReadout(hint);
 	});
 
+	it('runs five timed SwiftPlot updates through the original button or slider, never both', t => {
+		const { root, demo, chart, mark } = mountSwiftPlot(t, frames());
+		const data = root.querySelector('#set-data'), height = root.querySelector('#height');
+		const data5 = root.querySelector('#set-data-5'), height5 = root.querySelector('#height-5');
+		const host = root.querySelector('#plot');
+		t.mock.timers.enable({ apis: ['setInterval'] });
+		const click = t.mock.method(data, 'click');
+		let previous = mark().values;
+		data5.click();
+		assert.ok(data5.disabled && height5.disabled);
+		data5.click();
+		height5.click();
+		for (let i = 1; i <= 5; i++) {
+			t.mock.timers.tick(299);
+			assert.equal(click.mock.callCount(), i - 1);
+			t.mock.timers.tick(1);
+			assert.equal(click.mock.callCount(), i);
+			assert.equal(chart.update.mock.callCount(), i);
+			const fresh = mark().values;
+			assert.notEqual(fresh, previous);
+			assert.equal(fresh.buffer, previous.buffer);
+			previous = fresh;
+		}
+		assert.equal(host.style.height, '560px');
+		assert.equal(data5.disabled, false);
+
+		change(root, '#height', '1160', 'input');
+		assert.equal(height5.disabled, true);
+		change(root, '#height', '1150', 'input');
+		assert.equal(height5.disabled, false);
+		const inputs = [];
+		root.addEventListener('input', e => inputs.push([e.target, e.bubbles, !!e.isTrusted, height.valueAsNumber]));
+		height5.click();
+		data5.click();
+		for (let i = 1; i <= 5; i++) {
+			t.mock.timers.tick(299);
+			assert.equal(inputs.length, i - 1);
+			t.mock.timers.tick(1);
+			assert.equal(inputs.length, i);
+			const expected = 1150 + i * 10;
+			assert.deepEqual(inputs[i - 1], [height, true, false, expected]);
+			assert.equal(host.style.height, `${expected}px`);
+			assert.equal(root.querySelector('#height-value').textContent, `${expected}px`);
+		}
+		t.mock.timers.tick(1500);
+		assert.equal(click.mock.callCount(), 5);
+		assert.equal(inputs.length, 5);
+		assert.equal(height5.disabled, true);
+		assert.equal(height.disabled, false);
+
+		data5.click();
+		demo.destroy();
+		t.mock.timers.tick(1500);
+		assert.ok(data5.disabled && height5.disabled);
+		assert.equal(click.mock.callCount(), 5);
+	});
+
 	it('resizes the SwiftPlot host, refreshes the data view, and detaches controls on destroy', t => {
 		const input = frames(), expected = gridCells(readCells(input)).values;
 		const { root, demo, chart, mark } = mountSwiftPlot(t, input);
@@ -322,12 +379,16 @@ describe('native-library heatmap comparisons', () => {
 		assert.equal(demo.plot, chart);
 		change(root, '#height', '720', 'input');
 		assert.equal(host.style.height, '720px');
-		const original = mark().values;
-		button.click();
-		const fresh = mark().values;
-		assert.notEqual(fresh, original);
-		assert.equal(fresh.buffer, original.buffer);
-		assert.deepEqual(fresh, expected);
+		let previous = mark().values;
+		for (let i = 1; i <= 2; i++) {
+			button.click();
+			const fresh = mark().values;
+			assert.equal(chart.update.mock.callCount(), i);
+			assert.notEqual(fresh, previous);
+			assert.equal(fresh.buffer, previous.buffer);
+			assert.deepEqual(fresh, expected);
+			previous = fresh;
+		}
 
 		demo.destroy();
 		assert.equal(chart.destroy.mock.callCount(), 1);

@@ -93,6 +93,50 @@ describe('heatmap cells dataset loading', () => {
 		assert.deepEqual(requests, []);
 	});
 
+	it('binds five-round controls only to the ready dataset and cancels them on replacement or destroy', async t => {
+		const requests = [], load = delayedSource(requests);
+		const {root, demo, choose, destroy} = mount(t, {synthetic: load, classic: load});
+		const height = root.querySelector('#height'), height5 = root.querySelector('#height-5');
+		const data = root.querySelector('#set-data'), data5 = root.querySelector('#set-data-5');
+		t.mock.timers.enable({apis: ['setInterval']});
+		assert.ok(data5.disabled && height5.disabled);
+		requests[0].resolve(frame(1));
+		await nextTurn();
+		assert.equal(data5.disabled, false);
+		assert.equal(height5.disabled, false);
+
+		height5.click();
+		t.mock.timers.tick(300);
+		assert.equal(demo.plot.height, 570);
+		assert.equal(root.querySelector('#height-value').textContent, '570px');
+		await choose('classic');
+		assert.ok(data5.disabled && height5.disabled);
+		t.mock.timers.tick(300);
+		requests[1].resolve(frame(2));
+		await nextTurn();
+		t.mock.timers.tick(1500);
+		assert.equal(height.valueAsNumber, 570);
+		assert.equal(demo.plot.height, 570);
+
+		const clicks = t.mock.method(data, 'click');
+		let previous = demo.plot.data;
+		data5.click();
+		for (let i = 1; i <= 5; i++) {
+			t.mock.timers.tick(300);
+			assert.equal(clicks.mock.callCount(), i);
+			const fresh = demo.plot.data;
+			assert.notEqual(fresh, previous);
+			assert.notEqual(fresh[1], previous[1]);
+			previous[1].forEach((column, j) => assert.equal(fresh[1][j], column));
+			previous = fresh;
+		}
+		data5.click();
+		destroy();
+		t.mock.timers.tick(1500);
+		assert.equal(clicks.mock.callCount(), 5);
+		assert.ok(data5.disabled && height5.disabled);
+	});
+
 	it('aborts superseded loads and ignores stale success and failure after the latest selection renders', async t => {
 		const requests = [], load = delayedSource(requests);
 		const {demo, choose, status, select} = mount(t, {synthetic: () => frame(1), classic: load, snapshot1: load});

@@ -45,7 +45,8 @@
 					<option value="xySparse">Numeric XY · sparse, inferred X width</option>
 					<option value="xyBounds">Numeric XY · sparse, explicit bounds</option>
 				</select>
-				<button id="set-data" type="button" disabled>setFrame() — same frame</button>
+				<button id="set-data" type="button" disabled>setFrame() — new frame, same columns</button>
+				<button id="set-data-5" type="button" disabled>Set data ×5</button>
 			</div>
 
 			<p id="status">Generating ~250k synthetic heatmap cells…</p>
@@ -76,6 +77,7 @@
 				<label for="height">Chart height</label>
 				<input id="height" type="range" min="200" max="1200" step="10" value="560" disabled>
 				<output id="height-value" for="height">560px</output>
+				<button id="height-5" type="button" disabled>Increase height ×5</button>
 			</div>
 			<div id="plot"></div>
 			<div id="legend">

@@ -2135,6 +2135,7 @@ describe('heatmap cells demo integration', () => {
 		const registrations = [], removals = [], restore = [];
 		const colorCount = root.querySelector('#color-count');
 		const controls = [[height, 'input'], [button, 'click'], [select, 'change'], [color, 'change'], [window, 'resize'],
+			[root.querySelector('#height-5'), 'click'], [root.querySelector('#set-data-5'), 'click'],
 			[colorCount, 'input'], [root.querySelector('#cell-gap'), 'input'], [root.querySelector('#dataset'), 'change']];
 		for (const [target, type] of controls) {
 			for (const [method, records] of [['addEventListener', registrations], ['removeEventListener', removals]]) {
@@ -2214,7 +2215,11 @@ describe('heatmap cells demo integration', () => {
 			assert.deepEqual([latest.scales.x.min, latest.scales.x.max], [0, 120000]);
 			assert.deepEqual([latest.scales.y.distr, latest.scales.y.min, latest.scales.y.max], [4, 0, maxY]);
 			assert.equal(latest.scales.y._asinh, minY);
-			(latest.hooks.setData ??= []).push(plot => { assert.equal(plot.data, originalData); dataCalls++; });
+			(latest.hooks.setData ??= []).push(plot => {
+				assert.notEqual(plot.data, originalData);
+				facets.forEach((column, i) => assert.equal(plot.data[1][i], column));
+				dataCalls++;
+			});
 			latest.setSize = size => { sizeCalls++; setSize(size); };
 			button.click(); await Promise.resolve();
 			assert.equal(dataCalls, 1);
@@ -2233,7 +2238,8 @@ describe('heatmap cells demo integration', () => {
 			latest.destroy = () => { destroyed++; destroy(); };
 			demo.destroy();
 			assert.equal(destroyed, 2);
-			assert.equal(registrations.length, controls.length);
+			for (const [target] of controls)
+				assert.equal(registrations.filter(([el]) => el === target).length, target === height ? 2 : 1);
 			assert.equal(removals.length, registrations.length);
 			for (const [target, type, listener, capture] of registrations) {
 				assert.ok(removals.some(([t, name, fn, flag]) => t === target && name === type && fn === listener && flag === capture),
@@ -2245,7 +2251,7 @@ describe('heatmap cells demo integration', () => {
 			color.value = 'linear'; color.dispatchEvent(new Event('change')); await Promise.resolve();
 			assert.equal(redrawsAfterDestroy, 0);
 			assert.equal(root.querySelector('#color-scale-label').textContent, colorLabels.log);
-			assert.equal(demo.plot, latest);
+			assert.ok(demo.plot === undefined, 'detached controls do not recreate the destroyed view');
 			assert.equal(sizeCalls, 1);
 			assert.equal(dataCalls, 1);
 			assert.equal(destroyed, 2);
@@ -2306,7 +2312,8 @@ describe('heatmap cells demo integration', () => {
 			}
 			const u = demo.plot;
 			root.querySelector('#set-data').click(); await Promise.resolve();
-			assert.equal(u.data, replacement.data, 'the same-data button reapplies the active frame');
+			assert.notEqual(u.data, replacement.data, 'the data button submits a fresh wrapper');
+			replacement.data[1].forEach((column, i) => assert.equal(u.data[1][i], column));
 			checkOracle(u, f);
 			const [ms, lo, hi, counts] = source.data.values;
 			const shifted = numericCells([ms.map(t => t + 60000), lo.map(v => v * 2), hi.map(v => v * 2), counts]);

@@ -396,11 +396,19 @@ describe('heatmap cells demo', () => {
 			assert.deepEqual(raw[1], [[0, 0, 0, 1, 1, 2, 2], [0, 1, 2, 0, 1, 0, 2], [25, 4, 1, 18, 3, 6, 2]]);
 			let updates = 0;
 			(u.hooks.setData ??= []).push(() => updates++);
-			root.querySelector('#set-data').click();
+			const button = root.querySelector('#set-data');
+			for (let i = 1; i <= 2; i++) {
+				const previous = u.data;
+				raw[1][2][0] = 25 + i;
+				button.click();
+				assert.equal(updates, i);
+				assert.equal(demo.plot, u);
+				assert.notEqual(u.data, previous);
+				assert.notEqual(u.data[1], previous[1]);
+				raw[1].forEach((column, j) => assert.equal(u.data[1][j], column));
+				assert.equal(root.querySelector('#color-max').textContent, String(25 + i));
+			}
 			await zoom(.5, 2.5, .5, 1.5);
-			assert.equal(updates, 1);
-			assert.equal(demo.plot, u);
-			assert.equal(u.data, raw);
 			ticks(0, [1, 2], ['POST', 'DELETE']);
 			ticks(1, [1], ['4xx']);
 			u.setCursor({ left: u.valToPos(1, 'x'), top: u.valToPos(1, 'y') });
@@ -583,7 +591,7 @@ describe('heatmap cells demo', () => {
 			assert.equal(demo.plot.data, numeric);
 			root.querySelector('#set-data').click();
 			await settleLayout();
-			assert.equal(demo.plot.data, numeric);
+			assert.equal(demo.plot.data[1][2], numeric[1][2]);
 			assert.deepEqual(numeric[1][2], [11, 13]);
 			assert.equal(reads, 2, 'numeric scale changes and reapplication reuse the cells');
 
@@ -648,7 +656,6 @@ describe('heatmap cells demo', () => {
 			const prepared = adaptHeatmapFrame(source);
 			demo.setFrame(prepared);
 			assert.equal(scale.disabled, true, 'ordinal ranks have no source to project');
-			root.querySelector('#set-data').click();
 			assert.equal(demo.plot.data, prepared.data);
 
 			const numeric = adaptHeatmapFrame(source, true);
@@ -729,8 +736,13 @@ describe('heatmap cells demo', () => {
 			const y = demo.plot.scales.y;
 			assert.equal(y.asinh(demo.plot, 'y'), 2);
 
-			signed.grid.y = adaptHeatmapFrame(oneColumn([4, 8], [8, 16])).grid.y;
-			root.querySelector('#set-data').click();
+			const button = root.querySelector('#set-data');
+			button.click();
+			const positive = adaptHeatmapFrame(oneColumn([4, 8], [8, 16]));
+			signed.grid = positive.grid;
+			signed.data = positive.data;
+			button.click();
+			assert.equal(demo.plot.data[1][0], positive.data[1][0]);
 			assert.deepEqual(logDisabled(), [false, false], 'reapplying the same frame reads its current grid');
 			assert.equal(y.asinh(demo.plot, 'y'), 4, 'the asinh threshold follows the new edges');
 			await settleLayout();

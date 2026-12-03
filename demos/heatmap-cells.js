@@ -5,6 +5,7 @@ import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 import { bucketLabel } from './lib/heatmapBuckets.js';
 import { canLog, factorInfo } from './lib/heatmapGrid.js';
+import { setupRepeatControls } from './lib/heatmapRepeatControls.js';
 
 
 // Spectral, cool to warm; interpolate when the palette size changes, not for each cell.
@@ -194,8 +195,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight,
 		installFrame();
 	}
 
-	function applyFrame(u) {
-		const frame = activeFrame;
+	function applyFrame(u, frame) {
 		hoverIdx = undefined;
 		heatmap.setFrame(frame);
 		const {x, y} = frame.grid;
@@ -340,22 +340,19 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight,
 			})],
 		};
 		if (isLog) Object.assign(opts.axes[1], {logExp: true, filter: heatmap.filterLogSplits});
-		const plot = new uPlot(opts, null, host);
-		applyFrame(plot);
-		return plot;
+		return new uPlot(opts, null, host);
 	}
 
-	function installFrame() {
+	function installFrame(frame = activeFrame) {
 		const prevKind = yKind, prevMode = mode;
 		syncYScale();
-		if (plot && yKind === prevKind && mode === prevMode) {
-			applyFrame(plot);
-			return;
+		if (!plot || yKind !== prevKind || mode !== prevMode) {
+			const width = plot?.width ?? (host.clientWidth || 1000), plotHeight = plot?.height;
+			plot?.destroy();
+			readoutText.data = hint;
+			plot = createPlot(width, plotHeight);
 		}
-		const width = plot?.width ?? (host.clientWidth || 1000), plotHeight = plot?.height;
-		plot?.destroy();
-		readoutText.data = hint;
-		plot = createPlot(width, plotHeight);
+		applyFrame(plot, frame);
 	}
 	installFrame();
 
@@ -380,8 +377,12 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight,
 			return setFrame(source);
 		installFrame();
 	};
+	const refreshFrame = () => {
+		const [empty, facets] = activeFrame.data;
+		installFrame({...activeFrame, data: [empty, facets.slice()]});
+	};
 	const controls = [
-		[height, 'input', setHeight], [cellGap, 'input', setGap], [setFrameButton, 'click', installFrame],
+		[height, 'input', setHeight], [cellGap, 'input', setGap], [setFrameButton, 'click', refreshFrame],
 		[yScale, 'change', setYScale], [colorScale, 'change', setColorScale],
 		[colorCountInput, 'input', setColorCount],
 	];
@@ -390,12 +391,13 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight,
 		if (control !== yScale) control.disabled = false;
 	}
 	window.addEventListener('resize', resize);
+	const cleanupRepeats = setupRepeatControls(root);
 
 	return {
 		get plot() { return plot; },
 		setFrame,
 		destroy() {
-
+			cleanupRepeats();
 			for (const [control, event, handler] of controls) {
 				control.removeEventListener(event, handler);
 				control.disabled = true;

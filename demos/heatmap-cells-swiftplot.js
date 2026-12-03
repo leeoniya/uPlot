@@ -1,4 +1,5 @@
 import { readCells, gridCells, palette, paletteRGB, colorPosition, cellText, format, setupControls } from './heatmap-cells-compare.js';
+import { setupRepeatControls } from './lib/heatmapRepeatControls.js';
 
 // SwiftPlot reads its color table as 256 RGBA pixels. Remap those pixels, not the counts.
 const pixels = new Uint32Array(Uint8Array.from(paletteRGB.flatMap(rgb => [...rgb, 255])).buffer);
@@ -59,5 +60,6 @@ export function createDemo(root, frames, { plot, heatmap, time, log, brush, zoom
 		setColor(mode) { update({ color: colorScale(minCount, maxCount, mode) }); },
 	}, hint);
 	root.querySelector('#status').textContent = `${cells.times.length.toLocaleString()} cells · ${nx} × ${ny} grid · UTC time / logarithmic latency`;
-	return { plot: chart, destroy() { cleanup(); chart.destroy(); } };
+	const cleanupRepeats = setupRepeatControls(root);
+	return { plot: chart, destroy() { cleanupRepeats(); cleanup(); chart.destroy(); } };
 }
