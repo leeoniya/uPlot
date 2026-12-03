@@ -32,7 +32,7 @@ const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || 
 // zeroMin and zeroMax are the source bounds of the straddling bucket, or undefined if absent.
 // asinhThreshold is the smallest nonzero absolute edge of a regular Y bucket, with fallback 1.
 export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, onHover = () => {}, onPrepare } = {}) {
-	const {paint, winnerAt, destroy} = createHeatmapPainter();
+	let painter;
 	let plot, gridY, frameCounts, axesChanged = false;
 	let xRange = [null, null], yRange = [null, null], asinhThreshold = 1;
 
@@ -358,7 +358,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 		hit = null;
 
 		if (px >= left && py >= top && px <= left + width && py <= top + height) {
-			const i = winnerAt(px, py);
+			const i = painter.winnerAt(px, py);
 			if (i >= 0) return select(i, sourceCol(i), cellRows[i] - rowBase);
 			// A gutter hides the fill, not the underlying geometric hit.
 			if (cellGap === 0) return null;
@@ -424,7 +424,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 				}
 			}
 
-			paint(u, {eachColumn, xs: x.pixels, ys: y.pixels, paintHeights, cellRows, rowBase, gapX, gapY,
+			painter.paint(u, {eachColumn, xs: x.pixels, ys: y.pixels, paintHeights, cellRows, rowBase, gapX, gapY,
 				counts: frameCounts, colors, lookupColor: colors.length > 1 && domainMin !== domainMax ? lookupColor : null});
 			ready = true;
 		}
@@ -503,6 +503,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 		},
 		hooks: {
 			init: (u, opts) => {
+				painter = createHeatmapPainter();
 				plot = u;
 				u.axes.forEach((axis, i) => initLabelAxis(axis, opts.axes?.[i]));
 			},
@@ -514,7 +515,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 				rowBuffer = cellRows = new Uint32Array(0);
 				x.count = y.count = 0;
 				x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = paintHeights.length = 0;
-				destroy();
+				painter = null;
 				invalidate();
 			},
 		},

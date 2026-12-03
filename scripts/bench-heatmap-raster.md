@@ -123,7 +123,7 @@ In sweep reports, `medianSubmitMs` measures submission through the uPlot commit.
 
 By default, sweeps measure only `uplot`. To compare painters, add `--baseline FILE`. The `baseline` arm serves `FILE` in place of `demos/lib/heatmapPaint.js`. Both arms use the same demo and the public `heatmapPlugin` export from `demos/lib/heatmapPlugin.js`.
 
-The saved module must export `createHeatmapPainter()`. The returned painter must provide `paint`, `winnerAt`, and `destroy` methods compatible with the current plugin. The option does not accept a Git revision or a saved plugin.
+The saved module must export `createHeatmapPainter()`. The returned painter must provide `paint` and `winnerAt` methods compatible with the current plugin. The option does not accept a Git revision or a saved plugin.
 
 ## Historical comparisons
 

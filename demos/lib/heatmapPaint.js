@@ -9,7 +9,8 @@ function projectBands(axis, pixels, origin, size, gap, heights) {
 	axis.size = size;
 	if (!axis.at || axis.at.length <= size) axis.at = new Uint32Array(size + 65);
 	const at = axis.at;
-	at.fill(0, 0, size + 1);
+	at.fill(0, 1, size);
+	at[0] = at[size] = 1;
 	lo.length = hi.length = pixels.length - 1;
 	for (let i = 0; i < lo.length; i++) {
 		const start = (heights ? pixels[i + 1] : pixels[i]) + gap / 2;
@@ -30,7 +31,7 @@ function projectBands(axis, pixels, origin, size, gap, heights) {
 	}
 	edges.length = 0;
 	for (let p = 0; p <= size; p++) {
-		if (p === 0 || at[p] || p === size) edges.push(p);
+		if (at[p]) edges.push(p);
 		at[p] = edges.length - 1;
 	}
 	for (let i = 0; i < lo.length; i++) {
@@ -114,7 +115,7 @@ function paletteWords(plotCtx, colors) {
 }
 
 export function createHeatmapPainter() {
-	let x = bands(), y = bands();
+	const x = bands(), y = bands();
 	const xCoverage = [];
 	let surface, bridge, image, rgba, area, palette, words, winners, usesCurrentColor, themeColor;
 
@@ -218,13 +219,6 @@ export function createHeatmapPainter() {
 		paint,
 		winnerAt(px, py) {
 			return winners ? winners[bandAt(y, py) * x.count + bandAt(x, px)] - 1 : -1;
-		},
-		destroy() {
-			x = bands();
-			y = bands();
-			xCoverage.length = 0;
-
-			surface = bridge = image = rgba = area = palette = words = winners = null;
 		},
 	};
 }
