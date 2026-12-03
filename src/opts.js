@@ -164,6 +164,10 @@ function genTimeStuffs(ms) {
 	// https://www.epochconverter.com/timezones
 	function timeAxisSplits(tzDate) {
 		return (self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace) => {
+			// Only custom time increments can be finer than a Date. Align these to numeric timestamps.
+			if (foundIncr < ms)
+				return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
+
 			let nice = self.axes[axisIdx].nice;
 			let splits = [];
 			let isYr = foundIncr >= y;
@@ -622,10 +626,37 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 
 	if (forceMin)
 		numDec = max(numDec, guessDec(scaleMin));
-	else
-		scaleMin = roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
 
-	for (let val = scaleMin; val <= scaleMax;) {
+	if (numDec > 32) {
+		// Beyond roundDec's decimal-place budget, walk integer decimal units when they fit.
+		// Shift the exponent rather than multiplying by 10**places (which can overflow).
+		const places = numDec;
+		const units = v => {
+			let [m, e] = v.toExponential().split('e');
+			return +`${m}e${+e + places}`;
+		};
+		let step = units(foundIncr);
+		let lo = units(scaleMin);
+		let hi = units(scaleMax);
+		if (step >= 1 && max(step, abs(lo), abs(hi)) < 1e15) {
+			for (let n = forceMin ? lo : round(lo / step) * step; n <= hi + step; n += step) {
+				let val = +`${n}e-${places}`;
+				if (val >= scaleMin && val <= scaleMax)
+					splits.push(val);
+			}
+			return splits;
+		}
+	}
+
+	let first = forceMin ? scaleMin : roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
+	// Grid rounding can snap to a tick just below the requested minimum.
+	if (first < scaleMin) {
+		first = roundDec(first + foundIncr, numDec);
+		if (first < scaleMin)
+			return [];
+	}
+
+	for (let val = first; val <= scaleMax;) {
 		splits.push(Object.is(val, -0) ? 0 : val);		// coalesces -0
 
 		if (val == scaleMax)
@@ -681,7 +712,7 @@ export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 	if (logBase == 10)
 		nextMagIncr = numIncrs[closestIdx(nextMagIncr, numIncrs)];
 
-	do {
+	while (split <= scaleMax) {
 		if (split >= scaleMin)
 			splits.push(split);
 
@@ -697,7 +728,7 @@ export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 			if (logBase == 10)
 				nextMagIncr = numIncrs[closestIdx(nextMagIncr, numIncrs)];
 		}
-	} while (split <= scaleMax);
+	}
 
 	return splits;
 }

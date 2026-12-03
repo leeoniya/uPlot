@@ -52,6 +52,53 @@ describe('bounded closest-index search', () => {
 	});
 });
 
+describe('explicit numeric zoom', () => {
+	it('commits tiny X and signed Y bounds and reuses the X window on setData', async () => {
+		const u = makePlot({
+			scale: { auto: false, min: 0, max: 4e-20 },
+			data: [[0, 4e-20], [-4e-20, 4e-20]],
+		});
+		try {
+			await Promise.resolve();
+			assert.deepEqual(bounds(u), [0, 4e-20], 'initial explicit X');
+
+			u.setRange('x', 1e-20, 3e-20);
+			u.setScale('y', { min: -2e-20, max: 2e-20 });
+			await Promise.resolve();
+			assert.deepEqual(bounds(u), [1e-20, 3e-20]);
+			assert.deepEqual(bounds(u, 'y'), [-2e-20, 2e-20]);
+			assert.equal(u.valToPos(0, 'y', true), u.bbox.top + u.bbox.height / 2);
+
+			u.setData([[0, 1e-20, 2e-20, 3e-20, 4e-20], [0, 1, 2, 3, 4]]);
+			await Promise.resolve();
+			assert.deepEqual(bounds(u), [1e-20, 3e-20]);
+			assert.deepEqual(u.series[0].idxs, [1, 3]);
+		}
+		finally { u.destroy(); }
+	});
+
+	for (const [name, min, max] of [
+		['negative', -3e-20, -1e-20],
+		['adjacent', 0.25, 0.25 + 2 ** -54],
+		['tickless', 1e-40, 3e-40],
+	]) {
+		it(`projects both endpoints of the ${name} explicit X window`, async () => {
+			const u = makePlot({ data: [[0, 1], [0, 1]] });
+			try {
+				await Promise.resolve();
+				u.setRange('x', min, max);
+				await Promise.resolve();
+				assert.deepEqual(bounds(u), [min, max]);
+				assert.equal(u.valToPos(min, 'x', true), u.bbox.left);
+				assert.equal(u.valToPos(max, 'x', true), u.bbox.left + u.bbox.width);
+				if (name == 'tickless')
+					assert.deepEqual(u.axes[0]._splits, []);
+			}
+			finally { u.destroy(); }
+		});
+	}
+});
+
 describe('single-point X range', () => {
 	// Captured from HEAD before moving equal-extrema expansion into the default rangers.
 	const defaults = [
@@ -185,7 +232,7 @@ describe('single-point X range', () => {
 		}
 
 		for (const customRange of [false, true]) {
-			it(`${customRange ? 'custom' : 'default'} ${name} ranger handles repeated equal X entries without bypassing the explicit near-equal guard`, async () => {
+			it(`${customRange ? 'custom' : 'default'} ${name} ranger handles repeated equal X entries before and after an explicit zoom`, async () => {
 				const calls = [];
 				const u = makePlot({
 					scale: { time, ...(customRange ? { range: paddedRange(calls) } : {}) },
@@ -203,13 +250,13 @@ describe('single-point X range', () => {
 					assert.deepStrictEqual(bounds(u), expected(20), 'setData');
 					assert.deepStrictEqual(calls, customRange ? [[20, 20, 'x']] : []);
 
-					for (const request of [{ min: 20, max: 20 }, { min: 0, max: 5e-17 }]) {
-						calls.length = 0;
-						u.setScale('x', request);
-						await Promise.resolve();
-						assert.deepStrictEqual(bounds(u), expected(20), 'explicit near-equal request is ignored');
-						assert.deepStrictEqual(calls, []);
-					}
+					calls.length = 0;
+					u.setRange('x', 0, 5e-17);
+					u.setScale('x', { min: 20, max: 20 });
+					u.setScale('x', { min: 21, max: 19 });
+					await Promise.resolve();
+					assert.deepStrictEqual(bounds(u), [0, 5e-17], 'equal and reversed requests leave the pending zoom intact');
+					assert.deepStrictEqual(calls, []);
 
 					u.setScale('x', { min: null, max: null });
 					await Promise.resolve();

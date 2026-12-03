@@ -388,7 +388,7 @@ The worker registers Happy DOM and imports chart modules once before it reports 
 Each probe remains a separate `node:test` test. Each chart has fresh data and options, with cleanup in `finally`.
 
 The parent starts an execution timer before each request and clears it after the result.
-The three degenerate-range probes retain their 100 ms execution limit. Other probes retain their five-second execution limit.
+The three degenerate-range probes have a 100 ms limit. The two tick-density and time-step probes have a 500 ms limit. Other probes have a five-second limit.
 Startup and shutdown each have a separate five-second limit. Node workers retain the 128 MiB heap limit, and POSIX workers disable core dumps.
 A timeout or crash fails the current test. The next test starts a replacement only after the failed worker closes.
 An ordinary assertion failure also replaces the worker, after a normal exit to flush coverage.

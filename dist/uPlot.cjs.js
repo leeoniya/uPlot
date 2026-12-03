@@ -1012,6 +1012,7 @@ function genTimeStuffs(ms) {
 	];
 	function timeAxisSplits(tzDate) {
 		return (self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace) => {
+			if (foundIncr < ms) return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
 			let nice = self.axes[axisIdx].nice;
 			let splits = [];
 			let isYr = foundIncr >= y;
@@ -1326,8 +1327,29 @@ function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace,
 	let numDec = fixedDec.get(foundIncr);
 	if (numDec == null) fixedDec.set(foundIncr, numDec = guessDec(foundIncr));
 	if (forceMin) numDec = max(numDec, guessDec(scaleMin));
-	else scaleMin = roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
-	for (let val = scaleMin; val <= scaleMax;) {
+	if (numDec > 32) {
+		const places = numDec;
+		const units = (v) => {
+			let [m, e] = v.toExponential().split("e");
+			return +`${m}e${+e + places}`;
+		};
+		let step = units(foundIncr);
+		let lo = units(scaleMin);
+		let hi = units(scaleMax);
+		if (step >= 1 && max(step, abs(lo), abs(hi)) < 1e15) {
+			for (let n = forceMin ? lo : round(lo / step) * step; n <= hi + step; n += step) {
+				let val = +`${n}e-${places}`;
+				if (val >= scaleMin && val <= scaleMax) splits.push(val);
+			}
+			return splits;
+		}
+	}
+	let first = forceMin ? scaleMin : roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
+	if (first < scaleMin) {
+		first = roundDec(first + foundIncr, numDec);
+		if (first < scaleMin) return [];
+	}
+	for (let val = first; val <= scaleMax;) {
 		splits.push(Object.is(val, -0) ? 0 : val);
 		if (val == scaleMax) break;
 		let next = roundDec(val + foundIncr, numDec);
@@ -1357,7 +1379,7 @@ function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace,
 	let split = foundIncr;
 	let nextMagIncr = foundIncr * logBase;
 	if (logBase == 10) nextMagIncr = numIncrs[closestIdx(nextMagIncr, numIncrs)];
-	do {
+	while (split <= scaleMax) {
 		if (split >= scaleMin) splits.push(split);
 		split = split + foundIncr;
 		if (logBase == 10 && !fixedDec.has(split)) split = roundDec(split, fixedDec.get(foundIncr));
@@ -1366,7 +1388,7 @@ function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace,
 			nextMagIncr = foundIncr * logBase;
 			if (logBase == 10) nextMagIncr = numIncrs[closestIdx(nextMagIncr, numIncrs)];
 		}
-	} while (split <= scaleMax);
+	}
 	return splits;
 }
 function asinhAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
@@ -4439,8 +4461,9 @@ function uPlot(opts, data, then) {
 			if (axis._log) {
 				min = axis._log(min);
 				max = axis._log(max);
-				if (minSpace <= 0) minSpace = 1;
 			}
+			let splits = axis.splits;
+			if (minSpace < 1 && (splits == numAxisSplits || splits == _timeAxisSplits || splits == asinhAxisSplits || axis._log && (splits == logAxisSplits || minSpace <= 0))) minSpace = 1;
 			incrSpace = axis._log && !(min < max) ? [0, 0] : findIncr(min, max, incrs, fullDim, minSpace);
 		}
 		return axis._found = incrSpace;
@@ -4797,10 +4820,7 @@ function uPlot(opts, data, then) {
 	function setRange(key, min, max) {
 		let sc = scales[key];
 		if (sc.from == null) {
-			if (isFullyExplicit(min, max)) {
-				if (min > max) return;
-				if (dataLen > 1 && max - min < 1e-16) return;
-			}
+			if (isFullyExplicit(min, max) && (min > max || min == max && dataLen > 1)) return;
 			if (key == xScaleKey && sc.distr == 2 && dataLen > 0) {
 				if (min != null) min = closestIdx(min, data[0]);
 				if (max != null) max = closestIdx(max, data[0]);

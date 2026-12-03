@@ -44,7 +44,7 @@ npm test
 
 **Safety:** The chart and tick probes share one sequential worker with a five-second startup limit.
 After imports finish, the parent starts a separate execution timer for each probe.
-The three degenerate-range probes retain their 100 ms execution limit. Other probes retain their five-second execution limit.
+The three degenerate-range probes have a 100 ms limit. The two tick-density and time-step probes have a 500 ms limit. Other probes have a five-second limit.
 The parent kills a timed-out worker, even when a synchronous loop blocks its event loop.
 Node workers retain the 128 MiB JavaScript heap limit. POSIX workers disable core dumps.
 Bun workers have the time limits but not the Node heap limit.
@@ -350,6 +350,14 @@ x: [1567600710.4851427, 1567600710.4993143]
 x: [1568046215.2288318, 1568046215.2345016]
 '%': [14.573779120022353, 14.573779120022357]
 ```
+
+### Tiny explicit zooms
+
+The zoom guard from #324 rejected distinct bounds less than `1e-16` apart. Neither reported batch depended on that cutoff.
+The setters now accept distinct tiny bounds. The numeric tick loop still checks that each step advances.
+On a 430 CSS-pixel linear axis with 40 px spacing, `[1e-20, 3e-20]` produced 11 ticks at `2e-21` intervals.
+`[1e-40, 3e-40]` mapped to the same pixel extent with no default grid ticks. The smallest default decimal increment is `1e-32`.
+Tick density and date label resolution are independent of the permitted zoom span.
 
 ### Exact #1135 attachment inputs
 

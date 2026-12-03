@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { fixedDec, genIncrs, guessDec } from '../src/utils.js';
-import { decIncrs, oneIncrs, numIncrs, wholeIncrs, numAxisSplits } from '../src/opts.js';
+import { decIncrs, oneIncrs, numIncrs, wholeIncrs, numAxisSplits, logAxisSplits } from '../src/opts.js';
 
 
 const multipliers = [
@@ -243,6 +243,44 @@ describe('precision: fixedDec generation and lookup', () => {
 		}
 		assert.deepEqual(numAxisSplits(null, 0, 2.25, 4.25, 1, 50, false), [3, 4]);
 		assert.deepEqual([...fixedDec], before);
+	});
+
+	it('excludes a tick one float below the explicit minimum', () => {
+		assert.deepEqual(numAxisSplits(null, 0, 1.0000000000000001e-20, 3e-20, 1e-20), [2e-20, 3e-20]);
+	});
+
+	it('keeps the finest built-in fractional step on grid across zero', () => {
+		const ticks = [-7.5e-32, -5e-32, -2.5e-32, 0, 2.5e-32, 5e-32, 7.5e-32];
+		const splits = (lo, hi) => numAxisSplits(null, 0, lo, hi, 2.5e-32, 50);
+		assert.deepEqual(splits(-7.5e-32, 7.5e-32), ticks);
+		const inside = 7.5e-32 * (1 - Number.EPSILON);
+		assert.deepEqual(splits(-inside, inside), ticks.slice(1, -1));
+		assert.deepEqual(splits(2.6e-32, 4.9e-32), []);
+	});
+
+	it('preserves custom fine-grid endpoints, zero and forced offsets', () => {
+		const ticks = Array.from({ length: 15 }, (_, i) => Number(`${i - 7}e-200`));
+		assert.deepEqual(numAxisSplits(null, 0, -7e-200, 7e-200, 1e-200, 50), ticks);
+		assert.deepEqual(numAxisSplits(null, 0, -1.5e-200, 1.6e-200, 1e-200, 50, true),
+			[-1.5e-200, -.5e-200, .5e-200, 1.5e-200]);
+		assert.equal(fixedDec.get(1e-200), 200);
+
+		// The step's coefficient exceeds the decimal budget; an empty grid is safe.
+		const edge = 3.455751918948772e-40;
+		const fallback = numAxisSplits(null, 0, -edge, edge, 3.141592653589793e-41, 50);
+		assert.ok(fallback.every((v, i) => v >= -edge && v <= edge && (i == 0 || v > fallback[i - 1])));
+	});
+
+	it('handles a small subnormal grid and a nonadvancing step', () => {
+		const s = Number.MIN_VALUE;
+		assert.deepEqual(numAxisSplits(null, 0, -2 * s, 2 * s, s, 50), [-2 * s, -s, 0, s, 2 * s]);
+		assert.deepEqual(numAxisSplits(null, 0, 1, 1 + Number.EPSILON, s, 50), []);
+	});
+
+	it('does not emit the legacy log grid floor above the visible maximum', () => {
+		const self = { axes: [{ scale: 'y' }], scales: { y: { log: 10 } } };
+		assert.deepEqual(logAxisSplits(self, 0, 1e-42, 5e-42), []);
+		assert.deepEqual(logAxisSplits(self, 0, Number.MIN_VALUE, 1e-32), [1e-32]);
 	});
 
 	it('registers scientific-notation custom increments with their actual decimal counts', async () => {

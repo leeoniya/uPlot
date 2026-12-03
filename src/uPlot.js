@@ -2472,10 +2472,12 @@ export default function uPlot(opts, data, then) {
 			if (axis._log) {
 				min = axis._log(min);
 				max = axis._log(max);
-				// With zero requested space, do not generate more than one log split per pixel.
-				if (minSpace <= 0)
-					minSpace = 1;
 			}
+			// Bound the number of generated ticks, not how far the scale can zoom.
+			let splits = axis.splits;
+			if (minSpace < 1 && (splits == numAxisSplits || splits == _timeAxisSplits || splits == asinhAxisSplits ||
+				axis._log && (splits == logAxisSplits || minSpace <= 0)))
+				minSpace = 1;
 			incrSpace = axis._log && !(min < max) ? [0, 0] : findIncr(min, max, incrs, fullDim, minSpace);
 		}
 
@@ -3068,13 +3070,8 @@ export default function uPlot(opts, data, then) {
 		let sc = scales[key];
 
 		if (sc.from == null) {
-			if (isFullyExplicit(min, max)) {
-				if (min > max)
-					return;
-
-				if (dataLen > 1 && max - min < 1e-16)
-					return;
-			}
+			if (isFullyExplicit(min, max) && (min > max || min == max && dataLen > 1))
+				return;
 
 			if (key == xScaleKey && sc.distr == 2 && dataLen > 0) {
 				if (min != null)

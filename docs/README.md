@@ -399,6 +399,12 @@ let opts = {
 
 `u.setRange(scaleKey, min, max)` sets concrete bounds and bypasses `scale.range()`.
 `u.setScale()` accepts object bounds. Null bounds request scale calculation.
+Explicit zooms have no absolute minimum span. On a linear scale, `[1e-20, 3e-20]` is a valid window.
+A nonlinear scale still needs endpoints that remain distinct after its transform.
+A zoom can display data without axis ticks if no grid value falls within the window.
+
+For built-in regular grids, increment selection uses at least one CSS pixel of spacing. This bounds tick generation without restricting the zoom.
+The default time grid stops at one millisecond. Custom sub-millisecond increments use numeric timestamps because `Date` cannot distinguish them for labels.
 
 A `cursor.drag.setRange` callback can adjust the bounds from built-in drag zoom.
 It receives ordered `min` and `max` bounds. Return an adjusted `[min, max]` tuple, or return `null` to cancel the scale change.

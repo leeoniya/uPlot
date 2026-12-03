@@ -38,7 +38,7 @@ describe('precision: source scale ranging and axis splits', function() {
 
 	// Source URLs, exact versus derived parameters, and numerical assertions are
 	// next to the cases in scripts/precision-probe.mjs. No canvas snapshots.
-	for (const [name, title] of [
+	for (const [name, title, timeout] of [
 		['demo-magnitude-sweep', 'demo active 1e-6 to 1e8 data produce finite linear/log10/log2 chart ticks'],
 		['demo-wide-and-tiny-log', 'demo active wide log ranges and tiny data retain finite ticks and filtered labels'],
 		['demo-partial-log-charts', 'demo active large and divided partial-log datasets retain their boundary ticks'],
@@ -46,7 +46,9 @@ describe('precision: source scale ranging and axis splits', function() {
 		['b2433b4-tiny-log10', 'b2433b4 matches the decimal log grid from 1e-24 to 1e-22 within float precision'],
 		['771-boundary', '#771 includes the exact negative-decimal boundary tick'],
 		['805-custom-increment', '#805 generates custom 0.04 ticks through chart increment selection'],
-		['324-zoom-batches', '#324 safely handles the exact zoom batches and rejects sub-limit zoom'],
+		['324-zoom-batches', '#324 commits both reported zoom batches and a distinct tiny numeric range'],
+		['tiny-zero-space', 'a tiny numeric zoom with zero axis space budgets at least one CSS pixel per tick', 500],
+		['time-sub-ms-increment', 'custom sub-millisecond ticks start inside the tiny time window', 500],
 		['760-built-in-range', '#760 built-in ranging safely expands nearly flat large values'],
 		['657-tiny-extrema', '#657 tiny nonflat extrema remain inside the automatic range'],
 		['1098-unsnapped-log', '#1098 unsnapped log minimum produces the exact finite decimal grid'],
@@ -61,7 +63,7 @@ describe('precision: source scale ranging and axis splits', function() {
 		['1135-explicit-y', '#1135 terminates when a custom ranger returns the near-2.7 extrema'],
 		['1135-explicit-x', '#1135 terminates for the attached explicit X zoom near 1e18'],
 	])
-		it(title, { timeout: 15000 }, () => worker.run(name));
+		it(title, { timeout: 15000 }, () => worker.run(name, timeout));
 
 	// Low-level termination checks, not promises of valid rendering for custom equal bounds.
 	for (const [name, title] of [

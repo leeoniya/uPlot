@@ -73,7 +73,7 @@ The follow-up bundle is 80,084 raw bytes and 33,555 gzip-9 bytes. Against the sa
 
 | Topic | Choice and consequence |
 |---|---|
-| Scale bounds and labels | Decide whether distinct representable bounds less than `1e-16` apart can zoom. Treat equal or reversed bounds separately. Decide whether custom transforms inherit log thinning without requesting it. |
+| Scale labels | Decide whether custom transforms inherit log thinning without requesting it. The absolute zoom cutoff is gone. Equal and reversed requests retain their previous behavior. |
 | Legend and sync contracts | Decide whether inherited formatter keys are columns, holes in `setLegend({idxs})` mean “unchanged,” and invalid `setSeries()` calls notify hooks and sync filters. The standalone DOM adapter also has a documented row-selection prototype that core does not use. |
 | Path width | The public `Paths.width` and the painter's private `_width` disagree. Choose which override custom builders can use before changing strokes. |
 | Dates and helpers | Decide the offset sign and copy contract for zoned dates. The public formatter output does not require arbitrary precision pairs in a private helper or an exact `Function.length`. |

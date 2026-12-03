@@ -235,21 +235,54 @@ const probes = {
 					u.setScale('%', { min: y[0], max: y[1] });
 				});
 				await Promise.resolve();
-				for (const key of ['x', '%']) {
-					const sc = u.scales[key];
-					assert.ok(Number.isFinite(sc.min) && Number.isFinite(sc.max) && sc.min < sc.max);
-				}
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], x);
+				assert.deepEqual([u.scales['%'].min, u.scales['%'].max], y);
 				// Suppressing ticks at unrepresentable precision is valid; duplicate ticks are not.
 				for (const axis of u.axes)
 					if (axis._splits?.length)
 						ordered(axis._splits, u.scales[axis.scale].min, u.scales[axis.scale].max);
 			}
-			// Derived sub-1e-16 request: separately exercise the explicit zoom bailout.
-			const before = [u.scales['%'].min, u.scales['%'].max];
+			// Derived tiny numeric zoom, separate from the two reported batches.
 			u.setScale('%', { min: 0, max: 1e-17 });
 			await Promise.resolve();
-			assert.deepEqual([u.scales['%'].min, u.scales['%'].max], before);
+			assert.deepEqual([u.scales['%'].min, u.scales['%'].max], [0, 1e-17]);
+			ordered(u.axes[1]._splits, 0, 1e-17);
 		});
+	},
+
+	'tiny-zero-space'() {
+		// Start without an X range: an ordinary initial domain with space: 0 can itself exhaust memory on regression.
+		return chart({
+			pxRatio: 2,
+			scales: { x: { time: false } },
+			axes: [{ space: 0 }, {}],
+		}, [[], []], async u => {
+			u.setData([[0, 1e-17], [0, 1]], false);
+			u.setRange('x', 0, 1e-17);
+			await Promise.resolve();
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 1e-17]);
+			const splits = u.axes[0]._splits;
+			ordered(splits, 0, 1e-17);
+			assert.ok(splits.length > 1);
+			for (let i = 1; i < splits.length; i++)
+				assert.ok(u.valToPos(splits[i], 'x') - u.valToPos(splits[i - 1], 'x') >= 1 - 1e-9, 'at least one CSS pixel per tick');
+		});
+	},
+
+	async 'time-sub-ms-increment'() {
+		for (const ms of [0.001, 1]) {
+			const incr = ms * 1e-15;
+			await chart({ ms, axes: [{ incrs: [incr] }, {}] }, [[0, 1], [0, 1]], async u => {
+				// Rounding min to a Date would start about 4e14 increments before the window.
+				const min = .4 * ms, max = min + 5 * incr;
+				u.setRange('x', min, max);
+				await Promise.resolve();
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [min, max]);
+				const splits = u.axes[0]._splits;
+				ordered(splits, min, max);
+				assert.ok(splits.length >= 5 && splits.length <= 6);
+			});
+		}
 	},
 
 	// Exact problematic bounds, used as data extrema to exercise the BUILT-IN ranger:
