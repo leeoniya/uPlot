@@ -143,6 +143,88 @@ describe('bar display geometry units', () => {
 	}
 });
 
+describe('bar each bounds', () => {
+	const strokeWidth = 4;
+
+	async function draw(t, ori, values, style, disp) {
+		const bounds = [];
+		const builder = uPlot.paths.bars({disp, each: (u, si, di, ...box) => bounds.push([di, ...box])});
+		const u = plot('bars', builder, [values.map((_, i) => i), values], {
+			width: 200, height: 200, pxRatio: 1, padding: [0, 0, 0, 0],
+			axes: [{show: false}, {show: false}],
+			scales: {
+				x: {time: false, ori, dir: ori == 0 ? 1 : -1, range: [-0.5, values.length - 0.5]},
+				y: {ori: 1 - ori, range: [-100, 100]},
+			},
+			series: [{}, {paths: builder, width: strokeWidth, points: {show: false}, ...style}],
+		});
+		t.after(() => u.destroy());
+		await tick();
+		return {u, bounds};
+	}
+
+	function paintedRects(u, channel) {
+		return paintOps(ops(u.ctx.log)).filter(e => e.name == channel)
+			.flatMap(e => ops(e.args[0].log).filter(op => op.name == 'rect').map(op => op.args));
+	}
+
+	function strokeBox([x, y, w, h]) {
+		return [x - strokeWidth / 2, y - strokeWidth / 2, w + strokeWidth, h + strokeWidth];
+	}
+
+	for (const ori of [0, 1]) {
+		it(`reports the inset scalar fill rectangle even when it collapses (ori ${ori})`, async t => {
+			const {u, bounds} = await draw(t, ori, [20, 1], {fill: 'red', stroke: null});
+			const rects = paintedRects(u, 'fill');
+			assert.deepEqual(paintedRects(u, 'stroke'), []);
+			assert.deepEqual(rects.map(rect => rect[3 - ori]), [16, 0]);
+			assert.deepEqual(bounds, rects.map((rect, i) => [i, ...rect]));
+		});
+
+		it(`includes the stroke span when the bar is shorter than its outline (ori ${ori})`, async t => {
+			const {u, bounds} = await draw(t, ori, [1], {fill: null, stroke: 'black'});
+			const [rect] = paintedRects(u, 'stroke');
+			assert.equal(rect[3 - ori], 0, 'only the stroke gives the bar a span on the value axis');
+			assert.deepEqual(bounds, [[0, ...strokeBox(rect)]]);
+		});
+
+		it(`reports per-bar fill or stroke bounds and omits a bar with neither channel (ori ${ori})`, async t => {
+			const {u, bounds} = await draw(t, ori, [20, 20, 1], {fill: 'gray', stroke: 'black'}, {
+				fill: {values: () => ['red', null, 'blue']},
+				stroke: {values: () => [null, undefined, 'green']},
+			});
+			const fills = paintedRects(u, 'fill');
+			const strokes = paintedRects(u, 'stroke');
+			assert.deepEqual(fills.map(rect => rect[3 - ori]), [16, 0]);
+			assert.deepEqual(strokes, [fills[1]]);
+			assert.deepEqual(bounds, [[0, ...fills[0]], [2, ...strokeBox(strokes[0])]]);
+		});
+
+		it(`retains a zero-length fill-only callback for totals, but skips the baseline value (ori ${ori})`, async t => {
+			const {u, bounds} = await draw(t, ori, [0, 0.1], {width: 0, fill: 'red'});
+			const [rect] = paintedRects(u, 'fill');
+			assert.equal(rect[3 - ori], 0, 'the nonzero value rounds to its baseline pixel');
+			assert.deepEqual(bounds, [[1, ...rect]]);
+		});
+	}
+
+	it('omits unpainted scalar bounds without discarding geometry needed on a cached redraw', async t => {
+		let fill = null, stroke = null;
+		const {u, bounds} = await draw(t, 0, [20], {fill: () => fill, stroke: () => stroke});
+		const cached = u.series[1]._paths;
+		assert.deepEqual(paintOps(ops(u.ctx.log)), []);
+		fill = 'red';
+		stroke = 'black';
+		u.redraw(false);
+		await tick();
+		assert.equal(u.series[1]._paths, cached);
+		const rects = paintedRects(u, 'fill');
+		assert.equal(rects.length, 1);
+		assert.deepEqual(paintedRects(u, 'stroke'), rects);
+		assert.deepEqual(bounds, [], 'no callback on the unpainted build or the cached repaint');
+	});
+});
+
 describe('display kind semantics', () => {
 	function encode(kind, values) {
 		if (kind == 1)

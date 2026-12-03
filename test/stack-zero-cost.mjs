@@ -359,7 +359,7 @@ describe('stack reverse stroke order cost', { concurrency: false }, () => {
 			{ name: 'zero width', strokeWidth: 0 },
 			{ name: 'rounded zero width', strokeWidth: 0.0002 },
 			{ name: 'null stroke', stroke: null },
-			{ name: 'custom zero width', decorate: p => { p._width = 0; } },
+			{ name: 'no stroke path', decorate: p => { p.stroke = null; } },
 			{ name: 'custom null stroke', decorate: p => { p._stroke = null; } },
 			{ name: 'empty stroke Map', decorate: p => { p.stroke = new Map(); } },
 		]) {

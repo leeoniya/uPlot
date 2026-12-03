@@ -91,7 +91,13 @@ Both gaps reduce the bar width.
 For `align: 1` or `-1`, the leading gap insets the anchored edge, and the trailing gap insets the opposite edge.
 These sides follow the bar direction, including reversed and rotated scales.
 With `align: 0`, bars remain centered and use the sum of both gaps.
-Size-based spacing retains its existing alignment.
+For separated bars, the layout applies the width limits before it insets the stroke. If the total gap is below one canvas pixel, it collapses to zero.
+Touching bars share a border: both paths follow the same edge and each stroke extends halfway into the neighboring bar.
+
+`each(u, seriesIdx, idx, left, top, width, height)` reports the bar bounds in canvas pixels before clipping and paint-time alignment.
+The bounds include the outer edge of a stroke, even where adjacent bars overlap. A fill-only bar reports the fill rectangle instead.
+If neither channel has a paint style, the builder skips the callback. A nonzero value can still produce a fill rectangle with zero height.
+The callback runs on path construction, not on a cached repaint. After a style change, rebuild the paths to refresh a hover index.
 
 For histogram buckets, equal gaps inset both edges without custom `disp` geometry:
 

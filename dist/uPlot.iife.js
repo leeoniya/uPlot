@@ -2335,7 +2335,7 @@ var uPlot = (function() {
 		primary?.[0].forEach((color) => groups.set(color ?? null, null));
 		return {
 			groups,
-			path(i) {
+			group(i) {
 				const color = primary == null ? fillStyle : primary[0][index(primary[1], i)];
 				const key = color ?? null;
 				let group = groups.get(key);
@@ -2349,7 +2349,7 @@ var uPlot = (function() {
 					};
 					groups.set(key, group);
 				}
-				return group.path;
+				return group;
 			}
 		};
 	}
@@ -2441,7 +2441,7 @@ var uPlot = (function() {
 					const cx = horizontal ? x : y;
 					const cy = horizontal ? y : x;
 					if (colors != null) {
-						const path = colors.path(pi);
+						const path = colors.group(pi).path;
 						if (path == null) return;
 						drawShape(path, cx, cy, rad);
 					} else if (!singlePath) {
@@ -2696,7 +2696,7 @@ var uPlot = (function() {
 		const _maxWidth = size[1] ?? 1e400;
 		const _minWidth = size[2] ?? 1;
 		const disp = opts.disp ?? EMPTY_OBJ;
-		const _each = opts.each ?? ((_) => {});
+		const _each = opts.each;
 		const { fill: dispFills, stroke: dispStrokes } = disp;
 		return (u, seriesIdx, idx0, idx1) => {
 			let { pxRatio } = u;
@@ -2708,7 +2708,7 @@ var uPlot = (function() {
 				let minWidth = _minWidth * pxRatio;
 				let [valRadius, baseRadius] = radiusFn(u, seriesIdx);
 				const _dirX = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
-				let each = scaleX.ori == 0 ? _each : (u, seriesIdx, i, top, lft, hgt, wid) => {
+				let each = _each == null || scaleX.ori == 0 ? _each : (u, seriesIdx, i, top, lft, hgt, wid) => {
 					_each(u, seriesIdx, i, lft, top, wid, hgt);
 				};
 				let dataY0 = u._base?.[seriesIdx];
@@ -2734,15 +2734,14 @@ var uPlot = (function() {
 				} else {
 					colWid = findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, colWid);
 					fullGap = colWid * gapFactor + extraGap;
-					barWid = colWid - fullGap;
 				}
+				if (strokeWidth >= min(colWid - fullGap, maxWidth) / 2) strokeWidth = 0;
 				if (fullGap < 1) fullGap = 0;
-				if (strokeWidth >= barWid / 2) strokeWidth = 0;
 				if (fullGap < 5) pxRound = retArg0;
-				let insetStroke = fullGap > 0;
-				let rawBarWid = colWid - fullGap - (insetStroke ? strokeWidth : 0);
-				barWid = pxRound(clamp(rawBarWid, minWidth, maxWidth));
-				xShift = (_align == 0 ? barWid / 2 : _align == _dirX ? 0 : barWid) - _align * _dirX * (insetStroke ? gapLead * pxRatio + strokeWidth / 2 : 0);
+				let outerWidth = clamp(colWid - fullGap, minWidth, maxWidth);
+				let insetWidth = fullGap > 0 || outerWidth < colWid ? strokeWidth : 0;
+				barWid = pxRound(outerWidth - insetWidth);
+				xShift = (_align == 0 ? barWid / 2 : _align == _dirX ? 0 : barWid) - _align * _dirX * ((fullGap > 0 ? gapLead * pxRatio : 0) + insetWidth / 2);
 				const _paths = {
 					stroke: null,
 					fill: null,
@@ -2752,7 +2751,15 @@ var uPlot = (function() {
 					flags: 0
 				};
 				const colors = dispFills != null || dispStrokes != null ? colorPaths(u, seriesIdx, disp, series._fill, series._stroke, strokeWidth > 0) : null;
-				const stroke = colors == null ? new Path2D() : null;
+				const single = colors == null ? {
+					path: new Path2D(),
+					fill: series._fill,
+					stroke: series._stroke
+				} : null;
+				if (single != null && strokeWidth == 0) {
+					single.fill = _paths._fill = series.width == 0 ? single.fill : single.stroke ?? single.fill;
+					single.stroke = null;
+				}
 				let yValue = dispReader();
 				let y0Value = dispReader();
 				let hasY0 = dataY0 != null || band?.series[1] != null;
@@ -2768,6 +2775,7 @@ var uPlot = (function() {
 						hasY0 = true;
 					}
 				}
+				let paintWidth = each != null && strokeWidth > 0 ? roundDec(series.width * pxRatio, 3) : 0;
 				let radVal = valRadius * barWid;
 				let radBase = baseRadius * barWid;
 				for (let i = _dirX == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += _dirX) {
@@ -2785,16 +2793,18 @@ var uPlot = (function() {
 					let barHgt = btm - top;
 					let rv = yPos < fillToY ? radVal : radBase;
 					let rb = yPos < fillToY ? radBase : radVal;
-					const path = colors == null ? stroke : colors.path(i);
-					if (path != null) rect(path, lft, top + floor(strokeWidth / 2), barWid, max(0, barHgt - strokeWidth), rv, rb);
-					each(u, seriesIdx, i, lft - strokeWidth / 2, top, barWid + strokeWidth, barHgt);
+					const group = single ?? colors.group(i);
+					if (group.path == null) continue;
+					let rectTop = top + floor(strokeWidth / 2);
+					let rectHgt = max(0, barHgt - strokeWidth);
+					rect(group.path, lft, rectTop, barWid, rectHgt, rv, rb);
+					if (each != null) {
+						let w = group.stroke == null ? 0 : paintWidth;
+						if (w > 0 || group.fill != null) each(u, seriesIdx, i, lft - w / 2, rectTop - w / 2, barWid + w, rectHgt + w);
+					}
 				}
-				if (strokeWidth > 0) _paths.stroke = colors == null ? stroke : paintPaths(colors.groups, "stroke");
-				else if (colors == null) {
-					_paths._fill = series.width == 0 ? series._fill : series._stroke ?? series._fill;
-					_paths.width = 0;
-				}
-				_paths.fill = colors == null ? stroke : paintPaths(colors.groups, "fill");
+				if (strokeWidth > 0) _paths.stroke = single != null ? single.path : paintPaths(colors.groups, "stroke");
+				_paths.fill = single != null ? single.path : paintPaths(colors.groups, "fill");
 				return _paths;
 			});
 		};
@@ -4259,10 +4269,10 @@ var uPlot = (function() {
 		}
 		function drawPath(si, _points, draw = CLIP_FILL_STROKE) {
 			let s = _points ? series[si].points : series[si];
-			let { stroke, fill, clip: gapsClip, flags, _stroke: strokeStyle = s._stroke, _fill: fillStyle = s._fill, _width: width = s.width } = s._paths;
+			let { stroke, fill, clip: gapsClip, flags, _stroke: strokeStyle = s._stroke, _fill: fillStyle = s._fill } = s._paths;
 			if (!(draw & 2)) stroke = null;
 			if (!(draw & 1)) fill = null;
-			width = roundDec(width * pxRatio$1, 3);
+			let width = roundDec(s.width * pxRatio$1, 3);
 			let offset = pxOffset(width, s.pxAlign);
 			if (!(width > 0) || !hasPaint(stroke, strokeStyle)) stroke = null;
 			if (!_points) {
@@ -5022,7 +5032,7 @@ var uPlot = (function() {
 				let x = pointPos(hVal, sh, plotWid, plotLft, getHPos, s.pxRound);
 				let y = pointPos(vVal, sv, plotHgt, plotTop, getVPos, s.pxRound);
 				let sp = s.points;
-				let offset = pxOffset(roundDec((sp._paths?._width ?? sp.width) * pxRatio$1, 3), sp.pxAlign);
+				let offset = pxOffset(roundDec(sp.width * pxRatio$1, 3), sp.pxAlign);
 				left = (x + offset) * canToCssX - plotLftCss;
 				top = (y + offset) * canToCssY - plotTopCss;
 			} else {

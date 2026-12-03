@@ -2283,7 +2283,6 @@ export default function uPlot(opts, data, then) {
 
 			_stroke: strokeStyle = s._stroke,
 			_fill:   fillStyle   = s._fill,
-			_width:  width       = s.width,
 		} = s._paths;
 
 		// Mask paths, not styles: Map paths carry their own styles.
@@ -2292,8 +2291,7 @@ export default function uPlot(opts, data, then) {
 		if (!(draw & BAND_CLIP_FILL))
 			fill = null;
 
-		width = roundDec(width * pxRatio, 3);
-
+		let width = roundDec(s.width * pxRatio, 3);
 		let offset = pxOffset(width, s.pxAlign);
 
 		if (!(width > 0) || !hasPaint(stroke, strokeStyle))
@@ -3519,7 +3517,7 @@ export default function uPlot(opts, data, then) {
 			let x = pointPos(hVal, sh, plotWid, plotLft, getHPos, s.pxRound);
 			let y = pointPos(vVal, sv, plotHgt, plotTop, getVPos, s.pxRound);
 			let sp = s.points;
-			let offset = pxOffset(roundDec((sp._paths?._width ?? sp.width) * pxRatio, 3), sp.pxAlign);
+			let offset = pxOffset(roundDec(sp.width * pxRatio, 3), sp.pxAlign);
 
 			// Match the painted canvas center, without another CSS-pixel snap.
 			left = (x + offset) * canToCssX - plotLftCss;

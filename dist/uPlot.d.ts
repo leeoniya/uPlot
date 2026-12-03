@@ -895,9 +895,6 @@ declare namespace uPlot {
 			/** tuples of canvas pixel coordinates that were used to construct the gaps clip */
 			gaps?: [from: number, to: number][];
 
-			/** line width in CSS pixels, if differs from series.width (for dynamic rendering optimization) */
-			width?: number;
-
 			/** fill style, if differs from series.fill (for dynamic rendering optimization) */
 			_fill?: CanvasRenderingContext2D['fillStyle'];
 
@@ -1008,7 +1005,7 @@ declare namespace uPlot {
 			/** custom bar geometry and cached colors */
 			disp?: BarsPathBuilderDisplay;
 
-			/** called with bbox geometry of each drawn bar in canvas pixels. useful for spatial index, etc. */
+			/** called on path rebuild with the bar bounds in canvas pixels, including any visible stroke. skips bars with neither paint channel. */
 			each?: PathBuilderEach;
 		}
 

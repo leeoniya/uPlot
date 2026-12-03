@@ -1,4 +1,4 @@
-import { abs, floor, min, max, inf, EMPTY_OBJ, fnOrSelf, clamp, retArg0, EMPTY_ARR } from '../utils.js';
+import { abs, floor, min, max, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0, EMPTY_ARR } from '../utils.js';
 import { orient } from './utils.js';
 import { colorPaths, paintPaths, dispReader } from './disp.js';
 
@@ -54,7 +54,7 @@ export function bars(opts) {
 	const _minWidth  = size[2] ?? 1;
 
 	const disp = opts.disp ?? EMPTY_OBJ;
-	const _each = opts.each ?? (_ => {});
+	const _each = opts.each;
 
 	const { fill: dispFills, stroke: dispStrokes } = disp;
 
@@ -73,7 +73,7 @@ export function bars(opts) {
 
 			const _dirX = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 
-			let each = scaleX.ori == 0 ? _each : (u, seriesIdx, i, top, lft, hgt, wid) => {
+			let each = _each == null || scaleX.ori == 0 ? _each : (u, seriesIdx, i, top, lft, hgt, wid) => {
 				_each(u, seriesIdx, i, lft, top, wid, hgt);
 			};
 
@@ -114,42 +114,42 @@ export function bars(opts) {
 
 				colWid = findColWidth(dataX, dataY, xToPos, scaleX, xDim, xOff, colWid, xValue);
 
-				let gapWid = colWid - barWid;
-				fullGap = gapWid + extraGap;
+				fullGap = colWid - barWid + extraGap;
 			}
 			else {
 				colWid = findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, colWid);
 
-				let gapWid = colWid * gapFactor;
-
-				fullGap = gapWid + extraGap;
-				barWid = colWid - fullGap;
+				fullGap = colWid * gapFactor + extraGap;
 			}
+
+			// A minimum can keep a thin bar visible without restoring its outline.
+			if (strokeWidth >= min(colWid - fullGap, maxWidth) / 2)
+				strokeWidth = 0;
 
 			if (fullGap < 1)
 				fullGap = 0;
-
-			if (strokeWidth >= barWid / 2)
-				strokeWidth = 0;
 
 			// for small gaps, disable pixel snapping since gap inconsistencies become noticible and annoying
 			if (fullGap < 5)
 				pxRound = retArg0;
 
-			let insetStroke = fullGap > 0;
-
-			let rawBarWid = colWid - fullGap - (insetStroke ? strokeWidth : 0);
-
-			barWid = pxRound(clamp(rawBarWid, minWidth, maxWidth));
+			let outerWidth = clamp(colWid - fullGap, minWidth, maxWidth);
+			// Touching borders share a stroke, unless the maximum opens a gap of its own.
+			let insetWidth = fullGap > 0 || outerWidth < colWid ? strokeWidth : 0;
+			barWid = pxRound(outerWidth - insetWidth);
 
 			// Inset the anchored edge along the bar's direction; centered bars use only the total gap.
-			xShift = (_align == 0 ? barWid / 2 : _align == _dirX ? 0 : barWid) - _align * _dirX * (insetStroke ? gapLead * pxRatio + strokeWidth / 2 : 0);
+			xShift = (_align == 0 ? barWid / 2 : _align == _dirX ? 0 : barWid) - _align * _dirX * ((fullGap > 0 ? gapLead * pxRatio : 0) + insetWidth / 2);
 
 
 			const _paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: 0};  // disp, geom
 
 			const colors = dispFills != null || dispStrokes != null ? colorPaths(u, seriesIdx, disp, series._fill, series._stroke, strokeWidth > 0) : null;
-			const stroke = colors == null ? new Path2D() : null;
+			const single = colors == null ? {path: new Path2D(), fill: series._fill, stroke: series._stroke} : null;
+			if (single != null && strokeWidth == 0) {
+				single.fill = _paths._fill = series.width == 0 ? single.fill : single.stroke ?? single.fill;
+				single.stroke = null;
+			}
 
 			let yValue = dispReader();
 			let y0Value = dispReader();
@@ -172,6 +172,8 @@ export function bars(opts) {
 			}
 
 
+			// Layout can snap the inset; Canvas still strokes the path at the configured width.
+			let paintWidth = each != null && strokeWidth > 0 ? roundDec(series.width * pxRatio, 3) : 0;
 			let radVal = valRadius * barWid;
 			let radBase = baseRadius * barWid;
 
@@ -203,26 +205,25 @@ export function bars(opts) {
 				let rv = yPos < fillToY ? radVal : radBase;
 				let rb = yPos < fillToY ? radBase : radVal;
 
-				const path = colors == null ? stroke : colors.path(i);
-				if (path != null)
-					rect(path, lft, top + floor(strokeWidth / 2), barWid, max(0, barHgt - strokeWidth), rv, rb);
+				const group = single ?? colors.group(i);
+				if (group.path == null)
+					continue;
 
-				each(u, seriesIdx, i,
-					lft    - strokeWidth / 2,
-					top,
-					barWid + strokeWidth,
-					barHgt,
-				);
+				let rectTop = top + floor(strokeWidth / 2);
+				let rectHgt = max(0, barHgt - strokeWidth);
+				rect(group.path, lft, rectTop, barWid, rectHgt, rv, rb);
+
+				if (each != null) {
+					let w = group.stroke == null ? 0 : paintWidth;
+					if (w > 0 || group.fill != null)
+						each(u, seriesIdx, i, lft - w / 2, rectTop - w / 2, barWid + w, rectHgt + w);
+				}
 			}
 
 			if (strokeWidth > 0)
-				_paths.stroke = colors == null ? stroke : paintPaths(colors.groups, 'stroke');
-			else if (colors == null) {
-				_paths._fill = series.width == 0 ? series._fill : series._stroke ?? series._fill;
-				_paths.width = 0;
-			}
+				_paths.stroke = single != null ? single.path : paintPaths(colors.groups, 'stroke');
 
-			_paths.fill = colors == null ? stroke : paintPaths(colors.groups, 'fill');
+			_paths.fill = single != null ? single.path : paintPaths(colors.groups, 'fill');
 
 			return _paths;
 		});

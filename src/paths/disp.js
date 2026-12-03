@@ -74,7 +74,7 @@ export function colorPaths(u, seriesIdx, disp, fillStyle, strokeStyle, stroke = 
 
 	return {
 		groups,
-		path(i) {
+		group(i) {
 			const color = primary == null ? fillStyle : primary[0][index(primary[1], i)];
 			const key = color ?? null;
 			let group = groups.get(key);
@@ -84,7 +84,7 @@ export function colorPaths(u, seriesIdx, disp, fillStyle, strokeStyle, stroke = 
 				group = {fill, stroke: strokeColor, path: fill == null && strokeColor == null ? null : new Path2D()};
 				groups.set(key, group);
 			}
-			return group.path;
+			return group;
 		},
 	};
 }

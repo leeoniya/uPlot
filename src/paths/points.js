@@ -103,7 +103,7 @@ export function points(opts) {
 				const cy = horizontal ? y : x;
 
 				if (colors != null) {
-					const path = colors.path(pi);
+					const path = colors.group(pi).path;
 					if (path == null)
 						return;
 

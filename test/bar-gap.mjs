@@ -39,6 +39,70 @@ async function checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, wid
 	}
 }
 
+describe('bar width limits and stroke suppression', () => {
+	// 20px slots, anchored at x = 20. Expected bounds include any surviving stroke.
+	for (const [name, size, gap, width, expectedStroke, left, outer] of [
+		['post-gap width suppresses the stroke', [.8], 13, 4, 0, 20, 3],
+		['maximum includes the stroke and keeps the leading inset', [.8, 10], [1, 2], 2, 2, 21, 10],
+		['maximum suppresses a half-width stroke', [.8, 6], 0, 3, 0, 20, 6],
+		['minimum includes the stroke', [.45, Infinity, 10], 0, 2, 2, 20, 10],
+		['minimum does not restore a suppressed stroke', [.15, Infinity, 10], 0, 2, 0, 20, 10],
+		['maximum alone opens a one-pixel gap', [1, 19], 0, 2, 2, 20, 19],
+		['a fractional maximum also includes the stroke', [1, 19.5], 0, 2, 2, 20, 19.5],
+		['touching borders share the stroke', [1], 0, 2, 2, 19, 22],
+		['subpixel gap retains the shared stroke', [1], [.25, .25], 2, 2, 19, 22],
+		['oversized width still stops at the slot', [1.5], 0, 0, 0, 20, 20],
+	]) {
+		it(name, async () => {
+			const u = new uPlot({
+				width: 200, height: 200, pxRatio: 1, padding: [0, 0, 0, 0],
+				axes: [{show: false}, {show: false}], cursor: {show: false}, legend: {show: false},
+				scales: {x: {time: false, range: [0, 10]}, y: {range: [0, 10]}},
+				series: [{}, {paths: () => null, width, pxAlign: 0, fill: 'red', stroke: 'blue', points: {show: false}}],
+			}, data, document.body);
+			try {
+				await Promise.resolve();
+				for (const disp of [undefined, {
+					x0: {unit: 1, values: () => data[0]},
+					size: {kind: 1, unit: 2, values: () => size[0] / 10},
+				}]) {
+					const bounds = [];
+					const build = uPlot.paths.bars({align: 1, size, gap, disp,
+						each: (u, si, di, x, y, w) => bounds.push([x, w]),
+					});
+					const paths = build(u, 1, 1, 1);
+					assert.equal(paths.stroke, expectedStroke ? paths.fill : null);
+					const [[op, [x, , w]]] = paths.fill.log;
+					assert.equal(op, 'rect');
+					close(x, left + expectedStroke / 2, 'path left');
+					close(w, outer - expectedStroke, 'path width');
+					assert.deepEqual(bounds, [[left, outer]]);
+				}
+			}
+			finally { u.destroy(); }
+		});
+	}
+});
+
+it('reports overlapping outside edges for coincident borders at fractional DPR', async t => {
+	const boxes = [];
+	const paths = uPlot.paths.bars({size: [1], each: (u, si, di, ...box) => boxes.push(box)});
+	const u = new uPlot({
+		width: 200, height: 200, pxRatio: 1.5, padding: [0, 0, 0, 0],
+		axes: [{show: false}, {show: false}], cursor: {show: false}, legend: {show: false},
+		scales: {x: {time: false, range: [-1, 4]}, y: {range: [0, 10]}},
+		series: [{}, {paths, width: 1, stroke: 'blue', fill: 'red', points: {show: false}}],
+	}, data, document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	const [, a, b] = u.series[1]._paths.stroke.log.find(([op]) => op == 'rect');
+	close(a[0] + a[2], b[0], 'adjacent path edges coincide');
+	const overlap = boxes[0][0] + boxes[0][2] - boxes[1][0];
+	close(overlap, 1.5, 'bounds overlap by the canvas stroke width, not the rounded layout inset');
+	for (const [i, rect] of [a, b].entries())
+		assert.deepEqual(boxes[i], [rect[0] - .75, rect[1] - .75, rect[2] + 1.5, rect[3] + 1.5]);
+});
+
 describe('leading and trailing bar gaps', () => {
 	for (const ori of [0, 1]) {
 		for (const dir of [-1, 1]) {
