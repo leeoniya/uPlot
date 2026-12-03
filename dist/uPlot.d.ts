@@ -98,10 +98,10 @@ declare class uPlot {
 	/** toggles series visibility or focus */
 	setSeries(seriesIdx: number | null, opts: uPlot.Series.Action, fireHook?: boolean, publish?: boolean): void;
 
-	/** adds a series */
+	/** Adds a series at index 1 or greater. Appends by default. Index 0 is reserved. */
 	addSeries(opts: uPlot.Series, seriesIdx?: number): void;
 
-	/** deletes a series */
+	/** Deletes a series at index 1 or greater. Index 0 is reserved. */
 	delSeries(seriesIdx: number): void;
 
 	/** Adds an explicit band. With native stack groups, this method does nothing. */

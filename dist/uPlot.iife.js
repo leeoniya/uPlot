@@ -158,7 +158,6 @@ var uPlot = (function() {
 		let cmin = cfg.min ?? autoRangePart;
 		let cmax = cfg.max ?? autoRangePart;
 		let zeroIf = cfg.zeroIf ?? .1;
-		if (!isFinite$1(zeroIf) || zeroIf < 0) return [null, null];
 		let padMin = cmin.pad ?? .1;
 		let padMax = cmax.pad ?? .1;
 		let hardMin = cmin.hard ?? -1e400;
@@ -185,10 +184,8 @@ var uPlot = (function() {
 		let maxLim = max(hardMin, min(hardMax, maxAnchor ?? _newMax));
 		if (minLim == maxLim) {
 			if (minLim == 0) {
-				if (hardMax == 0) {
-					if (hardMin == 0) return [null, null];
-					minLim = -100;
-				} else maxLim = 100;
+				if (hardMax == 0) minLim = -100;
+				else maxLim = 100;
 			} else if (minLim < 0) {
 				minLim *= 2;
 				maxLim = 0;
@@ -1507,7 +1504,7 @@ var uPlot = (function() {
 		ori: 1
 	});
 	function rangeYCount(dim, ramp = 1, space = 50) {
-		if (!(dim > 0) || !isFinite$1(dim) || !(space > 0) || !isFinite$1(space) || !(ramp >= 0) || !isFinite$1(ramp)) return 0;
+		if (!(dim > 0) || !isFinite$1(dim)) return 0;
 		let target = dim / space;
 		target += Math.exp(-target / 3);
 		return max(1, round(1 + (target - 1) * ramp));
@@ -1518,20 +1515,6 @@ var uPlot = (function() {
 		min: autoLimit,
 		max: autoLimit
 	});
-	function limitPolicy(limit, side) {
-		limit ??= autoLimit;
-		let hardDefault = side == 0 ? -1e400 : inf;
-		let softDefault = -hardDefault;
-		let hard = limit.hard ?? hardDefault;
-		let soft = limit.soft ?? softDefault;
-		let pad = limit.pad ?? autoLimit.pad;
-		if (!isFinite$1(hard) && hard != hardDefault || !isFinite$1(soft) && soft != softDefault || !isFinite$1(pad) || pad < 0) return null;
-		return {
-			hard,
-			soft,
-			pad
-		};
-	}
 	function incrAligned(value, incr) {
 		return incrRound(value, incr) == value;
 	}
@@ -1547,34 +1530,32 @@ var uPlot = (function() {
 	}
 	function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 		range ??= rangeYAuto;
-		let zeroIf = range.zeroIf ?? rangeYAuto.zeroIf;
-		let minPolicy = limitPolicy(range.min, 0);
-		let maxPolicy = limitPolicy(range.max, 1);
-		if (!isFinite$1(zeroIf) || zeroIf < 0 || minPolicy == null || maxPolicy == null || minPolicy.hard >= maxPolicy.hard) return null;
+		let cmin = range.min ?? autoLimit;
+		let cmax = range.max ?? autoLimit;
+		let hardMin = cmin.hard ?? -1e400;
+		let hardMax = cmax.hard ?? 1e400;
 		let rawSpan = dataMax - dataMin;
-		let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, minPolicy.soft, maxPolicy.soft, zeroIf);
-		if (minAnchor != null) minAnchor = max(minAnchor, minPolicy.hard);
-		if (maxAnchor != null) maxAnchor = min(maxAnchor, maxPolicy.hard);
+		let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, range.zeroIf ?? .1);
+		if (minAnchor != null) minAnchor = max(minAnchor, hardMin);
+		if (maxAnchor != null) maxAnchor = min(maxAnchor, hardMax);
 		let fallbackMin = dataMin;
 		let fallbackMax = dataMax;
 		if (dataMin == dataMax) {
 			fallbackMin = dataMin - abs(dataMin);
 			fallbackMax = dataMax == 0 ? 100 : dataMax + abs(dataMax);
-			if (dataMin == 0 && (maxAnchor == 0 && minAnchor == null || maxPolicy.hard == 0)) {
+			if (dataMin == 0 && (maxAnchor == 0 && minAnchor == null || hardMax == 0)) {
 				fallbackMin = -100;
 				fallbackMax = 0;
-				if (minPolicy.soft != 0) minAnchor = null;
+				if (cmin.soft != 0) minAnchor = null;
 			}
 		}
 		let span = fallbackMax - fallbackMin;
 		if (!isFinite$1(span)) return null;
-		let boundedMin = max(dataMin, minPolicy.hard);
-		let boundedMax = min(dataMax, maxPolicy.hard);
+		let boundedMin = max(dataMin, hardMin);
+		let boundedMax = min(dataMax, hardMax);
 		if (boundedMin > boundedMax) return null;
-		if (minAnchor == null) boundedMin = max(fallbackMin - rawSpan * minPolicy.pad, minPolicy.hard);
-		if (maxAnchor == null) boundedMax = min(fallbackMax + rawSpan * maxPolicy.pad, maxPolicy.hard);
-		let hardMin = minPolicy.hard;
-		let hardMax = maxPolicy.hard;
+		if (minAnchor == null) boundedMin = max(fallbackMin - rawSpan * (cmin.pad ?? .1), hardMin);
+		if (maxAnchor == null) boundedMax = min(fallbackMax + rawSpan * (cmax.pad ?? .1), hardMax);
 		let requiredMin = minAnchor ?? boundedMin;
 		let requiredMax = maxAnchor ?? boundedMax;
 		let requiredSpan = requiredMax - requiredMin;
@@ -1784,30 +1765,8 @@ var uPlot = (function() {
 			if (listener) on(bindType, el, listener);
 			return listener;
 		}
-		function createRowEvents(header, series) {
-			let bound = false;
-			let click, focus;
-			function unbind() {
-				if (click) off("click", header, click);
-				if (focus) off(mouseenter, header, focus);
-				click = focus = null;
-				bound = false;
-			}
-			return {
-				update(eligible) {
-					if (eligible !== bound) {
-						if (eligible) {
-							click = bindEvent(header, "click", series, false);
-							if (cursorFocus) focus = bindEvent(header, "focus", series, false);
-							bound = true;
-						} else unbind();
-					}
-				},
-				destroy: unbind
-			};
-		}
 		let leave = interactive && cursorFocus ? bindEvent(node, "leave", null, true) : null;
-		function prepare({ series, index }) {
+		function prepare(series, index) {
 			let state = rowMeta.get(series);
 			if (state == null) {
 				const markers = legend.markers;
@@ -1830,10 +1789,11 @@ var uPlot = (function() {
 			}
 			return state;
 		}
-		function createRow(entry) {
-			const state = prepare(entry);
+		function createRow(index) {
+			const series = opts.series[index];
+			const state = prepare(series, index);
 			const cells = createValueCells(keys);
-			const spanTime = !inline && !multi && entry.index == 0 && self.scales[entry.series.scale].time;
+			const spanTime = !inline && !multi && index == 0 && self.scales[series.scale].time;
 			if (spanTime) cells.nodes[0].colSpan = 2;
 			let header, label;
 			const row = h("tr", null, !spanTime && (header = h("th", null, markersShow && h("div", {
@@ -1846,18 +1806,22 @@ var uPlot = (function() {
 				className: "u-label",
 				style: { color: state.color }
 			}, state.label))), cells.nodes);
-			const events = interactive && header ? createRowEvents(header, entry.series) : null;
+			let click, focus;
+			if (interactive && index > 0) {
+				click = bindEvent(header, "click", series, false);
+				if (cursorFocus) focus = bindEvent(header, "focus", series, false);
+			}
 			let className;
 			return {
 				node: row,
-				update({ series, index }) {
+				update(index) {
 					const nextClass = LEGEND_SERIES + (series.class ? " " + series.class : "") + (series.show ? "" : " " + OFF) + (index > 0 && series == focused ? " u-focus" : "");
 					if (nextClass !== className) row.className = className = nextClass;
-					events?.update(index > 0);
 					cells.update(values[index]);
 				},
 				destroy() {
-					events?.destroy();
+					if (click) off("click", header, click);
+					if (focus) off(mouseenter, header, focus);
 					if (state.label instanceof HTMLElement && state.label.parentNode === label) label.removeChild(state.label);
 				}
 			};
@@ -1887,42 +1851,19 @@ var uPlot = (function() {
 			}
 		};
 	}
-	const seriesKey = (entry) => entry.series;
 	function columnKeys(columns) {
 		const keys = [];
 		for (const key in columns) keys.push(key);
 		return keys;
 	}
-	function createLegend(self, parent, opts, selectRows) {
+	function createLegend(self, parent, opts) {
 		const { series, legend, mode } = opts;
 		const markersShow = legend.markers.show;
 		let keys = columnKeys(opts.columns);
 		let multi = opts.multi;
-		const entriesBySeries = /* @__PURE__ */ new WeakMap();
-		const entries = [];
+		const orderWithX = [0];
 		let template, rows;
 		let destroyed = false;
-		function select(data) {
-			let count = 0;
-			const order = legend.order;
-			const length = order == null ? series.length - 1 : order.length;
-			const start = multi || !legend.live || mode == 2 || template.timeHeader ? 0 : -1;
-			for (let i = start; i < length; i++) {
-				const index = i == -1 ? 0 : order == null ? i + 1 : order[i];
-				const s = series[index];
-				let entry = entriesBySeries.get(s);
-				if (entry == null) {
-					entry = {
-						series: s,
-						index
-					};
-					entriesBySeries.set(s, entry);
-				} else entry.index = index;
-				entries[count++] = entry;
-			}
-			entries.length = count;
-			return selectRows ? selectRows(entries, data) : entries;
-		}
 		return {
 			setColumns(columns, nextMulti) {
 				if (destroyed) return;
@@ -1941,11 +1882,16 @@ var uPlot = (function() {
 						...opts,
 						multi
 					}, keys, markersShow);
-					rows = createKeyedList(template.body, seriesKey, template.createRow);
+					rows = createKeyedList(template.body, (index) => series[index], template.createRow);
 				}
-				const selected = select(data);
+				let order = legend.order;
+				if (!multi && legend.live && mode != 2 && !template.timeHeader) {
+					for (let i = 0; i < order.length; i++) orderWithX[i + 1] = order[i];
+					orderWithX.length = order.length + 1;
+					order = orderWithX;
+				}
 				template.update(data, focus);
-				rows.update(selected);
+				rows.update(order);
 				if (mount) {
 					parent.appendChild(template.node);
 					legend.mount(self, template.node);
@@ -1958,7 +1904,6 @@ var uPlot = (function() {
 					template?.destroy();
 					template?.node.remove();
 					rows = template = null;
-					entries.length = 0;
 				}
 			}
 		};
@@ -3231,22 +3176,11 @@ var uPlot = (function() {
 		let isFullyExplicit = (min, max) => min != null && max != null;
 		let isFullyImplicit = (min, max) => min == null && max == null;
 		function applyCalculatedRange(wsc, psc, minMax, key) {
-			if (isFullyImplicit(psc.min, psc.max)) {
-				wsc.min = minMax[0];
-				wsc.max = minMax[1];
-				return;
-			}
-			let minExplicit = psc.min != null;
-			let maxExplicit = psc.max != null;
-			let min = minExplicit ? psc.min : minMax[0];
-			let max = maxExplicit ? psc.max : minMax[1];
-			if (isFullyExplicit(min, max) && min > max && minExplicit != maxExplicit) {
-				wsc.min = scales[key].min;
-				wsc.max = scales[key].max;
-			} else {
-				wsc.min = min;
-				wsc.max = max;
-			}
+			let min = psc.min ?? minMax[0];
+			let max = psc.max ?? minMax[1];
+			if (min > max && isFullyExplicit(min, max) && psc.min == null != (psc.max == null)) ({min, max} = scales[key]);
+			wsc.min = min;
+			wsc.max = max;
 		}
 		for (let k in scales) {
 			let sc = scales[k];
@@ -4706,7 +4640,7 @@ var uPlot = (function() {
 			if (rect == null) tooltipPosition?.update();
 			if (stackDirty.size > 0 || shouldSetScales || shouldLayout || shouldRefreshStats || shouldSetLegendColumns) commit();
 			if (!usePathCache) clearPathCache();
-			if (!useDataCache && didDraw && !queuedCommit && stackDirty.size == 0 && !shouldSetScales && !shouldLayout) clearDataCache();
+			if (!useDataCache && didDraw && !queuedCommit) clearDataCache();
 			if (!ready && !queuedCommit) {
 				ready = true;
 				self.status = 1;

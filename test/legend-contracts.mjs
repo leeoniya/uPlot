@@ -128,6 +128,7 @@ for (const table of [false, true]) {
 			Object.defineProperty(series[1], 'class', { get() { work.rows++; return ''; } });
 			const legend = {
 				live: true,
+				get order() { return Array.from({ length: series.length - 1 }, (_, i) => i + 1); },
 				markers: { show: false, fill: () => null, ...markers },
 				mount(self, element) {
 					work.mounts++;
@@ -1572,7 +1573,7 @@ for (const table of [false, true]) {
 			assert.equal(work.mounts, 1);
 		});
 
-		it('caches null factory results until the binding directive changes', () => {
+		it('does not retry null listener factories on row updates', () => {
 			const bindings = { click: 0, mouseenter: 0, mouseleave: 0 };
 			let events = 0;
 			const { renderer, parent, series, valuesAt } = rendererFixture({
@@ -1594,12 +1595,6 @@ for (const table of [false, true]) {
 				assert.equal(events, 0);
 				assert.deepEqual(bindings, { click: 2, mouseenter: 2, mouseleave: 1 });
 			}
-			[series[0], series[1]] = [series[1], series[0]];
-			renderer.render([], null);
-			assert.deepEqual(bindings, { click: 3, mouseenter: 3, mouseleave: 1 });
-			[series[0], series[1]] = [series[1], series[0]];
-			renderer.render([], null);
-			assert.deepEqual(bindings, { click: 4, mouseenter: 4, mouseleave: 1 });
 		});
 
 		it('suppresses enter and leave factories when cursorFocus is disabled', () => {
@@ -1625,67 +1620,6 @@ for (const table of [false, true]) {
 			renderer.render([], null);
 			assert.deepEqual(bindings, ['click', 'click']);
 			assert.equal(work.mounts, 1);
-		});
-
-		it('uses the current index to unbind and eagerly rebind eligible series headers', () => {
-			const bindings = [];
-			const calls = [];
-			const events = [];
-			const { renderer, parent, series } = rendererFixture({
-				bind: Object.fromEntries(['click', 'mouseenter'].map(type => [type, (self, target, handle) => {
-					bindings.push({ target, type });
-					return event => {
-						calls.push(type);
-						handle(event);
-					};
-				}])),
-				emit: (type, s) => events.push(`${type}:${s.label}`),
-			});
-			renderer.render([], null);
-			const alpha = parent.querySelectorAll('tbody tr')[table ? 0 : 1];
-			assert.equal(bindings.length, 4);
-			assert.deepEqual(bindings.filter(b => b.target === alpha.firstChild).map(b => b.type).sort(), ['click', 'mouseenter']);
-			mouse('click', alpha.firstChild);
-			mouse('mouseenter', alpha.firstChild);
-			assert.deepEqual(events, ['click:Alpha', 'focus:Alpha']);
-			assert.equal(bindings.length, 4);
-			events.length = calls.length = 0;
-			[series[0], series[1]] = [series[1], series[0]];
-			renderer.render([], null);
-			const rows = [...parent.querySelectorAll('tbody tr')];
-			const time = rows[table ? 0 : 1];
-			assert.equal(bindings.length, 6);
-			assertNodes(bindings.slice(4).map(b => b.target), [time.firstChild, time.firstChild]);
-			if (table)
-				assert.equal(alpha.isConnected, false);
-			else {
-				assert.equal(rows[0] === alpha, true);
-				mouse('click', alpha.firstChild);
-				mouse('mouseenter', alpha.firstChild);
-				assert.equal(events.length, 0);
-				assert.equal(calls.length, 0);
-			}
-			mouse('click', time.firstChild);
-			mouse('mouseenter', time.firstChild);
-			assert.deepEqual(events, ['click:Time', 'focus:Time']);
-			assert.equal(bindings.length, 6);
-			events.length = calls.length = 0;
-			[series[0], series[1]] = [series[1], series[0]];
-			renderer.render([], null);
-			const current = parent.querySelectorAll('tbody tr')[table ? 0 : 1];
-			assert.equal(current === alpha, !table);
-			assert.equal(bindings.length, 8);
-			assertNodes(bindings.slice(6).map(b => b.target), [current.firstChild, current.firstChild]);
-			if (!table) {
-				mouse('click', time.firstChild);
-				mouse('mouseenter', time.firstChild);
-				assert.equal(events.length, 0);
-				assert.equal(calls.length, 0);
-			}
-			mouse('click', current.firstChild);
-			mouse('mouseenter', current.firstChild);
-			assert.deepEqual(events, ['click:Alpha', 'focus:Alpha']);
-			assert.equal(bindings.length, 8);
 		});
 
 		if (table) {

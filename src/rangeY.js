@@ -2,7 +2,7 @@ import { abs, floor, max, min, round, roundDec, incrRound, incrRoundDn, incrRoun
 import { numIncrs } from './opts.js';
 
 export function rangeYCount(dim, ramp = 1, space = 50) {
-	if (!(dim > 0) || !isFinite(dim) || !(space > 0) || !isFinite(space) || !(ramp >= 0) || !isFinite(ramp))
+	if (!(dim > 0) || !isFinite(dim))
 		return 0;
 
 	let target = dim / space;
@@ -15,22 +15,6 @@ export function rangeYCount(dim, ramp = 1, space = 50) {
 const autoLimit = Object.freeze({ pad: rangePad });
 /** @type {Readonly<{zeroIf: number, min: Readonly<RangeYLimit>, max: Readonly<RangeYLimit>}>} */
 export const rangeYAuto = Object.freeze({ zeroIf: rangeZeroIf, min: autoLimit, max: autoLimit });
-
-function limitPolicy(limit, side) {
-	limit ??= autoLimit;
-
-	let hardDefault = side == 0 ? -inf : inf;
-	let softDefault = -hardDefault;
-	let hard = limit.hard ?? hardDefault;
-	let soft = limit.soft ?? softDefault;
-	let pad = limit.pad ?? autoLimit.pad;
-
-	if ((!isFinite(hard) && hard != hardDefault) || (!isFinite(soft) && soft != softDefault) ||
-		!isFinite(pad) || pad < 0)
-		return null;
-
-	return { hard, soft, pad };
-}
 
 function incrAligned(value, incr) {
 	return incrRound(value, incr) == value;
@@ -56,18 +40,16 @@ function incrStart(minimum) {
 function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 	range ??= rangeYAuto;
 
-	let zeroIf = range.zeroIf ?? rangeYAuto.zeroIf;
-	let minPolicy = limitPolicy(range.min, 0);
-	let maxPolicy = limitPolicy(range.max, 1);
-	if (!isFinite(zeroIf) || zeroIf < 0 || minPolicy == null || maxPolicy == null || minPolicy.hard >= maxPolicy.hard)
-		return null;
-
+	let cmin = range.min ?? autoLimit;
+	let cmax = range.max ?? autoLimit;
+	let hardMin = cmin.hard ?? -inf;
+	let hardMax = cmax.hard ?? inf;
 	let rawSpan = dataMax - dataMin;
-	let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, minPolicy.soft, maxPolicy.soft, zeroIf);
+	let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, range.zeroIf ?? rangeZeroIf);
 	if (minAnchor != null)
-		minAnchor = max(minAnchor, minPolicy.hard);
+		minAnchor = max(minAnchor, hardMin);
 	if (maxAnchor != null)
-		maxAnchor = min(maxAnchor, maxPolicy.hard);
+		maxAnchor = min(maxAnchor, hardMax);
 
 	let fallbackMin = dataMin;
 	let fallbackMax = dataMax;
@@ -76,10 +58,10 @@ function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 		fallbackMin = dataMin - abs(dataMin);
 		fallbackMax = dataMax == 0 ? 100 : dataMax + abs(dataMax);
 
-		if (dataMin == 0 && (maxAnchor == 0 && minAnchor == null || maxPolicy.hard == 0)) {
+		if (dataMin == 0 && (maxAnchor == 0 && minAnchor == null || hardMax == 0)) {
 			fallbackMin = -100;
 			fallbackMax = 0;
-			if (minPolicy.soft != 0)
+			if (cmin.soft != 0)
 				minAnchor = null;
 		}
 	}
@@ -88,18 +70,16 @@ function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 	if (!isFinite(span))
 		return null;
 
-	let boundedMin = max(dataMin, minPolicy.hard);
-	let boundedMax = min(dataMax, maxPolicy.hard);
+	let boundedMin = max(dataMin, hardMin);
+	let boundedMax = min(dataMax, hardMax);
 	if (boundedMin > boundedMax)
 		return null;
 
 	// Padding uses raw extrema, never the fallback span or selected ticks.
 	if (minAnchor == null)
-		boundedMin = max(fallbackMin - rawSpan * minPolicy.pad, minPolicy.hard);
+		boundedMin = max(fallbackMin - rawSpan * (cmin.pad ?? rangePad), hardMin);
 	if (maxAnchor == null)
-		boundedMax = min(fallbackMax + rawSpan * maxPolicy.pad, maxPolicy.hard);
-	let hardMin = minPolicy.hard;
-	let hardMax = maxPolicy.hard;
+		boundedMax = min(fallbackMax + rawSpan * (cmax.pad ?? rangePad), hardMax);
 	let requiredMin = minAnchor ?? boundedMin;
 	let requiredMax = maxAnchor ?? boundedMax;
 	let requiredSpan = requiredMax - requiredMin;

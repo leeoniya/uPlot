@@ -64,12 +64,10 @@ describe('minimal Y range: height policy', () => {
 		}
 	});
 
-	for (const ramp of [-1, NaN, Infinity, -Infinity]) {
-		it(`rejects invalid ramp ${ramp}`, () => {
-			assert.equal(rangeYCount(400, ramp), 0);
-			assert.equal(rangeY(13, 87, 400, undefined, ramp), null);
-		});
-	}
+	it('returns no range when finite options produce an unsafe interval count', () => {
+		for (const [ramp, space] of [[Number.MAX_SAFE_INTEGER, 50], [1, Number.MIN_VALUE]])
+			assert.equal(rangeY(13, 87, 400, undefined, ramp, true, space), null);
+	});
 
 	for (const height of [0, -1, NaN, Infinity])
 		it(`rejects invalid height ${height}`, () => assert.equal(rangeYCount(height), 0));

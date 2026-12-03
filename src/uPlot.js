@@ -726,25 +726,14 @@ export default function uPlot(opts, data, then) {
 	let isFullyImplicit = (min, max) => min == null && max == null;
 
 	function applyCalculatedRange(wsc, psc, minMax, key) {
-		if (isFullyImplicit(psc.min, psc.max)) {
-			wsc.min = minMax[0];
-			wsc.max = minMax[1];
-			return;
-		}
+		let min = psc.min ?? minMax[0];
+		let max = psc.max ?? minMax[1];
 
-		let minExplicit = psc.min != null;
-		let maxExplicit = psc.max != null;
-		let min = minExplicit ? psc.min : minMax[0];
-		let max = maxExplicit ? psc.max : minMax[1];
+		if (min > max && isFullyExplicit(min, max) && (psc.min == null) != (psc.max == null))
+			({min, max} = scales[key]);
 
-		if (isFullyExplicit(min, max) && min > max && minExplicit != maxExplicit) {
-			wsc.min = scales[key].min;
-			wsc.max = scales[key].max;
-		}
-		else {
-			wsc.min = min;
-			wsc.max = max;
-		}
+		wsc.min = min;
+		wsc.max = max;
 	}
 
 	// explicitly-set initial scales
@@ -2987,7 +2976,7 @@ export default function uPlot(opts, data, then) {
 			clearPathCache();
 
 		// Keep data needed by a pending render.
-		if (!useDataCache && didDraw && !queuedCommit && stackDirty.size == 0 && !shouldSetScales && !shouldLayout)
+		if (!useDataCache && didDraw && !queuedCommit)
 			clearDataCache();
 
 		if (!ready && !queuedCommit) {

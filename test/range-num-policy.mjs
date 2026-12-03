@@ -148,11 +148,6 @@ describe('ordinary numeric range policy', () => {
 		}
 	});
 
-	it('returns absent bounds when both hard limits forbid expansion from zero', () => {
-		for (const zeroIf of [undefined, 0])
-			assert.deepEqual(rangeNum(0, 0, { zeroIf, min: { hard: 0 }, max: { hard: 0 } }), [null, null]);
-	});
-
 	it('maps positional zeroAffinity to zeroIf without changing explicit soft policies', () => {
 		const config = Object.freeze({
 			zeroIf: 0,
@@ -180,10 +175,5 @@ describe('ordinary numeric range policy', () => {
 		assert.deepEqual(rangeNum(0, 0, { min: { hard: 0 }, max: { hard: 1 } }), [0, 1]);
 		checkRange(5, 5, { min: { hard: 4, soft: 5 }, max: { hard: 6, soft: 5 } }, [4, 6]);
 		checkRange(9.9999999, 10.0000001, { min: { hard: 9 }, max: { hard: 11 } }, [9, 11]);
-	});
-
-	it('returns absent bounds for invalid zeroIf even with explicit soft anchors', () => {
-		for (const zeroIf of [-0.1, NaN, Infinity, -Infinity, '0.1'])
-			assert.deepEqual(rangeNum(2, 12, { zeroIf, min: { soft: 0 }, max: { soft: 20 } }), [null, null]);
 	});
 });

@@ -111,6 +111,29 @@ describe('legend selection', () => {
 		assert.deepEqual(rows(u).map(cells), [['2'], ['50'], ['10']]);
 	});
 
+	it('toggles the clicked series after filtering, sorting, and restoring its row', async () => {
+		const { u } = await plot();
+		const beta = rows(u)[2];
+		let minIndex = 2;
+		u.legend.filter = (_, si) => si >= minIndex;
+		u.legend.sort = (_, a, b) => b - a;
+		u.setLegend({});
+		assert.deepEqual(rowLabels(u), ['Time', 'Delta', 'Gamma', 'Beta']);
+		assert.equal(rows(u)[3] === beta, true);
+		mouse(beta.querySelector('th'), 'click');
+		assert.deepEqual(u.series.slice(1).map(s => s.show), [true, false, true, true]);
+
+		minIndex = 3;
+		u.setLegend({});
+		assert.equal(beta.isConnected, false);
+		minIndex = 2;
+		u.setLegend({});
+		const restored = rows(u)[3];
+		assert.notEqual(restored, beta);
+		mouse(restored.querySelector('th'), 'click');
+		assert.deepEqual(u.series.slice(1).map(s => s.show), [true, true, true, true]);
+	});
+
 	it('reuses the comparator wrapper while reading the current sort callback', async () => {
 		let candidates;
 		const { u } = await plot({ legend: {

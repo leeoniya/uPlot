@@ -221,8 +221,6 @@ describe('approximate Y interval counts', () => {
 	});
 
 	it('retains unsupported-input and empty-range behavior', () => {
-		for (const ramp of [-1, NaN, Infinity])
-			assert.equal(rangeY(13, 87, 400, undefined, ramp, false), null);
 		for (const data of [
 			[null, 1], [1, null], [undefined, 1], [1, undefined],
 			[NaN, 1], [1, Infinity], [2, 1], [-Number.MAX_VALUE, Number.MAX_VALUE],

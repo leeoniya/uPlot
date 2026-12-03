@@ -1,8 +1,6 @@
 import { createKeyedList } from './keyed-list.js';
 import { createLegendTemplate } from './legend-dom-template.js';
 
-const seriesKey = entry => entry.series;
-
 function columnKeys(columns) {
 	const keys = [];
 	for (const key in columns)
@@ -10,39 +8,15 @@ function columnKeys(columns) {
 	return keys;
 }
 
-// selectRows is an internal prototype seam, not a public uPlot option.
-// Entries retain their core index regardless of display order or visibility.
-export function createLegend(self, parent, opts, selectRows) {
+export function createLegend(self, parent, opts) {
 	const {series, legend, mode} = opts;
 	const markersShow = legend.markers.show;
 	let keys = columnKeys(opts.columns);
 	let multi = opts.multi;
 
-	const entriesBySeries = new WeakMap();
-	const entries = [];
+	const orderWithX = [0];
 	let template, rows;
 	let destroyed = false;
-
-	function select(data) {
-		let count = 0;
-		const order = legend.order;
-		const length = order == null ? series.length - 1 : order.length;
-		const start = multi || !legend.live || mode == 2 || template.timeHeader ? 0 : -1;
-		for (let i = start; i < length; i++) {
-			const index = i == -1 ? 0 : order == null ? i + 1 : order[i];
-			const s = series[index];
-			let entry = entriesBySeries.get(s);
-			if (entry == null) {
-				entry = {series: s, index};
-				entriesBySeries.set(s, entry);
-			}
-			else
-				entry.index = index;
-			entries[count++] = entry;
-		}
-		entries.length = count;
-		return selectRows ? selectRows(entries, data) : entries;
-	}
 
 	return {
 		setColumns(columns, nextMulti) {
@@ -65,12 +39,18 @@ export function createLegend(self, parent, opts, selectRows) {
 			const mount = template == null;
 			if (mount) {
 				template = createLegendTemplate(self, {...opts, multi}, keys, markersShow);
-				rows = createKeyedList(template.body, seriesKey, template.createRow);
+				rows = createKeyedList(template.body, index => series[index], template.createRow);
 			}
 
-			const selected = select(data);
+			let order = legend.order;
+			if (!multi && legend.live && mode != 2 && !template.timeHeader) {
+				for (let i = 0; i < order.length; i++)
+					orderWithX[i + 1] = order[i];
+				orderWithX.length = order.length + 1;
+				order = orderWithX;
+			}
 			template.update(data, focus);
-			rows.update(selected);
+			rows.update(order);
 
 			if (mount) {
 				parent.appendChild(template.node);
@@ -84,7 +64,6 @@ export function createLegend(self, parent, opts, selectRows) {
 				template?.destroy();
 				template?.node.remove();
 				rows = template = null;
-				entries.length = 0;
 			}
 		},
 	};

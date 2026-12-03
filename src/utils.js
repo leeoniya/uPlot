@@ -240,9 +240,6 @@ function _rangeNum(_min, _max, cfg) {
 	let cmax = cfg.max ?? autoRangePart;
 	let zeroIf = cfg.zeroIf ?? rangeZeroIf;
 
-	if (!isFinite(zeroIf) || zeroIf < 0)
-		return [null, null];
-
 	let padMin = cmin.pad ?? rangePad;
 	let padMax = cmax.pad ?? rangePad;
 
@@ -281,11 +278,8 @@ function _rangeNum(_min, _max, cfg) {
 	// Retain a usable range if padding cannot separate the bounds.
 	if (minLim == maxLim) {
 		if (minLim == 0) {
-			if (hardMax == 0) {
-				if (hardMin == 0)
-					return [null, null];
+			if (hardMax == 0)
 				minLim = -100;
-			}
 			else
 				maxLim = 100;
 		}

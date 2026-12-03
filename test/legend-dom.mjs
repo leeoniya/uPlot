@@ -18,7 +18,7 @@ const mouse = (target, type) => {
 };
 
 // Exercise the adapter directly: no chart, scheduler, or canvas is needed.
-describe('DOM legend prototype', () => {
+describe('DOM legend renderer', () => {
 	let fixtures;
 	beforeEach(() => { fixtures = []; });
 	afterEach(() => {
@@ -28,7 +28,7 @@ describe('DOM legend prototype', () => {
 		}
 	});
 
-	function fixture({ selectRows, multi = false, live = true, mode = 1, columns = { Value: null }, markersShow = true } = {}) {
+	function fixture({ order = [1, 2, 3, 4], multi = false, live = true, mode = 1, columns = { Value: null }, markersShow = true } = {}) {
 		const parent = document.createElement('div');
 		document.body.appendChild(parent);
 		const labels = ['Time', 'Alpha', 'Beta', 'Gamma', 'Delta'];
@@ -43,7 +43,7 @@ describe('DOM legend prototype', () => {
 		const events = [];
 		const mounts = [];
 		const legend = {
-			live,
+			live, order,
 			markers: {
 				show: markersShow,
 				...Object.fromEntries(['width', 'dash', 'stroke', 'fill'].map(kind => [kind, (chart, index) => {
@@ -67,7 +67,7 @@ describe('DOM legend prototype', () => {
 			}])),
 			emit(type, s, event) { events.push([type, s, series.indexOf(s), event]); },
 		};
-		const renderer = createLegend(self, parent, opts, selectRows);
+		const renderer = createLegend(self, parent, opts);
 		const rows = () => [...parent.querySelectorAll('tbody tr')];
 		const data = () => series.map((s, index) => ({ Value: `${s.name}:${index}` }));
 		const f = { parent, self, series, labels, reads, markers, bindings, events, mounts, legend, opts, renderer, rows, data };
@@ -79,26 +79,20 @@ describe('DOM legend prototype', () => {
 		assert.deepEqual(f.markers, indices.flatMap(index => ['width', 'dash', 'stroke', 'fill'].map(kind => [kind, index])));
 	}
 
-	it('sorts by current data without changing core order or using display indices for values, focus, bindings, or markers', () => {
-		let current;
-		const inputs = [];
-		const f = fixture({ selectRows(entries, data) {
-			assert.equal(data, current);
-			inputs.push(entries.map(entry => entry.index));
-			// Sorting this scratch array must not sort the core series array.
-			return entries.sort((a, b) => data[b.index].rank - data[a.index].rank);
-		} });
+	it('prepends X to reordered Y rows and uses core indices for values, focus, bindings, and markers', () => {
+		const f = fixture({ order: Object.freeze([4, 2, 3, 1]) });
 		const original = [...f.series];
 		Object.freeze(f.series);
-		current = f.data().map((value, i) => ({ ...value, rank: [0, 1, 3, 2, 4][i] }));
+		const current = f.data();
 		f.renderer.render(current, f.series[2]);
-		const order = [4, 2, 3, 1, 0];
-		const roots = new Map(order.map((index, i) => [index, f.rows()[i]]));
-		assert.deepEqual(f.rows().map(cells), order.map(index => [current[index].Value]));
+		const order = [0, 4, 2, 3, 1];
+		const rows = f.rows();
+		const roots = new Map(order.map((index, i) => [original[index], rows[i]]));
+		assert.deepEqual(rows.map(cells), order.map(index => [current[index].Value]));
 		assert.deepEqual(f.reads, order.map(index => original[index].name));
 		assertMarkers(f, order.filter(index => index > 0));
 		for (const index of order) {
-			const row = roots.get(index);
+			const row = roots.get(original[index]);
 			assert.equal(row.style.opacity, '');
 			assert.equal(row.classList.contains('u-focus'), index == 2);
 			const header = row.firstChild;
@@ -112,84 +106,62 @@ describe('DOM legend prototype', () => {
 			}
 		}
 		assert.equal(f.events.length, 8);
-		current = current.map((value, i) => ({ Value: `next:${i}`, rank: i }));
-		f.renderer.render(current, f.series[4]);
-		assertNodes(f.rows(), [4, 3, 2, 1, 0].map(index => roots.get(index)));
-		assert.deepEqual(f.rows().map(cells), [4, 3, 2, 1, 0].map(index => [`next:${index}`]));
+		f.legend.order = [4, 3, 2, 1];
+		f.renderer.render(current.map((_, i) => ({ Value: `next:${i}` })), f.series[4]);
+		const next = [0, 4, 3, 2, 1];
+		assertNodes(f.rows(), next.map(index => roots.get(original[index])));
+		assert.deepEqual(f.rows().map(cells), next.map(index => [`next:${index}`]));
 		assert.ok(f.rows().every(row => row.style.opacity == ''));
-		assert.deepEqual(f.rows().map(row => row.classList.contains('u-focus')), [true, false, false, false, false]);
+		assert.deepEqual(f.rows().map(row => row.classList.contains('u-focus')), [false, true, false, false, false]);
 		assertNodes(f.series, original);
-		assert.deepEqual(inputs, [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4]]);
 		assert.equal(f.bindings.length, 9);
 		assert.equal(f.mounts.length, 1);
 		assertMarkers(f, [4, 2, 3, 1]);
 		assert.equal(f.reads.length, 5);
 	});
 
-	it('filters, pages, and windows entries before materializing metadata, caching metadata when rows return', () => {
-		let minimum = 10, page = 1, start = 0, size = 2;
-		const seen = new Map();
-		let selected;
-		const f = fixture({ selectRows(entries, data) {
-			assert.deepEqual(entries.map(entry => entry.index), [0, 1, 2, 3, 4]);
-			for (const entry of entries) {
-				if (seen.has(entry.series))
-					assert.equal(entry === seen.get(entry.series), true);
-				seen.set(entry.series, entry);
-			}
-			const filtered = entries.filter(entry => entry.index > 0 && data[entry.index].Value >= minimum);
-			selected = filtered.slice(page * 2, page * 2 + 2).slice(start, start + size);
-			return selected;
-		} });
-		Object.freeze(f.series);
-		const data = Object.freeze(f.series.map((_, i) => Object.freeze({ Value: i * 10 })));
-		const render = indices => {
+	it('prepares metadata only for selected rows and reuses it when they return', () => {
+		const f = fixture();
+		const data = f.data();
+		const render = order => {
+			f.legend.order = order;
 			f.renderer.render(data, f.series[2]);
-			assert.deepEqual(selected.map(entry => entry.index), indices);
-			assert.deepEqual(f.rows().map(cells), indices.map(index => [String(index * 10)]));
-			assert.ok(f.rows().every(row => row.style.opacity == ''));
+			const indices = [0, ...order];
+			assert.deepEqual(f.rows().map(cells), indices.map(index => [data[index].Value]));
 			assert.deepEqual(f.rows().map(row => row.classList.contains('u-focus')), indices.map(index => index == 2));
-			assert.deepEqual(f.series.map(s => s.name), ['Time', 'Alpha', 'Beta', 'Gamma', 'Delta']);
 		};
 		render([3, 4]);
-		const original = f.rows();
-		assert.deepEqual(f.reads, ['Gamma', 'Delta']);
+		const [time, gamma, delta] = f.rows();
+		assert.deepEqual(f.reads, ['Time', 'Gamma', 'Delta']);
 		assertMarkers(f, [3, 4]);
 		f.labels[3] = 'Replacement';
 		f.legend.markers.fill = () => { assert.fail('cached rows must not refresh marker metadata'); };
-		start = 1;
 		render([4]);
-		assertNodes(f.rows(), [original[1]]);
-		assert.equal(original[0].parentNode, null);
+		assertNodes(f.rows(), [time, delta]);
+		assert.equal(gamma.parentNode, null);
 		// Newly selected rows capture current callbacks; cached rows keep their first styles.
 		f.legend.markers.fill = (chart, index) => {
 			assert.equal(chart, f.self);
 			f.markers.push(['fill', index]);
 			return 'orange';
 		};
-		page = start = 0;
-		size = 1;
 		render([1]);
-		minimum = 20;
 		render([2]);
-		minimum = 100;
 		render([]);
-		minimum = 10;
-		page = 1;
-		size = 2;
+		assertNodes(f.rows(), [time]);
 		render([3, 4]);
-		assert.equal(f.rows()[0] === original[0], false);
-		assert.equal(f.rows()[1] === original[1], false);
-		assert.deepEqual(f.rows().map(row => row.querySelector('.u-label').textContent), ['Gamma', 'Delta']);
-		assert.deepEqual(f.rows().map(row => row.querySelector('.u-marker').style.background), ['blue', 'purple']);
-		assert.deepEqual(f.reads, ['Gamma', 'Delta', 'Alpha', 'Beta']);
+		const returned = f.rows().slice(1);
+		assert.equal(returned[0] === gamma, false);
+		assert.equal(returned[1] === delta, false);
+		assert.deepEqual(returned.map(row => row.querySelector('.u-label').textContent), ['Gamma', 'Delta']);
+		assert.deepEqual(returned.map(row => row.querySelector('.u-marker').style.background), ['blue', 'purple']);
+		assert.deepEqual(f.reads, ['Time', 'Gamma', 'Delta', 'Alpha', 'Beta']);
 		assertMarkers(f, [3, 4, 1, 2]);
 		assert.equal(f.mounts.length, 1);
 	});
 
-	it('retains an HTMLElement label and its external state across window removal and readd, but replaces row bindings', () => {
-		let visible = true;
-		const f = fixture({ selectRows: entries => visible ? entries.filter(entry => entry.index == 2) : [] });
+	it('preserves an HTMLElement label and its external state on row remount, but replaces row bindings', () => {
+		const f = fixture({ order: [2] });
 		const label = document.createElement('span');
 		const input = document.createElement('input');
 		const text = document.createElement('span');
@@ -198,11 +170,11 @@ describe('DOM legend prototype', () => {
 		let clicks = 0;
 		input.addEventListener('click', () => clicks++);
 		f.renderer.render(f.data(), null);
-		const oldRow = f.rows()[0];
+		const oldRow = f.rows()[1];
 		input.value = 'edited';
 		input.setSelectionRange(1, 4);
 		f.labels[2] = 'ignored replacement';
-		visible = false;
+		f.legend.order = [];
 		f.renderer.render(f.data(), null);
 		assert.equal(label.isConnected, false);
 		assert.equal(label.parentNode, null, 'cached label must not retain discarded row DOM');
@@ -212,11 +184,11 @@ describe('DOM legend prototype', () => {
 		mouse(oldRow.firstChild, 'mouseenter');
 		assert.equal(f.events.length, 0);
 		text.textContent = 'edited while absent';
-		visible = true;
+		f.legend.order = [2];
 		f.series[2].show = false;
 		f.series[2].class = 'changed';
 		f.renderer.render(f.data(), f.series[1]);
-		const row = f.rows()[0];
+		const row = f.rows()[1];
 		assert.equal(row === oldRow, false);
 		assert.equal(row.querySelector('.u-label').firstChild === label, true);
 		assert.equal(label.firstChild === input, true);
@@ -231,25 +203,18 @@ describe('DOM legend prototype', () => {
 		assert.equal(clicks, 1);
 		assert.deepEqual(f.events, [['click', f.series[2], 2, click]]);
 		assert.equal(f.bindings.length, 5);
-		assert.deepEqual(f.reads, ['Beta']);
+		assert.deepEqual(f.reads, ['Time', 'Beta']);
 		assertMarkers(f, [2]);
 	});
 
-	it('refreshes a retained entry core index after core edits without refreshing its frozen metadata', () => {
-		let entry;
-		const f = fixture({ selectRows(entries) {
-			const next = entries.find(candidate => candidate.series.name == 'Beta');
-			if (entry && next)
-				assert.equal(next === entry, true);
-			entry = next ?? entry;
-			return next ? [next] : [];
-		} });
+	it('keeps the row keyed by series when its core index changes and reuses its metadata on remount', () => {
+		const f = fixture({ multi: true, order: [2] });
 		const beta = f.series[2];
 		f.renderer.render(f.data(), beta);
 		const original = f.rows()[0];
 		f.series.splice(1, 1);
+		f.legend.order = [1];
 		f.renderer.render(f.data(), beta);
-		assert.equal(entry.index, 1);
 		assertNodes(f.rows(), [original]);
 		assert.deepEqual(cells(original), ['Beta:1']);
 		assert.equal(original.style.opacity, '');
@@ -257,11 +222,12 @@ describe('DOM legend prototype', () => {
 		const click = mouse(original.firstChild, 'click');
 		assert.deepEqual(f.events, [['click', beta, 1, click]]);
 		f.series.splice(1, 1);
+		f.legend.order = [];
 		f.renderer.render(f.data(), null);
 		assert.equal(f.rows().length, 0);
 		f.series.push(beta);
+		f.legend.order = [3];
 		f.renderer.render(f.data(), f.series[1]);
-		assert.equal(entry.index, 3);
 		assert.equal(f.rows()[0] === original, false);
 		assert.deepEqual(cells(f.rows()[0]), ['Beta:3']);
 		assert.equal(f.rows()[0].style.opacity, '');
@@ -278,13 +244,10 @@ describe('DOM legend prototype', () => {
 		{ name: 'multi zero-column', multi: true, columns: {}, expected: [4, 3, 2, 1], keys: [] },
 		{ name: 'multi inherited keys', multi: true, columns: Object.assign(Object.create({ Inherited: null }), { Own: null }), expected: [4, 3, 2, 1], keys: ['Own', 'Inherited'] },
 		{ name: 'mode 2', mode: 2, columns: { Own: null }, expected: [4, 3, 2, 1], keys: ['Own'] },
-		{ name: 'live zero-column', columns: {}, expected: [4, 3, 2, 1, 0], keys: [] },
+		{ name: 'live zero-column', columns: {}, expected: [0, 4, 3, 2, 1], keys: [] },
 	]) {
 		it(`keeps ${config.name} structure in the template while the adapter selects eligible rows`, () => {
-			const f = fixture({ ...config, selectRows(entries) {
-				assert.deepEqual(entries.map(entry => entry.index), [...config.expected].reverse());
-				return entries.reverse();
-			} });
+			const f = fixture({ ...config, order: [4, 3, 2, 1] });
 			const data = f.series.map((_, index) => Object.assign(Object.create({ Inherited: `inherited:${index}` }), { Own: `own:${index}` }));
 			f.renderer.render(data, null);
 			const table = f.parent.firstChild;
@@ -293,6 +256,7 @@ describe('DOM legend prototype', () => {
 			assert.equal(table.querySelectorAll('thead').length, config.multi ? 1 : 0);
 			if (config.multi)
 				assert.deepEqual([...table.querySelectorAll('thead th')].map(cell => cell.textContent), ['', ...config.keys]);
+			assert.deepEqual(f.rows().map(row => row.querySelector('.u-label').textContent), config.expected.map(index => f.labels[index]));
 			assert.deepEqual(f.rows().map(cells), config.expected.map(index => config.keys.map(key => data[index][key])));
 			assert.ok(f.rows().every(row => row.children.length == config.keys.length + 1));
 			assertMarkers(f, [4, 3, 2, 1]);
@@ -301,10 +265,9 @@ describe('DOM legend prototype', () => {
 
 	for (const show of [false, true]) {
 		it(`snapshots marker show=${show} and enumerable columns before lazy template creation`, () => {
-			let index = 2;
 			const inherited = { Inherited: null };
 			const columns = Object.assign(Object.create(inherited), { Own: null });
-			const f = fixture({ multi: true, columns, markersShow: show, selectRows: entries => entries.filter(entry => entry.index == index) });
+			const f = fixture({ multi: true, columns, markersShow: show, order: [2] });
 			assert.equal(f.parent.childNodes.length, 0);
 			assert.deepEqual([f.reads.length, f.markers.length, f.bindings.length, f.mounts.length], [0, 0, 0, 0]);
 			f.legend.markers.show = !show;
@@ -312,7 +275,8 @@ describe('DOM legend prototype', () => {
 			delete inherited.Inherited;
 			columns.Late = null;
 			const data = f.series.map((_, i) => ({ Own: `own:${i}`, Inherited: `inherited:${i}`, Late: 'not a column' }));
-			for (index of [2, 3, 2]) {
+			for (const index of [2, 3, 2]) {
+				f.legend.order = [index];
 				f.renderer.render(data, null);
 				assert.deepEqual([...f.parent.querySelectorAll('thead th')].map(cell => cell.textContent), ['', 'Own', 'Inherited']);
 				assert.deepEqual(cells(f.rows()[0]), [`own:${index}`, `inherited:${index}`]);
@@ -343,7 +307,7 @@ describe('DOM legend prototype', () => {
 	});
 
 	it('does no template work when destroyed before its first render', () => {
-		const f = fixture({ selectRows() { assert.fail('selection after destroy'); } });
+		const f = fixture();
 		f.renderer.destroy();
 		f.renderer.render(f.data(), null);
 		assert.equal(f.parent.childNodes.length, 0);
@@ -367,14 +331,14 @@ describe('DOM legend prototype', () => {
 		}
 	});
 
-	it('composes the template with the unchanged generic list using explicit keys and marker mode', () => {
+	it('renders core indices through a series-keyed list with explicit columns and marker mode', () => {
 		const f = fixture({ multi: true, columns: { Ignored: null }, markersShow: false });
 		const template = createLegendTemplate(f.self, f.opts, ['Second', 'First'], true);
-		const list = createKeyedList(template.body, entry => entry.series, template.createRow);
+		const list = createKeyedList(template.body, index => f.series[index], template.createRow);
 		try {
-			const entries = [3, 1].map(index => ({ series: f.series[index], index }));
+			const order = [3, 1];
 			template.update(f.series.map((_, i) => ({ First: `first:${i}`, Second: `second:${i}` })), f.series[1]);
-			list.update(entries);
+			list.update(order);
 			const roots = [...template.body.children];
 			const head = template.node.firstChild;
 			assert.deepEqual([...head.querySelectorAll('th')].map(cell => cell.textContent), ['', 'Second', 'First']);
@@ -382,7 +346,7 @@ describe('DOM legend prototype', () => {
 			assert.deepEqual(roots.map(row => row.style.opacity), ['', '']);
 			assert.deepEqual(roots.map(row => row.classList.contains('u-focus')), [false, true]);
 			assert.ok(roots.every(row => row.querySelector('.u-marker') != null));
-			list.update(entries.toReversed());
+			list.update(order.toReversed());
 			assertNodes(template.body.children, roots.toReversed());
 			assert.equal(template.node.firstChild === head, true);
 			assertMarkers(f, [3, 1]);

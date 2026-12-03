@@ -280,13 +280,6 @@ describe('rangeY fourth-argument policy', () => {
 				assertAnchor(checked([-50, -30], 100, mirrored, exact), 'max', -25);
 			}
 		});
-
-		it('rejects invalid padding on either side', () => {
-			for (const pad of [-1, Infinity, NaN, '0.1']) {
-				for (const side of ['min', 'max'])
-					assert.equal(rangeY(20, 80, 400, { [side]: { pad } }), null, `${side}: ${pad}`);
-			}
-		});
 	});
 
 	describe('raw-data soft anchors', () => {
@@ -404,15 +397,9 @@ describe('rangeY fourth-argument policy', () => {
 			assertAnchor(result, 'max', 50);
 		});
 
-		it('returns null when hard limits cannot produce a range', () => {
+		it('returns null when all data lies outside a hard limit', () => {
 			assert.equal(rangeY(-20, -10, 400, { min: { hard: 0 }, max: {} }), null);
 			assert.equal(rangeY(10, 20, 400, { min: {}, max: { hard: 0 } }), null);
-			assert.equal(rangeY(-20, 20, 400, { min: { hard: 0 }, max: { hard: 0 } }), null);
-		});
-
-		it('rejects invalid zeroIf thresholds', () => {
-			for (const zeroIf of [-1, Infinity, NaN, '0.1'])
-				assert.equal(rangeY(20, 80, 400, { zeroIf, min: {}, max: {} }), null, String(zeroIf));
 		});
 	});
 });

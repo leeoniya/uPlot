@@ -10,7 +10,7 @@ It uses an internal keyed list and direct DOM updates.
 | `src/keyed-list.js` | Match keys, reuse instances, place root nodes, and remove obsolete instances. |
 | `src/legend-dom-template.js` | Construct the table, headers, rows, markers, labels, and cells. Update values, styles, and bindings. |
 | `src/h.js` | Construct real DOM nodes from nested hyperscript calls. |
-| `src/legend-dom.js` | Adapt core data, select visible entries, and manage the table lifecycle. |
+| `src/legend-dom.js` | Render the selected indices and manage the table lifecycle. |
 
 The reconciler has no legend, class-name, column, or template imports.
 It accepts a factory that returns `{node, update(entry), destroy()}`.
@@ -33,24 +33,16 @@ If native `moveBefore()` is available, it uses this method for connected roots t
 Otherwise, it uses `insertBefore()`.
 It does not use a longest increasing subsequence (LIS) algorithm to minimize every possible reorder.
 
-## Selection and future features
+## Selection
 
 Core applies `legend.filter`, `legend.sort`, and `legend.limit` before the DOM update.
 The adapter reads the resulting `legend.order` and adds the eligible X row before the selected Y rows.
 The [live selection contract](investigations/legend-selection.md) describes callbacks, cursor distances, readback, and invalidation.
 
-The adapter creates reusable entries with `{series, index}`.
-`series` is the identity key. `index` always refers to the core series array, not the display position.
-Values, focus, marker callbacks, and X-series binding eligibility use this core index.
-
-The adapter accepts an optional fourth argument, `selectRows(entries, values)`.
-This callback returns the ordered subset to display.
-It is an internal experiment, not a public uPlot option.
-The adapter refreshes the borrowed entries and their input array on each render.
-
-Tests use this callback for sorting, filtering, pagination, and visible-window subsets.
-These operations do not mutate the core series array or require changes to the reconciler.
-The keyed list also accepts an optional end-boundary node for independent regions and future spacer elements.
+Each index refers to `series`, not the row position. The keyed list uses `series[index]` as the row key.
+A retained row reads its value at its current index. No wrapper object is necessary.
+Index 0 is reserved and has no row listeners. Each interactive Y row binds its listeners once.
+Sorting moves the row with its listeners. Removing the row removes its listeners.
 
 This is not a complete virtualization implementation.
 Scroll handling, overscan, row measurements, and spacer calculations remain future work.

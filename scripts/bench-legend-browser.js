@@ -23,7 +23,7 @@ function fixture(n) {
 	const self = {series};
 	const opts = {
 		series, columns: {_: 0}, multi: false, mode: 1, cursorFocus: true,
-		legend: {live: true, mount: () => { mounts++; }, markers: {
+		legend: {live: true, order: Array.from({length: n}, (_, i) => i + 1), mount: () => { mounts++; }, markers: {
 			show: true, width: () => 1, dash: () => 'solid',
 			stroke: () => 'rgb(10, 20, 30)', fill: () => 'rgb(40, 50, 60)',
 		}},
@@ -40,7 +40,7 @@ function smoke(createLegend, n) {
 	const check = (values, focus = null) => {
 		const rs = rows();
 		assert(rs.length === f.series.length, 'row count');
-		assert(f.host.querySelector('table').className === 'u-legend u-inline u-live', 'table classes');
+		assert(f.host.querySelector('table').className === 'u-detail u-legend u-btm u-inline u-live', 'table classes');
 		rs.forEach((row, i) => {
 			assert(row.querySelector('.u-label').textContent === f.series[i].label, `label ${i}`);
 			assert(row.querySelector('.u-value').textContent === (values[i] == null ? '--' : values[i]._), `value ${i}`);

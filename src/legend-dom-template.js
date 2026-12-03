@@ -33,7 +33,7 @@ function createValueCells(keys, timeHeader = false) {
 	};
 }
 
-// The adapter owns selection, table placement, legend.mount, and removal.
+// The adapter owns row order, table placement, legend.mount, and removal.
 // Rows prepare their metadata on creation and own only their contents.
 export function createLegendTemplate(self, opts, keys, markersShow) {
 	const {legend, cursorFocus, bind, emit, interactive = true} = opts;
@@ -77,40 +77,9 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 		return listener;
 	}
 
-	function createRowEvents(header, series) {
-		let bound = false;
-		let click, focus;
-
-		function unbind() {
-			if (click)
-				off('click', header, click);
-			if (focus)
-				off(mouseenter, header, focus);
-			click = focus = null;
-			bound = false;
-		}
-
-		return {
-			update(eligible) {
-				if (eligible !== bound) {
-					if (eligible) {
-						click = bindEvent(header, 'click', series, false);
-						if (cursorFocus)
-							focus = bindEvent(header, 'focus', series, false);
-						// Null listeners still count as a completed binding transition.
-						bound = true;
-					}
-					else
-						unbind();
-				}
-			},
-			destroy: unbind,
-		};
-	}
-
 	let leave = interactive && cursorFocus ? bindEvent(node, 'leave', null, true) : null;
 
-	function prepare({series, index}) {
+	function prepare(series, index) {
 		let state = rowMeta.get(series);
 		if (state == null) {
 			const markers = legend.markers;
@@ -132,10 +101,11 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 		return state;
 	}
 
-	function createRow(entry) {
-		const state = prepare(entry);
+	function createRow(index) {
+		const series = opts.series[index];
+		const state = prepare(series, index);
 		const cells = createValueCells(keys);
-		const spanTime = !inline && !multi && entry.index == 0 && self.scales[entry.series.scale].time;
+		const spanTime = !inline && !multi && index == 0 && self.scales[series.scale].time;
 		if (spanTime)
 			cells.nodes[0].colSpan = 2;
 		let header, label;
@@ -151,22 +121,29 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 			)),
 			cells.nodes,
 		);
-		const events = interactive && header ? createRowEvents(header, entry.series) : null;
+		let click, focus;
+		if (interactive && index > 0) {
+			click = bindEvent(header, 'click', series, false);
+			if (cursorFocus)
+				focus = bindEvent(header, 'focus', series, false);
+		}
 		let className;
 
 		return {
 			node: row,
-			update({series, index}) {
+			update(index) {
 				const nextClass = LEGEND_SERIES + (series.class ? ' ' + series.class : '') + (series.show ? '' : ' ' + OFF) + (index > 0 && series == focused ? ' ' + FOCUS : '');
 				if (nextClass !== className) {
 					row.className = className = nextClass;
 				}
 
-				events?.update(index > 0);
 				cells.update(values[index]);
 			},
 			destroy() {
-				events?.destroy();
+				if (click)
+					off('click', header, click);
+				if (focus)
+					off(mouseenter, header, focus);
 				// Keep the supplied label, not its discarded row and value cells.
 				if (state.label instanceof HTMLElement && state.label.parentNode === label)
 					label.removeChild(state.label);

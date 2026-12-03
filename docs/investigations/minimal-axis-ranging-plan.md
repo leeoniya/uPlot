@@ -63,7 +63,9 @@ An automatic reset with null bounds returns the scale to the tick-aware path.
 
 Horizontal `space` callbacks receive `(self, axisIdx, rawMin, rawMax, dim)`.
 The raw extrema come from the scanner. `dim` is the provisional plot width in CSS pixels, after vertical-axis auto-size and baseline padding, before overflow padding.
-Spacing must be finite and positive. Empty data does not call the spacing callback.
+Empty data does not call the spacing callback. The spacing value or callback result must be finite and positive.
+Neither `0` nor `Infinity` has a special meaning for tick-aware spacing.
+By contrast, ordinary numeric axes with built-in splits accept `space: 0` and select increments with a one-pixel minimum to limit the tick count.
 
 ### Default numeric range policy
 
@@ -119,7 +121,7 @@ The ranger resolves anchors from raw extrema before one tick-grid selection. The
 Anchored sides ignore even huge padding values whose multiplication by the raw span overflows. No padding-overflow fallback is necessary on those sides.
 Unanchored padding requirements still apply.
 
-Padding defaults to `0.1`, as in ordinary numeric ranging. Explicit `pad: 0` disables padding on that side. Tick-aware padding must be finite and nonnegative. Invalid padding returns no supported range. Flat data has zero raw span, so padding leaves the existing flat-data fallback unchanged. Neither padding nor anchors alter scan results or extrema caches.
+Padding defaults to `0.1`, as in ordinary numeric ranging. Explicit `pad: 0` disables padding on that side. Padding must be a finite, nonnegative number. Malformed options have no defined result. Flat data has zero raw span, so padding leaves the existing flat-data fallback unchanged. Neither padding nor anchors alter scan results or extrema caches.
 
 ## Numeric policy
 
@@ -129,6 +131,8 @@ A smaller horizontal `axis.space` requests more intervals. Height alone does not
 If a height-only resize leaves provisional width, raw extrema, and spacing policy unchanged, the horizontal range stays unchanged.
 
 The current interval budget comes from `rangeYCount(dim, ramp, space)`. Vertical ranging retains its 50px spacing target. Horizontal ranging uses `axis.space`.
+`axis.ramp` must be finite and nonnegative. Its default is `1`. A ramp of `0` requests one interval between the two endpoint ticks.
+Malformed ramp or spacing options have no defined fallback. If valid options produce an unsafe interval count, the ranger returns no range.
 
 The original prototype used the following spacing ramp and thresholds. These are historical, not the current count policy:
 
