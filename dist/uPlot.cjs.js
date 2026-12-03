@@ -840,7 +840,10 @@ var DateZoned = class DateZoned extends Date {
 	}
 	getTimezoneOffset() {
 		let s = this.#str;
-		return this.#utc ? 0 : s == null ? super.getTimezoneOffset() : (60 * Number(s.slice(-5, -3)) + Number(s.slice(-2))) * (s.at(-6) == "-" ? -1 : 1);
+		if (this.#utc) return 0;
+		if (s == null) return super.getTimezoneOffset();
+		let mins = 60 * Number(s.slice(-5, -3)) + Number(s.slice(-2));
+		return mins != 0 && s.at(-6) == "+" ? -mins : mins;
 	}
 };
 function getDayOfYear(date) {

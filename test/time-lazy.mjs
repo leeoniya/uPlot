@@ -68,7 +68,7 @@ async function checkLazyTime(firstRemote) {
 		assert.equal(result.getTime(), ts);
 		assert.equal(result.getHours(), 21);
 		assert.equal(result.getMinutes(), 34);
-		assert.equal(result.getTimezoneOffset(), 540, 'preserve the existing DateZoned offset sign');
+		assert.equal(result.getTimezoneOffset(), -540);
 	}
 	assert.equal(calls.length, 2, 'reuse the remote timezone formatter');
 	assert.equal(calls[1][1].timeZone, 'Asia/Tokyo');

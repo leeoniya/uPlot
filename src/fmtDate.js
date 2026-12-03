@@ -276,10 +276,17 @@ export class DateZoned extends Date {
 		);
     }
 
-    getTimezoneOffset() {
-        let s = this.#str;
-        return this.#utc ? 0 : s == null ? super.getTimezoneOffset() : (60 * Number(s.slice(-5,-3)) + Number(s.slice(-2))) * (s.at(-6) == '-' ? -1 : 1);
-    }
+	getTimezoneOffset() {
+		let s = this.#str;
+		if (this.#utc)
+			return 0;
+		if (s == null)
+			return super.getTimezoneOffset();
+
+		// Date uses UTC minus local time. Check '+' since Intl can use either '-' or '−'.
+		let mins = 60 * Number(s.slice(-5, -3)) + Number(s.slice(-2));
+		return mins != 0 && s.at(-6) == '+' ? -mins : mins;
+	}
 }
 
 function getDayOfYear(date) {

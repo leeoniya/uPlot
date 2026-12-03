@@ -17,6 +17,7 @@ async function checkLocalTime(dates) {
 		const native = new Date(2024, month - 1, day, 12, 34, 56, 789);
 		const zoned = new DateZoned(native);
 		zoned.setTimeZone(local);
+		assert.equal(zoned.getTimezoneOffset(), native.getTimezoneOffset(), `${local}: ${native.toISOString()}`);
 		return [native, zoned];
 	});
 	DateZoned.prototype.setTimeZone = () => assert.fail('local period flooring must not convert through DateZoned');
@@ -97,6 +98,7 @@ describe('local time period flooring', () => {
 		['UTC', [[1, 15], [7, 15]]],
 		['America/New_York', [[3, 10], [11, 3]]],
 		['Europe/London', [[3, 31], [10, 27]]],
+		['Asia/Tokyo', [[1, 15], [7, 15]]],
 		['Asia/Kathmandu', [[1, 15], [7, 15]]],
 		['Australia/Lord_Howe', [[1, 15], [2, 15]]],
 	]) {
