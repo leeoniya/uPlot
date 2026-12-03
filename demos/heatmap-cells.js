@@ -1,6 +1,6 @@
 import uPlot from '../src/uPlot.js';
 import { rangeY } from '../src/rangeY.js';
-import { snapshot1, snapshot2 } from './data/heatmap-snapshots.js';
+import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
 import { bucketLabel } from './lib/heatmapBuckets.js';
@@ -25,59 +25,90 @@ function formatSeconds(seconds) {
 
 const format = value => Number(value.toPrecision(5)).toString();
 
+function datasetLoader(id) {
+	if (id === 'synthetic') return () => generateHeatmapCells({xGapProbability: 0.02})[0];
+	if (id === 'categorical') return () => ({
+		schema: {fields: [{name: 'Method', type: 'string'}, {name: '2xx'}, {name: '4xx'}, {name: '5xx'}]},
+		data: {values: [['GET', 'POST', 'DELETE'], [25, 18, 6], [4, 3, 0], [1, 0, 2]]},
+	});
+	const file = id.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+	return async signal => {
+		const response = await fetch(`./data/heatmap-${file}.json`, {signal});
+		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+		const [frame] = await response.json();
+		return frame;
+	};
+}
+
 export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...additional} = {}) {
-	const frame = type => frames.find(f => f.schema.meta?.type === type);
-	const sources = new Map(Object.entries({
-		synthetic: frame('heatmap-cells'), classic: frame('heatmap-rows'), timeseries: frame('timeseries-wide'),
-		snapshot1, snapshot2, xyDense: numericXY[0], xySparse: numericXY[1], xyBounds: numericXY[2],
-		categorical: {
-			schema: {fields: [{name: 'Method', type: 'string'}, {name: '2xx'}, {name: '4xx'}, {name: '5xx'}]},
-			data: {values: [['GET', 'POST', 'DELETE'], [25, 18, 6], [4, 3, 0], [1, 0, 2]]},
-		},
-		...additional,
-	}));
-	const datasets = new Map();
 	const select = root.querySelector('#dataset');
 	const options = new Map(Array.from(select.options, o => [o.value, o]));
+	let sources;
+	if (Array.isArray(frames)) {
+		// Callers can still supply their own in-memory Grafana frames.
+		const frame = type => frames.find(f => f.schema.meta?.type === type);
+		sources = {synthetic: frame('heatmap-cells'), classic: frame('heatmap-rows'), timeseries: frame('timeseries-wide'),
+			snapshot1: datasetLoader('snapshot1'), snapshot2: datasetLoader('snapshot2'), xyDense: numericXY[0],
+			xySparse: numericXY[1], xyBounds: numericXY[2], categorical: datasetLoader('categorical'), ...additional};
+	}
+	else sources = frames ?? Object.fromEntries(Array.from(options.keys(), id => [id, datasetLoader(id)]));
 	const added = [];
-	for (const [id, source] of sources) {
+	for (const [id, source] of Object.entries(sources)) {
 		if (!source || options.has(id)) continue;
 		const option = root.ownerDocument.createElement('option');
 		option.value = id;
-		option.textContent = source.schema.name || id;
+		option.textContent = source.schema?.name || id;
 		select.appendChild(option);
 		added.push(option);
 	}
-	for (const [id, option] of options) option.disabled = !sources.get(id);
-	select.value = [...sources].find(([, source]) => source != null)[0];
-	let view;
-	function setDataset() {
-		const id = select.value, source = sources.get(id);
-		const cached = datasets.get(id);
-		// Cached frames are already numeric or centered categories; neither has an alternate numeric Y.
-		const numericY = cached?.grid.y ?? inferHeatmapGrid(source, true).y;
-		const dataset = cached ?? adaptHeatmapFrame(source);
-		if (!cached && (!dataset.grid.y.ordinal || dataset.grid.y.align === 0)) datasets.set(id, dataset);
-		const valueLabel = dataset.valueUnit === 'reqps' ? 'Requests/s' : dataset.valueUnit ??
-			(source.schema.meta?.type?.startsWith('timeseries-') ? 'Value' : 'Count');
+	for (const [id, option] of options) option.disabled = !sources[id];
+	if (!sources[select.value]) select.value = Object.keys(sources).find(id => sources[id]);
+	const status = root.querySelector('#status'), legend = root.querySelector('#legend'), hover = root.querySelector('#hover');
+	let view, request;
+	async function setDataset() {
+		request?.abort();
+		const {signal} = request = new AbortController();
 		view?.destroy();
-		view = createView(root, source, numericY, dataset, valueLabel, zeroHeight);
+		view = null;
+		legend.hidden = hover.hidden = true;
+		const id = select.value, label = select.selectedOptions[0].textContent;
+		status.textContent = `Loading ${label}…`;
+		try {
+			let source = sources[id];
+			if (typeof source === 'function') source = source(signal);
+			if (source?.then) source = await source;
+			if (signal.aborted) return;
+			const dataset = adaptHeatmapFrame(source), y = dataset.grid.y;
+			const numericY = y.ordinal && y.align !== 0 ? inferHeatmapGrid(source, true).y : y;
+			const valueLabel = dataset.valueUnit === 'reqps' ? 'Requests/s' : dataset.valueUnit ??
+				(source.schema.meta?.type?.startsWith('timeseries-') ? 'Value' : 'Count');
+			// Only histograms need the original source to switch between ordinal and numeric buckets.
+			view = createView(root, isHistogram(y) ? source : null, numericY, dataset, valueLabel, zeroHeight);
+			legend.hidden = hover.hidden = false;
+		}
+		catch (error) {
+			if (!signal.aborted) status.textContent = `Cannot load ${label}: ${error.message}`;
+		}
 	}
 	setDataset();
 	select.disabled = false;
 	select.addEventListener('change', setDataset);
 	return {
-		get plot() { return view.plot; },
+		get plot() { return view?.plot; },
 		// Keep the selected axes and units. Pass the source to keep bucket representation switching available.
-		setFrame(frame) { view.setFrame(frame); },
+		setFrame(frame) { view?.setFrame(frame); },
 		destroy() {
 			select.disabled = true;
 			select.removeEventListener('change', setDataset);
 			for (const option of added) option.remove();
-			view.destroy();
+			request.abort();
+			view?.destroy();
+			view = null;
 		},
 	};
 }
+
+const isHistogram = y => y.align !== 0 && (y.ordinal || y.labels != null);
 
 function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight) {
 	const { grid } = activeFrame;
@@ -135,7 +166,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 	function syncYScale() {
 		const y = activeFrame.grid.y;
 		const centered = y.ordinal && y.align === 0;
-		const histogram = y.align !== 0 && (y.ordinal || y.labels != null);
+		const histogram = isHistogram(y);
 		// A single native bin (or none) establishes no new progression for auto-ranging.
 		const geometric = y.factor != null || (y.bins <= 1 && !y.zeroBucket && yKind === 'geometric');
 		yKind = centered ? 'category' : histogram ? 'histogram' : geometric ? 'geometric' : 'numeric';

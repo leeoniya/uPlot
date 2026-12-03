@@ -16,7 +16,7 @@
 			#legend { width: 260px; margin: 12px 0 12px 85px; }
 			#color-ramp { height: 10px; }
 			#color-labels { display: flex; justify-content: space-between; margin-top: 4px; }
-			#hover { display: block; min-height: 2em; font: 13px monospace; }
+			#hover:not([hidden]) { display: block; min-height: 2em; font: 13px monospace; }
 		</style>
 	</head>
 	<body>
@@ -84,17 +84,9 @@
 		</main>
 		<script type="module">
 			import { createDemo } from './heatmap-cells.js';
-			import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 
 			try {
-				const [[classic], [caddy], [classicLog], [classicMemory], [otelClassic], [otelNhcb], [parity], [parityZero], [timeseries], numericXY] = await Promise.all(
-					['classic', 'caddy', 'classic-log', 'classic-memory', 'otel-classic', 'otel-nhcb', 'parity', 'parity-zero', 'timeseries', 'numeric-xy'].map(async name => {
-						const response = await fetch(`./data/heatmap-${name}.json`);
-						if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
-						return response.json();
-					}));
-				const frames = generateHeatmapCells({ xGapProbability: 0.02 });
-				createDemo(document.querySelector('#demo'), [...frames, classic, timeseries], { caddy, classicLog, classicMemory, otelClassic, otelNhcb, parity, parityZero, numericXY });
+				createDemo(document.querySelector('#demo'));
 			}
 			catch (error) {
 				document.querySelector('#status').textContent = `Cannot load heatmap: ${error.message}. Serve the repository root over HTTP.`;

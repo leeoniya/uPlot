@@ -2,12 +2,13 @@ import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {withoutSort} from '../helpers/without-sort.mjs';
-import {snapshot1, snapshot2} from '../../demos/data/heatmap-snapshots.js';
+
 import {adaptHeatmapFrame as adapt, heatmapCells, heatmapRows, heatmapTimeSeries, inferHeatmapGrid} from '../../demos/lib/heatmapFrameAdapters.js';
 import {canLog, compileGridAxis as compile, factorInfo} from '../../demos/lib/heatmapGrid.js';
 import {bucketLabel} from '../../demos/lib/heatmapBuckets.js';
 
 const fixture = name => JSON.parse(readFileSync(new URL(`../../demos/data/heatmap-${name}.json`, import.meta.url)));
+const [snapshot1] = fixture('snapshot1'), [snapshot2] = fixture('snapshot2');
 const frame = (fields, values, type) => ({schema: type == null ? {fields} : {fields, meta: {type}}, data: {values}});
 function cells(lo, hi, counts = lo.map(() => 1)) {
 	return frame([{name: 'xMax', config: {interval: 125}}, {name: 'yMin'}, {name: 'yMax'}, {name: 'count'}],
@@ -167,7 +168,7 @@ describe('cell frames', () => {
 	});
 
 	it('retains empty outer bins of the full dense XY fixture before compaction', () => {
-		const [f] = fixture('numeric-xy'), before = structuredClone(f), [xs, ys, counts] = f.data.values;
+		const [f] = fixture('xy-dense'), before = structuredClone(f), [xs, ys, counts] = f.data.values;
 		const r = adapt(f), occupied = counts.flatMap((n, i) => n > 0 ? [i] : []);
 		assert.equal(occupied.length, 12);
 		assert.deepEqual(r.data, [null, [xs, ys, counts].map(col => occupied.map(i => col[i]))]);
@@ -179,7 +180,7 @@ describe('cell frames', () => {
 	});
 
 	it('infers sparse xMax spacing, independently of paired Y widths and counts', () => {
-		const [, f] = fixture('numeric-xy');
+		const [f] = fixture('xy-sparse');
 		for (const interval of [undefined, 20]) {
 			f.schema.fields[0].config.interval = interval;
 			const r = adapt(f);

@@ -8,7 +8,7 @@ import { timeAxisVals, timeAxisStamps, _timeAxisStampsMs, binIncrs, log10ExpIncr
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 import { createDemo } from '../../demos/heatmap-cells.js';
 import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
-import { snapshot1, snapshot2 } from '../../demos/data/heatmap-snapshots.js';
+
 import { paintedEdge } from '../helpers/heatmap-edges.mjs';
 import { cellsFrame } from '../helpers/heatmap-frames.mjs';
 import { createDemoRoot } from '../helpers/heatmap-demo.mjs';
@@ -232,6 +232,7 @@ describe('heatmap cells demo', () => {
 	}
 
 	const fixtureFrame = name => fixtureFrames(name)[0];
+	const snapshot1 = fixtureFrame('snapshot1'), snapshot2 = fixtureFrame('snapshot2');
 	const xyDatasets = ['xyDense', 'xySparse', 'xyBounds'];
 
 	function oneColumn(lo, hi, unit) {
@@ -264,7 +265,7 @@ describe('heatmap cells demo', () => {
 	}
 
 	it('switches synchronously from synthetic to both original snapshots and back', () => {
-		// Leave the built-in sources intact here: this is the selector-to-snapshot wiring check.
+
 		const root = geometryRoot(320);
 		const frames = [...demoFrames(), rows('ge', ['1', '4', '16'])];
 		const select = root.querySelector('#dataset');
@@ -272,7 +273,7 @@ describe('heatmap cells demo', () => {
 		const logOptions = scale.querySelectorAll('option[value^="log"]');
 		let demo;
 		try {
-			demo = createDemo(root, frames);
+			demo = createDemo(root, frames, {snapshot1, snapshot2});
 			assert.ok(select, 'demo has a dataset selector');
 			assert.deepEqual(Array.from(select.options, o => o.value), ['synthetic', 'snapshot1', 'snapshot2', 'classic', 'caddy', 'classicLog', 'classicMemory', 'otelClassic', 'otelNhcb', 'parity', 'parityZero', 'categorical', 'timeseries', ...xyDatasets]);
 			assert.deepEqual(Array.from(select.options).filter(o => o.disabled).map(o => o.value), ['caddy', 'classicLog', 'classicMemory', 'otelClassic', 'otelNhcb', 'parity', 'parityZero', 'timeseries', ...xyDatasets]);
@@ -461,7 +462,7 @@ describe('heatmap cells demo', () => {
 	});
 
 	it('preserves positive counts and numeric cell bounds across the three XY datasets', async () => {
-		const numericXY = fixtureFrames('numeric-xy');
+		const numericXY = ['xy-dense', 'xy-sparse', 'xy-bounds'].map(fixtureFrame);
 		const dense = numericXY[0], samples = dense.data.values[2];
 		// Keep all positive cells, plus empty corners and adjacent anchors defining the 40-unit grid.
 		const empty = new Set([0, 1, 20, samples.length - 1]);

@@ -2,25 +2,27 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
-import { snapshot1, snapshot2 } from '../demos/data/heatmap-snapshots.js';
+
 import { generateHeatmapCells } from '../demos/lib/heatmapCellsData.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from '../demos/lib/heatmapFrameAdapters.js';
 import { canLog, factorInfo } from '../demos/lib/heatmapGrid.js';
 
-const load = name => JSON.parse(readFileSync(new URL(`../demos/data/heatmap-${name}.json`, import.meta.url)));
+const load = name => JSON.parse(readFileSync(new URL(`../demos/data/heatmap-${name}.json`, import.meta.url)))[0];
 const [synthetic] = generateHeatmapCells({seed: 1, xGapProbability: .02});
-const [xyDense, xySparse, xyBounds] = load('numeric-xy');
+
 // This source is inline in the cells demo rather than a JSON fixture.
 const categorical = {
 	schema: {fields: [{name: 'Method', type: 'string'}, {name: '2xx'}, {name: '4xx'}, {name: '5xx'}]},
 	data: {values: [['GET', 'POST', 'DELETE'], [25, 18, 6], [4, 3, 0], [1, 0, 2]]},
 };
 const sources = {
-	synthetic, snapshot1, snapshot2, classic: load('classic')[0], caddy: load('caddy')[0],
-	classicLog: load('classic-log')[0], classicMemory: load('classic-memory')[0],
-	otelClassic: load('otel-classic')[0], otelNhcb: load('otel-nhcb')[0],
-	parity: load('parity')[0], parityZero: load('parity-zero')[0],
-	categorical, timeseries: load('timeseries')[0], xyDense, xySparse, xyBounds,
+	synthetic, snapshot1: load('snapshot1'), snapshot2: load('snapshot2'),
+	classic: load('classic'), caddy: load('caddy'),
+	classicLog: load('classic-log'), classicMemory: load('classic-memory'),
+	otelClassic: load('otel-classic'), otelNhcb: load('otel-nhcb'),
+	parity: load('parity'), parityZero: load('parity-zero'),
+	categorical, timeseries: load('timeseries'),
+	xyDense: load('xy-dense'), xySparse: load('xy-sparse'), xyBounds: load('xy-bounds'),
 };
 
 const warmMs = 500, samples = 51;

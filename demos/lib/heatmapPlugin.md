@@ -151,7 +151,8 @@ For matching bases, a tick increment smaller than a bucket keeps only ticks on b
 
 ## Demo fixtures
 
-- [Numeric XY](../data/heatmap-numeric-xy.json) contains three [Grafana examples](https://github.com/grafana/grafana/issues/126213#issuecomment-4808887049). Zeros replace null counts.
+- [Snapshot 1](../data/heatmap-snapshot1.json) and [Snapshot 2](../data/heatmap-snapshot2.json) come from [this Grafana pull request](https://github.com/grafana/grafana/pull/127647#issuecomment-4855406920). Both list cells in order of `xMax` (Unix milliseconds), then `yMin`.
+- The numeric XY fixtures come from [three Grafana examples](https://github.com/grafana/grafana/issues/126213#issuecomment-4808887049): [dense](../data/heatmap-xy-dense.json), [sparse](../data/heatmap-xy-sparse.json), and [explicit bounds](../data/heatmap-xy-bounds.json). Zeros replace null counts.
 - [Classic latency](../data/heatmap-classic-log.json) keeps one column per consecutive run of identical counts from `classic-heatmap-log.json`. Its 399 one-minute columns extend the final half-minute changes to full minutes.
 - [Task memory](../data/heatmap-classic-memory.json) keeps four `ge` bounds from `another.json`. Each minute uses its identical five-second samples. Only the partial first and last minutes extend beyond the source range.
 - [Caddy](../data/heatmap-caddy.json) uses five-minute rates from the [public Prometheus server](https://prometheus.demo.prometheus.io/) at 15-second intervals. The fixture subtracts adjacent cumulative rates. Each cell gives requests per second for one duration interval. The frame metadata includes the exact query URL. Its irregular bounds stay ordinal.
