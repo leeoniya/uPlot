@@ -1,5 +1,3 @@
-import { createHeatmapPlugin } from './heatmapPlugin.js';
-
 const bands = () => ({lo: [], hi: [], edges: [], cuts: [0, 0]});
 const maxStrips = 384, maxTiles = 128, edgeTolerance = .48; // Device pixels; exclude near-ties at .5.
 
@@ -41,7 +39,6 @@ function projectBands(axis, pixels, origin, size, gap, heights) {
 	}
 	axis.count = edges.length - 1;
 }
-
 
 const bandAt = (axis, pixel) => axis.at[Math.min(axis.size - 1, Math.floor(pixel) - axis.origin)];
 const overlap = (p, start, end) => Math.min(p + 1, end) - Math.max(p, start);
@@ -116,7 +113,7 @@ function paletteWords(plotCtx, colors) {
 	return new Uint32Array(ctx.getImageData(0, 0, colors.length, 1).data.buffer);
 }
 
-export function heatmapRasterPlugin(options) {
+export function createHeatmapPainter() {
 	let x = bands(), y = bands();
 	const xCoverage = [];
 	let surface, bridge, image, rgba, area, palette, words, winners, usesCurrentColor, themeColor;
@@ -163,6 +160,7 @@ export function heatmapRasterPlugin(options) {
 			}
 			for (let i = start; i < end; i++) {
 				const row = cellRows[i] - rowBase, t = y.lo[row], b = y.hi[row];
+				if (t === b) continue;
 				const count = counts[i], top = ys[row + 1] + gapY / 2;
 				const bottom = gapX ? Math.min(ys[row], top + paintHeights[row]) : 0;
 				for (let iy = t; iy < b; iy++) {
@@ -216,7 +214,7 @@ export function heatmapRasterPlugin(options) {
 		ctx.restore();
 	}
 
-	return createHeatmapPlugin(options, {
+	return {
 		paint,
 		winnerAt(px, py) {
 			return winners ? winners[bandAt(y, py) * x.count + bandAt(x, px)] - 1 : -1;
@@ -228,5 +226,5 @@ export function heatmapRasterPlugin(options) {
 
 			surface = bridge = image = rgba = area = palette = words = winners = null;
 		},
-	});
+	};
 }

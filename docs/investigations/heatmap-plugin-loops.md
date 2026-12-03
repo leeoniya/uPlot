@@ -17,9 +17,9 @@ For example, two cells in column 1 and one in column 3 of a five-column grid giv
 | Path | Work per frame |
 | --- | --- |
 | Borrow `ys` | `grid.y.ordinal` identifies ranks on a unit grid. A numeric unit grid also qualifies with an integer start, an integer typed Y column, and no factor or zero bucket. The plugin reads `ys[i] - grid.y.start` as the row and never writes to `ys`. Categories and [`ge` buckets](../../demos/lib/heatmapBuckets.js) use zero-based ranks. `le` buckets use one-based ranks. |
-| Map `ys` | Other columns need one read per occupied Y anchor. Arithmetic grids without a zero bucket calculate each row directly. The other grids use a numeric `Map` to calculate the index once per distinct anchor. The plugin writes one four-byte ID per cell into `rowBuffer`. |
+| Map `ys` | Other columns need one read per occupied Y anchor. Arithmetic grids without a zero bucket calculate each row directly. The other grids first probe up to eight subsequent row IDs. An exact match with a source anchor from this frame gives the row ID. On a miss, a numeric `Map` limits the index calculation to once per distinct anchor. The plugin writes one four-byte ID per cell into `rowBuffer`. |
 
-On growth, `rowBuffer` gets `max(n, 2 * oldCapacity)` entries without a copy of the old IDs. A smaller or borrowed frame does not release that capacity. The map retains its entries until the next `setFrame()` or destruction. Neither paint nor hover reads the map.
+On growth, `rowBuffer` gets `max(n, 2 * oldCapacity)` entries without a copy of the old IDs. A smaller or borrowed frame does not release that capacity. The map and the anchor table exist only during nonlinear row mapping. The table has one slot per Y edge, even for a sparsely occupied grid. Neither paint nor hover needs either lookup structure.
 
 Only `onPrepare` needs the occupied Y bounds. The [cells demo](../../demos/heatmap-cells.js) supplies this callback only for numeric histograms on a linear Y scale. With the callback, the offset loop reads the first and last row ID of each run, even for a one-cell run. Borrowed rows cost two source Y reads per run, or zero without the callback. Mapped rows use the buffer for both endpoints. An empty frame reports null bounds.
 
@@ -29,7 +29,7 @@ Hover searches the projected edges and the sorted rows of a candidate column. It
 
 Two fixed domain endpoints skip inference. A static one-color palette also skips inference without `onColorScale`. A palette getter can return more colors on redraw, so it still needs missing endpoints. A scale getter alone does not make a static one-color palette need a scan.
 
-During inference the plugin reads each count once and compares it with both extrema. Mapped rows include this work in the Y pass. Borrowed rows use a separate count pass. A fixed endpoint limits the inferred endpoint. For example, `[null, 10]` resolves to `[10, 10]` for counts all above 10. An empty frame uses the fixed endpoint or zero for a missing endpoint.
+During inference the plugin reads each count once and compares it with both extrema. Mapped arithmetic rows include this work in the Y pass. Borrowed rows and mapped nonlinear rows use a separate count pass. A fixed endpoint limits the inferred endpoint. For example, `[null, 10]` resolves to `[10, 10]` for counts all above 10. An empty frame uses the fixed endpoint or zero for a missing endpoint.
 
 `setFrame()` sees in-place edits. Redraw can use changed counts for paint without another domain scan. These read budgets exclude core work and callbacks such as a call to `cellAt(i)`. The [plugin tests](../../test/plugins/heatmap-plugin.mjs) cover run lengths around powers of two, buffer reuse, and color changes. The 64-cell case rejects column-sized argument lists to `Math.min` and `Math.max` during adaptation and preparation. It measures no throughput.
 
@@ -45,6 +45,40 @@ The current [Chrome runner](../../scripts/bench-heatmap-chrome.mjs) times [whole
 
 `node scripts/bench-heatmap-chrome.mjs working` measures the working tree. Adding `baseline` compares different frame APIs and whole renderers, not one loop change. The runner writes samples under `.cache/heatmap-loops/`. `CHROME_BIN` selects a local binary. Without it, the runner can download Chrome on a cache miss.
 
+## Shared `setFrame()` cost on `heatmap-blit`
+
+The five-update production trace put about 9.4 ms in the uPlot `refreshFrame` callback for either painter. That callback includes more than row mapping. A separate Node CPU profile of `5fdf227c92` attributed 814 samples to `rowIds.get(anchor)`, the largest count for a line in `setFrame()`.
+
+The new loop takes advantage of ascending rows within each column. It probes actual source anchors, not reconstructed geometric edges. A column reset, an unknown anchor, or a large gap uses the same exact lookup as before. Each call starts with an empty map and a new anchor table. No result depends on the previous frame.
+
+The [preparation probe](../../scripts/bench-heatmap-prepare.mjs) ran on the VM with Node 26.13.1. Each case ran alone in a fresh process with 20 warmups and 40 timed updates. Each update used fresh containers, the original numeric columns, a 24-color palette getter, and an inferred domain. The mock plot installed the data without a draw. Time is the median per update. Allocation is the change in V8 `total_allocated_bytes` over the batch, divided by 40. It is not retained memory, backing-store size, or bytes reclaimed by GC.
+
+| Fixture | Cells | Before → after (ms) | Before → after (KiB allocated per update) |
+| --- | ---: | ---: | ---: |
+| Positive geometric, production shape | 246,053 | 4.94 → 2.07 | 3,833 → 180 |
+| Every other cell | 123,027 | 2.65 → 1.28 | 1,959 → 182 |
+| Signed geometric with a zero bucket | 494,622 | 10.48 → 4.55 | 7,644 → 332 |
+| Borrowed `Uint16Array` ranks | 246,053 | 0.42 → 0.47 | 57 → 52 |
+
+**Result:** preparation took 58% less time and allocated 95% fewer V8 heap bytes on the positive fixture. The borrowed-rank control had no timing gain. The [bundle size check](heatmap-raster-size.mjs) measured a cost, not a size reduction:
+
+| Public entry | Extra minified bytes | Extra gzip-9 bytes | Extra Brotli-11 bytes |
+| --- | ---: | ---: | ---: |
+| Path2D | 144 | 74 | 75 |
+| Raster | 144 | 83 | 75 |
+| Both | 145 | 73 | 31 |
+
+To reproduce the isolated case, run `node --max-old-space-size=512 scripts/bench-heatmap-prepare.mjs positive`. The other cases are `sparse`, `signed`, and `borrowed`. To compare revisions, use the same probe and Node binary for both.
+
+There was no cached Chrome binary on this VM. These measurements do not establish a change in browser GC frequency, display latency, or GPU work. On the production machine, run the following commands on both revisions with the same Chrome binary:
+
+```sh
+node scripts/bench-heatmap-raster.mjs --workload setData --arms path,raster --rounds 5 --samples 5 --dpr 1
+node scripts/bench-heatmap-raster.mjs --workload setData --arms path,raster --rounds 5 --samples 1 --dpr 1 --trace
+```
+
+Compare untraced scripting time first. In the traces, compare `refreshFrame` separately from `queuedCommit`. Compare the minor GC counts and reclaimed bytes over the same five-update window.
+
 ## Remaining preparation work
 
 **One repeated X read is worth isolating.** `cols.index(xs[start])` reads the anchor that `heatmapRunEnd(xs, start)` immediately reads again. Passing that anchor to the helper can save one indexed read per occupied run, not one per cell. A change to the shared helper must keep its two-argument form for adapter callers. Short runs offer the most reads to save relative to frame size. A JavaScript engine can make the repeated read cheap on ordinary arrays.
@@ -54,7 +88,7 @@ For a paired comparison, hold occupancy fixed and vary run length from one cell 
 | Earlier proposal | Assessment |
 | --- | --- |
 | Replace `starts.fill()` with indexed writes. | This changes call overhead, not allocation or total writes. Keep the bulk fill for gaps unless whole-frame measurements on short runs justify a special case. |
-| Clear `rowIds` earlier. | This can shorten retention after a nonlinear frame, not reduce peak map size or release `rowBuffer`. A retained-heap comparison needs many distinct rows and an idle plot after preparation. |
+| Clear `rowIds` earlier. | The frame-local map now becomes unreachable after row mapping. This does not release `rowBuffer`. |
 | Skip unused thresholds or legend stops. | `compileGridAxis()` computes both thresholds per frame. The plugin retains the Y threshold before `plot.setData()` and exposes it as `heatmap.asinhThreshold`. The demo reads it for the asinh scale without `onPrepare`. The optional `onPrepare` callback receives the same value after `plot.setData()`. The [color helper](../../demos/lib/heatmapColorLut.js) builds stops on a change to the palette identity, scale, or domain, even without `onColorScale`. Neither calculation runs per cell during paint. |
 | Change the adapter run heuristic or small allocations. | The [cell adapter](../../demos/lib/heatmapFrameAdapters.js) uses `n >= 8 * x.bins`. Empty X bins count toward the threshold. Long runs separated by wide gaps can miss this path. A separate run count adds work. `anchorSpacing` processes a bounded sample. `commonUnit` processes fields, not cells. None is a renderer-loop change. |
 

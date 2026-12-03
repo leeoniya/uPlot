@@ -74,7 +74,7 @@ const namedColors = {
 	magenta: '#ff00ff', fuchsia: '#ff00ff', gray: '#808080', grey: '#808080',
 	silver: '#c0c0c0', maroon: '#800000', purple: '#800080', olive: '#808000',
 	navy: '#000080', teal: '#008080', orange: '#ffa500', transparent: '#00000000',
-	royalblue: '#4169e1', darkorange: '#ff8c00', seagreen: '#2e8b57',
+	royalblue: '#4169e1', steelblue: '#4682b4', gold: '#ffd700', darkorange: '#ff8c00', seagreen: '#2e8b57',
 	orchid: '#da70d6', crimson: '#dc143c', lightgray: '#d3d3d3', lightgrey: '#d3d3d3',
 };
 

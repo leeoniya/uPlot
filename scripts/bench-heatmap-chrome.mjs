@@ -30,7 +30,7 @@ const assets = new Map([
 if (names.includes('baseline')) for (const module of ['heatmapPlugin', 'heatmapFrame', 'heatmapColorLut'])
 	assets.set(`/pinned/${module}.js`, execFileSync('git', ['--no-pager', 'show', `${baselineRef}:demos/lib/${module}.js`], {cwd: root}));
 for (const path of ['scripts/bench-heatmap-loops.mjs', 'scripts/bench-heatmap-frames.mjs',
-	...['heatmapPlugin', 'heatmapCellsData', 'heatmapFrameAdapters', 'heatmapBuckets', 'heatmapFrame', 'heatmapGrid', 'heatmapColorLut'].map(name => `demos/lib/${name}.js`)])
+	...['heatmapPlugin', 'heatmapPaint', 'heatmapCellsData', 'heatmapFrameAdapters', 'heatmapBuckets', 'heatmapFrame', 'heatmapGrid', 'heatmapColorLut'].map(name => `demos/lib/${name}.js`)])
 	assets.set('/' + path, readFileSync(join(root, path)));
 
 async function pageEndpoint(profile, signal) {

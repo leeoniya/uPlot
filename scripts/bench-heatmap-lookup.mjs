@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { cpus } from 'node:os';
-import './instrument.mjs';
+import { checksumContext, rasterSignature } from './bench-heatmap-checksum-canvas.mjs';
+import { pixelWinners } from './bench-heatmap-lookup-oracle.mjs';
 import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
 import { generatedBounds, sparseFrame } from './bench-heatmap-frames.mjs';
 import uPlot from '../src/uPlot.js';
@@ -24,13 +25,14 @@ const fixtureSource = JSON.stringify(frames);
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
 // These two standalone snapshots differ in search strategy, not pixel geometry.
-// The working renderer keeps subpixel edges, so its hit checksum can legitimately differ.
+// The working renderer picks a winner per device pixel; validate it against its own oracle.
 const factories = [];
 for (const text of [source, binarySource])
 	factories.push((await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`)).heatmapPlugin);
 factories.push(heatmapPlugin);
 
-// Rendering is neither measured nor recorded. Real uPlot scale/coordinate methods remain in use.
+// Rendering is untimed. Only the two positional snapshots build paths.
+HTMLCanvasElement.prototype.getContext = checksumContext;
 globalThis.Path2D = class { rect() {} };
 
 function random(seed) {
@@ -97,7 +99,7 @@ async function mount(factory, fixture, display, clipped) {
 		[Math.min(0, fixture.minY), fixture.maxY];
 	const yRange = clipped ? crop(...fullY.map(fwd)).map(bwd) : fullY;
 	const working = factory === heatmapPlugin;
-	const plugin = working ? factory() : factory({xSize: fixture.xSize, grid: fixture.grid});
+	const plugin = working ? factory({colors: ['#4682b4']}) : factory({xSize: fixture.xSize, grid: fixture.grid});
 	const u = new uPlot({
 		mode: 2, width: 1001, height: 601, pxRatio: 1.25,
 		padding: [20, 20, 20, 20], axes: [{ show: false }, { show: false }], legend: { show: false },
@@ -110,6 +112,7 @@ async function mount(factory, fixture, display, clipped) {
 	}, working ? null : fixture.data, document.body);
 	if (working) plugin.setFrame(fixture.frame);
 	await Promise.resolve();
+	if (working) rasterSignature(u.ctx); // Reject blank draws before collecting queries.
 	assert.deepEqual([u.scales.x.min, u.scales.x.max], xRange);
 	assert.deepEqual([u.scales.y.min, u.scales.y.max], yRange);
 	return u;
@@ -143,22 +146,14 @@ function query(u, left, top) {
 function validate(states, fixture, traces) {
 	let probes = 0, hits = 0, sparseHits = 0;
 	const sparse = states[2], m = mapping(sparse), [xs, lo, hi] = fixture.data[1];
+	const winner = pixelWinners(sparse, fixture.frame);
 	const check = (left, top) => {
 		const a = query(states[0], left, top), b = query(states[1], left, top);
 		assert.equal(b, a, `hit mismatch at ${left}, ${top}`);
 		assert.deepEqual(states[1].cursor.points.bbox(states[1], 1), states[0].cursor.points.bbox(states[0], 1));
 		const id = query(sparse, left, top);
-		if (id != null) {
-			sparseHits++;
-			assert.ok(Number.isInteger(id) && id >= 0 && id < xs.length);
-			const box = sparse.cursor.points.bbox(sparse, 1);
-			assert.ok(box.width > 0 && box.height > 0 && left >= box.left - 1e-8 && left <= box.left + box.width + 1e-8 &&
-				top >= box.top - 1e-8 && top <= box.top + box.height + 1e-8, 'Sparse outline must contain the query');
-			// Allow half a device pixel of snapping relative to the original source edges.
-			const x = (m.left + left) * m.x, y = (m.top + top) * m.y;
-			assert.ok(x >= sparse.valToPos(xs[id] - fixture.xSize, 'x', true) - .501 && x <= sparse.valToPos(xs[id], 'x', true) + .501 &&
-				y >= sparse.valToPos(hi[id], 'y', true) - .501 && y <= sparse.valToPos(lo[id], 'y', true) + .501, 'Wrong sparse source cell');
-		}
+		assert.equal(id, winner((m.left + left) * m.x, (m.top + top) * m.y), `Wrong raster winner at ${left}, ${top}`);
+		if (id != null) sparseHits++;
 		probes++;
 		if (a != null) hits++;
 	};
@@ -186,7 +181,8 @@ function validate(states, fixture, traces) {
 	}
 	checkPixel(b.left - 1, b.top); checkPixel(b.left + b.width + 1, b.top + b.height);
 	checkPixel(b.left, b.top); checkPixel(b.left + b.width, b.top + b.height);
-	assert.ok(sparseHits > 0, 'No sparse hits in validation traces or painted-edge probes');
+	assert.ok(hits > 0, 'No pinned hits in validation traces or painted-edge probes');
+	assert.ok(sparseHits > 0, 'No raster hits in validation traces or painted-edge probes');
 	return { probes, pinnedHits: hits, sparseHits, traceStats };
 }
 
@@ -213,6 +209,7 @@ const report = {
 	metadata: { engine, version: process.versions.bun ?? process.version, nodeCompat: process.version,
 		cpu: cpus()[0]?.model, logicalCpus: cpus().length, baselineRef, binaryRef,
 		workingSha256: sha256(readFileSync(new URL('demos/lib/heatmapPlugin.js', root))),
+		paintSha256: sha256(readFileSync(new URL('demos/lib/heatmapPaint.js', root))),
 		gridSha256: sha256(readFileSync(new URL('demos/lib/heatmapGrid.js', root))),
 		head: execFileSync('git', ['--no-pager', 'rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
 		sourceSha256: sha256(source), binarySha256: sha256(binarySource),
@@ -221,8 +218,8 @@ const report = {
 		fixtureGenerator: { path: generatorPath, options: generatorOptions, sourceSha256: sha256(generatorSource) }, fixtureSha256: sha256(fixtureSource) },
 	protocol: { warmup, samples, repeats, queryCount, rotatingOrder: true, units: 'microseconds/query',
 		chart: { width: 1001, height: 601, dpr: 1.25 },
-		implementations: { guess: baselineRef, binary: binaryRef, sparse: 'working tree; different subpixel geometry' },
-		timed: 'cursor coordinate assignments + plugin dataIdx lookup, including sparse source lookup and hit-box writes',
+		implementations: { guess: baselineRef, binary: binaryRef, sparse: 'working tree raster; highest count covering the device pixel, first source wins ties' },
+		timed: 'cursor coordinate assignments + plugin dataIdx lookup, including pixel winner lookup and source outline writes in the working renderer',
 		excluded: 'setup, preparation, drawing, DOM reads/writes, core setCursor, events, validation, and query generation',
 		notes: 'Actual core valToPos/posToVal; Happy DOM/canvas stubs used only for setup. Distinct moving queries bypass same-coordinate cache. The benchmark does not modify production source.' },
 	cases: [],

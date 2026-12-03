@@ -1,11 +1,13 @@
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { heatmapPlugin } from '../../demos/lib/heatmapPlugin.js';
 import { paintedEdge } from '../helpers/heatmap-edges.mjs';
+import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
 
 const colors = ['navy', 'gold'];
+const navy = [0, 0, 128, 255], gold = [255, 215, 0, 255];
 const nextPaint = () => new Promise(requestAnimationFrame);
 const exactRange = (u, min, max) => [min, max];
 
@@ -72,20 +74,13 @@ function checkScales(u, x, y) {
 	}
 }
 
-function painted(u) {
-	const log = u.ctx.log, rectangles = [];
-	let color;
-	for (const [op, ...entries] of log.slice(log.findLastIndex(e => e[0] === 'clearRect'))) {
-		if (op === 'fillStyle') color = entries.at(-1);
-		if (op === 'fill') {
-			for (const [path] of entries) {
-				for (const [cmd, ...rects] of path?.log ?? []) {
-					if (cmd === 'rect') rectangles.push(...rects.map(rect => [color, ...rect]));
-				}
-			}
-		}
-	}
-	return rectangles;
+function bitmap(u) {
+	const {width, height} = u.ctx.canvas;
+	return u.ctx.getImageData(0, 0, width, height).data;
+}
+
+function pixel(u, x, y) {
+	return Array.from(u.ctx.getImageData(Math.floor(u.valToPos(x, 'x', true)), Math.floor(u.valToPos(y, 'y', true)), 1, 1).data);
 }
 
 function hover(u, x, y) {
@@ -95,17 +90,21 @@ function hover(u, x, y) {
 
 // The oracle uses explicit cell edges in source order, not grid IDs or palette fill order.
 function checkCells(u, cells, hovered) {
-	const expected = cells.map(([x0, x1, y0, y1, color], id) => {
+	const actual = bitmap(u), expected = new Uint8ClampedArray(actual.length);
+	cells.forEach(([x0, x1, y0, y1, rgba], id) => {
 		assert.equal(hover(u, (x0 + x1) / 2, (y0 + y1) / 2), id);
-		assert.equal(hovered.at(-1), id, 'onHover reports the raw source index');
-		const left = paintedEdge(u, 'x', x0), top = paintedEdge(u, 'y', y1);
-		return [color, left, top, paintedEdge(u, 'x', x1) - left, paintedEdge(u, 'y', y0) - top];
+		if (hovered) assert.equal(hovered.at(-1), id, 'onHover reports the raw source index');
+		const l = paintedEdge(u, 'x', x0), r = paintedEdge(u, 'x', x1);
+		const t = paintedEdge(u, 'y', y1), b = paintedEdge(u, 'y', y0);
+		for (let y = t; y < b; y++) for (let x = l; x < r; x++)
+			expected.set(rgba, 4 * (y * u.ctx.canvas.width + x));
 	});
-	const order = (a, b) => a[1] - b[1] || a[2] - b[2];
-	assert.deepEqual(painted(u).sort(order), expected.sort(order));
+	const diff = actual.findIndex((v, i) => v !== expected[i]);
+	assert.equal(diff, -1, `first differing RGBA byte: ${diff}`);
 }
 
 describe('sparse heatmap frame updates', () => {
+	beforeEach(t => installRasterCanvas(t));
 	it('prepares each frame once before handing it to uPlot, and reuses it on redraw', async t => {
 		const prepared = [], domains = [], observed = [];
 		let paletteReads = 0, checkPrepared;
@@ -118,7 +117,7 @@ describe('sparse heatmap frame updates', () => {
 		assert.deepEqual(u.data, [null, [[], [], []]]);
 		assert.equal(instance.cellAt(0), null);
 		assert.equal(instance.asinhThreshold, 1);
-		assert.deepEqual(painted(u), []);
+		assert.ok(!bitmap(u).some(Boolean), 'empty canvas');
 		assert.equal(paletteReads, 0, 'mounting does not request colors');
 		assert.equal(prepared.length, 0, 'mounting does not prepare a frame');
 		assert.deepEqual(domains, [], 'mounting does not publish a color domain');
@@ -167,17 +166,17 @@ describe('sparse heatmap frame updates', () => {
 		await apply({data: raw, grid});
 		assert.equal(u.series[1].facets.length, 2, 'count is not a coordinate');
 		checkScales(u, [0, 50], [3, 48]);
-		checkCells(u, [[10, 20, 3, 6, 'gold'], [30, 40, 12, 24, 'navy']], hovered);
+		checkCells(u, [[10, 20, 3, 6, gold], [30, 40, 12, 24, navy]], hovered);
 		assert.equal(hover(u, 5, 4), null);
 		assert.equal(hover(u, 25, 10), null);
 		assert.equal(hover(u, 45, 36), null);
 
 		grid = {x: {...x, align: 1}, y: {start: 0, bins: 5, align: 0, step: 3}};
 		await apply({data: raw, grid});
-		checkCells(u, [[20, 30, 1.5, 4.5, 'gold'], [40, 50, 10.5, 13.5, 'navy']], hovered);
+		checkCells(u, [[20, 30, 1.5, 4.5, gold], [40, 50, 10.5, 13.5, navy]], hovered);
 		await apply({data: data(), grid});
 		checkScales(u, [10, 60], [-1.5, 13.5]);
-		assert.deepEqual(painted(u), []);
+		assert.ok(!bitmap(u).some(Boolean), 'empty frame clears the previous pixels');
 		assert.equal(instance.cellAt(0), null);
 		assert.equal(u.cursor.dataIdx(u, 1), null);
 		assert.equal(hovered.at(-1), null);
@@ -199,20 +198,18 @@ describe('sparse heatmap frame updates', () => {
 			const grid = {x: {start: xs[0], bins: 3, step: 2, align: xAlign}, y: {start: ys[0], bins: 3, step: 2, align: yAlign}};
 			await apply({grid, data: [null, [Uint8Array.from(xs), Int8Array.from(ys), counts]]});
 			checkScales(u, [10, 16], [-1, 5]);
-			checkCells(u, [[10, 12, -1, 1, 'navy'], [10, 12, 3, 5, 'gold'], [14, 16, 1, 3, 'navy']], hovered);
+			checkCells(u, [[10, 12, -1, 1, navy], [10, 12, 3, 5, gold], [14, 16, 1, 3, navy]], hovered);
 			assert.equal(hover(u, 11, 2), null, 'missing row');
 			assert.equal(hover(u, 13, 2), null, 'missing column');
 		}
 	});
 
 	it('paints and hits two occupied cells at opposite corners of a sparse grid', async t => {
-		const {u, apply} = await mount(t, heatmapPlugin());
+		const {u, apply} = await mount(t, heatmapPlugin({colors}));
 		const x = {start: 1, bins: 120, align: -1, step: 1}, y = {start: 0, bins: 60, align: 1, step: 1};
 		await apply({data: data([1, 120], [0, 59], [1, 2]), grid: {x, y}});
-		assert.equal(painted(u).length, 2);
-		assert.equal(hover(u, .5, .5), 0);
+		checkCells(u, [[0, 1, 0, 1, navy], [119, 120, 59, 60, gold]]);
 		assert.equal(hover(u, 60.5, 30.5), null);
-		assert.equal(hover(u, 119.5, 59.5), 1);
 	});
 
 	it('prepares zero-based category and edge ranks without reading Y or unneeded counts', async t => {
@@ -236,22 +233,30 @@ describe('sparse heatmap frame updates', () => {
 
 	it('skips clipped parts of each row run on zoom, with and without cell gaps', async t => {
 		const n = 1024, ranks = Array.from({length: n}, (_, i) => i);
-		let yReads = 0, countReads = 0, gap = 0;
+		let yReads = 0, gap = 0;
+		const countReads = new Set();
 		const upper = ranks.map(i => i + 1);
-		const raw = data(Array(n).fill(0), watchColumn(upper, () => yReads++), watchColumn(upper.slice(), () => countReads++));
-		const {u, apply} = await mount(t, heatmapPlugin({cellGap: () => gap}));
-		u.hooks.setData.push(() => assert.equal(yReads, 0, 'upper-edge ranks need no row mapping'));
+		const raw = data(Array(n).fill(0), watchColumn(upper, () => yReads++), watchColumn(upper.slice(), i => countReads.add(i)));
+		const {u, apply} = await mount(t, heatmapPlugin({colors: ['navy'], cellGap: () => gap}));
+		u.hooks.setData.push(() => {
+			assert.equal(yReads, 0, 'upper-edge ranks need no row mapping');
+			assert.equal(countReads.size, 0, 'a solid palette needs no count-domain scan during preparation');
+		});
 		await apply({data: raw, grid: {x: {start: 0, bins: 1, align: 1, step: 1}, y: {start: 1, bins: n, align: -1, step: 1, ordinal: true, labels: [...ranks, n].map(String)}}});
 		for (gap of [0, .5]) {
 			yReads = 0;
+			countReads.clear();
 			u.setScale('y', {min: 510, max: 514});
 			u.redraw();
 			await nextPaint();
-			assert.equal(painted(u).length, gap ? 4 : 1);
+			for (const i of countReads) assert.ok(i >= 510 && i < 514, `read clipped count ${i}`);
+			assert.equal(pixel(u, .5, 512)[3], gap ? 191 : 255, 'fractional gap at the row boundary');
 			assert.ok(yReads < 40, `expected two searches and four visible ranks, got ${yReads} reads`);
-			assert.equal(hover(u, .5, 511.5), 511);
+			for (let row = 510; row < 514; row++) {
+				assert.deepEqual(pixel(u, .5, row + .5), navy);
+				assert.equal(hover(u, .5, row + .5), row);
+			}
 		}
-		assert.equal(countReads, 0, 'neither preparation nor painting needs counts for a solid color');
 	});
 
 	it('rounds numeric unit-grid anchors and collects counts during row mapping', async t => {
@@ -337,7 +342,8 @@ describe('sparse heatmap frame updates', () => {
 		palette = colors;
 		u.redraw();
 		await nextPaint();
-		assert.deepEqual(painted(u).map(rect => rect[0]).sort(), ['gold', 'navy']);
+		assert.deepEqual(pixel(u, 0, 0), gold);
+		assert.deepEqual(pixel(u, 0, 2), navy);
 	});
 
 	it('refreshes ordinal edge labels without changing the cells or adding a paint', async t => {
@@ -441,8 +447,8 @@ describe('sparse heatmap frame updates', () => {
 			assert.deepEqual(_splits, [.25, .5, 1]);
 			assert.deepEqual(_splits.filter((_, i) => _values[i]), y === zero ? [.5, 1] : _splits);
 			if (y === zero) {
-				assert.equal(painted(u).length, 2);
 				const nearFloor = u.posToVal(u.valToPos(.25, 'y') - 1, 'y');
+				assert.deepEqual([.5, 1.5, 2.5].map(x => pixel(u, x, nearFloor)[3]), [255, 0, 255]);
 				assert.equal(hover(u, .5, nearFloor), 0);
 				assert.equal(hover(u, 1.5, nearFloor), null, 'the missing column has no zero marker');
 			}

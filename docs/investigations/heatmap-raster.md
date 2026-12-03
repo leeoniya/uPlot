@@ -2,7 +2,7 @@
 
 On a 246,053-cell heatmap, the raster cut two-axis resize time by **17% at DPR 1** and **25% at DPR 2**. Both dimensions changed on every update. The raster also used less CPU time in the GPU process. Its standalone bundle cost **1,239 extra bytes with gzip**.
 
-The [raster demo](../../demos/heatmap-cells.html?renderer=raster) and the [default path demo](../../demos/heatmap-cells.html) use the same data and controls. The [plugin guide](../../demos/lib/heatmapPlugin.md#raster-renderer) describes the frame and hover contracts.
+The original demos used the same data and controls. The [current demo](../../demos/heatmap-cells.html) uses only the raster. The [plugin guide](../../demos/lib/heatmapPlugin.md#painting-and-hover) describes its hover behavior.
 
 This report describes the original raster with `cellGap: 0`, before fractional-gap support. The [fractional-gap audit](heatmap-raster-audit.md) measured its successor. The [strip-renderer results](heatmap-raster-strips.md) describe the current raster, its copy strategy, and its bundle size.
 
@@ -64,7 +64,7 @@ A separate accelerated Chrome run compared the compact raster with a full-resolu
 
 The benchmark fixture matched the reference exactly at DPR 1 and 2. At fractional DPR, one edge pixel had alpha 152 instead of 128. Both versions selected source index 245940 there. The cause of the edge difference remains unknown.
 
-This comparison does not imply pixel equality with `Path2D`. Paths antialias subpixel coverage. The raster selects a single source cell. The path renderer remains the default for callers that want its existing appearance and hover behavior.
+This comparison does not imply pixel equality with `Path2D`. Paths antialias subpixel coverage. The raster selects a single source cell. At the time of this comparison, the path renderer was the default.
 
 ## Reproduction
 

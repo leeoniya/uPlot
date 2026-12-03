@@ -80,24 +80,21 @@ export async function sweep(kind) {
 	return {expected, observed, timestamps, submitMs};
 }
 
-// One extra draw, AFTER CPU and memory collection. Don't infer the renderer from the URL or module requests.
-export async function verify(arm, kind, view) {
-	if (arm === 'raster' && typeof (await import('/demos/lib/heatmapRasterPlugin.js')).heatmapRasterPlugin !== 'function')
-		throw Error('Missing heatmapRasterPlugin export');
-	return verifyUplot(arm, view, async () => { update(kind, base); await frame(); });
+// One extra draw, AFTER CPU and memory collection, for both current and frozen painters.
+export async function verify(kind, view) {
+	return verifyUplot(view, async () => { update(kind, base); await frame(); });
 }
 
-async function verifyUplot(arm, view, redraw) {
+async function verifyUplot(view, redraw) {
 	const ctx = canvas.getContext('2d');
-	const counts = {fill: 0, drawImage: 0, putImageData: 0};
-	let image, upload, partial = false, rects = 0, fractionalRects = 0, intermediateBlits = 0, uploads = 0;
+	const counts = {drawImage: 0, putImageData: 0};
+	let image, upload, partial = false, intermediateBlits = 0, uploads = 0, freshBlits = 0;
 	const proto = CanvasRenderingContext2D.prototype, {putImageData, drawImage} = proto;
-	const rect = Path2D.prototype.rect;
-	const pathRects = new WeakMap(), freshPixels = new WeakSet();
-	let filledRects = 0, freshBlits = 0;
+	const freshPixels = new WeakSet();
 	try {
 		proto.putImageData = function(data, ...args) {
 			uploads++;
+			if (this === ctx) counts.putImageData++;
 			upload = args.length === 6 ? args.slice(-2) : [data.width, data.height];
 			if (upload.every(v => v > 0)) freshPixels.add(this.canvas);
 			if (view.endsWith('-gap')) {
@@ -109,46 +106,29 @@ async function verifyUplot(arm, view, redraw) {
 			}
 			return putImageData.call(this, data, ...args);
 		};
-		proto.drawImage = function(...args) {
-			if (this !== ctx) intermediateBlits++;
-			if (freshPixels.has(args[0])) {
+		proto.drawImage = function(source, ...args) {
+			if (this === ctx) {
+				counts.drawImage++;
+				image = source;
+			}
+			else intermediateBlits++;
+			if (freshPixels.has(source)) {
 				if (this === ctx) freshBlits++;
 				else freshPixels.add(this.canvas); // A staging upload can reach the plot via a strip-blit canvas.
 			}
-			return drawImage.apply(this, args);
+			return drawImage.call(this, source, ...args);
 		};
-		Path2D.prototype.rect = function(x, y, w, h) {
-			rects++;
-			pathRects.set(this, (pathRects.get(this) ?? 0) + 1);
-			if (!Number.isInteger(x) || !Number.isInteger(y)) fractionalRects++;
-			return rect.call(this, x, y, w, h);
-		};
-		for (const key of Object.keys(counts)) {
-			const original = ctx[key];
-			ctx[key] = function (...args) {
-				if (key !== 'fill' || args[0] instanceof Path2D) counts[key]++;
-				if (key === 'fill') filledRects += pathRects.get(args[0]) ?? 0;
-				if (key === 'drawImage') image = args[0];
-				return Reflect.apply(original, this, args);
-			};
-		}
 		await redraw();
 	}
 	finally {
 		proto.putImageData = putImageData;
 		proto.drawImage = drawImage;
-		Path2D.prototype.rect = rect;
-		for (const key of Object.keys(counts)) delete ctx[key];
 	}
-	const blits = counts.drawImage + counts.putImageData;
-	if (!(arm === 'raster' ? blits > 0 && uploads === 1 : blits === 0 && counts.fill > 0))
-		throw Error(`Expected ${arm} on the visible canvas; observed ${JSON.stringify({...counts, uploads, freshBlits, filledRects})}`);
+	const evidence = {...counts, image: image ? [image.width, image.height] : null, upload, uploads, intermediateBlits, freshBlits};
+	if (uploads !== 1 || freshBlits === 0) throw Error(`Expected one fresh uPlot bitmap upload and visible blit: ${JSON.stringify(evidence)}`);
 	// The demo palette is opaque. Fractional alpha in the staging image proves the gap was active.
-	if (view.endsWith('-gap')) {
-		if (arm === 'path' && !(fractionalRects > 0 && rects < (view === 'zoom-gap' ? 2000 : 10000))) throw Error('Expected a zoomed, gapped path draw');
-		if (arm === 'raster' && !partial) throw Error('Expected partial gap coverage in the uploaded region');
-	}
-	return {...counts, rects, filledRects, fractionalRects, image: image ? [image.width, image.height] : null, upload, uploads, intermediateBlits, freshBlits};
+	if (view.endsWith('-gap') && !partial) throw Error('Expected partial gap coverage in the uploaded region');
+	return evidence;
 }
 
 // One isolated keyboard activation per fresh page. Never set plot height here: uPlot sizes its
@@ -191,7 +171,7 @@ async function settledTick(height, raf, fixedLayers, signal) {
 let action, pendingTick, finished;
 export async function prepareTick(arm, kind, rounds = 1) {
 	if (rounds !== 1 && rounds !== 5) throw Error('Tick rounds must be 1 or 5');
-	if (pendingTick || !['slider', 'setData'].includes(kind) || !['path', 'raster', 'swiftplot'].includes(arm))
+	if (pendingTick || !['slider', 'setData'].includes(kind) || !['uplot', 'swiftplot'].includes(arm))
 		throw Error(`Cannot prepare ${arm}/${kind} tick`);
 	const setData = kind === 'setData', control = setData ? dataButton : slider;
 	const target = rounds === 1 ? control : $(control.id + '-5');
@@ -450,13 +430,7 @@ export async function verifyTick(arm) {
 		else resize(base);
 		return settledTick(base[1], null, action.fixedLayers);
 	};
-	if (arm === 'swiftplot') return verifySwiftplot(redraw);
-	const evidence = await verifyUplot(arm, 'full', redraw);
-	// The full seeded fixture paints thousands of rectangles. Axis/clip work and fills
-	// of cached paths do not prove a rebuild; nor does a blit from a stale surface.
-	if (arm === 'path' ? evidence.filledRects <= 1000 : evidence.freshBlits === 0)
-		throw Error(`Expected fresh ${arm} heatmap draw: ${JSON.stringify(evidence)}`);
-	return evidence;
+	return arm === 'swiftplot' ? verifySwiftplot(redraw) : verifyUplot('full', redraw);
 }
 
 async function verifySwiftplot(redraw) {

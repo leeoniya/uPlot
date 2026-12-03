@@ -41,7 +41,7 @@ function datasetLoader(id) {
 	};
 }
 
-export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, createHeatmap = heatmapPlugin, ...additional} = {}) {
+export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...additional} = {}) {
 	const select = root.querySelector('#dataset');
 	const options = new Map(Array.from(select.options, o => [o.value, o]));
 	let sources;
@@ -84,7 +84,7 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, create
 			const valueLabel = dataset.valueUnit === 'reqps' ? 'Requests/s' : dataset.valueUnit ??
 				(source.schema.meta?.type?.startsWith('timeseries-') ? 'Value' : 'Count');
 			// Only histograms need the original source to switch between ordinal and numeric buckets.
-			view = createView(root, isHistogram(y) ? source : null, numericY, dataset, valueLabel, zeroHeight, createHeatmap);
+			view = createView(root, isHistogram(y) ? source : null, numericY, dataset, valueLabel, zeroHeight);
 			legend.hidden = hover.hidden = false;
 		}
 		catch (error) {
@@ -111,7 +111,7 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, create
 
 const isHistogram = y => y.align !== 0 && (y.ordinal || y.labels != null);
 
-function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight, createHeatmap) {
+function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight) {
 	const { grid } = activeFrame;
 	const { time } = grid.x;
 	const yUnit = grid.y.unit;
@@ -204,8 +204,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight,
 			const label = !time ? 'columns' : x.step % 60000 !== 0 ? `${x.step / 1000}-second intervals` :
 				`${x.step === 60000 ? 'one' : x.step / 60000}-minute intervals`;
 			const scale = mode === 'log10' ? 'log₁₀' : mode === 'log' ? 'log₂' : mode;
-			const detail = createHeatmap === heatmapPlugin ? 'uniform-grid hover · no densification or exemplars' : 'peak-per-pixel hover · sparse input';
-			status.textContent = `${summary} ${label} · ${scale} Y · ${detail}`;
+			status.textContent = `${summary} ${label} · ${scale} Y · peak-per-pixel hover · sparse input`;
 		}
 		else {
 			status.textContent = `${summary} columns · ${y.bins} ${y.ordinal ? 'ordinal rows' : 'rows'}`;
@@ -311,7 +310,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight,
 				axis.ticks.filter = axis.grid.filter = (u, splits, ...rest) => splits === candidates ? visible : axis.filter(u, splits, ...rest);
 			}]},
 			series: [{}, { label: 'Heatmap' }],
-			plugins: [heatmap = createHeatmap({
+			plugins: [heatmap = heatmapPlugin({
 				cellGap: () => gap,
 				zeroHeight,
 				colors: () => palette,

@@ -1,10 +1,10 @@
 # Compare heatmap renderers on the production machine
 
-Use a checkout that supports the workload you want to measure. For a three-renderer comparison, use `heatmap-blit` with that workload. Both `slider` and `setData` require `--view full` (the default). The workload name `setData` is case sensitive.
+The `slider` and `setData` workloads compare uPlot with SwiftPlot. The `uplot` arm always uses the bitmap painter. Both workloads require `--view full` (the default). The workload name `setData` is case sensitive.
 
 ## Run the slider or setData benchmark
 
-Use Node 22 or newer and Chrome with hardware-accelerated Canvas 2D and GPU compositing. Use the same machine and executables for both branches. If Chrome is not in the benchmark cache, set `CHROME_BIN` to its executable path.
+Use Node 22 or newer and Chrome with hardware-accelerated Canvas 2D and GPU compositing. Use the same machine and executables for each comparison. If Chrome is not in the benchmark cache, set `CHROME_BIN` to its executable path.
 
 The SwiftPlot arm serves the pinned `swiftplot@0.8.0` heatmap module from the benchmark cache. On a cache miss, the driver downloads the module from `esm.sh` before measurement. It checks the SHA-256 hash before use.
 
@@ -17,7 +17,7 @@ For offline use, copy `swiftplot-0.8.0.mjs` from a populated cache to `.cache/he
    node scripts/bench-heatmap-raster.mjs --workload setData --view full --samples 5 --dpr 1
    ```
 
-   Each arm is one renderer. On `heatmap-blit`, the command measures `path`, `raster`, and `swiftplot` by default. On `master`, the same command measures `path` and `swiftplot` because the raster renderer is absent. Each command starts `samples × DPR values × arms` fresh Chrome instances. At DPR 1, five samples require 15 instances on `heatmap-blit` or 10 on `master`.
+   Each command measures both arms (`uplot` and `swiftplot`) by default. It starts `samples × DPR values × arms` fresh Chrome instances. At DPR 1, five samples across both arms require 10 instances.
 
 2. To collect a trace for each arm, run the matching command:
 
@@ -28,7 +28,7 @@ For offline use, copy `swiftplot-0.8.0.mjs` from a populated cache to `.cache/he
 
    Tracing adds work. Keep these results separate from the untraced timing medians. For more traces, use `--samples 2` or `--samples 3`.
 
-3. To select arms explicitly on `heatmap-blit`, add `--arms path,raster,swiftplot` or a comma-separated subset. To repeat at DPR 2, replace `--dpr 1` with `--dpr 2`.
+3. To measure one arm, add `--arms uplot` or `--arms swiftplot`. To select both, use `--arms uplot,swiftplot`. The CLI rejects `path` and `raster` as arm names. To repeat at DPR 2, replace `--dpr 1` with `--dpr 2`.
 
 ## Measure five updates in one browser
 
@@ -64,16 +64,16 @@ Each arm uses the same full view of the seeded dataset: 246,053 cells. The drive
 
 The plot stays at 960 × 560 CSS pixels throughout the sample. After an untimed warmup click, Chrome sends one trusted `Enter` keypress to the focused `#set-data` button. The browser produces one trusted `click`. The handler submits the same 246,053 cells again.
 
-- **uPlot (`path` and `raster`):** The handler creates new frame, data, and facet containers. It borrows the existing coordinate and count columns. It calls `heatmap.setFrame`, which calls `u.setData`.
+- **uPlot:** The handler creates new frame, data, and facet containers. It borrows the existing coordinate and count columns. It calls `heatmap.setFrame`, which calls `u.setData`.
 - **SwiftPlot:** `values.subarray()` creates a new typed array view of the same dense buffer. The handler calls `chart.update` with a replacement heatmap mark that uses this view.
 
 Timing excludes dataset generation, the first uPlot frame adaptation, and SwiftPlot grid densification. No click generates new data. The numeric values stay the same. New container identities do not imply that all caches are cold.
 
-After timing, the driver clicks the same button again at the same size and checks the drawing calls. Path2D must fill paths that contain newly built cell rectangles. Raster and SwiftPlot must draw a fresh image upload onto the plot. A cached blit alone fails the check. The timed click does not include these drawing probes.
+After timing, the driver clicks the same button again at the same size and checks the drawing calls. Both arms must draw a fresh bitmap upload onto the plot. A cached blit alone fails the check. The timed click does not include these drawing probes.
 
 ## Per-tick measurements for both workloads
 
-The renderers do not draw identical pixels or do identical work. The uPlot arms use the same demo with different drawing calls: Path2D fills or a raster upload and blit. SwiftPlot uses its own plot geometry and color table. It uploads a grid to an offscreen canvas and stretches the image into the plot. For `slider`, the driver checks the drawing calls on a separate redraw after measurement.
+The two renderers do not draw identical pixels. uPlot uploads the bitmap to a staging canvas and copies it to the plot, either directly or through an intermediate canvas. SwiftPlot uses its own plot geometry and color table. It uploads a grid to an offscreen canvas and stretches the image into the plot. For `slider`, the driver checks the drawing calls on a separate redraw after measurement.
 
 | Measurement | Interpretation |
 | --- | --- |
@@ -111,7 +111,7 @@ Send the complete untraced and traced run directories. Keep `summary.json`, ever
 
 ## Existing resize and redraw sweeps
 
-The sweeps still measure 24 updates per sample. Without `--workload`, the benchmark runs `width`, `height`, `both`, and `redraw`. `both` changes width and height on every update. `redraw` keeps the size fixed. The sweeps do not use SwiftPlot or per-tick tracing.
+The sweeps measure 24 uPlot updates per sample. Without `--workload`, the benchmark runs `width`, `height`, `both`, and `redraw`. `both` changes width and height on every update. `redraw` keeps the size fixed. The sweeps do not use SwiftPlot or per-tick tracing.
 
 ```sh
 node scripts/bench-heatmap-raster.mjs --workload both --view zoom-gap --samples 3 --dpr 1,2
@@ -119,6 +119,12 @@ node scripts/bench-heatmap-raster.mjs --workload both --view zoom-gap --samples 
 
 Use the same view and DPR on both revisions. `full` shows dense cells. `zoom` shows large cells without gaps. `zoom-gap` uses a 0.5 CSS-pixel gap. `mid-gap` uses medium cells and a 0.25 CSS-pixel gap. For a short run, replace `--samples 3` with `--quick`.
 
-In sweep reports, `medianSubmitMs` measures submission through the uPlot commit. `sweepMs` covers the 24 updates through the next animation frame, not presentation. On a checkout with raster support, `--baseline` accepts a saved raster module for the sweep, not a Git commit.
+In sweep reports, `medianSubmitMs` measures submission through the uPlot commit. `sweepMs` covers the 24 updates through the next animation frame, not presentation.
 
-The historical two-patch procedure applies only to commit `acff562e6256cde2f781b6703d383e5266bf4230`. Neither current branch needs those patches. The historical size-reduction comparison used six samples for `mid-gap` and for `redraw` at `zoom-gap` and DPR 2. For bundle sizes, install the locked dependencies with `npm ci`. Then run `node docs/investigations/heatmap-raster-size.mjs` on each revision.
+By default, sweeps measure only `uplot`. To compare painters, add `--baseline FILE`. The `baseline` arm serves `FILE` in place of `demos/lib/heatmapPaint.js`. Both arms use the same demo and the public `heatmapPlugin` export from `demos/lib/heatmapPlugin.js`.
+
+The saved module must export `createHeatmapPainter()`. The returned painter must provide `paint`, `winnerAt`, and `destroy` methods compatible with the current plugin. The option does not accept a Git revision or a saved plugin.
+
+## Historical comparisons
+
+The two-patch procedure applies only to commit `acff562e6256cde2f781b6703d383e5266bf4230`. The current benchmark does not need those patches. The historical size-reduction comparison used six samples for `mid-gap` and for `redraw` at `zoom-gap` and DPR 2. To reproduce the bundle sizes, use `npm ci` and `node docs/investigations/heatmap-raster-size.mjs` on the historical revisions.

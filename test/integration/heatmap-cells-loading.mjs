@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {setImmediate as nextTurn} from 'node:timers/promises';
 import '../../scripts/instrument.mjs';
 import {createDemo} from '../../demos/heatmap-cells.js';
+import {installRasterCanvas} from '../helpers/heatmap-raster-canvas.mjs';
 import {createDemoRoot} from '../helpers/heatmap-demo.mjs';
 import {cellsFrame} from '../helpers/heatmap-frames.mjs';
 
@@ -11,6 +12,7 @@ function frame(count) {
 }
 
 function mount(t, ...args) {
+	installRasterCanvas(t);
 	const root = createDemoRoot({width: 320, colorCount: 11});
 	let demo;
 	function destroy() {

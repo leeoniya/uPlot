@@ -2,7 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
-import { heatmapRasterPlugin } from '../../demos/lib/heatmapRasterPlugin.js';
+import { heatmapPlugin } from '../../demos/lib/heatmapPlugin.js';
 import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
 
 const axis = bins => ({start: 0, step: 1, bins, align: 1});
@@ -13,7 +13,7 @@ const clear = [0, 0, 0, 0], low = [0, 0, 255, 255], high = [255, 0, 0, 128];
 async function mount(t, initial, options = {}, chart = {}, transfers) {
 	installRasterCanvas(t, transfers);
 	let hovered;
-	const plugin = heatmapRasterPlugin({colors: ['blue', 'rgba(255,0,0,0.5)'], colorDomain: [1, 9],
+	const plugin = heatmapPlugin({colors: ['blue', 'rgba(255,0,0,0.5)'], colorDomain: [1, 9],
 		onHover: (u, idx) => { hovered = idx; }, ...options});
 	const u = new uPlot({mode: 2, width: 2, height: 2, pxRatio: 1, padding: [0, 0, 0, 0],
 		axes: [{show: false}, {show: false}], series: [{}, {}], legend: {show: false},

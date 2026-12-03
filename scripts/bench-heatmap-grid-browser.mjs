@@ -11,25 +11,21 @@ const output = fileURLToPath(new URL('../test/output/', import.meta.url));
 mkdirSync(output, { recursive: true });
 const profile = mkdtempSync(join(output, 'heatmap-grid-firefox-'));
 writeFileSync(join(profile, 'user.js'), 'user_pref("dom.max_script_run_time", 240);\nuser_pref("dom.max_chrome_script_run_time", 240);\nuser_pref("privacy.reduceTimerPrecision", false);\n');
-// Keep the snapshot and its Flatbush dependency in their own namespace.
+// Historical only: serve both renderers from their pinned revisions, not the demo.
 const files = new Map([
 	['/scripts/bench-heatmap-grid.mjs', readFileSync(new URL('./bench-heatmap-grid.mjs', import.meta.url))],
-	['/demos/lib/heatmapPlugin.js', inputs.currentSource],
-	['/demos/lib/heatmapColorLut.js', inputs.colorLutSource],
-	['/demos/lib/heatmapFrame.js', inputs.frameSource],
-	['/demos/lib/heatmapGrid.js', inputs.gridSource],
+	['/grid/heatmapPlugin.js', inputs.gridSource],
 	['/pinned/heatmapPlugin.js', inputs.baselineSource],
 	['/pinned/flatbush.js', inputs.flatbushSource],
-	...['scripts/bench-heatmap-frames.mjs', ...['heatmapCellsData', 'heatmapFrameAdapters', 'heatmapBuckets'].map(n => `demos/lib/${n}.js`)]
-		.map(path => ['/' + path, readFileSync(new URL('../' + path, import.meta.url))]),
+
 	['/fixture.json', inputs.fixtureSource],
 ]);
 const page = `<!doctype html><meta charset="utf-8"><script type="module">
 try {
-	const [{ runBenchmark }, { heatmapPlugin }, fixture] = await Promise.all([
-		import('/scripts/bench-heatmap-grid.mjs'), import('/pinned/heatmapPlugin.js'), fetch('/fixture.json').then(r => r.json())
+	const [{ runBenchmark }, baseline, grid, fixture] = await Promise.all([
+		import('/scripts/bench-heatmap-grid.mjs'), import('/pinned/heatmapPlugin.js'), import('/grid/heatmapPlugin.js'), fetch('/fixture.json').then(r => r.json())
 	]);
-	const report = runBenchmark(heatmapPlugin, fixture, ${JSON.stringify(inputs.metadata)}, ${quick});
+	const report = runBenchmark([baseline.heatmapPlugin, grid.heatmapPlugin], fixture, ${JSON.stringify(inputs.metadata)}, ${quick});
 	await fetch('/result', { method: 'POST', body: JSON.stringify(report) });
 }
 catch (error) { await fetch('/result', { method: 'POST', body: JSON.stringify({ error: error.stack ?? String(error) }) }); }

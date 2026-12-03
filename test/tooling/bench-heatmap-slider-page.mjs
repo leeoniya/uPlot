@@ -57,14 +57,13 @@ async function fixture(t, arm, kind = 'slider', {PerformanceObserver, rounds} = 
 		clock?.spend(1);
 		return {width: parseFloat(host.style.width), height: slider.valueAsNumber};
 	};
-	class Path { rect() {} }
-	class Dom { constructor(canvas) { this.canvas = canvas; } drawImage() {} putImageData() {} fill() {} }
+	class Dom { constructor(canvas) { this.canvas = canvas; } drawImage() {} putImageData() {} }
 	class Off { putImageData() {} }
 	const plot = new Dom(canvases[0]), layer = new Dom(canvases[1]);
 	canvases[0].getContext = () => plot;
 	for (const c of canvases) { c.width = swift ? 1920 : 2304; c.height = 1120; }
 	const src = {width: 1700, height: 169}, staging = new Dom(src), bridge = new Dom({...src});
-	const state = {heights: [], clicks: [], resizes: 0, colors: 0, sticky: false, upload: true, blit: true, rects: true, dataDraw: true};
+	const state = {heights: [], clicks: [], resizes: 0, colors: 0, sticky: false, upload: true, blit: true, dataDraw: true};
 	let countdown = 0, resizing;
 	const schedule = resize => queueMicrotask(() => {
 		clock?.spend(1 + state.clicks.length + state.heights.length);
@@ -112,19 +111,15 @@ async function fixture(t, arm, kind = 'slider', {PerformanceObserver, rounds} = 
 				if (state.upload) Off.prototype.putImageData.call({canvas: src}, src, 0, 0);
 				if (state.blit) layer.drawImage(src, 170, 80, 1700, 920);
 			}
-			else if (arm === 'raster') {
+			else {
 				if (state.upload) staging.putImageData(src, 0, 0, 0, 0, 1676, 169);
 				bridge.drawImage(src, 0, 0);
 				if (state.blit) plot.drawImage(bridge.canvas, 0, 0);
 			}
-			else {
-				const path = new Path();
-				if (state.rects) for (let i = 0; i < 2048; i++) path.rect(i % 128, i >> 7, 1, 1);
-				plot.fill(path);
-			}
+
 		});
 	});
-	for (const [k, value] of Object.entries({document, window: win, Path2D: Path, PerformanceObserver, devicePixelRatio: 2, innerWidth: 1200, innerHeight: 1200,
+	for (const [k, value] of Object.entries({document, window: win, PerformanceObserver, devicePixelRatio: 2, innerWidth: 1200, innerHeight: 1200,
 		requestAnimationFrame: animationFrame, Event: win.Event, AbortController: win.AbortController,
 		CanvasRenderingContext2D: Dom, OffscreenCanvasRenderingContext2D: Off,
 		...(clock && {performance: clock.performance, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout})})) {
@@ -185,7 +180,7 @@ it('rejects a resized host and first layer with a stale secondary backing', asyn
 });
 
 it('does not mark or accept synthetic measured input even if the output matches', async t => {
-	const {driver, info, press} = await fixture(t, 'path');
+	const {driver, info, press} = await fixture(t, 'uplot');
 	const marks = () => performance.getEntriesByName('heatmap:tick:input').length;
 	const before = marks();
 	assert.equal(info.controls['y-scale'], 'log');
@@ -202,7 +197,7 @@ it('does not accept an uploaded grid without a blit to the plot', async t => {
 	await assert.rejects(driver.verifyTick('swiftplot'), /visible blit/);
 });
 
-for (const arm of ['path', 'raster', 'swiftplot']) it(`setData: verifies a fresh ${arm} draw from the same button at 960x560`, async t => {
+for (const arm of ['uplot', 'swiftplot']) it(`setData: verifies a fresh ${arm} draw from the same button at 960x560`, async t => {
 	const {driver, info, state, press} = await fixture(t, arm, 'setData', {rounds: 1});
 	const resizes = state.resizes;
 	press();
@@ -220,8 +215,9 @@ for (const arm of ['path', 'raster', 'swiftplot']) it(`setData: verifies a fresh
 	assert.deepEqual(tick.output, info.initial);
 	assert.ok(tick.raf.every(r => r.backings.every(([w, h]) => w === 1920 && h === 1120)));
 	const evidence = await driver.verifyTick(arm);
-	if (arm === 'path') assert.equal(evidence.filledRects, 2048);
-	if (arm === 'raster') {
+	if (arm === 'uplot') {
+		assert.equal(evidence.uploads, 1);
+		assert.equal(evidence.drawImage, 1);
 		assert.deepEqual(evidence.upload, [1676, 169]);
 		assert.equal(evidence.intermediateBlits, 1);
 		assert.equal(evidence.freshBlits, 1);
@@ -235,8 +231,8 @@ for (const arm of ['path', 'raster', 'swiftplot']) it(`setData: verifies a fresh
 });
 
 for (const [arm, missing, error] of [
-	['path', 'dataDraw', /Expected path/], ['path', 'rects', /filledRects":0/],
-	['raster', 'upload', /freshBlits":0/], ['raster', 'blit', /freshBlits":0/], ['swiftplot', 'upload', /grid upload and visible blit/],
+	['uplot', 'dataDraw', /"uploads":0/], ['uplot', 'upload', /"freshBlits":0/], ['uplot', 'blit', /"freshBlits":0/],
+	['swiftplot', 'upload', /grid upload and visible blit/],
 ]) it(`setData: rejects ${arm} button without ${missing}, despite matching dimensions`, async t => {
 	const {driver, state, press} = await fixture(t, arm, 'setData');
 	state[missing] = false;
@@ -260,7 +256,7 @@ for (const [name, send] of [
 	['duplicate click', ({emit, press}) => { press(); emit('click', {detail: 0}); }],
 	['slider input', ({emit, press}) => { press(); emit('input', {}, document.querySelector('#height')); }],
 ]) it(`setData: rejects ${name}`, async t => {
-	const f = await fixture(t, 'path', 'setData');
+	const f = await fixture(t, 'uplot', 'setData');
 	const marks = () => performance.getEntriesByName('heatmap:tick:input').length, before = marks();
 	send(f);
 	await assert.rejects(f.driver.finishTick(), /trusted Enter and click/);
@@ -268,7 +264,7 @@ for (const [name, send] of [
 });
 
 it('setData: requires unchanged backing dimensions on all measured frames', async t => {
-	const {driver, press, canvases} = await fixture(t, 'path', 'setData');
+	const {driver, press, canvases} = await fixture(t, 'uplot', 'setData');
 	press();
 	canvases[1].width++;
 	setImmediate(() => setImmediate(() => canvases[1].width--)); // A final-size check alone would miss this.
@@ -284,7 +280,7 @@ for (const [delivery, kind, rounds] of [['callback', 'slider'], ['queued', 'slid
 		takeRecords() { return queued.splice(0); }
 		disconnect() { disconnected = true; }
 	}
-	const {driver, press, clock, launcher, control} = await fixture(t, 'path', kind, {PerformanceObserver: Observer, rounds});
+	const {driver, press, clock, launcher, control} = await fixture(t, 'uplot', kind, {PerformanceObserver: Observer, rounds});
 	press();
 	if (clock) await clock.advance(6000);
 	const {keydown: {timeStamp: startTime}} = await driver.finishTick();
@@ -301,11 +297,15 @@ for (const [delivery, kind, rounds] of [['callback', 'slider'], ['queued', 'slid
 });
 
 it('rejects unsupported tick counts before warm-up', async t => {
-	await assert.rejects(fixture(t, 'path', 'slider', {rounds: 2}), /rounds must be 1 or 5/);
+	await assert.rejects(fixture(t, 'uplot', 'slider', {rounds: 2}), /rounds must be 1 or 5/);
+});
+
+for (const arm of ['path', 'raster']) it(`rejects the obsolete ${arm} arm before warm-up`, async t => {
+	await assert.rejects(fixture(t, arm), /Cannot prepare/);
 });
 
 const markTimes = name => performance.getEntriesByName('heatmap:tick:' + name).map(m => m.startTime);
-for (const [arm, kind] of [['swiftplot', 'slider'], ['raster', 'setData']]) it(`five ${kind} updates: time real events and expose each settled page timestamp`, async t => {
+for (const [arm, kind] of [['swiftplot', 'slider'], ['uplot', 'setData']]) it(`five ${kind} updates: time real events and expose each settled page timestamp`, async t => {
 	const {driver, clock, state, press, launcher, control, info} = await fixture(t, arm, kind, {rounds: 5});
 	const slider = kind === 'slider';
 	assert.deepEqual(markTimes('input'), []);
@@ -386,7 +386,7 @@ for (const [name, send, error, launched = false] of [
 	['unrelated input', f => { f.press(); f.emit('input', {}, document.querySelector('#height')); }, /Unexpected input/, true],
 	['unrelated change', f => { f.press(); f.emit('change', {}, document.querySelector('#color-scale')); }, /Unexpected change/, true],
 ]) it(`five updates: reject ${name} and release waiters`, async t => {
-	const f = await fixture(t, 'path', 'setData', {rounds: 5});
+	const f = await fixture(t, 'uplot', 'setData', {rounds: 5});
 	const waiting = assert.rejects(f.driver.waitForTickRound(1), error);
 	send(f);
 	await waiting;
@@ -397,7 +397,7 @@ for (const [name, send, error, launched = false] of [
 });
 
 for (const kind of ['slider', 'setData']) it(`five ${kind} updates: reject overlap even when the final size would match`, async t => {
-	const {driver, clock, state, press} = await fixture(t, 'path', kind, {rounds: 5});
+	const {driver, clock, state, press} = await fixture(t, 'uplot', kind, {rounds: 5});
 	state.delays = [1000, 1035, 3000, 4000, 5000];
 	press();
 	const wait = assert.rejects(driver.waitForTickRound(1), /Overlapping/);
@@ -409,7 +409,7 @@ for (const kind of ['slider', 'setData']) it(`five ${kind} updates: reject overl
 });
 
 it('five updates: a lost final timer times out even when the host is still waiting for a round', async t => {
-	const {driver, clock, state, press, control} = await fixture(t, 'path', 'setData', {rounds: 5});
+	const {driver, clock, state, press, control} = await fixture(t, 'uplot', 'setData', {rounds: 5});
 	state.delays = [500, 1000, 1500, 2000];
 	press();
 	await clock.advance(3000);
@@ -420,11 +420,11 @@ it('five updates: a lost final timer times out even when the host is still waiti
 	control.click(); // Failure already removed the listeners.
 	assert.deepEqual(markTimes('round:5:input'), []);
 	await assert.rejects(driver.finishTick(), /Timed out.*round 5/);
-	await assert.rejects(driver.verifyTick('path'), /Finish the tick/);
+	await assert.rejects(driver.verifyTick('uplot'), /Finish the tick/);
 });
 
 it('five updates: reject a sixth click before finish, even after all five waiters settled', async t => {
-	const {driver, clock, press, control} = await fixture(t, 'path', 'setData', {rounds: 5});
+	const {driver, clock, press, control} = await fixture(t, 'uplot', 'setData', {rounds: 5});
 	press();
 	await clock.advance(6000);
 	await driver.waitForTickRound(5);
@@ -441,7 +441,7 @@ for (const [name, kind, corrupt, error] of [
 	['stale layer', 'slider', f => { f.state.sticky = true; }, /host and plot layers/],
 	['transient backing change', 'setData', f => { f.canvases[1].width++; f.clock.setTimeout(() => f.canvases[1].width--, 940); }, /unchanged plot backings/],
 ]) it(`five updates: reject ${name} during round two`, async t => {
-	const f = await fixture(t, 'raster', kind, {rounds: 5});
+	const f = await fixture(t, 'uplot', kind, {rounds: 5});
 	f.press();
 	await f.clock.advance(1100);
 	await f.driver.waitForTickRound(1);

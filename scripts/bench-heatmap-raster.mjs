@@ -1,4 +1,4 @@
-// See bench-heatmap-raster.md for the before/after procedure and optional frozen raster baseline.
+// See bench-heatmap-raster.md for the workloads and optional frozen painter baseline.
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -28,16 +28,13 @@ assert(values.rounds == null || (isolated && ['1', '5'].includes(values.rounds))
 const rounds = Number(values.rounds ?? 1), burst = rounds === 5;
 assert((isolated || kinds.every(k => allKinds.includes(k))) && ['full', 'zoom', 'zoom-gap', 'mid-gap'].includes(view), 'Invalid workload or view');
 assert(isolated || (!values.trace && values.arms == null), '--trace and --arms require --workload slider or setData');
-assert(!isolated || (view === 'full' && !values.baseline), 'The slider and setData comparisons require --view full and no frozen baseline');
+assert(!isolated || (view === 'full' && values.baseline == null), 'The slider and setData comparisons require --view full and no frozen baseline');
 const root = fileURLToPath(new URL('../', import.meta.url));
-const rasterPath = '/demos/lib/heatmapRasterPlugin.js';
-const hasRaster = existsSync(join(root, rasterPath));
-assert(!values.baseline || hasRaster, '--baseline requires the raster renderer');
-const available = hasRaster ? ['path', 'raster'] : ['path'];
-if (isolated) available.push('swiftplot');
-const arms = values.arms != null ? values.arms.split(',') : values.baseline ? ['path', 'baseline', 'raster'] : available;
-assert(arms.every(arm => available.includes(arm) || (arm === 'baseline' && values.baseline)) && new Set(arms).size === arms.length,
-	`Select distinct available arms: ${available.join(', ')} (use a checkout with heatmapRasterPlugin.js for raster)`);
+const painterPath = '/demos/lib/heatmapPaint.js';
+const available = isolated ? ['uplot', 'swiftplot'] : values.baseline ? ['baseline', 'uplot'] : ['uplot'];
+const arms = values.arms != null ? values.arms.split(',') : available;
+assert(arms.every(arm => available.includes(arm)) && new Set(arms).size === arms.length,
+	`Select distinct available arms: ${available.join(', ')}`);
 const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null;
 const binary = await cachedChromeBinary(); // Includes CHROME_BIN; never install/update as a side effect.
 assert(binary, 'No cached Chrome. Set CHROME_BIN to a local Chrome or chrome-headless-shell executable.');
@@ -58,7 +55,7 @@ const server = createServer((req, res) => {
 		return res.writeHead(404).end();
 	try {
 		// Freeze served bytes across all arms, including the seeded dataset generator.
-		const key = servingBaseline && path === rasterPath ? 'baseline' : path;
+		const key = servingBaseline && path === painterPath ? 'baseline' : path;
 		if (!assets.has(key)) assets.set(key, readFileSync(join(root, path)));
 		res.writeHead(200, {'Content-Type': mime[extname(path)]}).end(assets.get(key));
 	}
@@ -176,7 +173,7 @@ async function sample(url, arm, kind, dpr, id) {
 			const distinct = new Set(frames.observed.map(pair => pair[axis])).size;
 			assert.equal(distinct, kind === 'both' || kind === name ? 24 : 1, `Unexpected number of distinct ${name}s`);
 		}
-		const evidence = await ev(`bench.verify('${arm}', '${kind}', '${view}')`);
+		const evidence = await ev(`bench.verify('${kind}', '${view}')`);
 		assert.deepEqual(errors, [], 'Uncaught page exception(s)');
 		const {timestamps: ts, submitMs} = frames, intervals = ts.slice(1).map((t, i) => t - ts[i]);
 		const metrics = {sweepMs: ts.at(-1) - ts[0], p95FrameMs: intervals.sort((a, b) => a - b)[Math.ceil(intervals.length * .95) - 1],
@@ -204,7 +201,7 @@ try {
 	server.listen(0, '127.0.0.1');
 	await once(server, 'listening', {signal: stop.signal});
 	const url = `http://127.0.0.1:${server.address().port}/demos/heatmap-cells.html`;
-	console.log('HEAD:', head, 'Renderers:', arms.join(', '));
+	console.log('HEAD:', head, 'Arms:', arms.join(', '));
 	console.log('Raw samples:', dir);
 	for (let i = 0; i < samples; i++) for (const dpr of dprs) for (const [k, kind] of kinds.entries()) {
 		const first = (i + k) % arms.length;
@@ -212,9 +209,8 @@ try {
 			stop.signal.throwIfAborted();
 			const id = `${i + 1}-dpr${dpr}-${kind}${burst ? '-burst5' : ''}-${arm}`;
 			servingBaseline = arm === 'baseline';
-			const renderer = servingBaseline ? 'raster' : arm;
-			const pageUrl = renderer === 'swiftplot' ? new URL(swiftPage, url).href : url + (renderer === 'raster' ? '?renderer=raster' : '');
-			const result = await sample(pageUrl, renderer, kind, dpr, id);
+			const pageUrl = arm === 'swiftplot' ? new URL(swiftPage, url).href : url;
+			const result = await sample(pageUrl, arm, kind, dpr, id);
 			save(id, {sample: i + 1, dpr, kind, arm, ...(burst && {rounds}), ...result});
 			const {fixture, gpu, version, metrics} = result;
 			const identity = {...(isolated ? fixture.identity : {controls: fixture.controls, cellsAndColumns: fixture.cellsAndColumns}), gl: gpu.gl, chrome: version.product};

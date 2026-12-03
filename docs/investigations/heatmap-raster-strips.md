@@ -8,7 +8,7 @@ The [follow-up comparison](#smaller-strip-renderer) gives the current bundle siz
 
 ## What made gaps cheaper?
 
-The [previous raster](heatmap-raster-audit.md) often expanded the whole image on the CPU to draw alternating thin gaps and wide cell interiors. The [new raster](../../demos/lib/heatmapRasterPlugin.js) still computes one winner grid and uploads one image per draw. It groups each axis into strips that a nearest-neighbor copy can stretch without moving a pixel boundary.
+The [previous raster](heatmap-raster-audit.md) often expanded the whole image on the CPU to draw alternating thin gaps and wide cell interiors. The [strip painter](../../demos/lib/heatmapPaint.js) still computes one winner grid and uploads one image per draw. It groups each axis into strips that a nearest-neighbor copy can stretch without moving a pixel boundary.
 
 If the strip counts make tiling expensive, the renderer stretches one axis into an intermediate canvas, then stretches the other onto the plot. This takes `X + Y` copies instead of `X × Y` tiles. It chooses the smaller intermediate area. Small tile sets still go directly to the plot. Both routes use the same winners and gap coverage.
 
@@ -45,7 +45,7 @@ The strip optimization and related changes added 249 gzip bytes over the previou
 
 ## Smaller strip renderer
 
-The [raster module](../../demos/lib/heatmapRasterPlugin.js) now uses the same projection loop with and without gaps. Each strip boundary stores both its source texel and its destination pixel. The copy loop no longer interprets band indices or checks whether an axis uses device resolution. The renderer keeps the strip planner, one upload per draw, fractional coverage, and the same winner rule.
+The [raster module](../../demos/lib/heatmapPaint.js) now uses the same projection loop with and without gaps. Each strip boundary stores both its source texel and its destination pixel. The copy loop no longer interprets band indices or checks whether an axis uses device resolution. The renderer keeps the strip planner, one upload per draw, fractional coverage, and the same winner rule.
 
 | Size | Original strip renderer | Smaller strip renderer |
 | --- | ---: | ---: |
@@ -78,6 +78,6 @@ node scripts/bench-heatmap-raster.mjs --workload both --view zoom-gap --samples 
 node docs/investigations/heatmap-raster-size.mjs
 ```
 
-For the other views, use `--view full`, `--view zoom`, or `--view mid-gap`. For fixed-size redraws, use `--workload redraw`. For a three-way comparison, pass a saved raster module with `--baseline`. Otherwise the benchmark compares the current raster with Path2D. If Chrome is not cached, set `CHROME_BIN` to a local executable with hardware acceleration.
+For the other views, use `--view full`, `--view zoom`, or `--view mid-gap`. For fixed-size redraws, use `--workload redraw`. The historical checkout supported a three-way comparison with Path2D. For comparisons on the current checkout, use the [benchmark guide](../../scripts/bench-heatmap-raster.md). If Chrome is not cached, set `CHROME_BIN` to a local executable with hardware acceleration.
 
-[Recorded results](heatmap-raster-strips-results.json) include all 27 medians from 81 samples, base-size draw counts, and painter hashes. [Try the raster demo](../../demos/heatmap-cells.html?renderer=raster).
+[Recorded results](heatmap-raster-strips-results.json) include all 27 medians from 81 samples, base-size draw counts, and painter hashes. [Try the heatmap demo](../../demos/heatmap-cells.html).

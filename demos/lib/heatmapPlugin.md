@@ -23,19 +23,17 @@ For every update, pass the complete frame to `setFrame()`, even for a label chan
 
 Initialization does not prepare a frame. Each `setFrame()` call prepares its frame exactly once and commits it with one `u.setData(frame.data)` call. The same commit handles axis layout for supplied labels and changes to the active log tick filter. A redraw reuses the prepared frame.
 
-## Raster renderer
-
-[`heatmapRasterPlugin(options)`](heatmapRasterPlugin.js) accepts the same sparse frames and options as `heatmapPlugin(options)`. Import it instead of `heatmapPlugin` to use the raster renderer. Neither plugin requires the other painter in a tree-shaken bundle.
+## Painting and hover
 
 The raster stores a source index for each group of pixels with the same coverage. If several cells cover a pixel, the highest raw count wins. Equal counts keep the first source index. The pixel color, hover count, and source bounds refer to that winner. Empty pixels stay transparent.
 
-With an active cell gap, the occupied fraction of each pixel scales the winner’s opacity. Fractional gaps can therefore show even between pixel-aligned cells. A fully transparent gutter still permits geometric hover. The raster does not blend neighboring cell colors. Both renderers suppress the gap if the smallest visible bin would retain less than 90% of its area.
+With an active cell gap, the occupied fraction of each pixel scales the winner’s opacity. Fractional gaps can therefore show even between pixel-aligned cells. A fully transparent gutter still permits geometric hover. The raster does not blend neighboring cell colors. If the smallest visible bin would retain less than 90% of its area, the plugin suppresses the gap.
 
 Both dimensions can change on any draw. Resizing or zooming rebuilds the pixel mapping. An ordinary redraw also reads the current counts, including in-place edits. The raster does not allocate a dense array the size of the source grid. Its memory use depends on the visible plot in device pixels.
 
 If the palette uses `currentColor`, a redraw picks up changes to the canvas `color`. You can keep the same palette array.
 
-The raster can run on its own, including at high zoom with fractional gaps. [Try the raster demo](../heatmap-cells.html?renderer=raster) or see the [two-axis resize measurements and bundle sizes](../../docs/investigations/heatmap-raster-strips.md).
+[Try the heatmap demo](../heatmap-cells.html) or see the [two-axis resize measurements and bundle sizes](../../docs/investigations/heatmap-raster-strips.md).
 
 ## Renderer contract
 
@@ -60,7 +58,7 @@ The raster can run on its own, including at high zoom with fractional gaps. [Try
 
 For example, `{start: 10, bins: 4, align: -1, step: 10}` has anchors `10, 20, 30, 40`. If only the second bin contains data, the outer edges are still `0` and `40`.
 
-The renderer derives display edges from the grid. Empty bins have no fill or hover hit. `onHover(u, i)` reports an index into the adapted columns, or `null` for no hit.
+The renderer derives display edges from the grid. Empty bins do not compete for a pixel. `onHover(u, i)` reports an index into the adapted columns, or `null` for no hit.
 
 `heatmap.cellAt(i)` returns `{x0, x1, y0, y1, count}`. The pairs give the lower and upper bounds on each axis in data coordinates. On a time axis, `x0` and `x1` are Unix timestamps in milliseconds. For a miss, `cellAt(null)` returns `null`.
 

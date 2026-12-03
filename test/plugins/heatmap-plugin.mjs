@@ -10,6 +10,8 @@ import { createDemo } from '../../demos/heatmap-cells.js';
 import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
 import Flatbush from '../../demos/lib/flatbush.js';
 import { minVisibleSpan, paintedEdge } from '../helpers/heatmap-edges.mjs';
+import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
+import { checkEmpty, checkPaint, pixel, rasterHit } from '../helpers/heatmap-raster-oracle.mjs';
 
 function linearDemoBounds(u, min, max) {
 	const result = rangeY(min, max, u.bbox.height / u.pxRatio);
@@ -21,32 +23,9 @@ const emptyFrame = () => ({data: empty(), grid: {x: linearAxis(0, 0), y: linearA
 const linearAxis = (start, bins, align = 1, step = 1) => ({start, bins, align, step});
 const enter = u => u.over.dispatchEvent(new MouseEvent('mouseenter'));
 
-const lastDraw = u => u.ctx.log.slice(u.ctx.log.findLastIndex(e => e[0] === 'clearRect'));
-const fills = u => lastDraw(u).filter(e => e[0] === 'fill').flatMap(e => e.slice(1))
-	.map(args => args[0]).filter(path => path?.log != null);
-const pathRects = path => path.log.flatMap(e => e[0] === 'rect' ? e.slice(1) : []);
-const rects = u => fills(u).flatMap(pathRects);
-
-// Match each painted run to whole adjacent source cells. Use the source endpoints
-// directly: summing fractional heights need not recover a shared edge exactly.
-function checkCoverage(rectangles, boxes, label = 'source-cell coverage') {
-	const order = (a, b) => a[0] - b[0] || a[1] - b[1];
-	const cells = boxes.slice().sort((a, b) => order(a.rect, b.rect));
-	let i = 0;
-	for (const [x, y, w, h] of rectangles.slice().sort(order)) {
-		assert.ok(w > 0 && h > 0, 'drawn rectangles have positive area');
-		let top = y;
-		do {
-			const cell = cells[i++];
-			assert.ok(cell, label);
-			assert.equal(x, cell.rect[0], label);
-			assert.equal(top, cell.rect[1], label);
-			assert.equal(w, cell.rect[2], label);
-			top = cell.bottom;
-		} while (top - y < h);
-		assert.equal(top - y, h, label);
-	}
-	assert.equal(i, cells.length, label);
+function insetBoxes(boxes, gapX, gapY) {
+	return boxes.filter(({rect: [, , w, h]}) => w > gapX && h > gapY)
+		.map(({id, count, rect: [x, y, w, h]}) => ({id, count, rect: [x + gapX / 2, y + gapY / 2, w - gapX, h - gapY]}));
 }
 
 // Fixtures supply upper X and lower Y anchors. The oracle retains the complete edges,
@@ -107,6 +86,20 @@ function withCountReads([, [xs, ys, counts]], onRead) {
 	return [null, [xs, ys, watchColumn(counts, onRead)]];
 }
 
+// An uncontested cell needs at most one candidate read and one winner read.
+// On subpixel grids several bands can share a cell. Offscreen counts stay unread.
+function checkReadBudget(reads, visible, limit = 2 * visible.length) {
+	assert.deepEqual(new Set(reads), new Set(visible));
+	assert.ok(reads.length <= limit, `${reads.length} count reads for ${visible.length} visible cells`);
+}
+
+// One read per candidate, plus one per candidate-band intersection (winner
+// color or comparison). A fractional edge can split off one band on each side.
+function bandReadBudget(boxes) {
+	const bands = (lo, hi) => Math.min(Math.ceil(hi) - Math.floor(lo), 1 + (lo % 1 !== 0) + (hi % 1 !== 0));
+	return boxes.reduce((n, {rect: [x, y], right, bottom}) => n + 1 + bands(x, right) * bands(y, bottom), 0);
+}
+
 function sourceFixture(xs, lo, hi, width) {
 	const cols = new Map(), rows = new Map();
 	for (let i = 0; i < xs.length; i++) {
@@ -146,7 +139,7 @@ function projectedBox(u, x0, x1, y0, y1, snapX = true, snapY = true) {
 	return { bottom, rect: [x, y, right - x, bottom - y] };
 }
 
-// The oracle uses the fixture's explicit edges, not plugin row IDs, paths, or lookup results.
+// The oracle uses the fixture's explicit edges, not plugin row IDs or lookup results.
 function oracleRects(u, f, gap = 0) {
 	const project = (key, edges) => {
 		const snap = gap == 0 && minVisibleSpan(u, key, edges) >= 1;
@@ -155,11 +148,12 @@ function oracleRects(u, f, gap = 0) {
 	const xs = project('x', f.xEdges), ys = project('y', f.yEdges);
 	return f.cells.map(({ col, row }, id) => ({ id, right: xs[col + 1], bottom: ys[row],
 		rect: [xs[col], ys[row + 1], xs[col + 1] - xs[col], ys[row] - ys[row + 1]],
-	})).filter(({ rect }) => rect[2] > 0 && rect[3] > 0);
+	})).filter(({ rect }) => rect[2] > 0 && rect[3] > 0)
+		.map(box => ({...box, count: (f.counts ?? f.data[1][2])[box.id]}));
 }
 
-function oracleHit(boxes, px, py) {
-	// Reverse source order implements last-source precedence without scanning past a hit.
+function gutterHit(boxes, px, py) {
+	// If the raster pixel is empty, a gutter can still select the underlying cell.
 	for (let i = boxes.length - 1; i >= 0; i--) {
 		const { id, rect, right, bottom } = boxes[i];
 		if (px >= rect[0] && px <= right && py >= rect[1] && py <= bottom)
@@ -187,8 +181,7 @@ function pixelQuery(u, px, py, expected, mapping = canvasMapping(u)) {
 	assert.equal(actual, expected, actual === expected ? undefined : `canvas (${px}, ${py})`);
 }
 
-function checkOracle(u, f, boxes = oracleRects(u, f)) {
-	checkCoverage(rects(u), boxes);
+function checkHits(u, boxes) {
 	const {left, top, width, height} = u.bbox;
 	const cx = left + width / 2, cy = top + height / 2;
 	const probes = [[cx, cy], [left - 1, cy], [left + width + 1, cy], [cx, top - 1], [cx, top + height + 1]];
@@ -215,11 +208,16 @@ function checkOracle(u, f, boxes = oracleRects(u, f)) {
 		// Match the CSS-to-canvas round trip, including rounded canvas dimensions.
 		const x = (mapping.left + (px / mapping.x - mapping.left)) * mapping.x;
 		const y = (mapping.top + (py / mapping.y - mapping.top)) * mapping.y;
-		const expected = oracleHit(boxes, x, y);
+		const expected = rasterHit(u, boxes, x, y);
 		pixelQuery(u, px, py, expected, mapping);
 		const box = u.cursor.points.bbox(u, 1);
 		assert.deepEqual(box, expected == null ? hidden : hoverBoxes[expected]);
 	}
+}
+
+function checkOracle(u, f, boxes = oracleRects(u, f)) {
+	checkPaint(u, boxes);
+	checkHits(u, boxes);
 	return boxes;
 }
 
@@ -311,15 +309,17 @@ function colorBoundaryCounts(mode, min, max) {
 }
 
 function checkDemoColors(u, f, mode, min, max, size = 24) {
-	const expected = Array.from({ length: size }, () => []);
+	const palette = demoPalette(u);
+	assert.equal(palette.length, size);
 	const grid = mode == 'log' && min != max ? approximateLogTransitions(min, max, size - 1) : null;
-	for (const box of oracleRects(u, f)) {
-		const count = f.counts[box.id];
-		expected[expectedColorIndex(count, mode, min, max, size - 1, grid)].push(box);
-	}
-	const paths = fills(u).slice(-size);
-	assert.equal(paths.length, size);
-	paths.forEach((path, color) => checkCoverage(pathRects(path), expected[color], `${mode} palette index ${color}`));
+	const boxes = oracleRects(u, f);
+	for (const box of boxes)
+		box.color = palette[expectedColorIndex(box.count, mode, min, max, size - 1, grid)];
+	checkPaint(u, boxes);
+}
+
+function demoPalette(u) {
+	return u.root.closest('#demo').querySelector('#color-ramp').style.background.match(/rgb\([^)]*\)/g);
 }
 
 function withoutColorMath(fn) {
@@ -334,13 +334,13 @@ function withoutColorMath(fn) {
 }
 
 // Isolate plugin work from uPlot's own scans, projections, cursor updates, and allocations.
-function isolated(options) {
+function isolated(options, canvas = document.createElement('canvas')) {
 	const plugin = heatmapPlugin(options);
-	const drawn = [], projected = { x: [], y: [] };
+	const projected = { x: [], y: [] };
 	const u = { data: null, axes: [], width: 100, height: 100, pxRatio: 1, bbox: { left: 0, top: 0, width: 100, height: 100 },
 		series: [{}, { show: true }], over: { style: { left: '0px', top: '0px' } }, cursor: { left: -10, top: -10, idxs: [null, null] },
 		scales: { x: { distr: 1 }, y: { distr: 1, get clamp() { throw new Error('Plugin must not access scale.clamp'); } } },
-		ctx: { save() {}, restore() {}, fill(path) { drawn.push(path); } },
+		ctx: canvas.getContext('2d'),
 		valToPos(value, key) { projected[key].push(value); return key == 'x' ? value : 100 - value; },
 		posToVal() { assert.fail('heatmap lookup must use projected edges'); },
 		setCursor() {}, setData(data) { this.data = data; }, redraw() {},
@@ -349,11 +349,30 @@ function isolated(options) {
 	plugin.opts(u, opts);
 	Object.assign(u.cursor, opts.cursor);
 	plugin.hooks.init(u, opts);
-	return { u, plugin, drawn, projected };
+	// The chart normally sizes and clears the destination before invoking draw hooks.
+	const draw = plugin.hooks.draw;
+	plugin.hooks.draw = u => {
+		const w = Math.max(Math.ceil(u.bbox.left + u.bbox.width), Math.round(u.width * u.pxRatio));
+		const h = Math.max(Math.ceil(u.bbox.top + u.bbox.height), Math.round(u.height * u.pxRatio));
+		if (canvas.width !== w) canvas.width = w;
+		if (canvas.height !== h) canvas.height = h;
+		u.ctx.clearRect(0, 0, w, h);
+		draw(u);
+	};
+	return { u, plugin, projected };
 }
 
-function trackTyped(run) {
-	const allocations = [];
+// Happy DOM and bitmap readback use their own Maps and typed arrays. Keep them
+// out of the counters when measuring only the plugin's work on draw and hover.
+function budgetCanvas() {
+	const canvas = {width: 100, height: 100, ownerDocument: {createElement: budgetCanvas}};
+	const ctx = {canvas, save() {}, restore() {}, fillRect() {}, clearRect() {}, putImageData() {}, drawImage() {},
+		getImageData: (x, y, w, h) => new ImageData(w, h), createImageData: (w, h) => new ImageData(w, h)};
+	canvas.getContext = () => ctx;
+	return canvas;
+}
+
+function trackTyped(run, allocations = []) {
 	const names = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array'];
 	const constructors = names.map(name => globalThis[name]);
 	try {
@@ -363,10 +382,16 @@ function trackTyped(run) {
 				set() { throw new Error('Preparation must not copy old typed-buffer entries'); }
 			};
 		});
-		run(allocations);
+		return run(allocations);
 	}
 	finally { names.forEach((name, i) => { globalThis[name] = constructors[i]; }); }
+}
 
+function trackPreparation(plugin, run) {
+	const setFrame = plugin.setFrame, allocations = [];
+	plugin.setFrame = frame => trackTyped(() => setFrame(frame), allocations);
+	try { run(allocations); }
+	finally { plugin.setFrame = setFrame; }
 }
 
 function withoutIndexes(run, allowMaps = false) {
@@ -394,7 +419,7 @@ function withoutIndexes(run, allowMaps = false) {
 
 describe('heatmapPlugin uniform grid', () => {
 	let plots;
-	beforeEach(() => { plots = []; });
+	beforeEach(t => { plots = []; installRasterCanvas(t); });
 	afterEach(() => { plots.forEach(u => u.destroy()); });
 
 	async function mount(f, pxRatio = 1, options = {}, display = {}) {
@@ -427,18 +452,15 @@ describe('heatmapPlugin uniform grid', () => {
 			return;
 		}
 		const boxes = oracleRects(u, f, gap);
-		const expected = boxes.filter(({ rect: [, , w, h] }) => w > gapX && h > gapY)
-			.map(({ rect: [x, y, w, h] }) => [x + gapX / 2, y + gapY / 2, w - gapX, h - gapY]);
-		const actual = rects(u);
-		assert.equal(actual.length, expected.length, 'gapped cells remain separate even with the same color');
-		actual.forEach((rect, i) => close(rect, expected[i]));
+		const painted = insetBoxes(boxes, gapX, gapY);
+		checkPaint(u, painted, true);
 		let retainedBox;
 		for (const { rect: [x, y, w, h] } of boxes) {
 			for (const [px, py] of [[x + w / 2, y + h / 2], [x + Math.min(w / 4, gapX / 4), y + h / 2],
 				[x + w / 2, y + Math.min(h / 4, gapY / 4)], [x, y], [x + w, y + h]]) {
 				const canX = (mapping.left + (px / mapping.x - mapping.left)) * mapping.x;
 				const canY = (mapping.top + (py / mapping.y - mapping.top)) * mapping.y;
-				const id = oracleHit(boxes, canX, canY);
+				const id = rasterHit(u, painted, canX, canY) ?? gutterHit(boxes, canX, canY);
 				pixelQuery(u, px, py, id, mapping);
 				if (id == null) continue;
 				const box = u.cursor.points.bbox(u, 1);
@@ -470,7 +492,7 @@ describe('heatmapPlugin uniform grid', () => {
 	it('reads a dynamic cellGap once per draw, not during hover', () => {
 		const f = fixture({ nx: 1, ny: 2, y: {step: 1}, include: () => true });
 		let gap = 0, calls = 0;
-		const { u, plugin, drawn } = isolated({ cellGap: plot => {
+		const { u, plugin } = isolated({ cellGap: plot => {
 			assert.equal(plot, u);
 			calls++;
 			return gap;
@@ -480,11 +502,11 @@ describe('heatmapPlugin uniform grid', () => {
 			u.valToPos = (v, key) => key == 'x' ? v * 10 : 100 - v * 10;
 			for (const value of [0, .25, .5, 0]) {
 				gap = value;
-				drawn.length = 0;
 				const before = calls;
 				plugin.hooks.draw(u);
 				assert.equal(calls, before + 1);
-				assert.equal(drawn.flatMap(pathRects).length, gap == 0 ? 1 : 2);
+				const boxes = oracleRects(u, f, gap);
+				checkPaint(u, insetBoxes(boxes, gap, gap), gap > 0);
 				pixelQuery(u, .1, 99.5, 0);
 				pixelQuery(u, .9, 99.5, 0);
 				assert.equal(calls, before + 1);
@@ -497,20 +519,17 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture({ nx: 2, ny: 2, y: {step: 1}, include: () => true });
 		for (const ratio of [1, 2]) {
 			for (const gap of [.25, .5, 1]) {
-				const { u, plugin, drawn } = isolated({ cellGap: gap });
+				const { u, plugin } = isolated({ cellGap: gap });
 				try {
 					u.pxRatio = ratio;
 					u.bbox.width = u.bbox.height = 100 * ratio;
 					plugin.setFrame(f);
 					for (const [w, h] of [[1, 20], [20, 1], [5, 5], [10, 10], [2, 2], [19.25, 19.25], [19.5, 19.5], [20, 20]]) {
 						u.valToPos = (v, key) => (key == 'x' ? v * w : 100 - v * h) * ratio;
-						drawn.length = 0;
 						plugin.hooks.draw(u);
 						const enabled = w > gap && h > gap && (w - gap) * (h - gap) >= .9 * w * h;
-						const rects = drawn.flatMap(pathRects);
-						assert.equal(rects.length, enabled ? 4 : 2, `${w}x${h} cells, ${gap}px gap, DPR ${ratio}`);
-						close(rects[0], enabled ? [gap / 2 * ratio, (100 - h + gap / 2) * ratio, (w - gap) * ratio, (h - gap) * ratio] :
-							[0, Math.round((100 - 2 * h) * ratio), Math.round(w * ratio), 100 * ratio - Math.round((100 - 2 * h) * ratio)]);
+						const boxes = oracleRects(u, f, enabled ? gap : 0);
+						checkPaint(u, enabled ? insetBoxes(boxes, gap * ratio, gap * ratio) : boxes, enabled);
 						u.cursor.left = w / 2;
 						u.cursor.top = 100 - h / 2;
 						assert.equal(u.cursor.dataIdx(u, 1), 0);
@@ -527,18 +546,16 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('uses the smallest row even when the center row is large, without extra projections', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, include: () => true });
-		const { u, plugin, drawn, projected } = isolated({ cellGap: 1 });
+		const { u, plugin, projected } = isolated({ cellGap: 1 });
 		try {
 			plugin.setFrame(f);
 			for (const [edges, enabled] of [[[100, 99, 40, 0], false], [[100, 51, 49, 0], false], [[100, 80, 40, 0], true]]) {
 				u.valToPos = (v, key) => { projected[key].push(v); return key == 'x' ? v * 50 : edges[v]; };
-				drawn.length = projected.x.length = projected.y.length = 0;
+				projected.x.length = projected.y.length = 0;
 				plugin.hooks.draw(u);
 				assert.deepEqual(projected, { x: f.xEdges, y: f.yEdges }, 'reuse projected edges without extra projection or source scans');
-				const rects = drawn.flatMap(pathRects);
-				assert.equal(rects.length, enabled ? 6 : 2);
-				assert.equal(rects[0][0], enabled ? .5 : 0);
-				assert.equal(rects[0][2], enabled ? 49 : 50);
+				const boxes = oracleRects(u, f, enabled ? 1 : 0);
+				checkPaint(u, enabled ? insetBoxes(boxes, 1, 1) : boxes, enabled);
 			}
 		}
 		finally { plugin.hooks.destroy(); }
@@ -546,23 +563,21 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('uses full spans of intersecting intervals and ignores offscreen and collapsed intervals', () => {
 		const f = fixture({ nx: 3, ny: 3, y: {step: 1}, include: () => true });
-		const { u, plugin, drawn } = isolated({ cellGap: 1 });
+		const { u, plugin } = isolated({ cellGap: 1 });
 		try {
 			plugin.setFrame(f);
-			for (const [xs, ys, count, left] of [
-				[[0, 1, 50, 100], [100, 80, 40, 0], 3, 0],
-				[[-1, 1, 50, 100], [101, 99, 50, 0], 3, 0],
-				[[-50, 1, 50, 100], [150, 99, 50, 0], 4, 1.5],
-				[[0, 0, 50, 100], [100, 100, 50, 0], 4, .5],
-				[[-100, -50, -10, 110], [100, 80, 40, 0], 3, .5],
-				[[0, 30, 60, 100], [200, -10, -20, -30], 3, .5],
+			for (const [xs, ys, enabled] of [
+				[[0, 1, 50, 100], [100, 80, 40, 0], false],
+				[[-1, 1, 50, 100], [101, 99, 50, 0], false],
+				[[-50, 1, 50, 100], [150, 99, 50, 0], true],
+				[[0, 0, 50, 100], [100, 100, 50, 0], true],
+				[[-100, -50, -10, 110], [100, 80, 40, 0], true],
+				[[0, 30, 60, 100], [200, -10, -20, -30], true],
 			]) {
 				u.valToPos = (v, key) => (key == 'x' ? xs : ys)[v];
-				drawn.length = 0;
 				plugin.hooks.draw(u);
-				const rects = drawn.flatMap(pathRects);
-				assert.equal(rects.length, count);
-				assert.equal(rects[0][0], left);
+				const boxes = oracleRects(u, f, enabled ? 1 : 0);
+				checkPaint(u, enabled ? insetBoxes(boxes, 1, 1) : boxes, enabled);
 			}
 		}
 		finally { plugin.hooks.destroy(); }
@@ -570,12 +585,12 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('keeps a clipped row shorter than the active gap hoverable without painting it', () => {
 		const f = fixture({ nx: 1, ny: 2, y: {step: 1}, include: () => true });
-		const { u, plugin, drawn } = isolated({ cellGap: 1 });
+		const { u, plugin } = isolated({ cellGap: 1 });
 		try {
 			plugin.setFrame(f);
 			u.valToPos = (v, key) => key == 'x' ? 100 * v : 149.5 - 50 * v;
 			plugin.hooks.draw(u);
-			assert.deepEqual(drawn.flatMap(pathRects), [[.5, 50, 99, 49]]);
+			checkPaint(u, [{rect: [.5, 50, 99, 49]}], true);
 			pixelQuery(u, 50, 99.75, 0);
 			assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 99.5, width: 100, height: .5 });
 		}
@@ -584,16 +599,13 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('retains a quarter-pixel gap when a second zoom leaves no complete row or column', () => {
 		const f = fixture({ nx: 2, ny: 2, y: {step: 1}, include: () => true });
-		const { u, plugin, drawn } = isolated({ cellGap: .25 });
+		const { u, plugin } = isolated({ cellGap: .25 });
 		try {
 			plugin.setFrame(f);
 			for (const size of [50, 100]) {
 				u.valToPos = (v, key) => 50 + (v - 1) * (key == 'x' ? size : -size);
-				drawn.length = 0;
 				plugin.hooks.draw(u);
-				const rects = drawn.flatMap(pathRects);
-				assert.equal(rects.length, 4);
-				close(rects[0], [.125, 50.125, 49.75, 49.75]);
+				checkPaint(u, insetBoxes(oracleRects(u, f, .25), .25, .25), true);
 			}
 		}
 		finally { plugin.hooks.destroy(); }
@@ -601,12 +613,12 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('includes near-zero regular rows in the minimum gap height', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, y0: -1, include: () => true });
-		const { u, plugin, drawn } = isolated({ cellGap: 1 });
+		const { u, plugin } = isolated({ cellGap: 1 });
 		try {
 			plugin.setFrame(f);
 			u.valToPos = (v, key) => key == 'x' ? v * 50 : [100, 99, 98, 0][v + 1];
 			plugin.hooks.draw(u);
-			assert.deepEqual(drawn.flatMap(pathRects), [[0, 0, 50, 100], [50, 0, 50, 100]]);
+			checkPaint(u, oracleRects(u, f));
 			pixelQuery(u, 25, 99.5, 0);
 			pixelQuery(u, 25, 50, 2);
 		}
@@ -617,13 +629,15 @@ describe('heatmapPlugin uniform grid', () => {
 		include: () => true, count: (col, row) => 1 + (col + row) % 2 });
 	const checkerColors = { colors: ['navy', 'gold'], colorDomain: [1, 2] };
 
-	// Source IDs 0 and 3 share a fill, but every horizontal or vertical neighbor is in the other fill.
-	function checkTiles(paths, xs, ys) {
-		const tile = (col, row) => [xs[col], ys[row + 1], xs[col + 1] - xs[col], ys[row] - ys[row + 1]];
-		assert.deepEqual(paths.map(pathRects), [[tile(0, 0), tile(1, 1)], [tile(0, 1), tile(1, 0)]]);
+	function tiles(f, xs, ys) {
+		return f.cells.map(({col, row}, id) => {
+			const count = 1 + (col + row) % 2;
+			return {id, count, color: checkerColors.colors[count - 1], right: xs[col + 1], bottom: ys[row],
+				rect: [xs[col], ys[row + 1], xs[col + 1] - xs[col], ys[row] - ys[row + 1]]};
+		});
 	}
 
-	it('tiles different-color paths on shared device pixels and moves their hover boundaries on zoom', async () => {
+	it('tiles different colors on shared device pixels and moves their hover boundaries on zoom', async () => {
 		const f = checkerboard(), {u} = await mount(f, 1.25, checkerColors, {width: 317, height: 213});
 		const seam = () => ['x', 'y'].map(key => u.valToPos(1, key, true));
 		const before = seam().map(Math.round);
@@ -637,13 +651,12 @@ describe('heatmapPlugin uniform grid', () => {
 			assert.ok(raw.every(v => !Number.isInteger(v)), 'both unrounded seams distinguish snap from projection');
 			if (zoom) assert.ok(x != before[0] && y != before[1]);
 			const { left, top, width, height } = u.bbox;
-			checkTiles(fills(u), [left, x, left + width], [top + height, y, top]);
-			checkOracle(u, f); // Probe both sides of each painted edge and the CSS hover bounds.
+			checkOracle(u, f, tiles(f, [left, x, left + width], [top + height, y, top])); // Probe both sides of each painted edge and the CSS hover bounds.
 		}
 	});
 
 	it('uses full intersecting spans per axis: one subpixel bucket preserves even its wider neighbors', () => {
-		const f = checkerboard(), { u, plugin, drawn } = isolated(checkerColors);
+		const f = checkerboard(), { u, plugin } = isolated(checkerColors);
 		u.bbox = { left: .25, top: .25, width: 99.5, height: 99.5 };
 		try {
 			plugin.setFrame(f);
@@ -655,36 +668,30 @@ describe('heatmapPlugin uniform grid', () => {
 				[[-4, .75, 104], [112, 99.125, -9], [.25, 1, 99.75], [99.75, 99, .25]],
 			]) {
 				u.valToPos = (v, key) => (key == 'x' ? rawX : rawY)[v];
-				drawn.length = 0;
 				plugin.hooks.draw(u);
-				checkTiles(drawn, xs, ys);
-				pixelQuery(u, xs[1], ys[1], 3); // Later source wins the shared corner.
-				pixelQuery(u, xs[1] - .0625, ys[1] + .0625, 0);
-				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: xs[0], top: ys[1], width: xs[1] - xs[0], height: ys[0] - ys[1] });
+				checkOracle(u, f, tiles(f, xs, ys));
 			}
 			// The tiny first column and bottom row are now entirely offscreen.
 			u.valToPos = (v, key) => (key == 'x' ? [-4.75, -4.5, 12.75] : [101.75, 101.5, 80.25])[v];
-			drawn.length = 0;
 			plugin.hooks.draw(u);
-			assert.deepEqual(drawn.map(pathRects), [[[.25, 80, 12.75, 19.75]], []]);
+			checkPaint(u, [{color: 'navy', rect: [.25, 80, 12.75, 19.75]}]);
 			pixelQuery(u, 12.875, 80.125, 3);
 
 			// Rounding these fractional clip limits inward would leave a strip of unpainted canvas.
 			u.bbox = { left: .75, top: .75, width: 98.5, height: 98.5 };
 			u.valToPos = (v, key) => (key == 'x' ? [-10, 50.25, 110] : [110, 50.75, -10])[v];
-			drawn.length = 0;
 			plugin.hooks.draw(u);
-			checkTiles(drawn, [.75, 50, 99.25], [99.25, 51, .75]);
+			checkOracle(u, f, tiles(f, [.75, 50, 99.25], [99.25, 51, .75]));
 		}
 		finally { plugin.hooks.destroy(); }
 	});
 
-	it('retains merged geometry with omitted or zero cellGap', async () => {
+	it('paints identical cells with omitted or zero cellGap', async () => {
 		const f = fixture({ nx: 2, ny: 4, include: () => true });
 		const {u: original} = await mount(f);
 		const {u: zero} = await mount(f, 1, { cellGap: 0 });
-		assert.deepEqual(rects(zero), rects(original));
-		assert.equal(rects(zero).length, 2);
+		const bitmap = u => u.ctx.getImageData(0, 0, u.ctx.canvas.width, u.ctx.canvas.height).data;
+		assert.deepEqual(bitmap(zero), bitmap(original));
 		checkOracle(zero, f);
 	});
 
@@ -718,28 +725,27 @@ describe('heatmapPlugin uniform grid', () => {
 			hover(u, 2.5, 4, null);
 			plugin.setFrame(emptyFrame());
 			await Promise.resolve();
-			assert.deepEqual(rects(u), []);
+			checkEmpty(u);
 			plugin.setFrame(f);
 			await Promise.resolve();
 			checkGap(u, f, .5);
 		}
 	});
 
-	it('suppresses gaps and restores merged cells when the gap consumes either dimension', () => {
+	it('suppresses gaps and restores full cells when the gap consumes either dimension', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, include: () => true });
 		for (const cellGap of [1, 2]) {
-			const { u, plugin, drawn } = isolated({ cellGap });
+			const { u, plugin } = isolated({ cellGap });
 			try {
 				plugin.setFrame(f);
 				plugin.hooks.draw(u);
-				assert.deepEqual(drawn.flatMap(pathRects), [[0, 97, 1, 3], [1, 97, 1, 3]]);
+				checkPaint(u, oracleRects(u, f));
 				pixelQuery(u, .5, 99.5, 0);
 				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 99, width: 1, height: 1 });
 				pixelQuery(u, 1, 99.5, 3);
 				u.valToPos = (v, key) => key == 'x' ? v * 10 : 100 - v;
-				drawn.length = 0;
 				plugin.hooks.draw(u);
-				assert.deepEqual(drawn.flatMap(pathRects), [[0, 97, 10, 3], [10, 97, 10, 3]]);
+				checkPaint(u, oracleRects(u, f));
 				pixelQuery(u, 5, 99.5, 0);
 				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 99, width: 10, height: 1 });
 			}
@@ -757,8 +763,8 @@ describe('heatmapPlugin uniform grid', () => {
 				const id = u.cursor.idxs[1];
 				assert.notEqual(id, null);
 				const expected = sourceBox(u, f, id).rect;
-				assert.ok(rects(u).some(([x, y, w, h]) => x == expected[0] && w == expected[2] &&
-					y <= expected[1] && y + h >= expected[1] + expected[3]), 'the merged drawing contains the hovered source cell');
+				const [x, y, w, h] = expected;
+				assert.deepEqual(pixel(u, x + w / 2, y + h / 2), [70, 130, 180, 255]);
 				const point = u.over.querySelector('.u-cursor-pt');
 				assert.ok(!point.classList.contains('u-off'));
 				const [left, top] = point.style.transform.match(/-?[\d.]+(?:e[+-]?\d+)?/gi).map(Number);
@@ -871,7 +877,7 @@ describe('heatmapPlugin uniform grid', () => {
 					col != 2 && (mode != 'missing rows' || row % 3 != 1) &&
 					(mode != 'asymmetric gap' || row < center - 2 || row > center));
 				const prepared = [], selected = [];
-				const data = withCountReads(f.data, count => selected.push(count));
+				const data = withCountReads(f.data, (_, id) => selected.push(id));
 				const {u} = await mount({ ...f, data }, 1.25, { onPrepare: recordPrepare(prepared),
 					colors: ['red', 'blue'], colorDomain: [1, f.cells.length] },
 					{ y: { distr, asinh: .25, min: Math.min(-1, edges[0]), max: Math.max(1, edges.at(-1)) } });
@@ -879,7 +885,7 @@ describe('heatmapPlugin uniform grid', () => {
 				const nearest = Math.min(...edges.map(Math.abs));
 				assert.deepEqual(prepared[0], [u, lower, upper, nearest]);
 				checkOracle(u, f);
-				assert.deepEqual(selected, oracleRects(u, f).map(b => b.id + 1));
+				checkReadBudget(selected, oracleRects(u, f).map(b => b.id));
 				hover(u, .5, 0, null);
 			});
 		}
@@ -928,7 +934,7 @@ describe('heatmapPlugin uniform grid', () => {
 			u.redraw(); await Promise.resolve(); checkOracle(u, f);
 			plugin.setFrame(emptyFrame()); await Promise.resolve();
 			assert.deepEqual(prepared.at(-1), [u, null, null, 1]);
-			assert.deepEqual(rects(u), []); hover(u, .5, 0, null);
+			checkEmpty(u); hover(u, .5, 0, null);
 			plugin.setFrame(f); await Promise.resolve(); checkOracle(u, f);
 		});
 
@@ -977,19 +983,19 @@ describe('heatmapPlugin uniform grid', () => {
 					const f = edgeFixture(edges, gridY);
 					const snapshot = structuredClone(f.data), prepared = [], selected = [];
 					const expected = [...occupiedBounds(f), Math.min(...edges.map(Math.abs).filter(v => v > 0))];
-					const data = withCountReads(f.data, count => selected.push(count));
+					const data = withCountReads(f.data, (_, id) => selected.push(id));
 					const {u} = await mount({ ...f, data }, dpr, { onPrepare: recordPrepare(prepared),
 						colors: ['red', 'blue'], colorDomain: [1, f.cells.length] },
 						{ y: { distr, asinh: () => prepared.at(-1)?.[3] ?? 1 } });
 					assert.deepEqual(prepared, [[u, ...expected]], 'metadata uses source extrema');
-					assert.deepEqual(selected, oracleRects(u, f).map(b => f.data[1][2][b.id]));
+					checkReadBudget(selected, oracleRects(u, f).map(b => b.id));
 					checkOracle(u, f);
 					selected.length = 0;
 					u.setSize({ width: 91, height: 61 });
 					u.setScale('x', { min: .2, max: 3.7 });
 					await Promise.resolve();
 					const visible = checkOracle(u, f);
-					assert.deepEqual(selected, visible.map(b => f.data[1][2][b.id]), 'only visible cells select colors');
+					checkReadBudget(selected, visible.map(b => b.id), bandReadBudget(visible));
 					assert.equal(prepared.length, 1, 'resize and hover reuse preparation');
 					assert.deepEqual(data, snapshot, 'source cells and counts remain intact');
 				});
@@ -1084,14 +1090,12 @@ describe('heatmapPlugin uniform grid', () => {
 	it('draws sparse zero and regular buckets without filling missing times', async () => {
 		const { u, hovered, f } = await mountZeroBucket(zeroFixture([[1, -2, -1], [1, -1, -.5], [1, -tiny, tiny], [1, .5, 1],
 			[1, 1, 2], [3, 1, 2], [4, -tiny, tiny]], markerAxis(-2, 5, [-.5, .5]), 4), 12);
-		const regular = [0, 1, 3, 4, 5].map(id => sourceBox(u, f, id));
+		const regular = [0, 1, 3, 4, 5].map(id => ({...sourceBox(u, f, id), count: 1, color: 'blue'}));
 		const zero = [2, 6].map(id => {
 			const [x, , w] = sourceBox(u, f, id).rect;
 			return [x, u.valToPos(0, 'y', true) - 6, w, 12];
 		});
-		const [ordinaryPath, zeroPath] = fills(u);
-		checkCoverage(pathRects(ordinaryPath), regular);
-		assert.deepEqual(pathRects(zeroPath), zero);
+		checkPaint(u, [...regular, ...zero.map(rect => ({rect, count: 2, color: 'red'}))]);
 		for (const [i, [x, y, w, h]] of zero.entries()) {
 			for (const dy of [1, h - 1])
 				checkZeroCursor(u, hovered, x + w / 2, y + dy, [2, 6][i], zero[i]);
@@ -1106,20 +1110,21 @@ describe('heatmapPlugin uniform grid', () => {
 		const { u, hovered, f } = await mountZeroBucket(zeroFixture([[1, -2, -1], [1, -tiny, tiny], [1, 1, 2]]), 16, .5);
 		const [x, , w] = sourceBox(u, f, 1, false).rect, center = u.valToPos(0, 'y', true);
 		const rect = [x + .25, center - 8 + .25, w - .5, 15.5];
-		assert.deepEqual(pathRects(fills(u)[1]), [rect]);
+		const regular = [0, 2].map(id => ({...sourceBox(u, f, id, false), id, count: 1}));
+		checkPaint(u, [...insetBoxes(regular, .5, .5).map(box => ({...box, color: 'blue'})), {rect, count: 2, color: 'red'}], true);
 		checkZeroCursor(u, hovered, x + w / 2, center, 1, rect);
 	});
 
 	it('clamps an oversized zero bucket between mirrored neighbors and drops it when zoomed wholly away', async () => {
 		const { u, hovered, f } = await mountZeroBucket(zeroFixture([[1, -2, -1], [1, -tiny, tiny], [1, 1, 2]]), 500);
 		const gap = projectedBox(u, 0, 1, -1, 1).rect;
-		assert.deepEqual(pathRects(fills(u)[1]), [gap]);
+		checkPaint(u, [...[0, 2].map(id => ({...sourceBox(u, f, id), color: 'blue', count: 1})), {rect: gap, color: 'red', count: 2}]);
 		const [x, y, w, h] = gap;
 		checkZeroCursor(u, hovered, x + w / 2, y + h - 1, 1, gap);
 		checkZeroCursor(u, hovered, x + w / 2, y + h + 1, 0, sourceBox(u, f, 0).rect);
 		for (const [min, max, id] of [[.01, 2, 2], [-2, -.01, 0]]) {
 			u.setScale('y', { min, max }); await Promise.resolve();
-			assert.deepEqual(rects(u), [sourceBox(u, f, id).rect]);
+			checkPaint(u, [{...sourceBox(u, f, id), color: 'blue'}]);
 			const edge = min > 0 ? u.bbox.top + u.bbox.height - 1 : u.bbox.top + 1;
 			checkZeroCursor(u, hovered, x + w / 2, edge, null);
 		}
@@ -1131,7 +1136,7 @@ describe('heatmapPlugin uniform grid', () => {
 			u.setScale('y', {min, max: 0}); await Promise.resolve();
 			const bottom = Math.min(u.bbox.top + 12, u.valToPos(-1, 'y', true));
 			const rect = [u.bbox.left, u.bbox.top, u.bbox.width, bottom - u.bbox.top];
-			assert.deepEqual(pathRects(fills(u)[1]), [rect]);
+			assert.deepEqual(pixel(u, u.bbox.left + u.bbox.width / 2, u.bbox.top), [255, 0, 0, 255]);
 			checkZeroCursor(u, hovered, u.bbox.left + u.bbox.width / 2, (u.bbox.top + bottom) / 2, 1, rect);
 		}
 	});
@@ -1147,7 +1152,7 @@ describe('heatmapPlugin uniform grid', () => {
 			const bottom = clippedEdge === 'bottom' ? u.bbox.top + u.bbox.height : center + half;
 			if (clippedEdge) assert.ok(bottom - top < 2 * half);
 			const rect = [x, top, w, bottom - top];
-			assert.deepEqual(pathRects(fills(u)[1]), [rect]);
+			checkPaint(u, [{rect, color: 'red'}]);
 			checkZeroCursor(u, hovered, x + w / 2, top + 1, 0, rect);
 			checkZeroCursor(u, hovered, x + w / 2, top - 1, null);
 		}
@@ -1180,9 +1185,9 @@ describe('heatmapPlugin uniform grid', () => {
 			const rect = [u.bbox.left, top, u.bbox.width, bottom - top];
 			const x = u.bbox.left + u.bbox.width / 2, y = (top + bottom) / 2;
 			u.setCursor({ left: x - u.bbox.left, top: y - u.bbox.top }); // DPR 1.
-			assert.deepEqual({ paint: pathRects(fills(u)[1]), hit: u.cursor.dataIdx(u, 1) }, { paint: [rect], hit: 1 });
+			assert.deepEqual(pixel(u, x, y), [255, 0, 0, 255]);
 			checkZeroCursor(u, hovered, x, y, 1, rect);
-			checkZeroCursor(u, hovered, x, top - .0625, null);
+			checkZeroCursor(u, hovered, x, Math.floor(top) - .0625, null);
 		});
 	}
 
@@ -1191,30 +1196,30 @@ describe('heatmapPlugin uniform grid', () => {
 		const { u, hovered, f } = await mountZeroBucket(zeroFixture([[1, -2, -1], [1, -tiny, tiny], [1, 1, 2]]), .5, () => gap);
 		u.setScale('y', { min: -4, max: 3.5 });
 		await Promise.resolve();
-		const initial = fills(u).map(pathRects);
+		const regular = [0, 2].map(id => ({...sourceBox(u, f, id), count: 1, color: 'blue'}));
 		const center = u.valToPos(0, 'y', true), { left, width } = u.bbox;
 		const marker = [left, center - .25, width, .5];
-		assert.deepEqual(initial[1], [marker]);
-		assert.deepEqual(initial[0], [sourceBox(u, f, 0).rect, sourceBox(u, f, 2).rect]);
+		const expected = [...regular, {rect: marker, count: 2, color: 'red'}];
+		checkPaint(u, expected);
 		gap = 1; // Wider than the entire zero marker: no cell can retain a gap on this draw.
 		u.redraw(); await Promise.resolve();
-		assert.deepEqual(pathRects(fills(u)[1]), [marker]);
+		checkPaint(u, expected);
 		checkZeroCursor(u, hovered, left + width / 2, center, 1, marker);
-		assert.deepEqual(pathRects(fills(u)[0]), initial[0], 'regular rows still snap when the effective gap is zero');
 	});
 
 	it('does not round neighboring rows across a narrow zero marker', () => {
 		const edge = 1 / 64;
 		const f = zeroFixture([[1, -1, -edge], [1, -tiny, tiny], [1, edge, 1]], markerAxis(-1, 3, [-edge, edge], tiny, 64));
-		const { u, plugin, drawn } = isolated({zeroHeight: .5, colors: ['blue', 'red'], colorDomain: [1, 2] });
+		const { u, plugin } = isolated({zeroHeight: .5, colors: ['blue', 'red'], colorDomain: [1, 2] });
 		u.valToPos = (v, key) => key == 'x' ? 50 * v : 50.125 - 2 * v;
 		try {
 			plugin.setFrame(f);
 			plugin.hooks.draw(u);
 			const top = 50.125 - 2 * edge, bottom = 50.125 + 2 * edge;
-			assert.deepEqual(pathRects(drawn[1]), [[0, top, 50, bottom - top]]);
-			assert.deepEqual(pathRects(drawn[0]), [[0, bottom, 50, 52 - bottom], [0, 48, 50, top - 48]]);
-			pixelQuery(u, 25, 50.125, 1);
+			const boxes = [[0, bottom, 50, 52 - bottom], [0, top, 50, bottom - top], [0, 48, 50, top - 48]]
+				.map((rect, id) => ({rect, id, count: id === 1 ? 2 : 1, color: id === 1 ? 'red' : 'blue',
+					right: 50, bottom: rect[1] + rect[3]}));
+			checkOracle(u, f, boxes);
 		}
 		finally { plugin.hooks.destroy(); }
 	});
@@ -1225,16 +1230,16 @@ describe('heatmapPlugin uniform grid', () => {
 		const { u, hovered, f, plugin } = await mountZeroBucket(zeroFixture(wide, markerAxis(-2, 2, [-1, null], .25)), () => height);
 		function checkWide() {
 			const rect = sourceBox(u, f, 1).rect, [x, y, w] = rect;
-			assert.deepEqual(pathRects(fills(u)[1]), [rect]);
+			checkPaint(u, [{...sourceBox(u, f, 0), count: 1, color: 'blue'}, {rect, count: 2, color: 'red'}]);
 			checkZeroCursor(u, hovered, x + w / 2, y + 1, 1, rect);
 		}
 		checkWide();
 		plugin.setFrame(zeroFixture([[1, -2, -1]], {start: -2, bins: 1, align: 1, factor: 2})); await Promise.resolve();
-		assert.deepEqual(rects(u), [sourceBox(u, f, 0).rect]);
+		checkPaint(u, [{...sourceBox(u, f, 0), color: 'blue'}]);
 		checkZeroCursor(u, hovered, u.valToPos(.5, 'x', true), u.valToPos(0, 'y', true), null);
 		height = 0;
 		plugin.setFrame(zeroFixture([[1, -2, -1], [1, -tiny, tiny]], markerAxis(-2, 2, [-1, null]))); await Promise.resolve();
-		assert.deepEqual(pathRects(fills(u)[1]), []);
+		checkPaint(u, [{...sourceBox(u, f, 0), color: 'blue'}]);
 		hover(u, .5, 0, null);
 		plugin.setFrame(f); await Promise.resolve();
 		checkWide();
@@ -1261,14 +1266,14 @@ describe('heatmapPlugin uniform grid', () => {
 		it(`prepares signed edges without reading scale.clamp on display ${distr}`, () => {
 			const f = edgeFixture(signedEdges(2, -3, 2), {factor: 2}, () => true);
 			const prepared = [];
-			const { u, plugin, drawn } = isolated({
+			const { u, plugin } = isolated({
 				onPrepare: recordPrepare(prepared) });
 			u.scales.y = { distr, get clamp() { throw new Error('Plugin must not access scale.clamp'); } };
 			try {
 				plugin.setFrame(f);
 				assert.deepEqual(prepared, [[u, -4, 4, .125]]);
 				plugin.hooks.draw(u);
-				checkCoverage(drawn.flatMap(pathRects), oracleRects(u, f));
+				checkPaint(u, oracleRects(u, f));
 				pixelQuery(u, .5, 97, f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
 			}
 			finally { plugin.hooks.destroy(); }
@@ -1311,7 +1316,7 @@ describe('heatmapPlugin uniform grid', () => {
 		checkOracle(u, smaller);
 		plugin.setFrame(emptyFrame()); await Promise.resolve();
 		assert.deepEqual(prepared.at(-1), [u, null, null, 1]);
-		assert.deepEqual(rects(u), []);
+		checkEmpty(u);
 		hover(u, .5, -3, null);
 		plugin.setFrame(f); await Promise.resolve();
 		assert.deepEqual(prepared.at(-1), [u, -8, .25, .0625]);
@@ -1323,7 +1328,7 @@ describe('heatmapPlugin uniform grid', () => {
 		const prepared = [];
 		const { u, plugin, projected } = isolated({onPrepare: recordPrepare(prepared) });
 		try {
-			trackTyped(allocations => {
+			trackPreparation(plugin, allocations => {
 				plugin.setFrame(emptyFrame());
 				assert.deepEqual(prepared.at(-1), [u, null, null, 1]);
 				for (const [first, last, nx] of [[-8, -5, 1], [2, 8, 5], [-4, 0, 1], [-3, 0, 0], [1, 4, 2]]) {
@@ -1342,6 +1347,26 @@ describe('heatmapPlugin uniform grid', () => {
 		finally { plugin.hooks.destroy(); }
 	});
 
+	it('maps rounded source anchors across sparse jumps, column resets, and a shifted grid', () => {
+		const factor = 2 ** (1 / 8);
+		const f = fixture({nx: 4, ny: 40, y: {factor}, include: (col, row) => col % 2 === 0 || row % 17 === 0});
+		const ys = f.data[1][1];
+		// Two producers can round the anchor for the same geometric row differently.
+		for (const [i, {col, row}] of f.cells.entries()) if (col & 1) ys[i] = 2 ** (row / 8);
+		const {plugin} = isolated();
+		try {
+			for (const shift of [0, 4]) {
+				const y = f.grid.y;
+				y.start = factor ** -shift;
+				y.bins = 40 + shift;
+				plugin.setFrame(f);
+				for (const [i, {row}] of f.cells.entries())
+					assert.equal(plugin.cellAt(i).y0, y.start * factor ** (row + shift));
+			}
+		}
+		finally { plugin.hooks.destroy(); }
+	});
+
 	it('deduplicates signed transforms and threshold work, retains only row IDs, and projects edges rather than cells', () => {
 		const f = edgeFixture(signedEdges(), {factor: 2},
 			(col, row) => col != 2 && row != 2, 64);
@@ -1351,13 +1376,12 @@ describe('heatmapPlugin uniform grid', () => {
 		const [xs, ys, counts] = f.data[1];
 		const data = [null, [watchColumn(xs, () => xReads++), watchColumn(ys, () => yReads++), watchColumn(counts, () => countReads++)]];
 		const prepared = [];
-		const { u, plugin, projected, drawn } = isolated({
-			onPrepare: recordPrepare(prepared) });
+		const { u, plugin, projected } = isolated({onPrepare: recordPrepare(prepared)}, budgetCanvas());
 		u.scales.y = { distr: 4, get clamp() { throw new Error('Plugin must not access scale.clamp'); } };
 		try {
 			Math.log = value => { logs++; return log(value); };
 			Math.abs = value => { absolutes++; return abs(value); };
-			trackTyped(allocations => {
+			trackPreparation(plugin, allocations => {
 				withoutIndexes(() => plugin.setFrame({data, grid: f.grid}), true);
 				assert.ok(logs <= rows + 6, 'logarithms scale with unique rows, not cells');
 				assert.ok(absolutes <= f.xEdges.length + f.yEdges.length, 'threshold work is bounded by the grid size');
@@ -1368,7 +1392,7 @@ describe('heatmapPlugin uniform grid', () => {
 				assert.deepEqual(allocations.map(([name, a]) => [name, a.byteLength]), [['Uint32Array', f.cells.length * 4]]);
 				f.cells.forEach(({ row }, i) => assert.equal(allocations[0][1][i], row, 'source cells retain their original grid row IDs'));
 				const preparedLogs = logs;
-				const preparedReads = [xReads, yReads, countReads];
+				const preparedReads = [xReads, yReads];
 				withoutIndexes(() => {
 					for (let repeat = 0; repeat < 3; repeat++) {
 						projected.x.length = projected.y.length = 0;
@@ -1380,17 +1404,22 @@ describe('heatmapPlugin uniform grid', () => {
 						assert.ok(absolutes - beforeAbs <= f.xEdges.length + f.yEdges.length - 2, 'span checks are per interval, not per cell');
 						assert.equal(prepared.length, 1);
 					}
-					const beforeHoverAbs = absolutes;
+					const beforeHoverAbs = absolutes, beforeHoverCounts = countReads;
 					pixelQuery(u, 2.5, 99, null); // Missing column.
 					assert.deepEqual(u.cursor.points.bbox(u, 1), { left: -10, top: -10, width: 0, height: 0 });
 					pixelQuery(u, .5, 97, f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
 					assert.equal(u.cursor.dataIdx(u, 1), f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
 					assert.equal(logs, preparedLogs, 'hover does not transform grid coordinates');
 					assert.equal(absolutes, beforeHoverAbs, 'hover does not transform signed grid coordinates');
+					assert.equal(countReads, beforeHoverCounts, 'hover reads the painted winner, not its count');
+					trackTyped(redraw => {
+						plugin.hooks.draw(u);
+						pixelQuery(u, 2.5, 99, null);
+						assert.equal(redraw.length, 0, 'a warm draw and hover reuse all typed buffers');
+					});
 				});
-				assert.equal(allocations.length, 1, 'draw and hover allocate no additional typed indexes');
-				assert.deepEqual([xReads, yReads, countReads], preparedReads, 'paint and hover reuse prepared coordinates');
-				checkCoverage(pathRects(drawn.at(-1)), oracleRects(u, f));
+				assert.deepEqual([xReads, yReads], preparedReads, 'paint and hover reuse prepared coordinates');
+				checkHits(u, oracleRects(u, f));
 				for (const next of [emptyFrame(), f, f]) {
 					withoutIndexes(() => plugin.setFrame(next), true);
 					withoutIndexes(() => plugin.hooks.draw(u));
@@ -1402,15 +1431,13 @@ describe('heatmapPlugin uniform grid', () => {
 		finally { Math.log = log; Math.abs = abs; plugin.hooks.destroy(); }
 	});
 
-	it('configures two mode-2 coordinate facets and one steelblue path', async () => {
+	it('configures two mode-2 coordinate facets and paints steelblue cells by default', async () => {
 		const f = fixture();
 		const {u} = await mount(f);
 		assert.deepEqual(u.series[1].facets.map(f => f.scale), ['x', 'y']);
 		assert.equal(u.series[1].paths(u, 1, 0, 1), null);
 		assert.equal(u.series[1].points.show(u, 1), false);
-		assert.equal(fills(u).length, 1);
-		assert.deepEqual(lastDraw(u).filter(e => e[0] == 'fillStyle').flatMap(e => e.slice(1)), ['steelblue']);
-		checkOracle(u, f);
+		checkOracle(u, f, oracleRects(u, f).map(box => ({...box, color: 'steelblue'})));
 	});
 
 	describe('palette color scale', () => {
@@ -1420,11 +1447,8 @@ describe('heatmapPlugin uniform grid', () => {
 
 		function checkDraw(u, f, palette, indices) {
 			const boxes = oracleRects(u, f);
-			const styles = lastDraw(u).filter(e => e[0] == 'fillStyle').flatMap(e => e.slice(1));
-			assert.deepEqual(styles, palette);
-			const paths = fills(u);
-			assert.equal(paths.length, palette.length);
-			paths.forEach((path, i) => checkCoverage(pathRects(path), boxes.filter(box => indices[box.id] == i), palette[i]));
+			for (const box of boxes) box.color = palette[indices[box.id]];
+			checkPaint(u, boxes);
 		}
 
 		it('uses the observed linear domain and publishes setFrame changes before draw', async () => {
@@ -1460,7 +1484,7 @@ describe('heatmapPlugin uniform grid', () => {
 			assert.equal(events.length, 4);
 			assert.deepEqual([events[3].min, events[3].max], [0, 0]);
 			await Promise.resolve();
-			assert.deepEqual(rects(u), []);
+			checkEmpty(u);
 			plugin.setFrame(emptyFrame());
 			await Promise.resolve();
 			assert.equal(events.length, 4);
@@ -1537,22 +1561,20 @@ describe('heatmapPlugin uniform grid', () => {
 		it('paints exact linear/root and bounded log colors on both sides of each transition without per-cell color math', () => {
 			const palette = Array.from({length: 24}, (_, i) => `rgb(${i * 10},0,0)`);
 			let scale;
-			const {u, drawn, plugin} = isolated({colors: palette, colorScale: () => scale});
+			const {u, plugin} = isolated({colors: palette, colorScale: () => scale});
 			try {
-				// The wider domain requires a finer log grid. Constant counts must all use the first path.
+				// The wider domain requires a finer log grid. Constant counts must all use the first color.
 				for (const [min, max, modes] of [[.001, .002, colorModes], [.125, 2048, ['log']], [1.234, 1.234, colorModes]]) {
 					for (const mode of modes) {
 						scale = mode;
 						const counts = min == max ? [min, min] : [min, ...colorBoundaryCounts(scale, min, max), max];
-						// One visible unit square per count makes the path index observable without a chart layout.
+						// One visible unit square per count makes the palette index observable without a chart layout.
 						u.width = u.bbox.width = counts.length;
 						plugin.setFrame(countsFixture(counts));
 						const grid = scale == 'log' && min != max ? approximateLogTransitions(min, max) : null;
-						const expected = palette.map(() => []);
-						counts.forEach((v, x) => expected[expectedColorIndex(v, scale, min, max, 23, grid)].push([x, 99, 1, 1]));
-						drawn.length = 0;
 						withoutColorMath(() => plugin.hooks.draw(u));
-						assert.deepEqual(drawn.map(pathRects), expected, `${scale} on [${min}, ${max}]`);
+						counts.forEach((v, x) => assert.deepEqual(pixel(u, x, 99),
+							[10 * expectedColorIndex(v, scale, min, max, 23, grid), 0, 0, 255], `${scale} on [${min}, ${max}]`));
 					}
 				}
 			}
@@ -1572,30 +1594,27 @@ describe('heatmapPlugin uniform grid', () => {
 		});
 	});
 
-	it('merges consecutive rows by palette index, not count or CSS color, without crossing gaps or columns', () => {
+	it('retains separate source IDs and sparse holes even when palette entries have the same color', () => {
 		const f = fixture({ nx: 4, ny: 7, y: {step: 1},
 			include: (col, row) => col != 2 && row != 2,
 			count: (col, row) => [1, 2, 0, 3, 11, 4, 5][row] });
 		const snapshot = structuredClone(f.data), selected = [], hovered = [];
-		const data = withCountReads(f.data, count => selected.push(count));
-		const { u, plugin, drawn } = isolated({ colors: ['red', 'red'], colorDomain: [1, 11],
+		const data = withCountReads(f.data, (_, id) => selected.push(id));
+		const { u, plugin } = isolated({ colors: ['red', 'red'], colorDomain: [1, 11],
 			onHover: (self, id) => hovered.push([self, id]) });
 		try {
 			plugin.setFrame({data, grid: f.grid});
 			plugin.hooks.draw(u);
-			assert.deepEqual(selected, f.data[1][2], 'every visible source cell still selects its own color');
-			assert.deepEqual(drawn.map(pathRects), [
-				[0, 1, 3].flatMap(col => [[col, 98, 1, 2], [col, 96, 1, 1], [col, 93, 1, 2]]),
-				[0, 1, 3].map(col => [col, 95, 1, 1]),
-			]);
 			const boxes = oracleRects(u, f);
+			checkReadBudget(selected, boxes.map(box => box.id));
+			checkPaint(u, boxes.map(box => ({...box, color: 'red'})));
 			for (const { id, rect: [x, y, w, h] } of boxes) {
 				pixelQuery(u, x + w / 2, y + h / 2, id);
 				plugin.hooks.setCursor(u);
 				assert.deepEqual(hovered.at(-1), [u, id]);
 				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: x, top: y, width: w, height: h });
 				for (const py of [y, y + h])
-					pixelQuery(u, x + w / 2, py, oracleHit(boxes, x + w / 2, py));
+					pixelQuery(u, x + w / 2, py, rasterHit(u, boxes, x + w / 2, py));
 			}
 			pixelQuery(u, .5, 97.5, null);
 			pixelQuery(u, 2.5, 99.5, null);
@@ -1605,54 +1624,54 @@ describe('heatmapPlugin uniform grid', () => {
 		finally { plugin.hooks.destroy(); }
 	});
 
-	it('breaks same-color runs at zero-height rows even when their pixel edges touch', () => {
+	it('excludes zero-height rows from raster colors and hover even when their edges touch', () => {
 		const f = fixture({ nx: 1, ny: 8, y: {step: 1}, y0: -4, include: () => true });
 		const selected = [];
-		const data = withCountReads(f.data, count => selected.push(count));
-		const { u, plugin, drawn } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 17] });
+		const data = withCountReads(f.data, (_, id) => selected.push(id));
+		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 17] });
 		try {
 			plugin.setFrame({data, grid: f.grid});
-			for (const [pixels, expected, counts] of [
-				[[54, 53, 52, 51, 50, 49, 48, 47, 46], [[0, 46, 1, 8]], [1, 2, 3, 4, 5, 6, 7, 8]],
-				[[100, 99, 98, 97, 97, 97, 96, 96, 95], [[0, 97, 1, 3], [0, 96, 1, 1], [0, 95, 1, 1]], [1, 2, 3, 6, 8]],
+			for (const [pixels, ids] of [
+				[[54, 53, 52, 51, 50, 49, 48, 47, 46], [0, 1, 2, 3, 4, 5, 6, 7]],
+				[[100, 99, 98, 97, 97, 97, 96, 96, 95], [0, 1, 2, 5, 7]],
 			]) {
 				u.valToPos = (v, key) => key == 'x' ? v : pixels[v + 4];
-				drawn.length = selected.length = 0;
+				selected.length = 0;
 				plugin.hooks.draw(u);
-				assert.deepEqual(drawn.flatMap(pathRects), expected);
-				assert.deepEqual(selected, counts, 'collapsed source cells do not select colors');
+				checkReadBudget(selected, ids);
 				const boxes = oracleRects(u, f);
+				checkPaint(u, boxes.map(box => ({...box, color: 'red'})));
 				for (const { id, rect: [x, y, w, h] } of boxes) {
 					pixelQuery(u, x + w / 2, y + h / 2, id);
 					assert.deepEqual(u.cursor.points.bbox(u, 1), { left: x, top: y, width: w, height: h });
 					for (const py of [y, y + h])
-						pixelQuery(u, .5, py, oracleHit(boxes, .5, py));
+						pixelQuery(u, .5, py, rasterHit(u, boxes, .5, py));
 				}
 			}
 		}
 		finally { plugin.hooks.destroy(); }
 	});
 
-	it('rebuilds merged runs on color redraw, count edits, replacement, in-place, and empty frames', () => {
-		// Over [1, 4], counts 1 and 2 merge on linear; sqrt maps 2 to the second color.
+	it('repaints visible pixels on color redraw, count edits, replacement, in-place, and empty frames', () => {
+		// Over [1, 4], counts 1 and 2 are red on linear; sqrt maps 2 to the second color.
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, include: () => true, count: (col, row, id) => 2 - id % 2 });
 		const snapshot = structuredClone(f.data), prepared = [];
 		let scale = 'linear';
-		const { u, plugin, drawn } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 4],
+		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 4],
 			colorScale: () => scale, onPrepare: () => prepared.push(true) });
-		const draw = expected => {
-			drawn.length = 0;
+		const draw = (frame, colors) => {
 			plugin.hooks.draw(u);
-			assert.deepEqual(drawn.map(pathRects), expected);
+			if (frame == null) checkEmpty(u);
+			else checkPaint(u, oracleRects(u, frame).map(box => ({...box, color: colors[box.id] === 'b' ? 'blue' : 'red'})));
 		};
 		try {
 			plugin.setFrame(f);
-			draw([[[0, 97, 1, 3], [1, 97, 1, 3]], []]);
+			draw(f, 'rrrrrr');
 			scale = 'sqrt';
-			draw([[[0, 98, 1, 1], [1, 99, 1, 1], [1, 97, 1, 1]], [[0, 99, 1, 1], [0, 97, 1, 1], [1, 98, 1, 1]]]);
+			draw(f, 'brbrbr');
 			assert.deepEqual(f.data, snapshot, 'color redraw does not mutate source data');
 			f.data[1][2].fill(1);
-			draw([[[0, 97, 1, 3], [1, 97, 1, 3]], []]);
+			draw(f, 'rrrrrr');
 			pixelQuery(u, .5, 98.5, 1);
 			assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 98, width: 1, height: 1 });
 			assert.equal(prepared.length, 1, 'color and count redraws need no preparation');
@@ -1661,60 +1680,26 @@ describe('heatmapPlugin uniform grid', () => {
 			scale = 'linear';
 			plugin.setFrame(next);
 			pixelQuery(u, .5, 98.5, null);
-			draw([[[0, 99, 1, 1], [0, 96, 1, 2]], []]);
+			draw(next, 'rrr');
 			pixelQuery(u, .5, 98.5, null);
 			next.data[1][1].forEach((v, i, a) => { a[i] = v + 10; });
 			next.grid.y.start += 10;
 			plugin.setFrame(next);
-			draw([[[0, 89, 1, 1], [0, 86, 1, 2]], []]);
+			next.yEdges = next.yEdges.map(v => v + 10);
+			draw(next, 'rrr');
 			pixelQuery(u, .5, 86.5, 2);
 			plugin.setFrame(emptyFrame());
-			draw([]);
+			draw(null);
 			pixelQuery(u, .5, 86.5, null);
 			plugin.setFrame(f);
-			draw([[[0, 97, 1, 3], [1, 97, 1, 3]], []]);
+			draw(f, 'rrrrrr');
 			pixelQuery(u, 1.5, 97.5, 5);
 			assert.equal(prepared.length, 5);
 		}
 		finally { plugin.hooks.destroy(); }
 	});
 
-	it('allocates all palette paths before color selection and replaces them on every draw', async () => {
-		const f = fixture({ nx: 4, ny: 1, include: () => true, count: col => col % 2 + 1 });
-		const colors = ['red', 'red', 'blue'];
-		let allocated = null;
-		const counts = [];
-		const data = withCountReads(f.data, count => {
-			if (allocated) assert.equal(allocated.length, colors.length);
-			counts.push(count);
-		});
-		const {u} = await mount({ ...f, data }, 1, { colors, colorDomain: [1, 3] });
-		assert.deepEqual(fills(u).map(p => pathRects(p).length), [2, 2, 0]);
-		assert.ok(!lastDraw(u).some(e => e[0] == 'fillRect'));
-		const Path = globalThis.Path2D;
-		let previous = fills(u);
-		try {
-			globalThis.Path2D = function(...args) { const p = new Path(...args); allocated.push(p); return p; };
-			for (const selected of [1, 2, 0]) {
-				f.data[1][2].fill(selected + 1);
-				allocated = []; counts.length = 0;
-				u.redraw();
-				await Promise.resolve();
-				assert.deepEqual(counts, f.data[1][2]);
-				assert.deepEqual(fills(u), allocated);
-				assert.equal(allocated.length, 3);
-				allocated.forEach((p, i) => {
-					assert.ok(!previous.includes(p));
-					assert.equal(pathRects(p).length, i == selected ? 4 : 0);
-				});
-				assert.deepEqual(lastDraw(u).filter(e => e[0] == 'fillStyle').flatMap(e => e.slice(1)), colors);
-				previous = allocated;
-			}
-		}
-		finally { globalThis.Path2D = Path; }
-	});
-
-	it('keeps original IDs and chooses the last source at shared edges regardless of palette fill order', async () => {
+	it('keeps original IDs and chooses the painted pixel at shared edges regardless of palette order', async () => {
 		const f = fixture({ nx: 3, ny: 3, y: {step: 1}, y0: -1,
 			include: (col, row) => !(col >= 1 && row == 1), count: (col, row, id) => 2 - id % 2 });
 		const calls = [];
@@ -1722,33 +1707,32 @@ describe('heatmapPlugin uniform grid', () => {
 			onHover: (self, id) => calls.push([self, id]) });
 		// IDs by column: [0,1,2], [3,4], [5,6]; omitted buckets have no source IDs.
 		const m = canvasMapping(u);
-		for (const [x, y, id] of [[1, 0, 3], [1, 1, 4], [2, 0, 5], [2, 1, 6],
-			[1, .5, 1], [2, .5, null], [1.5, .5, null], [2.5, .5, null]]) {
+		for (const [x, y, id] of [[1, 0, 3], [1, 1, null], [2, 0, 5], [2, 1, null],
+			[1, .5, null], [2, .5, null], [1.5, .5, null], [2.5, .5, null]]) {
 			u.setCursor({ left: paintedEdge(u, 'x', x) / m.x - m.left, top: paintedEdge(u, 'y', y) / m.y - m.top });
 			assert.equal(u.cursor.dataIdx(u, 1), id);
 			assert.deepEqual(calls.at(-1), [u, id]);
 		}
-		assert.deepEqual(fills(u).map(path => pathRects(path).length), [3, 4]);
+		checkPaint(u, oracleRects(u, f).map(box => ({...box, color: box.count === 1 ? 'red' : 'blue'})));
 		enter(u);
 		hover(u, .5, .5, 1);
 		u.redraw(); await Promise.resolve();
 		assert.deepEqual(calls.at(-1), [u, 1]);
 	});
 
-	it('selects colors only for visible noncollapsed cells and still fills all offscreen palette paths', async () => {
+	it('selects colors only for visible noncollapsed cells on zoom', async () => {
 		const f = fixture({ nx: 4, ny: 4, include: () => true });
-		const counts = [];
-		const data = withCountReads(f.data, count => counts.push(count));
+		const reads = [];
+		const data = withCountReads(f.data, (_, id) => reads.push(id));
 		// Linear stops center each group of four consecutive counts on one color.
 		const {u} = await mount({ ...f, data }, 1.25, { colors: ['red', 'blue', 'green', 'orange'], colorDomain: [2.5, 14.5] });
 		u.setScale('x', { min: 1.2, max: 1.8 });
 		u.setScale('y', { min: 1.5, max: 3 });
-		counts.length = 0;
+		reads.length = 0;
 		await Promise.resolve();
 		const boxes = oracleRects(u, f);
-		assert.deepEqual(counts, boxes.map(({ id }) => f.data[1][2][id]));
-		assert.deepEqual(fills(u).map(path => pathRects(path).length), [0, 1, 0, 0]);
-		checkOracle(u, f);
+		checkReadBudget(reads, boxes.map(box => box.id));
+		checkOracle(u, f, boxes.map(box => ({...box, color: 'blue'})));
 	});
 
 	it('projects full axis edges once, skips collapsed X runs, and uses no Maps during draw or hover', () => {
@@ -1758,19 +1742,18 @@ describe('heatmapPlugin uniform grid', () => {
 		let reads = 0;
 		const frame = {data: withCountReads(f.data, () => reads++), grid: f.grid};
 		withoutIndexes(() => {
-			const { u, plugin, projected, drawn } = isolated({colors: ['navy', 'gold'], colorDomain: [1, 1e6]});
+			const { u, plugin, projected } = isolated({colors: ['navy', 'gold'], colorDomain: [1, 1e6]}, budgetCanvas());
 			try {
 				plugin.setFrame(frame);
 				withoutIndexes(() => {
 					plugin.hooks.draw(u);
 					assert.deepEqual(projected.x, f.xEdges);
 					assert.deepEqual(projected.y, f.yEdges);
-					assert.deepEqual(drawn.flatMap(pathRects), f.xEdges.slice(0, -1).filter(col => col != 2)
-						.flatMap(col => [[col, 98, 1, 2], [col, 92, 1, 5]]));
 					pixelQuery(u, .5, 99.5, 0);
 					pixelQuery(u, 2.5, 99.5, null);
 					pixelQuery(u, .5, 97.5, null);
-					assert.equal(reads, f.cells.length, 'each visible cell selected a color');
+					checkHits(u, oracleRects(u, f));
+					assert.ok(reads >= f.cells.length && reads <= 2 * f.cells.length, 'bounded candidate and winner reads');
 					reads = 0;
 					u.valToPos = (v, key) => key == 'x' ? v - 8 : 100 - v;
 					plugin.hooks.draw(u);
@@ -1797,7 +1780,7 @@ describe('heatmapPlugin uniform grid', () => {
 			let reads = 0;
 			const [xs, ys, counts] = f.data[1];
 			const data = [null, [watchColumn(xs, () => reads++), ys, counts]];
-			const { u, plugin, drawn } = isolated();
+			const { u, plugin } = isolated();
 			u.bbox.width = 2048;
 			u.bbox.height = 300;
 			const projectX = spacing == 'geometric' ? Math.log2 : v => v;
@@ -1806,11 +1789,10 @@ describe('heatmapPlugin uniform grid', () => {
 				plugin.setFrame({data, grid: f.grid});
 				assert.ok(reads < f.cells.length / 2, 'run search avoids a full X scan');
 				plugin.hooks.draw(u);
-				const snapX = minVisibleSpan(u, 'x', f.xEdges) >= 1;
-				assert.deepEqual(drawn.flatMap(pathRects), lengths.map((height, col) =>
-					projectedBox(u, f.xEdges[col * 2], f.xEdges[col * 2 + 1], 0, height, snapX).rect));
 				let start = 0;
 				for (let col = 0; col < lengths.length; col++) {
+					assert.equal(pixel(u, col * 2, 300 - lengths[col])[3], 255);
+					assert.equal(pixel(u, col * 2, 299 - lengths[col])[3], 0);
 					pixelQuery(u, col * 2 + .5, 299.5, start);
 					pixelQuery(u, col * 2 + .5, 300.5 - lengths[col], start + lengths[col] - 1);
 					pixelQuery(u, col * 2 + 1.5, 299.5, null);
@@ -1827,7 +1809,7 @@ describe('heatmapPlugin uniform grid', () => {
 		const onRead = () => reads++;
 		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 64] });
 		try {
-			trackTyped(allocations => {
+			trackPreparation(plugin, allocations => {
 				let coordReads = 0;
 				const [xs, ys, counts] = f.data[1];
 				const frame = {data: [null, [watchColumn(xs, () => coordReads++), watchColumn(ys, () => coordReads++), watchColumn(counts, onRead)]], grid: f.grid};
@@ -1890,7 +1872,7 @@ describe('heatmapPlugin uniform grid', () => {
 		checkOracle(u, f);
 		plugin.setFrame(emptyFrame());
 		await Promise.resolve();
-		assert.deepEqual(rects(u), []);
+		checkEmpty(u);
 		hover(u, 1.5, 3, null);
 	});
 
@@ -1898,73 +1880,62 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture({ nx: 7, ny: 8, x: {step: .5}, y: {step: .5}, x0: -2, y0: -2,
 			include: (col, row) => col == 1 && row == 4 || col == 3 && (row == 0 || row == 6) || col == 5 && row == 7 });
 		const {u} = await mount(f, 1.25, {}, { x: { distr: 1 }, y: { distr: 1 } });
-		checkOracle(u, f);
-		assert.equal(rects(u).length, 4, 'extents include extreme rows in later runs');
+		assert.equal(checkOracle(u, f).length, 4, 'extents include extreme rows in later runs');
 	});
 
 	it('reads updated positive counts on draw without rebuilding geometry', async () => {
 		const f = fixture({ nx: 2, ny: 4, include: () => true });
-		const counts = [];
-		const data = withCountReads(f.data, count => counts.push(count));
+		const reads = [];
+		const data = withCountReads(f.data, (_, id) => reads.push(id));
 		const {u} = await mount({ ...f, data }, 1, { colors: ['red', 'blue'], colorDomain: [1, 2] });
 		for (const values of [[.125, .25, .5, 1, 2, 3, 4, 5], Array(8).fill(1), Array(8).fill(2)]) {
 			f.data[1][2].splice(0, 8, ...values);
-			counts.length = 0;
+			reads.length = 0;
 			u.redraw();
 			await Promise.resolve();
-			assert.deepEqual(counts, values);
-			const boxes = oracleRects(u, f);
-			const paths = fills(u);
-			assert.equal(paths.length, 2);
-			paths.forEach((p, i) => checkCoverage(pathRects(p), boxes.filter(({ id }) => (values[id] >= 1.5 ? 1 : 0) == i)));
-			checkOracle(u, f);
+			checkReadBudget(reads, values.map((_, id) => id));
+			checkOracle(u, f, oracleRects(u, f).map(box => ({...box, color: values[box.id] >= 1.5 ? 'blue' : 'red'})));
 		}
 	});
 
 	for (const dpr of [1, 1.25, 2]) {
-		it(`resolves subpixel cells, shared edges, sparse fallback, and last-source precedence at DPR ${dpr}`, async () => {
+		it(`resolves peak counts across subpixel cells, shared edges, and sparse holes at DPR ${dpr}`, async () => {
 			const f = fixture({ nx: 16, ny: 16, y: {step: 1},
-				include: (col, row) => col != 8 && row != 8 && !(col == 5 && row == 5) });
+				include: (col, row) => col != 8 && row != 8 && !(col == 5 && row == 5), count: (col, row) => 1 + (col + row) % 5 });
 			const {u} = await mount(f, dpr, {}, {width: 64, height: 44});
 			const boxes = oracleRects(u, f);
 			assert.equal(boxes.length, f.cells.length);
 			assert.ok(boxes.every(({ rect: [, , w, h] }) => w < 1 && h < 1));
 			checkOracle(u, f, boxes);
 			const mapping = canvasMapping(u);
-			function probe(x, y, col, row) {
-				const id = col == null ? null : f.cells.findIndex(c => c.col == col && c.row == row);
-				pixelQuery(u, u.valToPos(x, 'x', true), u.valToPos(y, 'y', true), id, mapping);
+			function probe(x, y, projected) {
+				const px = u.valToPos(x, 'x', true), py = u.valToPos(y, 'y', true);
+				pixelQuery(u, px, py, rasterHit(u, projected, px, py), mapping);
 			}
-			probe(4, 4, 4, 4);       // Four cells touch; the last source wins.
-			probe(5, 5.5, 4, 5);     // Missing preferred cell: retry the previous column.
-			probe(5.5, 5, 5, 4);     // Retry the previous row in the same column.
-			probe(8, 8, 7, 7);       // Both retries at the corner of an empty column and row.
-			probe(5.5, 5.5, null);
-			probe(8.5, 4.5, null);
-			probe(4.5, 8.5, null);
+			for (const [x, y] of [[4, 4], [5, 5.5], [5.5, 5], [8, 8], [5.5, 5.5], [8.5, 4.5], [4.5, 8.5]])
+				probe(x, y, boxes);
 			u.setScale('x', { min: 2.25, max: 14.25 });
 			u.setScale('y', { min: 2.25, max: 14.25 });
 			await Promise.resolve();
 			const visible = oracleRects(u, f);
 			assert.ok(visible.length > 0 && visible.length < boxes.length, 'offscreen runs collapse at the plot edges');
 			checkOracle(u, f, visible);
-			probe(2.25, 2.25, 2, 2);       // Collapsed offscreen edges must not win at the clip limits.
-			probe(14.25, 14.25, 14, 14);
+			probe(2.25, 2.25, visible); // Collapsed offscreen edges must not win at the clip limits.
+			probe(14.25, 14.25, visible);
 		});
 	}
 
-	it('reads counts only for visible rectangles, not during hover', () => {
+	it('reads counts only for visible candidates and winners, not during hover', () => {
 		const f = fixture({ nx: 2, ny: 8, y: {step: 1}, include: (col, row) => row != 4 && row != 5 });
 		const reads = [];
 		const data = withCountReads(f.data, (count, id) => reads.push(id));
 		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 12] });
 		u.valToPos = (v, key) => key == 'x' ? v : 100 - Math.floor(v / 2);
-
 		try {
 			plugin.setFrame({data, grid: f.grid});
 			assert.deepEqual(reads, [], 'a fixed domain needs no count scan');
 			plugin.hooks.draw(u);
-			assert.deepEqual(reads, [1, 3, 5, 7, 9, 11], 'collapsed rows do not read counts');
+			checkReadBudget(reads, [1, 3, 5, 7, 9, 11]); // Interior zero-height rows aren't candidates or winners.
 			reads.length = 0;
 			pixelQuery(u, .5, 99.5, 1);
 			pixelQuery(u, .5, 97.5, null);
@@ -2048,6 +2019,8 @@ describe('heatmapPlugin uniform grid', () => {
 });
 
 describe('heatmap cells demo integration', () => {
+	beforeEach(t => installRasterCanvas(t));
+
 	function narrowDemoRoot(colorCount) {
 		return createDemoRoot({width: 320, colorCount});
 	}
@@ -2327,7 +2300,7 @@ describe('heatmap cells demo integration', () => {
 			assert.deepEqual([u.scales.x.min, u.scales.x.max], [300000, 420000]);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [-16, 0]);
 			assert.equal(u.scales.y.asinh(noReads, 'y'), 1);
-			assert.deepEqual(rects(u), []);
+			checkEmpty(u);
 			demo.setFrame(next); await Promise.resolve();
 			checkOracle(u, demoFixture(shifted));
 		}
@@ -2408,7 +2381,7 @@ describe('heatmap cells demo integration', () => {
 			checkThreshold(.25);
 			demo.setFrame(emptyDemoFrame()); await Promise.resolve();
 			checkThreshold(1, null);
-			assert.equal(rects(u).length, 0);
+			checkEmpty(u);
 			demo.setFrame(next); await Promise.resolve();
 			checkThreshold(.25);
 		}
@@ -2454,7 +2427,7 @@ describe('heatmap cells demo integration', () => {
 					assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 120000]);
 					assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'linear' ? linearDemoBounds(u, 0, 256) : [mode == 'log' ? 1 : 0, 256]);
 					if (mode == 'asinh') assert.equal(u.scales.y._asinh, 1);
-					checkCoverage(rects(u), oracleRects(u, demoFixture(frames[0])));
+					checkPaint(u, oracleRects(u, demoFixture(frames[0])));
 					assert.deepEqual(scanned, new Set(['x', 'y']));
 				};
 				const {visible} = await checkYTickMasks(u);
@@ -2479,13 +2452,13 @@ describe('heatmap cells demo integration', () => {
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'linear' ? linearDemoBounds(u, 0, 16) : [mode == 'log' ? .25 : 0, 16]);
 				assert.equal(u.scales.y.asinh(u, 'y'), .25);
 				assert.deepEqual(scanned, new Set(['x', 'y']));
-				checkCoverage(rects(u), oracleRects(u, demoFixture(source)));
+				checkPaint(u, oracleRects(u, demoFixture(source)));
 				prepared = {x: [null, null], y: [null, null]};
 				demo.setFrame(emptyDemoFrame()); await Promise.resolve();
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [null, null]);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], [null, null]);
 				assert.equal(u.scales.y.asinh(u, 'y'), 1);
-				assert.deepEqual(rects(u), []);
+				checkEmpty(u);
 			}
 			finally { demo?.destroy(); root.remove(); }
 		});
@@ -2565,7 +2538,7 @@ describe('heatmap cells demo integration', () => {
 					else u.redraw();
 					await Promise.resolve();
 					assert.equal(redraws, beforeRedraws + 1);
-					assert.deepEqual(reads, visible, 'one count read per visible cell, no count-domain scan');
+					checkReadBudget(reads, visible);
 				}
 				finally { drawing = false; }
 				assert.equal(demo.plot, u); assert.equal(u.data, data);
@@ -2640,13 +2613,13 @@ describe('heatmap cells demo integration', () => {
 			assert.deepEqual(u.data[1].map(facet => facet.length), [29, 29, 29]);
 			const [ms, lo, , counts] = frames[0].data.values;
 			assert.deepEqual(u.data[1], [ms, lo, counts]);
-			checkOracle(u, f);
-			assert.equal(rects(u).length, 25, '24 colors merge adjacent same-color cells');
+			const boxes = checkOracle(u, f);
+			assert.equal(boxes.length, 29);
 			assert.equal(new Set(u.data[1][0]).size, 4);
 			assert.deepEqual(u.scales.y.scan(u, 'y').slice(0, 2), [2 ** -16, f.yEdges.at(-1)]);
-			assert.equal(fills(u).length, 24);
-			assert.ok(fills(u).every(path => pathRects(path).length > 0), 'all linear palette entries paint a run');
-			const colorChanges = lastDraw(u).filter(e => e[0] === 'fillStyle').flatMap(e => e.slice(1)).filter(fill => fill.startsWith('rgb('));
+			const sampled = boxes.map(({rect: [x, y, w, h]}) => pixel(u, x + w / 2, y + h / 2).join(','));
+			assert.equal(new Set(sampled).size, 24, 'all linear palette entries are visible');
+			const colorChanges = demoPalette(u).map(color => color.replaceAll(' ', ''));
 			assert.equal(colorChanges.length, 24);
 			assert.equal(new Set(colorChanges).size, 24);
 			assert.equal(colorChanges[0], 'rgb(94,79,162)');
@@ -2662,7 +2635,7 @@ describe('heatmap cells demo integration', () => {
 				assert.equal(demo.plot, u);
 				assert.equal(u.data[1][2], counts);
 				checkDemoColors(u, f, mode, min, max);
-				assert.deepEqual(lastDraw(u).filter(e => e[0] === 'fillStyle').flatMap(e => e.slice(1)).filter(fill => fill.startsWith('rgb(')), colorChanges,
+				assert.deepEqual(demoPalette(u).map(color => color.replaceAll(' ', '')), colorChanges,
 					'all modes retain the same ordered Spectral palette');
 				assert.equal(root.querySelector('#color-scale-label').textContent, colorLabels[mode]);
 				assert.equal(root.querySelector('#color-min').textContent, format(min));
@@ -2673,7 +2646,7 @@ describe('heatmap cells demo integration', () => {
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [2 ** -16, 2 ** -11]);
 			assert.equal(u.scales.y.distr, 3);
 			assert.equal(u.scales.y.log, 2);
-			assert.ok(root.querySelector('#status').textContent.startsWith('29 cells · 4 one-minute intervals'));
+			assert.match(root.querySelector('#status').textContent, /^29 cells · 4 one-minute intervals .*peak-per-pixel hover/);
 		}
 		finally { demo?.destroy(); root.remove(); }
 	});

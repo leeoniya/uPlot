@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
@@ -12,8 +12,9 @@ import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
 import { paintedEdge } from '../helpers/heatmap-edges.mjs';
 import { cellsFrame } from '../helpers/heatmap-frames.mjs';
 import { createDemoRoot } from '../helpers/heatmap-demo.mjs';
+import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
 
-// Geometry tests need colored paths but not the default 24-stop gradient on every redraw.
+// Geometry checks don't need the default 24-stop gradient on every redraw.
 function geometryRoot(width) {
 	return createDemoRoot({width, colorCount: 11});
 }
@@ -27,10 +28,20 @@ function projectEdges(u, axis, snap = true) {
 	};
 }
 
-function rectangles(u) {
-	return u.ctx.log.slice(u.ctx.log.findLastIndex(entry => entry[0] == 'clearRect'))
-		.filter(entry => entry[0] == 'fill').flatMap(entry => entry.slice(1))
-		.flatMap(([path]) => path?.log?.filter(entry => entry[0] == 'rect').flatMap(entry => entry.slice(1)) ?? []);
+function bitmap(u) {
+	const {width, height} = u.ctx.canvas;
+	return u.ctx.getImageData(0, 0, width, height).data;
+}
+
+function pixel(u, x, y) {
+	return u.ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+}
+
+function assertPainted(u, [x, y, w, h]) {
+	// Check both ends of the visible strip, not just its midpoint.
+	assert.ok(w > 0 && h > 0);
+	for (const py of [Math.floor(y), Math.ceil(y + h) - 1])
+		assert.ok(pixel(u, x + w / 2, py)[3] > 0, `expected paint at y=${py}`);
 }
 
 function near(actual, expected) {
@@ -51,24 +62,30 @@ function assertHoverBox(u, [left, top, width, height]) {
 	assertNear(box.height, height / sy);
 }
 
-// Normalize vertical coverage only; keep column widths, gaps, and overlaps observable.
-function coverage(rectangles) {
-	const result = [];
-	for (const [x, y, w, h] of rectangles.slice().sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1])) {
-		assert.ok(w > 0 && h > 0, 'drawn rectangles have positive area');
-		const previous = result.at(-1);
-		if (previous && previous[0] == x && previous[2] == w && near(previous[1] + previous[3], y))
-			previous[3] += h;
-		else
-			result.push([x, y, w, h]);
-	}
-	return result;
-}
+const overlap = (p, start, end) => Math.max(0, Math.min(p + 1, end) - Math.max(p, start));
 
-function assertCoverage(actual, expected) {
-	const drawn = coverage(actual), boxes = coverage(expected);
-	assert.equal(drawn.length, boxes.length);
-	boxes.forEach((box, i) => box.forEach((value, j) => assertNear(drawn[i][j], value)));
+// Gapless cells fill each pixel they touch, clipped to the plot. With gutters,
+// opacity is the sum of the areas covered by the inset cells in that pixel.
+function assertCoverage(u, boxes, gapped = false) {
+	const {width, height} = u.ctx.canvas, {left, top} = u.bbox;
+	const expected = new Float32Array(width * height);
+	for (const [x, y, w, h] of boxes) {
+		if (!(w > 0 && h > 0)) continue;
+		for (let py = Math.floor(y); py < Math.ceil(y + h); py++) {
+			const dy = gapped ? overlap(py, y, y + h) : overlap(py, top, top + u.bbox.height);
+			for (let px = Math.floor(x); px < Math.ceil(x + w); px++) {
+				const i = py * width + px;
+				if (gapped) expected[i] += dy * overlap(px, x, x + w);
+				else expected[i] = dy * overlap(px, left, left + u.bbox.width);
+			}
+		}
+	}
+	const actual = bitmap(u);
+	for (let i = 0; i < expected.length; i++) {
+		const alpha = Math.round(255 * expected[i]);
+		if (Math.abs(actual[4 * i + 3] - alpha) > 1)
+			assert.fail(`alpha at (${i % width}, ${Math.floor(i / width)}): expected ${alpha}, got ${actual[4 * i + 3]}`);
+	}
 }
 
 function assertOrdinalPaint(u, step, rightOffset, bottomOffset) {
@@ -80,34 +97,29 @@ function assertOrdinalPaint(u, step, rightOffset, bottomOffset) {
 		const left = px(right - step), top = py(bottom + 1);
 		return [left, top, px(right) - left, py(bottom) - top];
 	});
-	assertCoverage(rectangles(u), boxes);
+	assertCoverage(u, boxes);
+}
+
+function assertColumnPaint(u, ranges) {
+	const {left, width} = u.bbox;
+	const py = projectEdges(u, 'y');
+	assertCoverage(u, ranges.map(([lo, hi]) => [left, py(hi), width, py(lo) - py(hi)]));
 }
 
 function columnFrame(counts) {
 	return cellsFrame([counts.map((_, i) => (i + 1) * 60000), counts.map(() => 1), counts.map(() => 2), counts]);
 }
 
-// Inspect the actual redraw, not a second call to the draw hook. Axis text also sets fillStyle.
-function paint(u) {
-	const log = u.ctx.log, colors = [], paths = [];
-	for (let i = log.findLastIndex(e => e[0] === 'clearRect') + 1; i < log.length; i++) {
-		if (log[i][0] === 'fill' && log[i - 1][0] === 'fillStyle') {
-			for (const [path] of log[i].slice(1)) {
-				colors.push(log[i - 1].at(-1));
-				paths.push(path);
-			}
-		}
-	}
-	return {colors, paths};
+function legendColors(root) {
+	return Array.from(root.querySelector('#color-ramp').style.background.matchAll(/rgb\([^)]+\)/g), m => m[0].replace(/\s/g, ''));
 }
 
-function checkColumnColors(u, paths, indices, size) {
-	const expected = Array.from({ length: size }, () => []);
-	indices.forEach((color, i) => expected[color].push(paintedEdge(u, 'x', i * 60000)));
-	assert.equal(paths.length, size);
-	paths.forEach((path, color) => {
-		const xs = path.log.filter(e => e[0] == 'rect').flatMap(e => e.slice(1)).map(rect => rect[0]);
-		assert.deepEqual(xs, expected[color], `${size} colors, palette index ${color}`);
+function checkColumnColors(u, colors, indices) {
+	indices.forEach((index, i) => {
+		const x = u.valToPos((i + .5) * 60000, 'x', true), y = u.valToPos(1.5, 'y', true);
+		const [r, g, b, a] = pixel(u, x, y);
+		assert.equal(a, 255);
+		assert.equal(`rgb(${r},${g},${b})`, colors[index], `column ${i}, palette index ${index}`);
 	});
 }
 
@@ -171,6 +183,7 @@ function numericYTicks(u, edges, labels) {
 }
 
 describe('heatmap cells demo', () => {
+	beforeEach(t => installRasterCanvas(t));
 	const firstTime = 1780392720000;
 	const lastTime = firstTime + 30 * 60000;
 	const firstPositive = 0.9576032806985735;
@@ -918,7 +931,8 @@ describe('heatmap cells demo', () => {
 			const u = demo.plot;
 			hoverBottom(root, u, firstTime - 30000);
 			assert.equal(u.cursor.idxs[1], null, 'zero height hides the log marker');
-			assert.ok(rectangles(u).every(([, y, , h]) => y + h < u.bbox.top + u.bbox.height));
+			const bottom = Math.ceil(u.bbox.top + u.bbox.height) - 1;
+			assert.ok(!u.ctx.getImageData(0, bottom, u.ctx.canvas.width, 1).data.some(Boolean), 'bottom row has no marker');
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -991,7 +1005,7 @@ describe('heatmap cells demo', () => {
 			const left = paintedEdge(u, 'x', 0), right = paintedEdge(u, 'x', 60000);
 			const top = paintedEdge(u, 'y', 1), bottom = paintedEdge(u, 'y', min);
 			const box = [left, top, right - left, bottom - top];
-			assert.ok(rectangles(u).some(rect => rect.every((v, i) => near(v, box[i]))), `missing clipped row ${box}`);
+			assertPainted(u, box);
 			assert.match(hoverText(root, u, 30000, Math.sqrt(min)), /Y: \(-Inf, 1\] · Count: 11$/);
 			assertHoverBox(u, box);
 			assert.match(hoverText(root, u, 30000, 2), /Y: \(1, 4\] · Count: 12$/);
@@ -1081,10 +1095,12 @@ describe('heatmap cells demo', () => {
 					ranks.forEach((row, i) => assertNear(ys[i], sourceEdges[le ? row + 1 : row]));
 					assert.ok((y.min <= low || near(y.min, low)) && (y.max >= max || near(y.max, max)), 'axis includes both draw limits');
 					numericYTicks(u, edges, labels);
-					const boxes = rectangles(u);
-					// Shared canvas edges may snap by half a device pixel.
-					assert.ok(Math.abs(Math.min(...boxes.map(r => r[1])) - u.valToPos(max, 'y', true)) <= .501, 'painted upper edge');
-					assert.ok(Math.abs(Math.max(...boxes.map(r => r[1] + r[3])) - u.valToPos(low, 'y', true)) <= .501, 'painted lower edge');
+					const image = bitmap(u), stride = 4 * u.ctx.canvas.width;
+					const opaque = (v, i) => i % 4 === 3 && v > 0;
+					const top = Math.floor(image.findIndex(opaque) / stride), bottom = Math.floor(image.findLastIndex(opaque) / stride) + 1;
+					// A subpixel bucket colors the entire device pixel it touches.
+					assert.ok(Math.abs(top - u.valToPos(max, 'y', true)) < 1, 'painted upper edge');
+					assert.ok(Math.abs(bottom - u.valToPos(low, 'y', true)) < 1, 'painted lower edge');
 
 					// The latency fixture has a separate log display floor; probe it on both sides of the switch.
 					const hits = modes.length === 1 ? probes : latencyFloor ? [probes[0], probes[2]] : probes.slice(0, 2);
@@ -1254,11 +1270,15 @@ describe('heatmap cells demo', () => {
 	}
 
 	async function oneDraw(u, action, change) {
-		const start = change ? u.ctx.log.length : 0;
-		change?.();
-		await settleLayout();
-		const clears = u.ctx.log.slice(start).reduce((n, entry) => n + (entry[0] === 'clearRect' ? entry.length - 1 : 0), 0);
-		assert.equal(clears, 1, action);
+		let draws = 0;
+		const onDraw = () => draws++;
+		u.hooks.draw.push(onDraw);
+		try {
+			change?.();
+			await settleLayout();
+			assert.equal(draws, 1, action);
+		}
+		finally { u.hooks.draw.splice(u.hooks.draw.indexOf(onDraw), 1); }
 	}
 
 	for (const mode of ['log', 'log10']) {
@@ -1279,7 +1299,7 @@ describe('heatmap cells demo', () => {
 					const bottom = u.bbox.top + u.bbox.height;
 					const h = Math.min(4 * sy, bottom - paintedEdge(u, 'y', firstPositive, false)) - gap * sy / 2;
 					const box = [x + gap * sx / 2, bottom - h, w - gap * sx, h];
-					assert.ok(rectangles(u).some(rect => rect.every((v, i) => near(v, box[i]))), `missing bottom strip ${box}`);
+					assertPainted(u, box);
 					assert.match(hoverBottom(root, u, firstTime - 30000), /Y: -1e-128–1e-128 · Count: 0\.90556$/);
 					assertHoverBox(u, box);
 				}
@@ -1364,7 +1384,7 @@ describe('heatmap cells demo', () => {
 				assert.equal(narrowRow >= 1, snapY, 'the smallest regular bucket sets the Y resolution');
 				const [xs, lo, hi] = frame.data.values;
 				const sy = u.root.querySelector('canvas').height / u.height;
-				const rects = rectangles(u);
+
 				for (const upper of Array.from(new Set(hi)).sort((a, b) => b - a).slice(0, 2)) {
 					const i = hi.indexOf(upper);
 					const left = paintedEdge(u, 'x', xs[i] - 60000), right = paintedEdge(u, 'x', xs[i]);
@@ -1372,7 +1392,7 @@ describe('heatmap cells demo', () => {
 					const expected = [left, top, right - left, h];
 					assert.ok([xs[i] - 60000, xs[i]].some(v => paintedEdge(u, 'x', v) != u.valToPos(v, 'x', true)), 'at least one X edge moves');
 					assert.ok([upper, lo[i]].some(v => !Number.isInteger(u.valToPos(v, 'y', true))), 'raw Y edges distinguish snapping');
-					assert.ok(rects.some(rect => expected.every((v, j) => near(rect[j], v))), `missing projected cell ${expected}`);
+					assertPainted(u, expected);
 					u.setCursor({ left: u.valToPos(xs[i] - 30000, 'x'), top: (top + h / 2) / sy - parseFloat(u.over.style.top) });
 					assert.equal(u.cursor.idxs[1], i);
 					assertHoverBox(u, expected);
@@ -1406,12 +1426,9 @@ describe('heatmap cells demo', () => {
 						const left = paintedEdge(u, 'x', firstTime - 60000);
 						const width = paintedEdge(u, 'x', firstTime) - left;
 						const center = (top + bottom) / 2;
-						const rect = rectangles(u).find(([x, y, w, h]) => x == left && w == width && y <= center && center < y + h);
-						assert.ok(rect, 'the first column contains a zero marker');
-						assertNear(rect[1], top);
-						assertNear(rect[3], bottom - top);
+						assertPainted(u, [left, top, width, bottom - top]);
 						const plotBottom = u.bbox.top + u.bbox.height;
-						assert.ok(rect[1] >= u.bbox.top && rect[1] + rect[3] <= plotBottom, 'the entire zero cell fits inside the plot');
+						assert.ok(top >= u.bbox.top && bottom <= plotBottom, 'the entire zero cell fits inside the plot');
 
 						const cssTop = parseFloat(u.over.style.top);
 						for (const edge of [top, bottom]) {
@@ -1510,9 +1527,7 @@ describe('heatmap cells demo', () => {
 				const [xs, lo, hi] = frames[0].data.values;
 				const expected = xs.map((x, i) => [px(x - 60000) + gap * sx / 2, py(hi[i]) + gap * sy / 2,
 					px(x) - px(x - 60000) - gap * sx, py(lo[i]) - py(hi[i]) - gap * sy]);
-				const drawn = rectangles(u);
-				assertCoverage(drawn, expected);
-				assert.equal(drawn.length, gap == 0 ? 2 : 4, 'returning to zero restores adjacent-row merging');
+				assertCoverage(u, expected, gap > 0);
 			};
 			assert.equal(slider.disabled, false);
 			assert.equal(output.data, '0.5px');
@@ -1557,6 +1572,26 @@ describe('heatmap cells demo', () => {
 		finally { demo?.destroy(); root.remove(); }
 	});
 
+	it('reports the peak source interval when adjacent columns share a device pixel', async () => {
+		const counts = [2, 9], step = 60000;
+		const root = geometryRoot(320), demo = createDemo(root, [columnFrame(counts)]);
+		try {
+			const u = demo.plot;
+			function readout(i) {
+				const times = nativeTimeValues(u, [i * step, (i + 1) * step], 0, 0, step);
+				return `${times.join('–').replace(/\n/g, ' ')} UTC · Y: 1–2 · Count: ${counts[i]}`;
+			}
+			u.setScale('x', {min: 0, max: 10000 * step});
+			await settleLayout();
+			assert.equal(Math.floor(u.valToPos(0, 'x', true)), Math.floor(u.valToPos(2 * step, 'x', true)));
+			assert.equal(hoverText(root, u, step / 2, 1.5), readout(1), 'pointer is in the first interval, but the second paints this pixel');
+			u.setScale('x', {min: 0, max: 2 * step});
+			await settleLayout();
+			assert.equal(hoverText(root, u, step / 2, 1.5), readout(0), 'zoom separates the columns');
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
 	it('paints columns on opposite sides of a cube root color threshold', async () => {
 		const root = createDemoRoot(), size = 11;
 		root.querySelector('#color-count').value = `${size}`;
@@ -1566,7 +1601,7 @@ describe('heatmap cells demo', () => {
 		const demo = createDemo(root, [columnFrame([1, edge - .25, edge + .25, 8001])]);
 		try {
 			await settleLayout();
-			checkColumnColors(demo.plot, paint(demo.plot).paths, [0, 4, 5, 10], size);
+			checkColumnColors(demo.plot, legendColors(root), [0, 4, 5, 10]);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1580,7 +1615,7 @@ describe('heatmap cells demo', () => {
 		const demo = createDemo(root, [columnFrame([1, (threshold + snapped) / 2, snapped, 65])]);
 		try {
 			await settleLayout();
-			checkColumnColors(demo.plot, paint(demo.plot).paths, [0, 4, 5, 16], size);
+			checkColumnColors(demo.plot, legendColors(root), [0, 4, 5, 16]);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1619,15 +1654,10 @@ describe('heatmap cells demo', () => {
 					const t = i / (size - 1) * 10, lo = Math.min(Math.floor(t), 9);
 					return `rgb(${stops[lo].map((v, c) => Math.round(v + (stops[lo + 1][c] - v) * (t - lo))).join(',')})`;
 				});
-				const {colors, paths} = paint(u);
-				assert.deepEqual(colors, expectedPalette);
-				colorsBeforeSwitch = colors;
-				assert.equal(paths.length, size, 'no stale paths after shrinking or growing');
+				assert.deepEqual(legendColors(root), expectedPalette);
+				colorsBeforeSwitch = expectedPalette;
 				// In log space these columns are at 0, 1/3, 2/3 and 1; none straddles a transition.
-				checkColumnColors(u, paths, counts.map((_, i) => Math.round(i * (size - 1) / 3)), size);
-				const ramp = root.querySelector('#color-ramp').style.background;
-				const legendColors = Array.from(ramp.matchAll(/rgb\([^)]+\)/g), m => m[0].replace(/\s/g, ''));
-				assert.deepEqual(legendColors, colors);
+				checkColumnColors(u, expectedPalette, counts.map((_, i) => Math.round(i * (size - 1) / 3)));
 				assert.equal(demo.plot, u);
 				assert.equal(u.data, data);
 				assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], scales);
@@ -1638,8 +1668,9 @@ describe('heatmap cells demo', () => {
 			selectDataset(root, 'categorical');
 			await Promise.resolve();
 			assert.equal(slider.value, '32');
-			assert.deepEqual(paint(demo.plot).colors, colorsBeforeSwitch);
+			assert.deepEqual(legendColors(root), colorsBeforeSwitch);
 			const latest = demo.plot;
+			assert.deepEqual([...pixel(latest, latest.valToPos(0, 'x', true), latest.valToPos(0, 'y', true))], [...stops.at(-1), 255]);
 			demo.destroy();
 			demo = null;
 			assert.equal(slider.disabled, true);
@@ -1678,7 +1709,7 @@ describe('heatmap cells demo', () => {
 				if (interval !== 60000) demo.setFrame(frame(interval));
 				await settleLayout();
 				assert.equal(root.querySelector('#status').textContent,
-					`2 cells · 2 ${label} intervals · log₂ Y · uniform-grid hover · no densification or exemplars`);
+					`2 cells · 2 ${label} intervals · log₂ Y · peak-per-pixel hover · sparse input`);
 				if (interval === 60000) {
 					assertNativeTimeLabels(u);
 					assert.deepEqual(u.axes[0].values(u, [0, interval], 0, 50, interval), ['12:00am\n1/1/70', '12:01am']);
@@ -1750,7 +1781,7 @@ describe('heatmap cells demo', () => {
 				assert.deepEqual(data, original);
 				assert.equal(root.querySelector('#color-scale').value, 'sqrt');
 				assert.ok(root.querySelector('#status').textContent.includes(`${label} Y`));
-				assert.equal(rectangles(u).length, 2);
+				assertColumnPaint(u, [[.125, .25], [8, 16]]);
 				u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(.1875, 'y') });
 				assert.ok(root.querySelector('#hover').textContent.endsWith('Y: 125 ms–250 ms · Count: 3'));
 				u.setSize({ width: 777, height: 640 });
@@ -1814,7 +1845,7 @@ describe('heatmap cells demo', () => {
 				assert.equal(root.querySelector('#color-ramp').style.background.replace(/\s/g, ''), 'rgb(94,79,162)');
 				assert.equal(root.querySelector('#color-min').textContent, '3');
 				assert.equal(root.querySelector('#color-max').textContent, '3');
-				checkColumnColors(demo.plot, paint(demo.plot).paths, [0, 0], size.valueAsNumber);
+				checkColumnColors(demo.plot, legendColors(root), [0, 0]);
 			};
 			for (const mode of colorModes) {
 				if (scale.value !== mode) {
@@ -1855,7 +1886,7 @@ describe('heatmap cells demo', () => {
 				const linear = rangeY(0, hi, u.bbox.height / u.pxRatio);
 				if (mode === 'linear') assertDurationAxes(u);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode === 'log10' ? uPlot.rangeLog(lo / 2, hi, 10, true) : [linear.min, linear.max]);
-				assert.equal(rectangles(u).length, 1);
+				assertColumnPaint(u, [[lo / 2, hi]]);
 				hover((lo + hi) / 2, label);
 			}
 			selectDataset(root, 'signed');
@@ -1866,7 +1897,7 @@ describe('heatmap cells demo', () => {
 			assert.ok(labels.some(v => v.startsWith('-')));
 			assert.ok(labels.includes('0 s'));
 			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeAsinh(-high, high, 2, true));
-			assert.equal(rectangles(demo.plot).length, 2);
+			assertColumnPaint(demo.plot, [[-high, -low], [low / 2, high]]);
 			hover(-middle, '-1.95 ms–-977 µs');
 			hover(middle, '977 µs–1.95 ms');
 			selectDataset(root, 'synthetic');
@@ -1925,7 +1956,7 @@ describe('heatmap cells demo', () => {
 					assert.deepEqual([u.scales.y.min, u.scales.y.max], [expected.min, expected.max]);
 					assert.deepEqual([u.axes[1]._splits[0], u.axes[1]._splits.at(-1)], [expected.min, expected.max]);
 					assert.ok(expected.min <= (signed ? -16 : 0) && expected.max >= 16);
-					assert.equal(rectangles(u).length, signed ? 2 : 1);
+					assertColumnPaint(u, signed ? [[-16, -8], [4, 16]] : [[4, 16]]);
 				};
 				let scans = 0;
 				const scan = u.scales.y.scan;
@@ -1985,13 +2016,12 @@ describe('heatmap cells demo', () => {
 				function check(zoomed) {
 					const {left, top} = u.bbox;
 					const px = projectEdges(u, 'x'), py = projectEdges(u, 'y');
-					// Project source bounds independently of the plugin's grid and color-grouped paths.
+					// Project source bounds independently of the plugin's grid.
 					const boxes = source[0].map((time, id) => {
 						const x = px(time - options.interval), y = py(source[2][id]);
 						return { id, rect: [x, y, px(time) - x, py(source[1][id]) - y] };
 					}).filter(({ rect: [, , w, h] }) => w > 0 && h > 0);
-					const drawn = rectangles(u);
-					assertCoverage(drawn, boxes.map(b => b.rect));
+					assertCoverage(u, boxes.map(b => b.rect));
 					const hit = (x, y, expected) => {
 						u.setCursor({ left: (x - left) / u.pxRatio, top: (y - top) / u.pxRatio });
 						assert.equal(u.cursor.idxs[1], expected, `canvas (${x}, ${y})`);
@@ -2001,9 +2031,10 @@ describe('heatmap cells demo', () => {
 					const {id, rect: [x, y, w, h]} = cell(0);
 					const midY = y + h / 2;
 					hit(x + w - .25, midY, id);
-					hit(x + w, midY, id); // Inclusive edge, but no later column.
+					hit(x + w, midY, null); // The pixel on the right belongs to the empty column.
 					hit(x + w + .25, midY, null);
-					hit(x + w / 2, y, id + 1); // The adjacent upper Y row wins the shared edge.
+					hit(x + w / 2, y - .25, id + 1);
+					hit(x + w / 2, y, id); // The pixel below the shared edge belongs to this row.
 					if (zoomed && xGapProbability === .5) {
 						const edge = px(4 * options.interval);
 						hit(edge - .25, midY, cell(3).id);
@@ -2012,7 +2043,6 @@ describe('heatmap cells demo', () => {
 					}
 					for (const col of missing) {
 						const l = px(col * options.interval), r = px((col + 1) * options.interval);
-						assert.ok(drawn.every(([x, , w]) => x + w <= l || x >= r), `no paint inside column ${col}`);
 						// Use occupied ungapped buckets so misses cannot be explained by sparse Y rows.
 						const i = full[0].indexOf((col + 1) * options.interval);
 						assert.notEqual(i, -1);
@@ -2021,14 +2051,14 @@ describe('heatmap cells demo', () => {
 				}
 
 				check(false);
-				const fullPaint = rectangles(u);
+				const fullPaint = bitmap(u);
 				u.setScale('x', {min: .5 * options.interval, max: 4.75 * options.interval});
 				await Promise.resolve();
 				check(true);
 				root.querySelector('#set-data').click();
 				await Promise.resolve();
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, options.columns * options.interval]);
-				assert.deepEqual(rectangles(u), fullPaint);
+				assert.ok(bitmap(u).every((v, i) => v === fullPaint[i]), 'reset restores the original pixels');
 				const i = full[0].indexOf(2 * options.interval);
 				hoverText(root, u, 1.5 * options.interval, (full[1][i] + full[2][i]) / 2);
 				assert.equal(u.cursor.idxs[1], null, 'reapplying data does not fill the gap');
@@ -2065,14 +2095,14 @@ describe('heatmap cells demo', () => {
 			assertNativeTimeLabels(u);
 			for (const control of root.querySelectorAll('select, input, button'))
 				assert.equal(control.disabled, false, control.id);
-			const drawn = rectangles(u);
-			assert.ok(drawn.length > 0);
-			const [x, y, w, h] = drawn[Math.floor(drawn.length / 2)];
-			u.setCursor({ left: (x + w / 2 - u.bbox.left) / u.pxRatio, top: (y + h / 2 - u.bbox.top) / u.pxRatio });
-			assert.notEqual(u.cursor.dataIdx(u, 1), null);
+			const drawn = bitmap(u), i = Math.floor(xs.length / 2);
+			const x = xs[i] - interval / 2, y = (y0[i] + y1[i]) / 2;
+			assert.equal(pixel(u, u.valToPos(x, 'x', true), u.valToPos(y, 'y', true))[3], 255);
+			hoverText(root, u, x, y);
+			assert.equal(u.cursor.dataIdx(u, 1), i);
 			root.querySelector('#set-data').click();
 			await Promise.resolve();
-			assert.deepEqual(rectangles(u), drawn);
+			assert.ok(bitmap(u).every((v, i) => v === drawn[i]), 'reapplying data preserves all pixels');
 			for (const span of [86400000, 86399000, 3600000, 60000, 1000]) {
 				u.setScale('x', { min: start, max: start + span });
 				await Promise.resolve();

@@ -34,12 +34,14 @@ if (baselineReport) {
 const runs = quick ? 1 : 3, warmups = quick ? 1 : 5, repeats = quick ? 1 : 15;
 const flags = ['--headless', '--disable-background-networking', '--no-first-run', '--disable-accelerated-2d-canvas',
 	'--window-size=1280,960', '--force-device-scale-factor=1', '--hide-scrollbars'];
-const settings = { comparison: 'Whole positional snapshot vs sparse working renderer: redraw + pixel readback, not an isolated snapping change.',
+const settings = { comparison: 'Whole positional path snapshot vs working raster renderer: redraw + pixel readback, not an isolated snapping change.',
 	binary, chrome: execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim(), flags,
 	cpu: cpus()[0].model, os: release(), runs, warmups, repeats, commit, harnessSha256: hash(readFileSync(new URL(import.meta.url))) };
 if (baselineReport) assert.deepEqual(settings, baselineReport.settings);
 const rendererPath = '/' + (variant === 'baseline' ? 'pinned/' : '') + plugin;
 const assets = new Map([[rendererPath, source]]);
+const painterPath = '/demos/lib/heatmapPaint.js';
+if (variant === 'working') assets.set(painterPath, readFileSync(join(root, painterPath)));
 // Hold core, data, canvas dimensions, scales and palette fixed. Only the renderer
 // and its private dependencies use the snapshot namespace in the baseline arm.
 const page = `<!doctype html><link rel="stylesheet" href="/src/uPlot.css"><body><script type="module">
@@ -165,5 +167,6 @@ for (const view of ['full', 'zoom']) {
 }
 const reportPath = join(area, `${variant}${suffix}.json`);
 
-writeFileSync(reportPath, JSON.stringify({ variant, pluginSha256: hash(source), settings, rounds, summary }, null, 2) + '\n');
+writeFileSync(reportPath, JSON.stringify({ variant, pluginSha256: hash(source),
+	paintSha256: variant === 'working' ? hash(assets.get(painterPath)) : null, settings, rounds, summary }, null, 2) + '\n');
 console.log(settings.comparison, rounds[0].fixture, summary, reportPath);

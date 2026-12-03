@@ -1,15 +1,16 @@
 // node scripts/bench-heatmap-asinh.mjs [--quick]; bun scripts/bench-heatmap-asinh.mjs [--quick]
-// CPU-only: real uPlot and heatmap preparation/geometry, checksum canvas, no GPU or coverage.
+// CPU-only: real uPlot and RGBA buffer generation, no browser transfers, GPU or coverage.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { cpus } from 'node:os';
-import './bench-heatmap-checksum-canvas.mjs';
+import { checksumContext, rasterSignature } from './bench-heatmap-checksum-canvas.mjs';
 import { generatedFixture, sparseFrame } from './bench-heatmap-frames.mjs';
 import uPlot from '../src/uPlot.js';
 import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
 
+HTMLCanvasElement.prototype.getContext = checksumContext;
 assert.equal(globalThis.__coverage__, undefined, 'Run without coverage instrumentation');
 const args = process.argv.slice(2);
 assert.ok(args.every(arg => arg == '--quick'), 'Only --quick is supported');
@@ -46,6 +47,7 @@ async function mount(f, variant) {
 	const xRange = f.xRange;
 	const yRange = [0, 1];
 	const plugin = heatmapPlugin({
+		colors: ['#4682b4'],
 		onPrepare(u, minY, maxY, value) {
 			prepared++;
 			threshold = value;
@@ -80,8 +82,7 @@ function validate(state, f, shifted = false) {
 	for (const [value, expected] of [[u.scales.y.min, Math.min(0, f.minY) * factor], [u.scales.y.max, f.maxY * factor]])
 		assert.ok(Math.abs(value - expected) <= Math.abs(expected) * 1e-10);
 	assert.deepEqual([u.scales.x.min, u.scales.x.max], f.xRange);
-	assert.ok(u.ctx.count > 0 && Number.isFinite(u.ctx.sum));
-	return [u.ctx.count, u.ctx.sum];
+	return rasterSignature(u.ctx);
 }
 
 function invalidateThreshold(u) {
@@ -109,7 +110,7 @@ async function benchmark(f) {
 				await Promise.resolve();
 				geometry.push(validate(state, f, shifted));
 			}
-			assert.deepEqual(geometry[0], geometry[1], 'Same threshold, ranges, and painted geometry');
+			assert.deepEqual(geometry[0], geometry[1], 'Same threshold, ranges, and submitted bitmap');
 		}
 		for (const stage of ['cold-threshold', 'warm-threshold', 'setFrame', 'redraw', 'initialization']) {
 			const values = [[], []];
@@ -190,11 +191,11 @@ const report = {
 		runtime: process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.versions.node}`,
 		cpu: cpus()[0]?.model,
 		head: execFileSync('git', ['--no-pager', 'rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-		sourceHashes: Object.fromEntries(['src/uPlot.js', 'src/utils.js', 'src/opts.js', 'demos/lib/heatmapPlugin.js', 'demos/lib/heatmapColorLut.js', 'demos/lib/heatmapFrame.js', 'demos/lib/heatmapGrid.js', 'demos/lib/heatmapCellsData.js']
+		sourceHashes: Object.fromEntries(['src/uPlot.js', 'src/utils.js', 'src/opts.js', 'demos/lib/heatmapPlugin.js', 'demos/lib/heatmapPaint.js', 'demos/lib/heatmapColorLut.js', 'demos/lib/heatmapFrame.js', 'demos/lib/heatmapGrid.js', 'demos/lib/heatmapCellsData.js']
 			.map(file => [file, sha256(readFileSync(new URL(file, root)))])),
 	},
 	protocol: { warmups, samples, repeats, alternatingOrder: true, width: 1000, height: 560, pxRatio: 1,
-		generationTimed: false, coverage: false, drawing: 'checksum paths/context; CPU geometry only',
+		generationTimed: false, coverage: false, drawing: 'CPU raster preparation and RGBA writes; canvas uploads and blits stubbed',
 		notes: 'Both arms use the same sparse plugin and fixed range providers. Compare the prepared grid threshold with an explicit cached core scan of the Y anchors. These positive and mirrored fixtures have the same nearest nonzero edge and anchor. Cold invalidation and chart destruction are outside timing. Updates alternate prebuilt original/halved grids and await each commit. Initialization includes mount and first frame. Read probes run after timing.' },
 	cases: [],
 };

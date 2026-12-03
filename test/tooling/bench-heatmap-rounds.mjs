@@ -4,12 +4,26 @@ import {it} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {measureTick} from '../../scripts/bench-heatmap-tick.mjs';
 
+const script = fileURLToPath(new URL('../../scripts/bench-heatmap-raster.mjs', import.meta.url));
+function rejectsArgs(args, error) {
+	const {status, stderr} = spawnSync(process.execPath, [script, ...args], {encoding: 'utf8', env: {...process.env, CHROME_BIN: script + '/no-chrome'}});
+	assert.equal(status, 1);
+	assert.match(stderr, error);
+}
+
+it('rejects obsolete or duplicate arms before starting Chrome', () => {
+	for (const arms of ['path', 'raster', 'uplot,path', 'swiftplot,raster', 'uplot,uplot', 'baseline'])
+		rejectsArgs(['--workload', 'slider', '--arms', arms], /Select distinct available arms: uplot, swiftplot/);
+});
+
+it('reserves arm selection for ticks and frozen baselines for sweeps', () => {
+	rejectsArgs(['--workload', 'width', '--arms', 'uplot'], /--trace and --arms require/);
+	rejectsArgs(['--workload', 'setData', '--baseline', 'painter.js'], /no frozen baseline/);
+});
+
 it('rejects invalid round counts and burst requests for sweep workloads before starting Chrome', () => {
-	const script = fileURLToPath(new URL('../../scripts/bench-heatmap-raster.mjs', import.meta.url));
 	for (const [kind, count] of [['slider', '3'], ['setData', '0'], ['width', '5']]) {
-		const {status, stderr} = spawnSync(process.execPath, [script, '--workload', kind, '--rounds', count], {encoding: 'utf8'});
-		assert.equal(status, 1);
-		assert.match(stderr, /--rounds 1 or 5 requires/);
+		rejectsArgs(['--workload', kind, '--rounds', count], /--rounds 1 or 5 requires/);
 	}
 });
 
@@ -18,7 +32,7 @@ it('samples five timer updates without forcing GC between them or treating the l
 	const keys = [], gcAtRound = [];
 	const updates = Array.from({length: 5}, (_, i) => ({submitMs: i + 1, inputToFirstRafMs: 7, inputToLastRafMs: 32,
 		inputAt: 300 * (i + 1), endAt: 300 * (i + 1) + 32}));
-	const result = await measureTick({kind: 'setData', arm: 'path', rounds: 5,
+	const result = await measureTick({kind: 'setData', arm: 'uplot', rounds: 5,
 		browser: {send: async () => ({processInfo: [{id: 100, type: 'renderer', cpuTime: 1}]})},
 		page: {send: async (method, args) => {
 			if (method === 'Input.dispatchKeyEvent') keys.push(args);
@@ -36,7 +50,7 @@ it('samples five timer updates without forcing GC between them or treating the l
 			if (expression === 'bench.finishTick()') return {updates, inputAt: 0};
 			if (expression.includes('heatmap:tick:end')) endMarked = true;
 			else if (expression === 'bench.readTickEventTiming()') return {duration: 16};
-			else if (expression === "bench.verifyTick('path')") assert.ok(endMarked);
+			else if (expression === "bench.verifyTick('uplot')") assert.ok(endMarked);
 			else assert.equal(expression, 'bench.armTick()');
 		},
 	});

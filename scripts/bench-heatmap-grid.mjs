@@ -1,6 +1,6 @@
 // Node: node scripts/bench-heatmap-grid.mjs; Firefox: node scripts/bench-heatmap-grid-browser.mjs
-import { generatedBounds, sparseFrame } from './bench-heatmap-frames.mjs';
-import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
+// Historical only: Flatbush (6c1c7e8c) vs direct grid (2202a600), loaded from Git.
+// Their rectangle and geometric-hover oracle does not apply to raster. For the working plugin use bench-heatmap-chrome.mjs.
 
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const median = a => [...a].sort((a, b) => a - b)[a.length >> 1];
@@ -17,7 +17,7 @@ for (let i = 0; i < 32; i++) lut.fill(i, i == 0 ? 0 : (2 * i - 1) ** 2, (2 * i +
 
 function fixtures(frames, quick) {
 	const f = frames.find(f => f.schema.meta?.type == 'heatmap-cells');
-	const {bounds: generated, step} = generatedBounds(f);
+	const generated = f.data.values, step = f.schema.fields[0].config.interval;
 	assert(generated[0].length > 0 && step == xStep, 'Expected nonempty generated cells with a one-minute interval');
 	let seed = 0x51f15e;
 	const size = quick ? 128 : 1000;
@@ -42,7 +42,7 @@ function fixtures(frames, quick) {
 			assert(Number.isFinite(counts[i]) && counts[i] > 0, `${name}: invalid count ${i}`);
 		}
 		const scale = 3844 / (maxCount - minCount || 1);
-		return { name, frame: sparseFrame(cells, xStep), data: [null, cells], minY, maxY, step, colorDomain: [minCount, maxCount], baselineColorIdx: count => lut[Math.floor((count - minCount) * scale)] };
+		return { name, data: [null, cells], minY, maxY, step, colorIdx: count => lut[Math.floor((count - minCount) * scale)] };
 	});
 }
 
@@ -70,11 +70,8 @@ function setup(factory, fixture, display, dpr, ctx, clipped = false) {
 	const ranges = { x: crop(fullX), y: crop(fullY.map(fwd)) };
 	const listeners = {}, opts = { series: [{}, { show: true }], cursor: {} };
 	let hover = null;
-	// The Flatbush snapshot predates built-in color scales; its original lookup also drives the oracle.
-	const working = factory === heatmapPlugin;
-	const options = working ? {colorScale: 'sqrt', colorDomain: fixture.colorDomain} : {xSize: xStep, colorIdx: fixture.baselineColorIdx};
-	const plugin = factory({ colors, ...options, onHover: (u, id) => { hover = id; } });
-	const u = { data: working ? null : fixture.data, setData(data) { this.data = data; },
+	const plugin = factory({colors, xSize: xStep, colorIdx: fixture.colorIdx, onHover: (u, id) => { hover = id; }});
+	const u = { data: fixture.data,
 		axes: [], scales: { y: { distr: display === 'log' ? 3 : display === 'asinh' ? 4 : 1, log: 2 } },
 		width: 1100, height: 800, series: opts.series, ctx, pxRatio: dpr, cursor: { left: -10, top: -10, idxs: [] },
 		over: { style: {}, addEventListener: (n, fn) => { listeners[n] = fn; }, removeEventListener: n => { delete listeners[n]; } },
@@ -97,44 +94,24 @@ function setup(factory, fixture, display, dpr, ctx, clipped = false) {
 		u.over.style.left = `${u.bbox.left / dpr}px`; u.over.style.top = `${u.bbox.top / dpr}px`;
 	};
 	resize(479.25); plugin.opts(u, opts); plugin.hooks.init(u, opts);
-	const prepare = working ? () => plugin.setFrame(fixture.frame) : () => plugin.hooks.setData(u);
-	return { u, opts, resize, prepare, draw: () => plugin.hooks.draw(u),
+	return { u, opts, resize, prepare: () => plugin.hooks.setData(u), draw: () => plugin.hooks.draw(u),
 		enter: () => listeners.mouseenter?.({ target: u.over }), leave: () => listeners.mouseleave?.(),
 		hover: (x, y) => { u.setCursor({ left: (x - u.bbox.left) / dpr, top: (y - u.bbox.top) / dpr }); return { id: hover, box: { ...opts.cursor.points.bbox() } }; },
 		destroy: () => plugin.hooks.destroy(u) };
 }
 
-function oracle(fixture, u, working) {
+function oracle(fixture, u) {
 	const raw = Array.from({ length: 32 }, () => []), ids = Array.from({ length: 32 }, () => []), bounds = [];
 	const [xs, lo, hi, counts] = fixture.data[1], b = u.bbox;
-	// The snapshot rounds every edge. The sparse renderer keeps subpixel bins and
-	// clips at the fractional plot boundary. Compute expected edges outside timing.
-	function projectAxis(key, offset, size) {
-		const clip = p => Math.max(offset, Math.min(offset + size, p));
-		if (!working) return v => clip(Math.round(u.valToPos(v, key, true)));
-		const {start, bins, step, factor, align} = fixture.frame.grid[key];
-		const first = align === -1 ? start - step : start;
-		const pixels = Array.from({length: bins + 1}, (_, i) => u.valToPos(step ? first + i * step : first * factor ** i, key, true));
-		const snap = pixels.every((p, i) => i === 0 || clip(p) === clip(pixels[i - 1]) || Math.abs(p - pixels[i - 1]) >= 1);
-		return v => {
-			const p = pixels[Math.round(step ? (v - first) / step : Math.log(v / first) / Math.log(factor))];
-			return clip(snap && p > offset && p < offset + size ? Math.round(p) : p);
-		};
-	}
+	const projectAxis = (key, offset, size) => v => Math.max(offset, Math.min(offset + size, Math.round(u.valToPos(v, key, true))));
 	const px = projectAxis('x', b.left, b.width), py = projectAxis('y', b.top, b.height);
 	for (let id = 0; id < xs.length; id++) {
 		const x0 = px(xs[id] - xStep), x1 = px(xs[id]);
 		const y0 = py(hi[id]), y1 = py(lo[id]);
 		if (x1 > x0 && y1 > y0) {
-			const color = fixture.baselineColorIdx(counts[id]);
-			const rects = raw[color], last = rects.length - 4, prev = ids[color].at(-1);
-			// Paint can merge adjacent rows; hover must still return the individual source cell.
-			if (working && last >= 0 && xs[prev] === xs[id] && hi[prev] === lo[id]) {
-				rects[last + 3] += rects[last + 1] - y0;
-				rects[last + 1] = y0;
-				ids[color][ids[color].length - 1] = id;
-			}
-			else { rects.push(x0, y0, x1 - x0, y1 - y0); ids[color].push(id); }
+			const color = fixture.colorIdx(counts[id]);
+			raw[color].push(x0, y0, x1 - x0, y1 - y0);
+			ids[color].push(id);
 			bounds.push([id, x0, y0, x1, y1]);
 		}
 	}
@@ -148,7 +125,7 @@ function fingerprint(raw) {
 		return { count: values.length / 4, checksum: hash.toString(16) };
 	});
 }
-function validate(factories, fixture, display, dpr, clipped) {
+export function validateGrid(factories, fixture, display, dpr, clipped) {
 	const saved = globalThis.Path2D, failures = [], raw = factories.map(() => []);
 	const fail = details => { if (failures.length < 8) failures.push(details); };
 	globalThis.Path2D = RawPath;
@@ -158,7 +135,7 @@ function validate(factories, fixture, display, dpr, clipped) {
 		for (const s of states) { s.prepare(); s.draw(); s.enter(); }
 		const b = states[0].u.bbox, visible = [];
 		for (let impl = 0; impl < states.length; impl++) {
-			const expected = oracle(fixture, states[impl].u, impl === 1);
+			const expected = oracle(fixture, states[impl].u);
 			assert(expected.bounds.length > 0, `${fixture.name}: no visible cells in ${display} validation`);
 			visible.push(expected.bounds.length);
 			for (let c = 0; c < 32; c++) {
@@ -194,16 +171,17 @@ function validate(factories, fixture, display, dpr, clipped) {
 	finally { states.forEach(s => s.destroy()); globalThis.Path2D = saved; }
 }
 
-export function runBenchmark(baselineFactory, frames, metadata = {}, quick = false) {
+export function runBenchmark(factories, frames, metadata, quick = false) {
 	const browser = typeof document != 'undefined', saved = globalThis.Path2D, start = performance.now();
 	const warmup = quick ? 1 : 3, samples = quick ? 1 : 9;
 	const report = { metadata, environment: { runtime: browser ? navigator.userAgent : process.version, renderer: browser ? 'real Canvas/Path2D submissions, not presentation' : 'checksum Path2D stub; no rendering' },
 		protocol: { warmup, samples, alternatingOrder: true, timedDpr: 1, validationDpr: [1, 2], xStep, syntheticSeed: '0x51f15e', synthetic: `Square ${quick ? 128 : 1000}-bin grid; one row per group of four; 2**(1/32) edges`,
-			notes: 'Compares whole renderers, not just their indexes. Preparation times sparse setFrame on a bound mock versus the positional Flatbush setData hook; neither paints. Redraw inside includes the old index finish; redraw outside excludes it. Resize changes the mock bbox and draws, not uPlot layout. Both use the same 32 colors and sqrt count domain; snapping and batching differ. No validation, clear or readback timed; GC included.' }, cases: [] };
-	const factories = [baselineFactory, heatmapPlugin];
+			notes: 'Historical path renderers only. Both prepare positional cells with setData on a mock plot. Redraw inside includes the Flatbush index finish; redraw outside excludes it. Resize changes the mock bbox and draws, not uPlot layout. Both use the same rounded edges, 32 colors and sqrt lookup. No validation, clear or readback timed; GC included.' }, cases: [] };
+
 	try {
 		for (const fixture of fixtures(frames, quick)) for (const display of ['log', 'linear', 'asinh']) {
-			const validation = [1, 2].flatMap(dpr => [false, true].map(clipped => validate(factories, fixture, display, dpr, clipped)));
+			const validation = [1, 2].flatMap(dpr => [false, true].map(clipped => validateGrid(factories, fixture, display, dpr, clipped)));
+			for (const v of validation) assert(v.passed, `Invalid pinned comparison: ${JSON.stringify(v.failures)}`);
 			globalThis.Path2D = browser ? saved : ChecksumPath;
 			const states = factories.map(factory => {
 				let ctx;
@@ -246,10 +224,8 @@ export async function loadInputs() {
 	const baselineRef = git(['rev-parse', '6c1c7e8c']).trim();
 	const baselineSource = git(['show', `${baselineRef}:demos/lib/heatmapPlugin.js`]);
 	assert(baselineSource.includes("import Flatbush from './flatbush.js'"), 'Baseline must contain the original Flatbush plugin');
-	const currentSource = readFileSync(new URL('../demos/lib/heatmapPlugin.js', import.meta.url), 'utf8');
-	const colorLutSource = readFileSync(new URL('../demos/lib/heatmapColorLut.js', import.meta.url), 'utf8');
-	const frameSource = readFileSync(new URL('../demos/lib/heatmapFrame.js', import.meta.url), 'utf8');
-	const gridSource = readFileSync(new URL('../demos/lib/heatmapGrid.js', import.meta.url), 'utf8');
+	const gridRef = git(['rev-parse', '2202a600']).trim();
+	const gridSource = git(['show', `${gridRef}:demos/lib/heatmapPlugin.js`]);
 	const flatbushSource = git(['show', `${baselineRef}:demos/lib/flatbush.js`]);
 	// Generate in Node so the browser runner can keep serving the same serialized fixture.
 	const { generateHeatmapCells } = await import('../demos/lib/heatmapCellsData.js');
@@ -258,10 +234,11 @@ export async function loadInputs() {
 	const generatorOptions = { seed: 1, columns: 160, interval: xStep };
 	const fixtureSource = JSON.stringify(generateHeatmapCells(generatorOptions));
 	const sha256 = text => createHash('sha256').update(text).digest('hex');
-	return { baselineSource, currentSource, colorLutSource, frameSource, gridSource, flatbushSource, fixtureSource, metadata: { head: git(['rev-parse', 'HEAD']).trim(), baselineRef, baselineSha256: sha256(baselineSource), currentSha256: sha256(currentSource), colorLutSha256: sha256(colorLutSource), frameSha256: sha256(frameSource), gridSha256: sha256(gridSource), flatbushSha256: sha256(flatbushSource),
+	return { baselineSource, gridSource, flatbushSource, fixtureSource, metadata: { head: git(['rev-parse', 'HEAD']).trim(), baselineRef, gridRef, baselineSha256: sha256(baselineSource), gridSha256: sha256(gridSource), flatbushSha256: sha256(flatbushSource),
 		fixtureGenerator: { path: generatorPath, options: generatorOptions, sourceSha256: sha256(generatorSource) }, fixtureSha256: sha256(fixtureSource) } };
 }
 export function printReport(report) {
+	console.log('Historical path comparison:', report.metadata.baselineRef, 'vs', report.metadata.gridRef);
 	console.log(report.environment, 'Validation:', report.validationPassed);
 	console.table(report.cases.flatMap(c => Object.entries(c.measurements).map(([phase, m]) => ({ case: c.name, display: c.display, phase, baselineMs: +m.baseline.medianMs.toFixed(3), gridMs: +m.grid.medianMs.toFixed(3), speedup: +(m.baseline.medianMs / m.grid.medianMs).toFixed(2) }))));
 	for (const c of report.cases) for (const v of c.validation) if (!v.passed) console.log(JSON.stringify({ case: c.name, display: c.display, ...v, colors: undefined }));
@@ -269,9 +246,10 @@ export function printReport(report) {
 if (typeof process != 'undefined' && process.argv[1] && import.meta.url == (await import('node:url')).pathToFileURL(process.argv[1]).href) {
 	const inputs = await loadInputs();
 	const source = inputs.baselineSource.replace("'./flatbush.js'", JSON.stringify(`data:text/javascript;base64,${Buffer.from(inputs.flatbushSource).toString('base64')}`));
-	const baseline = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+	const factories = await Promise.all([source, inputs.gridSource].map(async text =>
+		(await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`)).heatmapPlugin));
 	const quick = process.argv.includes('--quick');
-		const report = runBenchmark(baseline.heatmapPlugin, JSON.parse(inputs.fixtureSource), inputs.metadata, quick);
+	const report = runBenchmark(factories, JSON.parse(inputs.fixtureSource), inputs.metadata, quick);
 	const { mkdirSync, writeFileSync } = await import('node:fs');
 	mkdirSync(new URL('../test/output/', import.meta.url), { recursive: true });
 	const path = `test/output/heatmap-grid-node${quick ? '-quick' : ''}.json`;

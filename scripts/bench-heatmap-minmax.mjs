@@ -3,11 +3,12 @@
 // not the old nearest-edge scan. Keep isolated producer scans separate from plugin timings.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import './bench-heatmap-checksum-canvas.mjs';
+import { checksumContext, rasterSignature } from './bench-heatmap-checksum-canvas.mjs';
 import uPlot from '../src/uPlot.js';
 import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
 import { generatedFixture, bindPreparation } from './bench-heatmap-frames.mjs';
 
+HTMLCanvasElement.prototype.getContext = checksumContext;
 const args = process.argv.slice(2);
 assert.ok(args.every(a => ['--quick', '--reverse'].includes(a)), 'Unknown argument');
 const quick = args.includes('--quick'), reverse = args.includes('--reverse');
@@ -51,7 +52,7 @@ function measure(arms, expected) {
 function framePhase(frame, expected, paint) {
 	const states = [undefined, expected].map(colorDomain => {
 		let domain, prepares = 0, draws = 0, bounds;
-		const plugin = heatmapPlugin({colors: ['blue', 'gold'], colorDomain,
+		const plugin = heatmapPlugin({colors: ['#0000ff', '#ffd700'], colorDomain,
 			onColorScale({min, max}) { domain = [min, max]; },
 			onPrepare(u, ...args) { prepares++; bounds = args; },
 		});
@@ -79,9 +80,8 @@ function framePhase(frame, expected, paint) {
 			assert.equal(s.draws, paint ? s.prepares : 0);
 		}
 		if (paint) {
-			const [a, b] = states.map(s => s.u.ctx);
-			assert.ok(a.count > 0 && Number.isFinite(a.sum));
-			assert.deepEqual([b.count, b.sum], [a.count, a.sum]);
+			const [a, b] = states.map(s => rasterSignature(s.u.ctx));
+			assert.deepEqual(b, a, 'Inferred and supplied domains must submit the same bitmap');
 		}
 		return result;
 	}
@@ -108,5 +108,6 @@ const out = new URL('../test/output/heatmap-minmax/', import.meta.url);
 mkdirSync(out, {recursive: true});
 const runtime = process.versions.bun ? 'bun' : 'node';
 const path = new URL(`${runtime}-${Date.now()}${quick ? '-quick' : ''}.json`, out);
-writeFileSync(path, JSON.stringify({runtime, version: process.versions.bun ?? process.version, warmups, samples, repeats, reverse, cases}, null, 2) + '\n');
+writeFileSync(path, JSON.stringify({runtime, version: process.versions.bun ?? process.version, warmups, samples, repeats, reverse,
+	drawing: 'CPU raster preparation and RGBA writes; canvas uploads and blits stubbed', cases}, null, 2) + '\n');
 console.log(`Validation passed. Report: ${path.pathname}`);

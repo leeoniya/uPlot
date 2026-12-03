@@ -42,8 +42,8 @@ The gapped raster kept the winner index but lost image compression on both axes.
 ## Which complexity pays for itself?
 
 - **Shared code:** Both plugins use the same frame preparation, projected edges, visible columns, scale policy, and cursor box. There is no separate height-only implementation.
-- **Path2D:** [`paintPaths`](../../demos/lib/heatmapPlugin.js) occupies 43 source lines. Its work follows the number of visible cells and color runs. It retains no plot-sized winner grid.
-- **Raster:** The [raster module](../../demos/lib/heatmapRasterPlugin.js) occupies 238 lines, including comments, hover, and cleanup. It builds a rectangular winner grid from the visible axis bands. Many empty intersections can still cost work. Hover reads the winner directly, then finds its source column for the outline.
+- **Path2D:** The former `paintPaths` function occupied 43 source lines. Its work follows the number of visible cells and color runs. It retains no plot-sized winner grid.
+- **Raster:** The raster module at the time occupied 238 lines, including comments, hover, and cleanup. It builds a rectangular winner grid from the visible axis bands. Many empty intersections can still cost work. Hover reads the winner directly, then finds its source column for the outline.
 - **Memory:** Winners require four bytes per allocated group. Their capacity persists across smaller draws. RGBA requires four bytes per staging texel, plus the native staging canvas. Fractional coverage reuses the RGBA buffer. It does not require a third plot-sized array. Reverse expansion prevents output from overwriting unread coverage.
 
 **Keep the independent axis plans.** An isolated copy retained the single-stretch check in `planBlits`. For any other axis, it immediately called `singleBlit(axis, size)` instead of searching for cuts. This experiment changed neither painter in the demo. It used the same full-frame sweeps and a fresh Path2D control.

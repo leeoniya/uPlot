@@ -55,13 +55,23 @@ export async function setup(names, baseline, quick) {
 		if (working) { assert(prepares === 0, 'Constructor prepared a frame'); update(); }
 		await Promise.resolve();
 		assert(prepares === 1 && draws > 0, 'Missing initial frame');
-		// A core draw alone doesn't prove the heatmap painted. Probe occupied centers before timing.
+		// A compressed pixel can belong to a different cell than the one under its center.
 		let hit = false;
 		for (let i = 0; i < xs.length && !hit; i += Math.max(1, Math.floor(xs.length / 64))) {
 			u.setCursor({left: u.valToPos(xs[i] - x.step / 2, 'x'), top: u.valToPos(Math.sqrt(lo[i] * hi[i]), 'y')});
-			hit = u.cursor.idxs[1] === i;
+			const id = u.cursor.idxs[1];
+			hit = working ? Number.isInteger(id) && id >= 0 && id < xs.length : id === i;
 		}
 		assert(hit, `${name}: no source cells hittable after initial paint`);
+		const {left, top, width, height} = u.bbox;
+		const rgba = u.ctx.getImageData(left, top, width, height).data;
+		// The palette is saturated; neutral axis/grid pixels do not prove a heatmap was drawn.
+		let colored = false;
+		for (let i = 0; i < rgba.length && !colored; i += 4) {
+			const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+			colored = rgba[i + 3] > 0 && Math.max(r, g, b) - Math.min(r, g, b) > 24;
+		}
+		assert(colored, `${name}: blank initial paint`);
 		u.setCursor({left: -10, top: -10});
 		Object.assign(state, {update, redraw: () => u.redraw(), drawCount: () => draws, prepareCount: () => prepares});
 	}
