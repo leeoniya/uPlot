@@ -5,3 +5,12 @@ export function cellsFrame(values, {interval = 60000, unit} = {}) {
 		{name: 'yMax', config: {unit}}, {name: 'count'},
 	]}, data: {values}};
 }
+
+export function sparseFrames() {
+	return [
+		{ schema: { meta: { type: 'other' } } },
+		{ schema: { meta: { type: 'heatmap-cells' }, fields: [
+			{ name: 'count' }, { name: 'yMax' }, { name: 'xMax', config: { interval: 60000 } }, { name: 'yMin' },
+		] }, data: { values: [[3, 29, 17], [2, 8, 8], [60000, 60000, 180000], [1, 4, 4]] } },
+	];
+}

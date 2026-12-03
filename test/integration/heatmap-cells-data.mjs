@@ -50,15 +50,15 @@ function validate(frames, options = {}) {
 	assert.equal(schema.meta.custom.calculatedMinStep, interval);
 	assert.deepEqual(schema.fields.map(f => [f.name, f.type]), [
 		['xMax', 'time'], ['yMin', 'number'], ['yMax', 'number'],
-		['count', 'number'], ['yLayout', 'number'],
+		['count', 'number'],
 	]);
 	assert.equal(schema.fields[0].config.interval, interval);
 	assert.equal(schema.fields[1].config.unit, 's');
 	assert.equal(schema.fields[2].config.unit, 's');
 	assert.ok(Array.isArray(data.values));
-	assert.equal(data.values.length, 5);
-	assert.equal(new Set(data.values).size, 5);
-	const [times, lo, hi, counts, layout] = data.values;
+	assert.equal(data.values.length, schema.fields.length);
+	assert.equal(new Set(data.values).size, data.values.length);
+	const [times, lo, hi, counts] = data.values;
 	assert.ok(times.length > 0);
 	for (const values of data.values) {
 		assert.ok(Array.isArray(values));
@@ -82,7 +82,6 @@ function validate(frames, options = {}) {
 		previousCoord = coord;
 		assert.ok(Number.isFinite(counts[i]) && counts[i] > 0);
 		assert.ok(Math.abs(counts[i] * 285 - Math.round(counts[i] * 285)) < 1e-9);
-		assert.equal(layout[i], 0);
 		populated[col]++;
 	}
 	assert.ok(populated.every(n => n <= 169));

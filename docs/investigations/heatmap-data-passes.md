@@ -170,7 +170,7 @@ console.log({cells: counts.length, runs, reads, borrowed: [xs === time, ys === l
 JS
 ```
 
-The probe reads no entries from the fifth source column, `yLayout`. For the all-positive input, it reports `borrowed: [true, true, true]` for X, Y, and counts. Use unwrapped columns for timings.
+For the all-positive input, the probe reports `borrowed: [true, true, true]` for X, Y, and counts. Use unwrapped columns for timings.
 
 ## Findings and serial checks
 

@@ -1644,8 +1644,8 @@ describe('heatmap cells demo', () => {
 			{ schema: { meta: { type: 'other' } } },
 			{ schema: { meta: { type: 'heatmap-cells' }, fields: [
 				{ name: 'count' }, { name: 'yMax' }, { name: 'xMax', config: { interval: 60000 } },
-				{ name: 'yLayout' }, { name: 'yMin' },
-			] }, data: { values: [[1, 2, 3, 4], [2, 4, 2, 8], [60000, 60000, 120000, 120000], [0, 0, 0, 0], [1, 2, 1, 4]] } },
+				{ name: 'yMin' },
+			] }, data: { values: [[1, 2, 3, 4], [2, 4, 2, 8], [60000, 60000, 120000, 120000], [1, 2, 1, 4]] } },
 		];
 		const root = createDemoRoot();
 		let demo;

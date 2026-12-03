@@ -135,9 +135,8 @@ export function generateHeatmapCells({
 				{name: 'yMin', type: 'number', config: {unit: 's'}},
 				{name: 'yMax', type: 'number', config: {unit: 's'}},
 				{name: 'count', type: 'number', config: {}},
-				{name: 'yLayout', type: 'number', config: {}},
 			],
 		},
-		data: {values: [xs, y0, y1, count, new Array(count.length).fill(0)]},
+		data: {values: [xs, y0, y1, count]},
 	}];
 }

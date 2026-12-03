@@ -134,7 +134,7 @@ for (const [input, expected] of [
 const [synthetic] = generateHeatmapCells({xGapProbability: .02});
 const [nhcb] = JSON.parse(readFileSync(new URL('../demos/data/heatmap-otel-nhcb.json', import.meta.url)));
 for (const frame of [synthetic, nhcb]) {
-	assert.deepEqual(frame.schema.fields.map(f => f.name), ['xMax', 'yMin', 'yMax', 'count', 'yLayout']);
+	assert.deepEqual(frame.schema.fields.map(f => f.name), ['xMax', 'yMin', 'yMax', 'count']);
 	assert.ok(frame.data.values.every(col => col.length === frame.data.values[0].length));
 }
 
@@ -235,7 +235,7 @@ if (pairsOnly) {
 	const edges = Array.from({length: 513}, (_, i) => i === 500 ? 500.25 : i);
 	const make = fn => Array.from({length: 512}, (_, i) => fn(i));
 	cases.push(['512 finite arithmetic bins, late irregular edge', withValues(synthetic,
-		[make(() => 60000), edges.slice(0, -1), edges.slice(1), make(() => 1), make(() => 0)]), 'irregular']);
+		[make(() => 60000), edges.slice(0, -1), edges.slice(1), make(() => 1)]), 'irregular']);
 }
 for (const [name, frame, expected] of cases) {
 	const [xs, lo, hi] = frame.data.values;

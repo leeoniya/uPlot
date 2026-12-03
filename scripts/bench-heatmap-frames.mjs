@@ -16,7 +16,7 @@ export function sparseFrame(bounds, step) {
 
 // generateHeatmapCells emits time, lower Y, upper Y, and count in this order.
 export function generatedBounds(source) {
-	return {bounds: source.data.values.slice(0, 4), step: source.schema.fields[0].config.interval};
+	return {bounds: source.data.values, step: source.schema.fields[0].config.interval};
 }
 
 export function generatedFixture(columns, signed = false, zeroBucket = false) {

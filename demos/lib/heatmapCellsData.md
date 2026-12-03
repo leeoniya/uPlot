@@ -6,7 +6,7 @@
 import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 
 const frames = generateHeatmapCells();
-const [xMax, yMin, yMax, count, yLayout] = frames[0].data.values;
+const [xMax, yMin, yMax, count] = frames[0].data.values;
 
 const smaller = generateHeatmapCells({ seed: 42, columns: 256 });
 const sparseX = generateHeatmapCells({ xGapProbability: 0.02 });
@@ -34,13 +34,12 @@ The same options produce the same data for this implementation. Each call return
 
 The result is a one-element Grafana-style frames array with `schema.meta.type: 'heatmap-cells'`.
 
-The five arrays in `data.values` correspond to these fields:
+The four arrays in `data.values` correspond to these fields, in order:
 
 - `xMax`: right boundary of each time interval, in milliseconds since the Unix epoch.
 - `yMin`: lower latency boundary, in seconds.
 - `yMax`: upper latency boundary, in seconds.
 - `count`: positive fractional rate, in multiples of `1 / 285`, rather than an integer event count.
-- `yLayout`: zero for each cell.
 
 The heatmap adapter reuses `xMax` as the X column for these positive counts. Both the adapted timestamps and the X bounds from `cellAt(i)` stay in Unix milliseconds. The Y bounds stay in seconds.
 

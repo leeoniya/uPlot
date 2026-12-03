@@ -194,9 +194,9 @@ describe('cell frames', () => {
 
 	it('matches shuffled fields by name; an interval on either paired field overrides the observed width', () => {
 		for (const type of ['number', 'time']) for (const hint of ['Min', 'Max']) {
-			const fields = ['count','yMax','xMin','yLayout','xMax','yMin'].map(name => ({name, type,
+			const fields = ['count','yMax','xMin','xMax','yMin'].map(name => ({name, type,
 				config: {interval: name.endsWith(hint) ? name[0] === 'x' ? 250 : 2 : undefined}}));
-			const f = frame(fields, [[1/285, 0.5], [5, 11], [500, 1250], [0, 0], [510, 1260], [1, 7]]);
+			const f = frame(fields, [[1/285, 0.5], [5, 11], [500, 1250], [510, 1260], [1, 7]]);
 			const r = adapt(f);
 			assertXTime(r, type === 'time');
 			assert.deepEqual(r.data[1], [[500,1250], [1,7], [1/285,0.5]]);
@@ -481,8 +481,8 @@ describe('row frames', () => {
 			for (const irregular of [false,true]) {
 				// Move the shared edge in both columns, so adjacent buckets still meet.
 				const move = v => irregular && v === 10000 ? 12000 : v;
-				const [ts, lower, upper, counts, layout] = finite;
-				const source = {...nhcb, data: {values: [ts, lower.map(move), upper.map(move), counts, layout]}};
+				const [ts, lower, upper, counts] = finite;
+				const source = {...nhcb, data: {values: [ts, lower.map(move), upper.map(move), counts]}};
 				const {grid, data} = adapt(source, true), {y} = grid;
 				assert.deepEqual(inferHeatmapGrid(source, true), grid);
 				assert.equal(!!y.ordinal, irregular);

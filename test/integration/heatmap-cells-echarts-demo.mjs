@@ -4,16 +4,7 @@ import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 import { prepareData, colorPieces, createDemo } from '../../demos/heatmap-cells-echarts.js';
-
-function sparseFrames() {
-	return [
-		{ schema: { meta: { type: 'other' } } },
-		{ schema: { meta: { type: 'heatmap-cells' }, fields: [
-			{ name: 'count' }, { name: 'yMax' }, { name: 'xMax', config: { interval: 60000 } },
-			{ name: 'yLayout' }, { name: 'yMin' },
-		] }, data: { values: [[3, 29, 17], [2, 8, 8], [60000, 60000, 180000], [0, 0, 0], [1, 4, 4]] } },
-	];
-}
+import { sparseFrames } from '../helpers/heatmap-frames.mjs';
 
 function source(frames, name) {
 	const frame = frames.find(f => f.schema.meta?.type == 'heatmap-cells');
