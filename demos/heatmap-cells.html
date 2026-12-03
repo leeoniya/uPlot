@@ -21,7 +21,9 @@
 	</head>
 	<body>
 		<main id="demo">
-			<h1>Sparse heatmap · mode: 2</h1>
+			<h1>Sparse heatmap · <span id="renderer">Path2D</span></h1>
+						<p>Compare the <a href="heatmap-cells.html">path renderer</a> and the <a href="?renderer=raster">raster renderer</a>.
+							When several cells cover a pixel, the raster shows the cell with the highest count.</p>
 			<p>The default dataset has ~250k synthetic cells. About 2% of its time columns are missing. Zoom to inspect the gaps.</p>
 			<div class="controls">
 				<label for="dataset">Dataset</label>
@@ -85,8 +87,14 @@
 		<script type="module">
 			import { createDemo } from './heatmap-cells.js';
 
+
 			try {
-				createDemo(document.querySelector('#demo'));
+				let createHeatmap;
+				if (new URLSearchParams(location.search).get('renderer') === 'raster') {
+					createHeatmap = (await import('./lib/heatmapRasterPlugin.js')).heatmapRasterPlugin;
+					document.querySelector('#renderer').textContent = 'Raster';
+				}
+				createDemo(document.querySelector('#demo'), undefined, {createHeatmap});
 			}
 			catch (error) {
 				document.querySelector('#status').textContent = `Cannot load heatmap: ${error.message}. Serve the repository root over HTTP.`;

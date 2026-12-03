@@ -1,0 +1,97 @@
+{
+  "chrome": "HeadlessChrome/158.0.8127.91",
+  "gl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.6-arch1-2), OpenGL 4.6 (Core Profile) Mesa 26.3.1-arch1.3)",
+  "frameCells": 246053,
+  "baseCssPx": [
+    960,
+    560
+  ],
+  "updatesPerSweep": 24,
+  "sourceSha256": {
+    "baseline": "2dd2935c3b1499de21159bf44cb1ae78314e13b1755dcc6c1e389d90128cc9f6",
+    "demos/lib/heatmapRasterPlugin.js": "8fbe0488f64855db8d7f50e4c132e7456b6144c3108910d5c8a2717aaf822751",
+    "demos/lib/heatmapPlugin.js": "15c46f5b3fd5f1e49f01c37abb0342ae78274a2cdca133b565e3ec9bd3fd69a0"
+  },
+  "bundleBytes": {
+    "columns": [
+      "minified",
+      "gzip9",
+      "brotli11"
+    ],
+    "path": [
+      12787,
+      5748,
+      5355
+    ],
+    "baseline": [
+      16034,
+      7162,
+      6615
+    ],
+    "raster": [
+      16559,
+      7411,
+      6825
+    ],
+    "both": [
+      17236,
+      7665,
+      7051
+    ]
+  },
+  "rasterParity": {
+    "cases": 24,
+    "dprs": [
+      1,
+      1.25,
+      2
+    ],
+    "exactInteriorPixels": 22348882,
+    "hoverChecks": 22393724,
+    "hoverBad": 0,
+    "oracleBad": 0
+  },
+  "columns": [
+    "view",
+    "workload",
+    "dpr",
+    "renderer",
+    "samples",
+    "medianSubmitMs",
+    "sweepMs",
+    "endPssMiB",
+    "uploadTexelsWH",
+    "intermediateCopies",
+    "plotCopies",
+    "pathRects"
+  ],
+  "rows": [
+    ["full", "both", 1, "path", 3, 20.45, 547.5, 231.41, null, 0, 0, 79458],
+    ["full", "both", 1, "baseline", 3, 10.25, 394, 90.09, [838, 171], 0, 9, 0],
+    ["full", "both", 1, "raster", 3, 9.4, 386.9, 94.48, [838, 171], 0, 38, 0],
+    ["full", "both", 2, "path", 3, 21.3, 573.2, 231.72, null, 0, 0, 79458],
+    ["full", "both", 2, "baseline", 3, 15.2, 414.2, 92.04, [1676, 171], 0, 9, 0],
+    ["full", "both", 2, "raster", 3, 14.15, 408.7, 91.29, [1676, 171], 0, 65, 0],
+    ["zoom", "both", 1, "path", 3, 1.4, 388.2, 87.89, null, 0, 0, 276],
+    ["zoom", "both", 1, "baseline", 3, 1.6, 388.1, 91.01, [44, 23], 0, 28, 0],
+    ["zoom", "both", 1, "raster", 3, 1.5, 388.8, 87.77, [44, 23], 0, 28, 0],
+    ["zoom", "both", 2, "path", 3, 1.4, 389.9, 87.07, null, 0, 0, 276],
+    ["zoom", "both", 2, "baseline", 3, 1.7, 389.9, 93.77, [1676, 23], 0, 7, 0],
+    ["zoom", "both", 2, "raster", 3, 1.6, 389.6, 91.18, [44, 23], 0, 77, 0],
+    ["zoom-gap", "both", 1, "path", 3, 1.55, 386.3, 89.6, null, 0, 0, 925],
+    ["zoom-gap", "both", 1, "baseline", 3, 4.75, 386.7, 110.68, [838, 493], 0, 1, 0],
+    ["zoom-gap", "both", 1, "raster", 3, 2.25, 384.6, 90.5, [111, 69], 46, 89, 0],
+    ["zoom-gap", "both", 2, "path", 3, 1.85, 394, 89.34, null, 0, 0, 925],
+    ["zoom-gap", "both", 2, "baseline", 3, 11.5, 441.8, 179.06, [1676, 986], 0, 1, 0],
+    ["zoom-gap", "both", 2, "raster", 3, 2.3, 394, 89.62, [132, 69], 89, 47, 0],
+    ["mid-gap", "both", 1, "path", 3, 2.2, 388.8, 99.91, null, 0, 0, 6555],
+    ["mid-gap", "both", 1, "baseline", 3, 5.45, 392, 110.35, [838, 493], 0, 1, 0],
+    ["mid-gap", "both", 1, "raster", 3, 3.75, 392.1, 92.1, [333, 115], 295, 101, 0],
+    ["mid-gap", "both", 2, "path", 3, 2.35, 387.1, 99.83, null, 0, 0, 6555],
+    ["mid-gap", "both", 2, "baseline", 3, 10.55, 390.9, 124.58, [1676, 986], 0, 1, 0],
+    ["mid-gap", "both", 2, "raster", 3, 3.8, 391.6, 93.94, [371, 128], 296, 101, 0],
+    ["zoom-gap", "redraw", 2, "path", 3, 0.85, 388.5, 88.36, null, 0, 0, 925],
+    ["zoom-gap", "redraw", 2, "baseline", 3, 3.1, 389.9, 104.64, [1676, 986], 0, 1, 0],
+    ["zoom-gap", "redraw", 2, "raster", 3, 1.2, 388.1, 88.62, [132, 69], 89, 47, 0]
+  ]
+}

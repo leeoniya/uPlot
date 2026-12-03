@@ -1,0 +1,586 @@
+[
+  {
+    "run": "2026-12-02T16-19-54.299Z-8yo4xZ",
+    "variant": "current",
+    "view": "full",
+    "reference": {
+      "controls": {
+        "dataset": "synthetic",
+        "y-scale": "log",
+        "color-scale": "linear",
+        "color-count": "24",
+        "cell-gap": "0"
+      },
+      "cellsAndColumns": "246,053 cells · 2569",
+      "gl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.6-arch1-2), OpenGL 4.6 (Core Profile) Mesa 26.3.1-arch1.3)",
+      "chrome": "HeadlessChrome/158.0.8127.91"
+    },
+    "hashes": {
+      "/demos/lib/heatmapPlugin.js": "15c46f5b3fd5f1e49f01c37abb0342ae78274a2cdca133b565e3ec9bd3fd69a0",
+      "/scripts/bench-heatmap-raster-page.mjs": "14feb998b081496f0ad9edb71cbf4ef6b448d0a00d30788ec630980fdcf2eacc",
+      "/demos/lib/heatmapRasterPlugin.js": "2dd2935c3b1499de21159bf44cb1ae78314e13b1755dcc6c1e389d90128cc9f6"
+    },
+    "rows": [
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 452.8,
+        "p95FrameMs": 21.9,
+        "medianSubmitMs": 16.55,
+        "rendererCpuMs": 490,
+        "gpuCpuMs": 330,
+        "startPssMiB": 86.91,
+        "endPssMiB": 230.52,
+        "idlePssMiB": 90.71,
+        "heapMiB": 7.36,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          443.6,
+          529,
+          452.8
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 79458,
+          "fractionalRects": 79429,
+          "image": null
+        }
+      },
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 398.1,
+        "p95FrameMs": 17.3,
+        "medianSubmitMs": 10.3,
+        "rendererCpuMs": 360,
+        "gpuCpuMs": 80,
+        "startPssMiB": 87.78,
+        "endPssMiB": 90.31,
+        "idlePssMiB": 87.81,
+        "heapMiB": 7.48,
+        "backingMiB": 2.48,
+        "sampleSweepMs": [
+          398.1,
+          386.1,
+          398.6
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 9,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            838,
+            171
+          ]
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 515.7,
+        "p95FrameMs": 27.4,
+        "medianSubmitMs": 18.75,
+        "rendererCpuMs": 560,
+        "gpuCpuMs": 390,
+        "startPssMiB": 89.5,
+        "endPssMiB": 232.22,
+        "idlePssMiB": 92.54,
+        "heapMiB": 7.36,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          507.9,
+          537.7,
+          515.7
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 79458,
+          "fractionalRects": 79429,
+          "image": null
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 393.8,
+        "p95FrameMs": 20.8,
+        "medianSubmitMs": 13.55,
+        "rendererCpuMs": 390,
+        "gpuCpuMs": 100,
+        "startPssMiB": 88.96,
+        "endPssMiB": 91.78,
+        "idlePssMiB": 89.6,
+        "heapMiB": 7.48,
+        "backingMiB": 3.72,
+        "sampleSweepMs": [
+          393,
+          397.3,
+          393.8
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 9,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            1676,
+            171
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "run": "2026-12-02T16-20-21.752Z-jzLnXq",
+    "variant": "current",
+    "view": "zoom",
+    "reference": {
+      "controls": {
+        "dataset": "synthetic",
+        "y-scale": "log",
+        "color-scale": "linear",
+        "color-count": "24",
+        "cell-gap": "0"
+      },
+      "cellsAndColumns": "246,053 cells · 2569",
+      "gl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.6-arch1-2), OpenGL 4.6 (Core Profile) Mesa 26.3.1-arch1.3)",
+      "chrome": "HeadlessChrome/158.0.8127.91"
+    },
+    "hashes": {
+      "/demos/lib/heatmapPlugin.js": "15c46f5b3fd5f1e49f01c37abb0342ae78274a2cdca133b565e3ec9bd3fd69a0",
+      "/scripts/bench-heatmap-raster-page.mjs": "14feb998b081496f0ad9edb71cbf4ef6b448d0a00d30788ec630980fdcf2eacc",
+      "/demos/lib/heatmapRasterPlugin.js": "2dd2935c3b1499de21159bf44cb1ae78314e13b1755dcc6c1e389d90128cc9f6"
+    },
+    "rows": [
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 386.1,
+        "p95FrameMs": 17,
+        "medianSubmitMs": 1.8,
+        "rendererCpuMs": 110,
+        "gpuCpuMs": 90,
+        "startPssMiB": 84.86,
+        "endPssMiB": 87.66,
+        "idlePssMiB": 85.64,
+        "heapMiB": 7.4,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          400.7,
+          386.1,
+          384.7
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 276,
+          "fractionalRects": 0,
+          "image": null
+        }
+      },
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 388.5,
+        "p95FrameMs": 17.1,
+        "medianSubmitMs": 2.15,
+        "rendererCpuMs": 140,
+        "gpuCpuMs": 70,
+        "startPssMiB": 85.94,
+        "endPssMiB": 90.52,
+        "idlePssMiB": 86.6,
+        "heapMiB": 7.5,
+        "backingMiB": 2,
+        "sampleSweepMs": [
+          397.7,
+          388.5,
+          386.3
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 28,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            44,
+            23
+          ]
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 396,
+        "p95FrameMs": 17.5,
+        "medianSubmitMs": 1.95,
+        "rendererCpuMs": 140,
+        "gpuCpuMs": 110,
+        "startPssMiB": 84.12,
+        "endPssMiB": 86.9,
+        "idlePssMiB": 84.88,
+        "heapMiB": 7.4,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          384.9,
+          398.2,
+          396
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 276,
+          "fractionalRects": 0,
+          "image": null
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 389.9,
+        "p95FrameMs": 17.1,
+        "medianSubmitMs": 2.3,
+        "rendererCpuMs": 150,
+        "gpuCpuMs": 90,
+        "startPssMiB": 87.36,
+        "endPssMiB": 90.59,
+        "idlePssMiB": 87.48,
+        "heapMiB": 7.5,
+        "backingMiB": 2.75,
+        "sampleSweepMs": [
+          399.6,
+          389,
+          389.9
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 7,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            1676,
+            23
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "run": "2026-12-02T16-19-25.834Z-GNzM3I",
+    "variant": "current",
+    "view": "zoom-gap",
+    "reference": {
+      "controls": {
+        "dataset": "synthetic",
+        "y-scale": "log",
+        "color-scale": "linear",
+        "color-count": "24",
+        "cell-gap": "0.5"
+      },
+      "cellsAndColumns": "246,053 cells · 2569",
+      "gl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.6-arch1-2), OpenGL 4.6 (Core Profile) Mesa 26.3.1-arch1.3)",
+      "chrome": "HeadlessChrome/158.0.8127.91"
+    },
+    "hashes": {
+      "/demos/lib/heatmapPlugin.js": "15c46f5b3fd5f1e49f01c37abb0342ae78274a2cdca133b565e3ec9bd3fd69a0",
+      "/scripts/bench-heatmap-raster-page.mjs": "14feb998b081496f0ad9edb71cbf4ef6b448d0a00d30788ec630980fdcf2eacc",
+      "/demos/lib/heatmapRasterPlugin.js": "2dd2935c3b1499de21159bf44cb1ae78314e13b1755dcc6c1e389d90128cc9f6"
+    },
+    "rows": [
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 385,
+        "p95FrameMs": 17.2,
+        "medianSubmitMs": 1.75,
+        "rendererCpuMs": 120,
+        "gpuCpuMs": 90,
+        "startPssMiB": 84.97,
+        "endPssMiB": 89.31,
+        "idlePssMiB": 86.26,
+        "heapMiB": 7.4,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          400.7,
+          385,
+          384.9
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 925,
+          "fractionalRects": 925,
+          "image": null
+        }
+      },
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 385.7,
+        "p95FrameMs": 17.1,
+        "medianSubmitMs": 4.5,
+        "rendererCpuMs": 230,
+        "gpuCpuMs": 110,
+        "startPssMiB": 91.33,
+        "endPssMiB": 111.53,
+        "idlePssMiB": 93.75,
+        "heapMiB": 7.52,
+        "backingMiB": 3.6,
+        "sampleSweepMs": [
+          385.4,
+          399.1,
+          385.7
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 1,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            838,
+            493
+          ]
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 387.8,
+        "p95FrameMs": 18.1,
+        "medianSubmitMs": 2.1,
+        "rendererCpuMs": 160,
+        "gpuCpuMs": 130,
+        "startPssMiB": 85.13,
+        "endPssMiB": 89.57,
+        "idlePssMiB": 86.56,
+        "heapMiB": 7.4,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          387.8,
+          386.1,
+          387.8
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 925,
+          "fractionalRects": 925,
+          "image": null
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 415.7,
+        "p95FrameMs": 21.7,
+        "medianSubmitMs": 11.35,
+        "rendererCpuMs": 470,
+        "gpuCpuMs": 220,
+        "startPssMiB": 104.63,
+        "endPssMiB": 136.13,
+        "idlePssMiB": 133.42,
+        "heapMiB": 7.53,
+        "backingMiB": 9.29,
+        "sampleSweepMs": [
+          394.6,
+          415.7,
+          428.7
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 1,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            1676,
+            986
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "run": "2026-12-02T16-21-41.197Z-x0BPDv",
+    "variant": "single-blit experiment",
+    "view": "full",
+    "reference": {
+      "controls": {
+        "dataset": "synthetic",
+        "y-scale": "log",
+        "color-scale": "linear",
+        "color-count": "24",
+        "cell-gap": "0"
+      },
+      "cellsAndColumns": "246,053 cells · 2569",
+      "gl": "ANGLE (AMD, AMD Radeon Graphics (radeonsi renoir ACO DRM 3.64 7.3.6-arch1-2), OpenGL 4.6 (Core Profile) Mesa 26.3.1-arch1.3)",
+      "chrome": "HeadlessChrome/158.0.8127.91"
+    },
+    "hashes": {
+      "/demos/lib/heatmapPlugin.js": "15c46f5b3fd5f1e49f01c37abb0342ae78274a2cdca133b565e3ec9bd3fd69a0",
+      "/scripts/bench-heatmap-raster-page.mjs": "14feb998b081496f0ad9edb71cbf4ef6b448d0a00d30788ec630980fdcf2eacc",
+      "/demos/lib/heatmapRasterPlugin.js": "c72f7881284f4210963e8a25be67417fa29b3938a495cfc9e79f940fce358332"
+    },
+    "rows": [
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 463.7,
+        "p95FrameMs": 21.8,
+        "medianSubmitMs": 17,
+        "rendererCpuMs": 510,
+        "gpuCpuMs": 340,
+        "startPssMiB": 90.5,
+        "endPssMiB": 230.35,
+        "idlePssMiB": 90.68,
+        "heapMiB": 7.36,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          451.4,
+          476.8,
+          463.7
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 79458,
+          "fractionalRects": 79429,
+          "image": null
+        }
+      },
+      {
+        "dpr": 1,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 388,
+        "p95FrameMs": 18.6,
+        "medianSubmitMs": 12.9,
+        "rendererCpuMs": 420,
+        "gpuCpuMs": 110,
+        "startPssMiB": 89.71,
+        "endPssMiB": 109.65,
+        "idlePssMiB": 92.02,
+        "heapMiB": 7.46,
+        "backingMiB": 3.6,
+        "sampleSweepMs": [
+          388,
+          387.3,
+          401.1
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 1,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            838,
+            493
+          ]
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "path",
+        "samples": 3,
+        "sweepMs": 534.8,
+        "p95FrameMs": 30.2,
+        "medianSubmitMs": 18.7,
+        "rendererCpuMs": 550,
+        "gpuCpuMs": 380,
+        "startPssMiB": 91.45,
+        "endPssMiB": 230.97,
+        "idlePssMiB": 91.13,
+        "heapMiB": 7.36,
+        "backingMiB": 1.24,
+        "sampleSweepMs": [
+          541,
+          517.8,
+          534.8
+        ],
+        "baseDraw": {
+          "fill": 24,
+          "drawImage": 0,
+          "putImageData": 0,
+          "rects": 79458,
+          "fractionalRects": 79429,
+          "image": null
+        }
+      },
+      {
+        "dpr": 2,
+        "kind": "both",
+        "arm": "raster",
+        "samples": 3,
+        "sweepMs": 583.5,
+        "p95FrameMs": 34.8,
+        "medianSubmitMs": 22.4,
+        "rendererCpuMs": 690,
+        "gpuCpuMs": 220,
+        "startPssMiB": 102.97,
+        "endPssMiB": 195.62,
+        "idlePssMiB": 124.58,
+        "heapMiB": 7.47,
+        "backingMiB": 9.29,
+        "sampleSweepMs": [
+          594.7,
+          583.5,
+          577.3
+        ],
+        "baseDraw": {
+          "fill": 0,
+          "drawImage": 1,
+          "putImageData": 0,
+          "rects": 0,
+          "fractionalRects": 0,
+          "image": [
+            1676,
+            986
+          ]
+        }
+      }
+    ]
+  }
+]
