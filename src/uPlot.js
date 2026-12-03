@@ -54,6 +54,7 @@ import {
 	numDec,
 	fixedDec,
 	join,
+	noop,
 	retArg0,
 	retArg1,
 	retNull,
@@ -534,8 +535,9 @@ export default function uPlot(opts, data, then) {
 	const axes    = self.axes   = setDefaults(opts.axes   || [], xAxisOpts,   yAxisOpts,    true);
 	const scales  = self.scales = {};
 	const stackGroups = mode == 1 ? opts.stack?.groups || EMPTY_ARR : EMPTY_ARR;
+	const hasStack = stackGroups.length > 0;
 	const stackPercent = mode == 1 && opts.stack?.percent === true;
-	const bands   = self.bands  = stackGroups.length == 0 ? opts.bands || [] : [];
+	const bands   = self.bands  = hasStack ? [] : opts.bands || [];
 
 	function initBand(b) {
 		b.fill = fnOrSelf(b.fill || null);
@@ -1472,9 +1474,6 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function addSeries(opts, si) {
-		if (stackGroups.length > 0)
-			return;
-
 		si ??= series.length;
 
 		opts = mode == 1 ? setDefault(opts, si, xSeriesOpts, ySeriesOpts) : setDefault(opts, si, {}, xySeriesOpts);
@@ -1498,12 +1497,9 @@ export default function uPlot(opts, data, then) {
 		fire("addSeries", si);
 	}
 
-	self.addSeries = addSeries;
+	self.addSeries = hasStack ? noop : addSeries;
 
 	function delSeries(i) {
-		if (stackGroups.length > 0)
-			return;
-
 		clearDispCache();
 		series.splice(i, 1);
 		invalidateBandGroups();
@@ -1538,7 +1534,7 @@ export default function uPlot(opts, data, then) {
 		fire("delSeries", i);
 	}
 
-	self.delSeries = delSeries;
+	self.delSeries = hasStack ? noop : delSeries;
 
 	const axisSizeHint = 50;
 	const sidesWithAxes = [false, false, false, false];
@@ -1658,9 +1654,14 @@ export default function uPlot(opts, data, then) {
 
 	let viaAutoScaleX = false;
 
+	// Generated edges depend on stack membership and visibility, not sample values.
+	let stackBandsDirty = true;
+
 	function stackData(rawData) {
-		let bandIdx = 0;
-		let bandsChanged = false;
+		if (stackBandsDirty) {
+			bands.length = 0;
+			invalidateBandGroups();
+		}
 
 		let stackedData = rawData.slice();
 		let baseData = self._base = Array(rawData.length).fill(null);
@@ -1694,14 +1695,11 @@ export default function uPlot(opts, data, then) {
 					}
 				}
 
-				if (!mixed && prevSeriesIdx != null) {
-					// Data values do not affect membership; compare edges before replacing the band.
-					let prevBand = bands[bandIdx];
-					bandsChanged = bandsChanged || prevBand == null || prevBand.series[0] != si || prevBand.series[1] != prevSeriesIdx;
-					bands[bandIdx++] = {series: [si, prevSeriesIdx], dir: -group.dir, fill: retNull};
+				if (stackBandsDirty && !mixed) {
+					if (prevSeriesIdx != null)
+						bands.push({series: [si, prevSeriesIdx], dir: -group.dir, fill: retNull});
+					prevSeriesIdx = si;
 				}
-
-				prevSeriesIdx = si;
 			});
 
 			if (stackPercent) {
@@ -1728,16 +1726,13 @@ export default function uPlot(opts, data, then) {
 			}
 		});
 
-		bandsChanged = bandsChanged || bands.length != bandIdx;
-		bands.length = bandIdx;
-		if (bandsChanged)
-			invalidateBandGroups();
+		stackBandsDirty = false;
 
 		return stackedData;
 	}
 
 	function setScaleData(rawData) {
-		let scaleData = stackGroups.length == 0 ? rawData : stackData(rawData);
+		let scaleData = hasStack ? stackData(rawData) : rawData;
 
 		if (xScaleDistr == 2) {
 			if (scaleData == rawData)
@@ -2104,6 +2099,23 @@ export default function uPlot(opts, data, then) {
 		bandEnds.length = firstBand.length = nextBand.length = bandHasData.length = 0;
 	}
 
+	function stackStrokeOrder() {
+		let slots = [];
+		for (let group of stackGroups) {
+			if (group.dir != 0) {
+				// Generated bands connect all visible members of a stack in one draw interval.
+				let end = bandEnds[group.series.find(si => series[si].show)];
+				if (end > 0) {
+					let members = group.series.filter(si => bandEnds[si] == end);
+					for (let si of members)
+						slots[si] = members;
+				}
+			}
+		}
+		// Visit numeric slots in order, consuming each stack in reverse declaration order.
+		return slots.map(members => members.pop());
+	}
+
 	function drawSeries() {
 		if (dataLen > 0) {
 			let shouldAlpha = series.some(s => s._focus) && ctxAlpha != focus.alpha;
@@ -2137,7 +2149,6 @@ export default function uPlot(opts, data, then) {
 				firstBand.fill(-1);
 				nextBand.length = bandHasData.length = bands.length;
 				bandHasData.fill(false);
-				let stackSlots = stackGroups.length > 0 && bands.length > 0 ? [] : null;
 
 				// Prepend in reverse to visit each owner's bands in their original order.
 				for (let bi = bands.length - 1; bi >= 0; bi--) {
@@ -2160,41 +2171,15 @@ export default function uPlot(opts, data, then) {
 						for (let j = i + 1; j <= end; j++)
 							end = max(end, bandEnds[j]);
 
-						bandEnds[i] = end;
-
-						// Members of the same stack and interval share their numeric slots, even when hidden.
-						if (stackSlots != null) {
-							let byGroup = new Map();
-							for (let j = i; j <= end; j++) {
-								let group = stackedSeries[j];
-								if (group != null && group.dir != 0) {
-									let slots = byGroup.get(group);
-									if (slots == null)
-										byGroup.set(group, slots = []);
-									slots.push(j);
-									stackSlots[j] = slots;
-								}
-							}
-						}
-
+						if (hasStack)
+							bandEnds.fill(end, i, end + 1);
+						else
+							bandEnds[i] = end;
 						i = end;
 					}
 				}
 
-				stackOrder = EMPTY_ARR;
-				if (stackSlots?.length) {
-					stackOrder = [];
-					// Consume each interval's slots from highest to lowest in declaration order.
-					for (let group of stackGroups) {
-						if (group.dir != 0) {
-							for (let si of group.series) {
-								let slots = stackSlots[si];
-								if (slots != null)
-									stackOrder[slots.pop()] = si;
-							}
-						}
-					}
-				}
+				stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder() : EMPTY_ARR;
 
 				bandGroupsDirty = false;
 			}
@@ -3203,8 +3188,11 @@ export default function uPlot(opts, data, then) {
 				shouldSetCursor = cursor.left >= 0;
 		}
 
-		if (showChanged && stackedSeries[i])
+		if (showChanged && stackedSeries[i]) {
 			stackDirty.add(s.scale);
+			if (stackedSeries[i].dir != 0)
+				stackBandsDirty = true;
+		}
 
 		if (mode == 2) {
 			setRange(s.facets[0].scale, null, null);
@@ -3267,9 +3255,9 @@ export default function uPlot(opts, data, then) {
 		invalidateBandGroups();
 	}
 
-	self.addBand = addBand;
-	self.setBand = setBand;
-	self.delBand = delBand;
+	self.addBand = hasStack ? noop : addBand;
+	self.setBand = hasStack ? noop : setBand;
+	self.delBand = hasStack ? noop : delBand;
 
 	function setAlpha(i, value) {
 		series[i].alpha = value;

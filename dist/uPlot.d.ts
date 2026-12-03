@@ -104,13 +104,13 @@ declare class uPlot {
 	/** deletes a series */
 	delSeries(seriesIdx: number): void;
 
-	/** adds a band */
+	/** Adds an explicit band. With native stack groups, this method does nothing. */
 	addBand(opts: uPlot.Band, bandIdx?: number): void;
 
-	/** modifies an existing band */
+	/** Changes an explicit band. With native stack groups, this method does nothing. */
 	setBand(bandIdx: number, opts: uPlot.Band): void;
 
-	/** deletes a band. if null bandIdx, clears all bands */
+	/** Removes an explicit band. A null or omitted index clears all bands. With native stack groups, neither operation has any effect. */
 	delBand(bandIdx?: number | null): void;
 
 	/** sets visually selected region without triggering setScale (zoom). (default fireHook = true) */
@@ -459,6 +459,7 @@ declare namespace uPlot {
 	}
 
 	export interface Stack {
+		/** In mode 1, one or more native stack groups own all chart bands, even with no current bands. */
 		groups: Stack.Group[];
 
 		/** normalize each group to proportions */
@@ -513,6 +514,7 @@ declare namespace uPlot {
 
 		series: Series[];
 
+		/** Explicit bands. Mode-1 plots with a nonempty stack.groups list ignore this option. */
 		bands?: Band[];
 
 		/** cumulative stacking groups */

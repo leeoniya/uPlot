@@ -3123,8 +3123,9 @@ var uPlot = (function() {
 		const axes = self.axes = setDefaults(opts.axes || [], xAxisOpts, yAxisOpts, true);
 		const scales = self.scales = {};
 		const stackGroups = mode == 1 ? opts.stack?.groups || EMPTY_ARR : EMPTY_ARR;
+		const hasStack = stackGroups.length > 0;
 		const stackPercent = mode == 1 && opts.stack?.percent === true;
-		const bands = self.bands = stackGroups.length == 0 ? opts.bands || [] : [];
+		const bands = self.bands = hasStack ? [] : opts.bands || [];
 		function initBand(b) {
 			b.fill = fnOrSelf(b.fill || null);
 			b.dir = b.dir ?? -1;
@@ -3776,7 +3777,6 @@ var uPlot = (function() {
 			focusedSeries != null && setSeriesFocus(s, i);
 		}
 		function addSeries(opts, si) {
-			if (stackGroups.length > 0) return;
 			si ??= series.length;
 			opts = mode == 1 ? setDefault(opts, si, xSeriesOpts, ySeriesOpts) : setDefault(opts, si, {}, xySeriesOpts);
 			clearDispCache();
@@ -3797,9 +3797,8 @@ var uPlot = (function() {
 			(showStats || showTooltip) && commit();
 			fire("addSeries", si);
 		}
-		self.addSeries = addSeries;
+		self.addSeries = hasStack ? noop : addSeries;
 		function delSeries(i) {
-			if (stackGroups.length > 0) return;
 			clearDispCache();
 			series.splice(i, 1);
 			invalidateBandGroups();
@@ -3827,7 +3826,7 @@ var uPlot = (function() {
 			}
 			fire("delSeries", i);
 		}
-		self.delSeries = delSeries;
+		self.delSeries = hasStack ? noop : delSeries;
 		const axisSizeHint = 50;
 		const sidesWithAxes = [
 			false,
@@ -3898,9 +3897,12 @@ var uPlot = (function() {
 		const idxs = mode == 1 ? series[0].idxs : null;
 		let data0 = null;
 		let viaAutoScaleX = false;
+		let stackBandsDirty = true;
 		function stackData(rawData) {
-			let bandIdx = 0;
-			let bandsChanged = false;
+			if (stackBandsDirty) {
+				bands.length = 0;
+				invalidateBandGroups();
+			}
 			let stackedData = rawData.slice();
 			let baseData = self._base = Array(rawData.length).fill(null);
 			stackGroups.forEach((group) => {
@@ -3921,16 +3923,14 @@ var uPlot = (function() {
 							stacked[i] = value == null ? value : sums[i] += value;
 						}
 					}
-					if (!mixed && prevSeriesIdx != null) {
-						let prevBand = bands[bandIdx];
-						bandsChanged = bandsChanged || prevBand == null || prevBand.series[0] != si || prevBand.series[1] != prevSeriesIdx;
-						bands[bandIdx++] = {
+					if (stackBandsDirty && !mixed) {
+						if (prevSeriesIdx != null) bands.push({
 							series: [si, prevSeriesIdx],
 							dir: -group.dir,
 							fill: retNull
-						};
+						});
+						prevSeriesIdx = si;
 					}
-					prevSeriesIdx = si;
 				});
 				if (stackPercent) {
 					let negTotals = mixed ? negAccum : group.dir == -1 ? accum : null;
@@ -3947,13 +3947,11 @@ var uPlot = (function() {
 					});
 				}
 			});
-			bandsChanged = bandsChanged || bands.length != bandIdx;
-			bands.length = bandIdx;
-			if (bandsChanged) invalidateBandGroups();
+			stackBandsDirty = false;
 			return stackedData;
 		}
 		function setScaleData(rawData) {
-			let scaleData = stackGroups.length == 0 ? rawData : stackData(rawData);
+			let scaleData = hasStack ? stackData(rawData) : rawData;
 			if (xScaleDistr == 2) {
 				if (scaleData == rawData) scaleData = scaleData.slice();
 				let _data0 = self._data?.[0];
@@ -4187,6 +4185,17 @@ var uPlot = (function() {
 			bandGroupsDirty = true;
 			bandEnds.length = firstBand.length = nextBand.length = bandHasData.length = 0;
 		}
+		function stackStrokeOrder() {
+			let slots = [];
+			for (let group of stackGroups) if (group.dir != 0) {
+				let end = bandEnds[group.series.find((si) => series[si].show)];
+				if (end > 0) {
+					let members = group.series.filter((si) => bandEnds[si] == end);
+					for (let si of members) slots[si] = members;
+				}
+			}
+			return slots.map((members) => members.pop());
+		}
 		function drawSeries() {
 			if (dataLen > 0) {
 				let shouldAlpha = series.some((s) => s._focus) && ctxAlpha != focus.alpha;
@@ -4210,7 +4219,6 @@ var uPlot = (function() {
 					firstBand.fill(-1);
 					nextBand.length = bandHasData.length = bands.length;
 					bandHasData.fill(false);
-					let stackSlots = stackGroups.length > 0 && bands.length > 0 ? [] : null;
 					for (let bi = bands.length - 1; bi >= 0; bi--) {
 						let b = bands[bi];
 						let si = b.series[0];
@@ -4225,30 +4233,12 @@ var uPlot = (function() {
 						let end = bandEnds[i];
 						if (end > 0) {
 							for (let j = i + 1; j <= end; j++) end = max(end, bandEnds[j]);
-							bandEnds[i] = end;
-							if (stackSlots != null) {
-								let byGroup = /* @__PURE__ */ new Map();
-								for (let j = i; j <= end; j++) {
-									let group = stackedSeries[j];
-									if (group != null && group.dir != 0) {
-										let slots = byGroup.get(group);
-										if (slots == null) byGroup.set(group, slots = []);
-										slots.push(j);
-										stackSlots[j] = slots;
-									}
-								}
-							}
+							if (hasStack) bandEnds.fill(end, i, end + 1);
+							else bandEnds[i] = end;
 							i = end;
 						}
 					}
-					stackOrder = EMPTY_ARR;
-					if (stackSlots?.length) {
-						stackOrder = [];
-						for (let group of stackGroups) if (group.dir != 0) for (let si of group.series) {
-							let slots = stackSlots[si];
-							if (slots != null) stackOrder[slots.pop()] = si;
-						}
-					}
+					stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder() : EMPTY_ARR;
 					bandGroupsDirty = false;
 				}
 				for (let pass = 0; pass < 2; pass++) for (let i = 1; i < series.length; i++) {
@@ -4854,7 +4844,10 @@ var uPlot = (function() {
 				if (cursorDists != null && !show) cursorDists[i] = inf;
 				if (cursorDists != null || hasLegendSelection()) shouldSetCursor = cursor.left >= 0;
 			}
-			if (showChanged && stackedSeries[i]) stackDirty.add(s.scale);
+			if (showChanged && stackedSeries[i]) {
+				stackDirty.add(s.scale);
+				if (stackedSeries[i].dir != 0) stackBandsDirty = true;
+			}
 			if (mode == 2) {
 				setRange(s.facets[0].scale, null, null);
 				setRange(s.facets[1].scale, null, null);
@@ -4894,9 +4887,9 @@ var uPlot = (function() {
 			else bands.splice(bi, 1);
 			invalidateBandGroups();
 		}
-		self.addBand = addBand;
-		self.setBand = setBand;
-		self.delBand = delBand;
+		self.addBand = hasStack ? noop : addBand;
+		self.setBand = hasStack ? noop : setBand;
+		self.delBand = hasStack ? noop : delBand;
 		function setAlpha(i, value) {
 			series[i].alpha = value;
 			if (showCursor && cursorPts[i] != null) cursorPts[i].style.opacity = value;

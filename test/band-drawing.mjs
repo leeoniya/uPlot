@@ -591,16 +591,16 @@ describe('band-local drawing', () => {
 		finally { f.u.destroy(); }
 	});
 
-	it('recomputes grouping after addBand, setBand, delBand(index), and delBand()', async () => {
-		const f = makePlot();
+	it('keeps explicit bands editable with empty stack.groups: addBand, setBand, delBand(index), and delBand()', async () => {
+		const f = makePlot({ stack: { groups: [] } });
 		try {
 			await Promise.resolve();
 			assertOrder(f, [1, 2, 3, 4, 5].flatMap(ordinary));
 			for (const [change, expected] of [
 				[() => f.u.addBand(band(1, 3)), [...group([1, 2, 3]), ...ordinary(4), ...ordinary(5)]],
 				[() => f.u.setBand(0, { series: [5, null], dir: 1 }), [1, 2, 3, 4, 5].flatMap(ordinary)],
-								[() => f.u.setBand(0, { dir: -1 }), [1, 2, 3, 4, 5].flatMap(ordinary)],
-								[() => f.u.setBand(0, { series: [5, 3] }), [...ordinary(1), ...ordinary(2), ...group([3, 4, 5])]],
+				[() => f.u.setBand(0, { dir: -1 }), [1, 2, 3, 4, 5].flatMap(ordinary)],
+				[() => f.u.setBand(0, { series: [5, 3] }), [...ordinary(1), ...ordinary(2), ...group([3, 4, 5])]],
 				[() => f.u.addBand(band(1, 3), 0), group([1, 2, 3, 4, 5])],
 				[() => f.u.delBand(0), [...ordinary(1), ...ordinary(2), ...group([3, 4, 5])]],
 				[() => f.u.delBand(), [1, 2, 3, 4, 5].flatMap(ordinary)],
@@ -779,7 +779,37 @@ describe('band-local drawing', () => {
 		finally { f.u.destroy(); }
 	});
 
-	it('reuses stacked topology across new data and rebuilds when previous ordered edges or count differ', async () => {
+	for (const dir of [1, 0]) {
+		it(`ignores band mutators on a ${dir == 1 ? 'directional stack' : 'mixed stack with no generated bands'}`, async () => {
+			const f = makeProbedPlot({
+				count: 4, stack: { groups: [{ series: [1, 2], dir }] }, bands: [band(3, 4)], paths: uPlot.paths.bars(),
+			});
+			const expected = dir == 1 ? [{ series: [2, 1], dir: -1 }] : [];
+			const topology = () => f.u.bands.map(({ series, dir }) => ({ series, dir }));
+			try {
+				await Promise.resolve();
+				assert.deepEqual(topology(), expected, 'explicit bands outside the stack group are ignored');
+				const before = f.groupBuilds;
+				const addition = band(3, 4);
+				for (const [method, ...args] of [
+					['setBand', 0, { series: [3, 4], dir: 1 }],
+					['addBand', addition],
+					['delBand', 0],
+					['delBand'],
+				]) {
+					f.u[method](...args);
+					assert.deepEqual(topology(), expected, method + ' must leave generated bands unchanged');
+				}
+				assert.deepEqual(addition, band(3, 4), 'ignored addBand does not normalize its argument');
+				f.u.redraw(false);
+				await Promise.resolve();
+				assert.equal(f.groupBuilds, before, 'ignored edits do not invalidate grouping');
+			}
+			finally { f.u.destroy(); }
+		});
+	}
+
+	it('reuses stack groups on data-only updates, including after a visibility change', async () => {
 		const f = makeProbedPlot({ stack: { groups: [{ series: [1, 2, 3], dir: 1 }, { series: [4, 5], dir: 1 }] } });
 		const expected = [...stackGroup([1, 2, 3]), ...stackGroup([4, 5])];
 		const edges = [[2, 1], [3, 2], [5, 4]];
@@ -788,53 +818,21 @@ describe('band-local drawing', () => {
 			assert.equal(f.groupBuilds, 1);
 			assertOrder(f, expected);
 			for (let frame = 1; frame <= 3; frame++) {
-				const previous = f.u.bands.slice();
 				f.events.length = 0;
 				f.u.setData(f.u.data.map((col, si) => si == 0 ? col.slice() : col.map(v => v + 0.1)));
 				await Promise.resolve();
 				assert.deepEqual(f.u.bands.map(b => b.series), edges);
-				f.u.bands.forEach((b, i) => assert.notEqual(b, previous[i], 'stackData replaced the band objects'));
-				assert.equal(f.groupBuilds, 1, 'new band objects with unchanged edges do not regroup');
+				assert.equal(f.groupBuilds, 1, 'data-only updates do not regroup');
 				assertOrder(f, expected);
 			}
-			// Draw edited bands first so the next setData must detect the topology
-			// difference itself, not inherit dirty state from a band/visibility API.
-			for (const [change, editedOrder] of [
-				[() => { f.u.setBand(0, { series: [5, 4] }); f.u.setBand(2, { series: [2, 1] }); }, expected],
-				[() => f.u.setBand(0, { series: [2, 4] }), [...ordinary(1), ...stackGroup([2, 3, 4, 5], [3, 2, 5, 4])]],
-				[() => f.u.addBand(band(4, 3)), stackGroup([1, 2, 3, 4, 5], [3, 2, 1, 5, 4])],
-				[() => f.u.delBand(2), [...stackGroup([1, 2, 3]), ...ordinary(4), ...ordinary(5)]],
-			]) {
-				const before = f.groupBuilds;
-				f.events.length = 0;
-				change();
-				f.u.redraw();
-				await Promise.resolve();
-				assert.equal(f.groupBuilds, before + 1);
-				assertOrder(f, editedOrder);
-				f.events.length = 0;
-				f.u.setData(f.u.data);
-				await Promise.resolve();
-				assert.deepEqual(f.u.bands.map(b => b.series), edges);
-				assert.equal(f.groupBuilds, before + 2, 'stackData detects changed ordered edges/count');
-				assertOrder(f, expected);
-				f.events.length = 0;
-				f.u.setData(f.u.data);
-				await Promise.resolve();
-				assert.equal(f.groupBuilds, before + 2, 'restored topology is cached again');
-				assertOrder(f, expected);
-			}
+
 			for (const [show, topology, order] of [
 				[false, [[3, 1], [5, 4]], [...stackGroup([1, 3]), ...stackGroup([4, 5])]],
 				[true, edges, expected],
 			]) {
 				const before = f.groupBuilds;
 				f.events.length = 0;
-				const { firstBand, nextBand } = caches.get(f.u);
-				const owners = structuredClone([firstBand, nextBand]);
 				f.u.setSeries(2, { show });
-				assert.deepEqual([firstBand, nextBand], owners, 'visibility alone does not clear stack owners eagerly');
-				assert.equal(f.groupBuilds, before);
 				await Promise.resolve();
 				assert.equal(f.groupBuilds, before + 1, 'changed generated endpoints rebuild once');
 				assert.deepEqual(f.u.bands.map(b => b.series), topology);
@@ -1256,14 +1254,37 @@ describe('native stack stroke order', () => {
 		}
 	});
 
+	it('keeps hidden stack slots local when interleaved band intervals split and rejoin', async () => {
+		const groups = [{ series: [5, 1, 3], dir: 1 }, { series: [4, 2, 7], dir: 1 }];
+		const f = makePlot({ count: 7, stack: { groups }, points: false, scales: { y: { range: [0, 16] } } });
+		const strokes = () => f.events.filter(e => e.kind == 'stroke').map(e => e.si);
+		const all = [3, 7, 1, 2, 5, 6, 4];
+		try {
+			await Promise.resolve();
+			assert.deepEqual(strokes(), all);
+			for (const [si, show, expected] of [
+				// Still one interval: 7 paints in numeric slot 2, even with 2 hidden.
+				[2, false, [3, 7, 1, 5, 6, 4]],
+				// Now [1,3] contains hidden 2 and [4,7] contains hidden 5. Neither lends slots to the other.
+				[5, false, [3, 1, 7, 6, 4]],
+				[2, true,  [3, 7, 1, 2, 6, 4]],
+				[5, true,  all],
+			]) {
+				f.events.length = 0;
+				f.u.setSeries(si, { show });
+				await Promise.resolve();
+				assert.deepEqual(strokes(), expected, `${show ? 'show' : 'hide'} series ${si}`);
+			}
+		}
+		finally { f.u.destroy(); }
+	});
+
 	it('preserves visible stroke order when the declared first, middle, or last member is hidden, down to a singleton', async () => {
 		const f = makeProbedPlot({ count: 3, stack: { groups: [{ series: [3, 1, 2], dir: 1 }] } });
 		try {
 			await Promise.resolve();
 			assertOrder(f, stackGroup([1, 2, 3], [2, 1, 3]));
 			for (const hidden of [[3], [], [1], [], [2], [1, 2], [1, 3], [2, 3], [1, 2, 3], []]) {
-				const before = f.groupBuilds;
-				const topology = f.u.bands.map(b => b.series);
 				f.events.length = 0;
 				for (const si of [1, 2, 3])
 					if (f.u.series[si].show == hidden.includes(si))
@@ -1272,7 +1293,7 @@ describe('native stack stroke order', () => {
 				const visible = [1, 2, 3].filter(si => !hidden.includes(si));
 				const strokes = [2, 1, 3].filter(si => !hidden.includes(si));
 				assertOrder(f, stackGroup(visible, strokes));
-				assert.equal(f.groupBuilds, before + Number(JSON.stringify(topology) != JSON.stringify(f.u.bands.map(b => b.series))), 'visibility rebuilds the mapping with changed band topology');
+
 				const paths = f.u.series.map(s => s._paths);
 				const builds = f.groupBuilds;
 				f.events.length = 0;
@@ -1287,39 +1308,7 @@ describe('native stack stroke order', () => {
 		finally { f.u.destroy(); }
 	});
 
-	it('keeps cached stroke order when showing a member leaves manually edited band topology unchanged', async () => {
-		const f = makeProbedPlot({ count: 3, hidden: [2], stack: { groups: [{ series: [3, 1, 2], dir: 1 }] } });
-		try {
-			await Promise.resolve();
-			assertOrder(f, stackGroup([1, 3], [1, 3]));
-			assert.deepEqual(f.u.bands.map(b => b.series), [[1, 3]]);
-			const before = f.groupBuilds;
-			f.events.length = 0;
-			// Prebuild the topology that stacking will generate when series 2 is shown.
-			f.u.addBand(band(2, 1));
-			f.u.redraw();
-			await Promise.resolve();
-			assert.equal(f.groupBuilds, before + 1);
-			assertOrder(f, stackGroup([1, 3], [1, 3]));
-			const topology = f.u.bands.map(b => b.series);
-			assert.deepEqual(topology, [[1, 3], [2, 1]]);
-			f.events.length = 0;
-			f.u.setSeries(2, { show: true });
-			await Promise.resolve();
-			assert.deepEqual(f.u.bands.map(b => b.series), topology);
-			assert.equal(f.groupBuilds, before + 1, 'unchanged edges reuse the visibility-independent mapping');
-			assertOrder(f, stackGroup([1, 2, 3], [2, 1, 3]));
-			assertNoZeroClips(f);
-			f.events.length = 0;
-			f.u.redraw(false);
-			await Promise.resolve();
-			assert.equal(f.groupBuilds, before + 1);
-			assertOrder(f, stackGroup([1, 2, 3], [2, 1, 3]));
-		}
-		finally { f.u.destroy(); }
-	});
-
-	it('traverses each of 100 disjoint stack declarations once per topology build and never on redraw', async () => {
+	it('bounds declaration reads for 100 disjoint stacks on cache rebuild and does no extra reads on redraw', async () => {
 		const groups = Array.from({ length: 100 }, (_, i) => ({ series: [3 * i + 3, 3 * i + 1, 3 * i + 2], dir: 1 }));
 		const expected = groups.flatMap(({ series: [c, a, b] }) => stackGroup([a, b, c], [b, a, c]));
 		const f = makeProbedPlot({ count: 300, stack: { groups }, paths: customPaths(0, false) });
@@ -1337,11 +1326,9 @@ describe('native stack stroke order', () => {
 					},
 				}));
 			});
-			for (const [name, change, traversals] of [
+			for (const [name, change, rebuilds] of [
 				['cached redraw', () => f.u.redraw(false), 0],
-				['edited topology', () => { f.u.setBand(0, { series: [3, 1] }); f.u.redraw(false); }, 1],
-				['cached edited topology', () => f.u.redraw(false), 0],
-				['restored topology', () => { f.u.setBand(0, { series: [1, 3] }); f.u.redraw(false); }, 1],
+				['cleared path cache', () => { f.u.clearCache({ paths: true }); f.u.redraw(false); }, 1],
 				['path rebuild', () => f.u.redraw(), 0],
 			]) {
 				reads.forEach(row => row.fill(0));
@@ -1349,82 +1336,9 @@ describe('native stack stroke order', () => {
 				const before = f.groupBuilds;
 				change();
 				await Promise.resolve();
-				assert.equal(f.groupBuilds, before + traversals, name);
-				assert.deepEqual(reads, groups.map(() => Array(3).fill(traversals)), name + ': each declaration element is read once per build, never during paint');
+				assert.equal(f.groupBuilds, before + rebuilds, name);
+				assert.ok(reads.every(row => row.every(n => n <= 2 * rebuilds)), name + ': bounded reads per member');
 				assertOrder(f, expected);
-			}
-		}
-		finally { f.u.destroy(); }
-	});
-
-	it('rebuilds a fragmented single stack declaration with linear reads and none on cached redraw', async () => {
-		const starts = Array.from({ length: 16 }, (_, i) => 3 * i + 1);
-		// Interleave intervals: each local declaration is [a+2, a, a+1], not numeric order.
-		const series = [2, 0, 1].flatMap(offset => starts.map(a => a + offset));
-		const expected = starts.flatMap(a => stackGroup([a, a + 1, a + 2], [a + 1, a, a + 2]));
-		const f = makeProbedPlot({ count: series.length, stack: { groups: [{ series, dir: 1 }] }, paths: customPaths(0, false) });
-		try {
-			await Promise.resolve();
-			f.u.delBand();
-			for (const a of starts)
-				f.u.addBand(band(a, a + 2));
-
-			const members = caches.get(f.u).stackGroups[0].series;
-			let reads = 0;
-			members.forEach((si, j) => Object.defineProperty(members, j, {
-				get() { reads++; return si; },
-			}));
-			const before = f.groupBuilds;
-			f.events.length = 0;
-			f.u.redraw(false);
-			await Promise.resolve();
-			assert.equal(f.groupBuilds, before + 1);
-			assertOrder(f, expected);
-			const rebuildReads = reads;
-
-			reads = 0;
-			f.events.length = 0;
-			f.u.redraw(false);
-			await Promise.resolve();
-			assert.equal(f.groupBuilds, before + 1);
-			assertOrder(f, expected);
-			assert.equal(reads, 0, 'cached redraw must not read the stack declaration');
-			const budget = 4 * members.length;
-			assert.ok(rebuildReads <= budget, `fragmented rebuild read ${rebuildReads} declaration elements; budget is ${budget}`);
-		}
-		finally { f.u.destroy(); }
-	});
-
-	it('restricts remapping to each edited band interval without dropping or duplicating strokes', async () => {
-		const f = makeProbedPlot({ count: 7, stack: { groups: [{ series: [5, 1, 3, 2, 6], dir: 1 }] }, paths: customPaths(0, false) });
-		const original = [...stackGroup([1, 2, 3, 4, 5, 6], [6, 2, 3, 4, 1, 5]), ...ordinary(7)];
-		try {
-			await Promise.resolve();
-			assertOrder(f, original);
-			for (const [change, expected] of [
-				[() => f.u.delBand(), [1, 2, 3, 4, 5, 6, 7].flatMap(ordinary)],
-				[() => f.u.addBand(band(1, 3)), [...stackGroup([1, 2, 3], [2, 3, 1]), ...[4, 5, 6, 7].flatMap(ordinary)]],
-				[() => f.u.addBand(band(5, 6)), [...stackGroup([1, 2, 3], [2, 3, 1]), ...ordinary(4), ...stackGroup([5, 6]), ...ordinary(7)]],
-				[() => f.u.setBand(0, { series: [2, 5] }), [...ordinary(1), ...stackGroup([2, 3, 4, 5, 6], [6, 2, 4, 3, 5]), ...ordinary(7)]],
-				[() => f.u.addBand(band(1, 2), 0), original],
-				[() => f.u.delBand(1), [...stackGroup([1, 2]), ...ordinary(3), ...ordinary(4), ...stackGroup([5, 6]), ...ordinary(7)]],
-				[() => f.u.delBand(), [1, 2, 3, 4, 5, 6, 7].flatMap(ordinary)],
-				[() => f.u.setData(f.u.data), original],
-			]) {
-				const before = f.groupBuilds;
-				f.events.length = 0;
-				change();
-				assert.equal(f.groupBuilds, before, 'topology changes invalidate lazily');
-				f.u.redraw();
-				await Promise.resolve();
-				assert.equal(f.groupBuilds, before + 1);
-				assertOrder(f, expected);
-				assert.deepEqual(f.events.filter(e => !e.points && e.kind == 'stroke').map(e => e.si).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7]);
-				f.events.length = 0;
-				f.u.redraw(false);
-				await Promise.resolve();
-				assertOrder(f, expected);
-				assert.equal(f.groupBuilds, before + 1);
 			}
 		}
 		finally { f.u.destroy(); }

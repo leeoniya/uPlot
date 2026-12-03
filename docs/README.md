@@ -250,6 +250,13 @@ const opts = {
 `dir: -1` (the default) fills toward the Y minimum. `dir: 1` fills toward the Y maximum.
 With `[1, null]`, there is no second edge. The default `series.fillTo` extends the fill to that visible scale limit.
 
+On plots without native stack groups, `addBand`, `setBand`, and `delBand` edit explicit bands.
+Both `delBand()` and `delBand(null)` clear all explicit bands.
+
+If a mode-1 plot has at least one group in `stack.groups`, the stack groups own all chart bands. The plot ignores `opts.bands`.
+All three methods do nothing, even with no current bands. This rule includes `delBand()` and `delBand(null)`.
+The API does not guarantee the identity of generated band objects across updates.
+
 ---
 #### Series, Scales, Axes, Grid
 

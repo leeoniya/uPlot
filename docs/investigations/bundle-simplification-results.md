@@ -71,6 +71,8 @@ The follow-up bundle is 80,084 raw bytes and 33,555 gzip-9 bytes. Against the sa
 
 Custom scales (`distr: 100`) now pass all splits to `axis.values` unless the axis supplies a filter. Only log and asinh scales use the default log filters. The absolute zoom cutoff is gone. Equal and reversed requests retain their previous behavior.
 
+The [stack band contract](../README.md#highlow-bands) covers ownership, not object identity. Nonempty native stack groups own all chart bands, even with no current bands.
+
 ## Decisions still open
 
 | Topic | Choice and consequence |
