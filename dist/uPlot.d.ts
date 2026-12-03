@@ -1463,7 +1463,10 @@ declare namespace uPlot {
 		/** determines how and where the axis must be split for placing ticks, values, grid */
 		splits?: Axis.Splits;
 
-		/** can filter which splits are passed to axis.values() for rendering. e.g splits.map(v => v % 2 == 0 ? v : null) */
+		/**
+		 * Selects which splits reach axis.values(). Return null at a split's index to hide its label.
+		 * Custom scales (distr: 100) pass all splits to axis.values() by default.
+		 */
 		filter?: Axis.Filter;
 
 		/** formats values for rendering. return a new array when labels change. */

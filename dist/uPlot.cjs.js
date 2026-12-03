@@ -3921,7 +3921,8 @@ function uPlot(opts, data, then) {
 			axis.border.stroke = fnOrSelf(axis.border.stroke);
 			let av = axis.values;
 			axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, _fmtDate(av)) : av || _timeAxisVals : av || numAxisVals;
-			axis.filter = fnOrSelf(axis.filter || (logExp ? retArg1 : sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt : (sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
+			let filterBase = !logExp && (sc.distr == 3 || sc.distr == 4) ? sc.log : null;
+			axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
 			axis.font = pxRatioFont(axis.font, pxRatio$1);
 			axis.labelFont = pxRatioFont(axis.labelFont, pxRatio$1);
 			axis.labelGap ??= isVt ? 8 : 0;

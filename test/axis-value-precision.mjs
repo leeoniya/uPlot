@@ -72,6 +72,30 @@ describe('public decimal precision helper', () => {
 	});
 });
 
+describe('numeric axis label filtering', () => {
+	const identity = { distr: 100, fwd: v => v, bwd: v => v };
+	const all = ['0', '25', '50', '75', '100'];
+	for (const [name, scale, axis, expected] of [
+		['linear scale', {}, {}, all],
+		['custom scale', identity, {}, all],
+		['custom scale with a filter', identity, { filter: (u, splits) => splits.map(v => v == 50 ? null : v) }, ['0', '25', '', '75', '100']],
+	]) {
+		it(`shows the expected labels for a ${name}`, async () => {
+			const u = new uPlot({
+				width: 400, height: 200, padding: [0, 0, 0, 0],
+				scales: { x: { time: false }, y: { ...scale, range: [0, 100] } },
+				axes: [{ show: false }, { space: 30, incrs: [25], ...axis }],
+				series: [{}, {}],
+			}, [[0, 1], [0, 100]], document.body);
+			try {
+				await Promise.resolve();
+				assert.deepEqual(u.axes[1]._values, expected);
+			}
+			finally { u.destroy(); }
+		});
+	}
+});
+
 describe('numeric axis label precision', () => {
 	for (const [incr, values, dec] of [
 		[.25, [2, 2.25, 2.5, 2.75, 3], 2],

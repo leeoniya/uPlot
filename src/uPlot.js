@@ -1609,9 +1609,8 @@ export default function uPlot(opts, data, then) {
 				) : av || numAxisVals
 			);
 
-			axis.filter = fnOrSelf(axis.filter || (logExp ? retArg1 :
-				sc.distr >= 3 && sc.log == 10 ? log10AxisValsFilt :
-				(sc.distr == 3 || sc.distr == 4) && sc.log == 2 ? log2AxisValsFilt : retArg1));
+			let filterBase = !logExp && (sc.distr == 3 || sc.distr == 4) ? sc.log : null;
+			axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
 
 			axis.font      = pxRatioFont(axis.font, pxRatio);
 			axis.labelFont = pxRatioFont(axis.labelFont, pxRatio);

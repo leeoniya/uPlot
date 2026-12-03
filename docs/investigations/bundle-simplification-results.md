@@ -69,11 +69,12 @@ For matching X, `Expand` now reuses the Y column even if it already contains adj
 
 The follow-up bundle is 80,084 raw bytes and 33,555 gzip-9 bytes. Against the same pre-audit build, the isolated join fix now costs 263 raw bytes and 94 gzip-9 bytes instead of 358 and 129.
 
+Custom scales (`distr: 100`) now pass all splits to `axis.values` unless the axis supplies a filter. Only log and asinh scales use the default log filters. The absolute zoom cutoff is gone. Equal and reversed requests retain their previous behavior.
+
 ## Decisions still open
 
 | Topic | Choice and consequence |
 |---|---|
-| Scale labels | Decide whether custom transforms inherit log thinning without requesting it. The absolute zoom cutoff is gone. Equal and reversed requests retain their previous behavior. |
 | Legend and sync contracts | Decide whether inherited formatter keys are columns, holes in `setLegend({idxs})` mean “unchanged,” and invalid `setSeries()` calls notify hooks and sync filters. The standalone DOM adapter also has a documented row-selection prototype that core does not use. |
 | Path width | The public `Paths.width` and the painter's private `_width` disagree. Choose which override custom builders can use before changing strokes. |
 | Dates and helpers | `getTimezoneOffset()` uses UTC minus local time, like native `Date`. Tokyo returns `-540` on both UTC and Tokyo hosts. The copy and object identity contracts remain open. The public formatter output does not require arbitrary precision pairs in a private helper or an exact `Function.length`. |
