@@ -612,10 +612,14 @@ export const xSeriesOpts = {
 	idxs: [],
 };
 
-export function numAxisVals(self, splits, axisIdx, foundSpace, foundIncr) {
-	let dec = numDec(splits);
-	return splits.map(v => v == null ? "" : dec > 100 ? v.toExponential() : fmtNumDec(v == 0 ? 0 : v, dec, dec));
+export function makeNumAxisVals(format) {
+	return (self, splits) => {
+		let dec = numDec(splits);
+		return splits.map(v => v == null ? "" : dec > 100 ? v.toExponential() : format(v == 0 ? 0 : v, dec));
+	};
 }
+
+export const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec));
 
 export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 	let splits = [];
@@ -821,9 +825,11 @@ export function log2AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
 	return splits;
 }
 
-export function numSeriesVal(self, val, seriesIdx, dataIdx) {
-	return dataIdx == null ? LEGEND_DISP : val == null ? "" : fmtNum(val);
+export function makeNumSeriesVal(format) {
+	return (self, val, seriesIdx, dataIdx) => dataIdx == null ? LEGEND_DISP : val == null ? "" : format(val);
 }
+
+export const numSeriesVal = makeNumSeriesVal(fmtNum);
 
 export const yAxisOpts = {
 	show: true,

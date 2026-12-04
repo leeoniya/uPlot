@@ -126,34 +126,29 @@ This replaces the previous locale-dependent defaults. Default numeric formatting
 - Axis precision above 100 fractional digits still uses scientific notation.
 - Decimal rounding uses the shortest decimal representation, so ties round away from zero without `toFixed()` residue.
 
-For localized output, supply `series.value` and numeric `axes.values` callbacks.
-This example uses the browser locale and preserves automatic axis precision:
+`opts.fmtNum(value, fractionDigits?)` sets the default numeric formatter for one chart.
+Numeric axes pass the number of fractional digits that the visible ticks need. Zero means an integer label.
+Above 100 fractional digits, the axis uses scientific notation instead of the callback.
+Legends and tooltips pass only the value. Time formatting and the static `uPlot.fmtNum` do not change.
+Explicit `axis.values` and `series.value` callbacks take precedence.
+
+This example uses the browser locale and reuses one `Intl.NumberFormat` per precision:
 
 ```js
-const legendFormat = new Intl.NumberFormat().format;
-const axisFormats = new Map();
+const formats = new Map();
 
-function localizedAxisValues(u, splits) {
-  const dec = uPlot.numDec(splits);
-  let format = axisFormats.get(dec);
-  if (format == null) {
-    format = dec > 100 ? value => value.toExponential() :
-      new Intl.NumberFormat(undefined, {
-        minimumFractionDigits: dec,
-        maximumFractionDigits: dec,
-      }).format;
-    axisFormats.set(dec, format);
+opts.fmtNum = (value, fractionDigits) => {
+  let format = formats.get(fractionDigits);
+  if (!format) {
+    format = new Intl.NumberFormat(undefined, {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    }).format;
+    formats.set(fractionDigits, format);
   }
-  return splits.map(value => value == null ? '' : format(value == 0 ? 0 : value));
-}
-
-function localizedSeriesValue(u, value, seriesIdx, dataIdx) {
-  return dataIdx == null ? '--' : value == null ? '' : legendFormat(value);
-}
+  return format(value);
+};
 ```
-
-Set each numeric axis's `values` to `localizedAxisValues` and each numeric series's `value` to `localizedSeriesValue`.
-These callbacks opt back into `Intl` and its initialization cost.
 
 ---
 #### Date Formatting

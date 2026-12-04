@@ -1300,10 +1300,13 @@ var uPlot = (function() {
 		max: -1e400,
 		idxs: []
 	};
-	function numAxisVals(self, splits, axisIdx, foundSpace, foundIncr) {
-		let dec = numDec(splits);
-		return splits.map((v) => v == null ? "" : dec > 100 ? v.toExponential() : fmtNumDec(v == 0 ? 0 : v, dec, dec));
+	function makeNumAxisVals(format) {
+		return (self, splits) => {
+			let dec = numDec(splits);
+			return splits.map((v) => v == null ? "" : dec > 100 ? v.toExponential() : format(v == 0 ? 0 : v, dec));
+		};
 	}
+	const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec));
 	function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 		let splits = [];
 		let numDec = fixedDec.get(foundIncr);
@@ -1419,9 +1422,10 @@ var uPlot = (function() {
 		if (magSpace < minSpace) return _filt(splits, sc.distr, null, ceil(minSpace / magSpace), log2);
 		return splits;
 	}
-	function numSeriesVal(self, val, seriesIdx, dataIdx) {
-		return dataIdx == null ? "--" : val == null ? "" : fmtNum(val);
+	function makeNumSeriesVal(format) {
+		return (self, val, seriesIdx, dataIdx) => dataIdx == null ? "--" : val == null ? "" : format(val);
 	}
+	const numSeriesVal = makeNumSeriesVal(fmtNum);
 	const yAxisOpts = {
 		show: true,
 		dom: true,
@@ -3335,6 +3339,9 @@ var uPlot = (function() {
 				sc.min = sc.max = null;
 			}
 		}
+		const _fmtNum = opts.fmtNum;
+		const _numAxisVals = _fmtNum == null ? numAxisVals : makeNumAxisVals(_fmtNum);
+		const _numSeriesVal = _fmtNum == null ? numSeriesVal : makeNumSeriesVal(_fmtNum);
 		const _tzDate = opts.tzDate || ((ts) => new Date(round(ts / ms)));
 		const _fmtDate = opts.fmtDate || fmtDate;
 		const _timeAxisSplits = ms == 1 ? timeAxisSplitsMs(_tzDate) : timeAxisSplitsS(_tzDate);
@@ -3808,7 +3815,7 @@ var uPlot = (function() {
 			if (mode == 1 || i > 0) {
 				let isTime = mode == 1 && scales[s.scale].time;
 				let sv = s.value;
-				s.value = isTime ? isStr(sv) ? timeSeriesVal(_tzDate, timeSeriesStamp(sv, _fmtDate)) : sv || _timeSeriesVal : sv || numSeriesVal;
+				s.value = isTime ? isStr(sv) ? timeSeriesVal(_tzDate, timeSeriesStamp(sv, _fmtDate)) : sv || _timeSeriesVal : sv || _numSeriesVal;
 				s.label = s.label || (isTime ? "Time" : "Value");
 			}
 			if (cursorOnePt || i > 0) initSeriesPaths(s, pxAlign);
@@ -3913,7 +3920,7 @@ var uPlot = (function() {
 				axis.ticks.stroke = fnOrSelf(axis.ticks.stroke);
 				axis.border.stroke = fnOrSelf(axis.border.stroke);
 				let av = axis.values;
-				axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, _fmtDate(av)) : av || _timeAxisVals : av || numAxisVals;
+				axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, _fmtDate(av)) : av || _timeAxisVals : av || _numAxisVals;
 				let filterBase = !logExp && (sc.distr == 3 || sc.distr == 4) ? sc.log : null;
 				axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
 				axis.font = pxRatioFont(axis.font, pxRatio$1);

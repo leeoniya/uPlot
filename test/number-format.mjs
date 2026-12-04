@@ -178,10 +178,59 @@ describe('numeric axis and legend formatting', () => {
 		}
 	});
 
-	it('allows explicit locale callbacks for axes and series values', async () => {
+	it('passes visible tick precision to opts.fmtNum and omits it for tooltip values', async () => {
+		const u = new uPlot({
+			width: 500, height: 400,
+			fmtNum: (...args) => `n:${args.join(':')}`,
+			tooltip: { show: true },
+			scales: { x: { time: false }, y: { range: [1, 2] } },
+			axes: [{ incrs: [1] }, {
+				incrs: [.25], space: 30,
+				filter: (self, splits) => splits.map(v => v * 2 % 1 == 0 ? v : null),
+			}],
+			series: [{}, {}],
+		}, [[0, 1], [1.125, null]], document.body);
+		try {
+			await Promise.resolve();
+			assert.deepEqual(u.axes[0]._values, ['n:0:0', 'n:1:0']);
+			assert.deepEqual(u.axes[1]._values, ['n:1:1', '', 'n:1.5:1', '', 'n:2:1']);
+			assert.deepEqual(u.axes[1].values(u, [0, 1e-101]), ['0e+0', '1e-101']);
+			u.setLegend({ idx: 0 });
+			assert.equal(u.tooltip.values[1]._, 'n:1.125');
+			u.setLegend({ idx: 1 });
+			assert.equal(u.tooltip.values[1]._, '');
+			u.setLegend({ idx: null });
+			assert.equal(u.tooltip.values[1]._, '--');
+		}
+		finally { u.destroy(); }
+	});
+
+	it('keeps different chart locales independent', async () => {
+		const plot = locale => new uPlot({
+			width: 500, height: 400,
+			fmtNum: new Intl.NumberFormat(locale).format,
+			scales: { x: { time: false }, y: { range: [1000, 1001] } },
+			axes: [{ show: false }, { incrs: [.5] }],
+			series: [{}, {}],
+		}, [[0, 1], [1000.5, 1001]], document.body);
+		const en = plot('en-US');
+		const de = plot('de-DE');
+		try {
+			await Promise.resolve();
+			for (const [u, label] of [[en, '1,000.5'], [de, '1.000,5']]) {
+				assert.equal(u.axes[1]._values[1], label);
+				u.setLegend({ idx: 0 });
+				assert.equal(u.legend.values[1]._, label);
+			}
+		}
+		finally { en.destroy(); de.destroy(); }
+	});
+
+	it('prefers explicit axis and series callbacks over opts.fmtNum', async () => {
 		const format = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format;
 		const u = new uPlot({
 			width: 500, height: 400, padding: [0, 0, 0, 0],
+			fmtNum: () => 'chart default',
 			cursor: { show: false },
 			scales: { x: { time: false }, y: { range: [1000, 1001] } },
 			axes: [{ show: false }, {
@@ -195,6 +244,7 @@ describe('numeric axis and legend formatting', () => {
 			await Promise.resolve();
 			assert.deepEqual(u.axes[1]._values, ['1.000,00', '1.000,25', '', '1.000,75', '1.001,00']);
 			u.setLegend({ idx: 0 });
+			assert.equal(u.legend.values[0]._, 'chart default');
 			assert.equal(u.legend.values[1]._, '1.000,25');
 			u.setLegend({ idx: 1 });
 			assert.equal(u.legend.values[1]._, '1.000,75');

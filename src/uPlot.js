@@ -156,12 +156,14 @@ import {
 	log10ExpIncrs,
 	timeAxisVal,
 	timeAxisVals,
+	makeNumAxisVals,
 	numAxisVals,
 
 	log2AxisValsFilt,
 	log10AxisValsFilt,
 
 	timeSeriesVal,
+	makeNumSeriesVal,
 	numSeriesVal,
 
 	timeSeriesLabel,
@@ -705,6 +707,10 @@ export default function uPlot(opts, data, then) {
 			sc.min = sc.max = null;
 		}
 	}
+
+	const _fmtNum = opts.fmtNum;
+	const _numAxisVals  = _fmtNum == null ? numAxisVals : makeNumAxisVals(_fmtNum);
+	const _numSeriesVal = _fmtNum == null ? numSeriesVal : makeNumSeriesVal(_fmtNum);
 
 //	self.tz = opts.tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const _tzDate  = FEAT_TIME && (opts.tzDate || (ts => new Date(round(ts / ms))));
@@ -1364,7 +1370,7 @@ export default function uPlot(opts, data, then) {
 			let isTime = FEAT_TIME && mode == 1 && scales[s.scale].time;
 
 			let sv = s.value;
-			s.value = isTime ? (isStr(sv) ? timeSeriesVal(_tzDate, timeSeriesStamp(sv, _fmtDate)) : sv || _timeSeriesVal) : sv || numSeriesVal;
+			s.value = isTime ? (isStr(sv) ? timeSeriesVal(_tzDate, timeSeriesStamp(sv, _fmtDate)) : sv || _timeSeriesVal) : sv || _numSeriesVal;
 			s.label = s.label || (isTime ? timeSeriesLabel : numSeriesLabel);
 		}
 
@@ -1523,7 +1529,7 @@ export default function uPlot(opts, data, then) {
 					isStr(av) ?
 						timeAxisVal(_tzDate, _fmtDate(av)) :
 					av || _timeAxisVals
-				) : av || numAxisVals
+				) : av || _numAxisVals
 			);
 
 			let filterBase = !logExp && (sc.distr == 3 || sc.distr == 4) ? sc.log : null;

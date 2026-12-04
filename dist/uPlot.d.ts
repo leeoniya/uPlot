@@ -503,6 +503,10 @@ declare namespace uPlot {
 		/** creates an efficient formatter for Date objects from a template string, e.g. {YYYY}-{MM}-{DD} */
 		fmtDate?: DateFormatterFactory;
 
+		/** Default numeric formatter. Axes pass the fraction digits for visible ticks (0–100).
+		 * Legends and tooltips omit the second argument. */
+		fmtNum?: (value: number, fractionDigits?: number) => string;
+
 		/** timestamp multiplier that yields 1 millisecond */
 		ms?: 1e-3 | 1; // 1e-3
 
