@@ -434,8 +434,8 @@ export async function verifyTick(arm) {
 }
 
 async function verifySwiftplot(redraw) {
-	// SwiftPlot 0.8.0 uploads the winner grid into an OffscreenCanvas, then stretches it
-	// into the plot area of a DOM canvas. The source is NOT a chart-sized backing store.
+	// Match the freshly uploaded heatmap grid to the OffscreenCanvas used by the visible blit.
+	// A chart-sized backing store alone does not prove the heatmap was redrawn.
 	const off = OffscreenCanvasRenderingContext2D.prototype, dom = CanvasRenderingContext2D.prototype;
 	const {putImageData} = off, {drawImage} = dom, uploads = new Map(), blits = [];
 	try {

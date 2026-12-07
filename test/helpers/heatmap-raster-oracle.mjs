@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 function sample(boxes, x, y) {
 	let winner = null, area = 0;
 	for (const box of boxes) {
+		if (box.centerX != null && x !== box.centerX) continue;
 		const [l, t, w, h] = box.rect;
 		const dx = Math.min(x + 1, box.right ?? l + w) - Math.max(x, l);
 		const dy = Math.min(y + 1, box.bottom ?? t + h) - Math.max(y, t);
@@ -31,7 +32,7 @@ export const pixel = (u, x, y) => Array.from(u.ctx.getImageData(Math.floor(x), M
 
 // Probe both sides of every device-pixel transition and the interiors between them,
 // including unoccupied rows/columns. At a gap, alpha is the sum of the covered areas;
-// without a gap any positive overlap paints the pixel, subject only to the plot clip.
+// without a gap the winner fills the pixel, subject only to the plot clip.
 export function checkPaint(u, boxes, gapped = false) {
 	const {left, top, width, height} = u.bbox;
 	function probes(k, start, end) {
@@ -47,13 +48,17 @@ export function checkPaint(u, boxes, gapped = false) {
 		return points;
 	}
 	const xs = probes(0, left, left + width), ys = probes(1, top, top + height);
-	for (const y of ys) for (const x of xs) {
-		const {winner, area} = sample(boxes, x, y);
-		const clip = (Math.min(x + 1, left + width) - Math.max(x, left)) * (Math.min(y + 1, top + height) - Math.max(y, top));
-		const alpha = winner ? Math.min(1, gapped ? area : clip) * 255 : 0;
-		const actual = pixel(u, x, y);
-		assert.ok(Math.abs(actual[3] - alpha) <= .501, `alpha at (${x}, ${y}): ${actual[3]} vs ${alpha}`);
-		if (actual[3] && winner?.color) assert.deepEqual(actual.slice(0, 3), rgb(winner.color), `color at (${x}, ${y})`);
+	const x0 = Math.floor(left), w = Math.ceil(left + width) - x0;
+	for (const y of ys) {
+		const {data} = u.ctx.getImageData(x0, y, w, 1);
+		for (const x of xs) {
+			const {winner, area} = sample(boxes, x, y);
+			const clip = (Math.min(x + 1, left + width) - Math.max(x, left)) * (Math.min(y + 1, top + height) - Math.max(y, top));
+			const alpha = winner ? Math.min(1, gapped ? area : clip) * 255 : 0;
+			const i = (x - x0) * 4, actual = data[i + 3];
+			assert.ok(Math.abs(actual - alpha) <= .501, `alpha at (${x}, ${y}): ${actual} vs ${alpha}`);
+			if (actual && winner?.color) assert.deepEqual(Array.from(data.subarray(i, i + 3)), rgb(winner.color), `color at (${x}, ${y})`);
+		}
 	}
 }
 

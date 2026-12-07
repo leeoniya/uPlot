@@ -17,11 +17,15 @@ export function installRasterCanvas(t, transfers) {
 			}
 			return pixels;
 		}
-		function rect(x, y, w, h, write) {
+		function rows(x, y, w, h, visit) {
 			const dst = bitmap();
+			const l = Math.max(0, Math.ceil(x - .5)), r = Math.min(width, Math.ceil(x + w - .5));
+			if (l >= r) return;
 			for (let py = Math.max(0, Math.ceil(y - .5)); py < Math.min(height, y + h - .5); py++)
-				for (let px = Math.max(0, Math.ceil(x - .5)); px < Math.min(width, x + w - .5); px++)
-					write(dst, py * width + px, px, py);
+				visit(dst, py, l, r);
+		}
+		function fill(x, y, w, h, color) {
+			rows(x, y, w, h, (dst, py, l, r) => dst.fill(color, py * width + l, py * width + r));
 		}
 		return Object.setPrototypeOf({
 			canvas, fillStyle: '#000000', imageSmoothingEnabled: true,
@@ -39,40 +43,48 @@ export function installRasterCanvas(t, transfers) {
 			},
 			clip() { clip = pathRect; },
 			createImageData: (w, h) => new ImageData(w, h),
-			clearRect(x, y, w, h) { rect(x, y, w, h, (dst, i) => { dst[i] = 0; }); },
+			clearRect(x, y, w, h) { fill(x, y, w, h, 0); },
 			fillRect(x, y, w, h) {
 				sampler.fillStyle = this.fillStyle;
 				sampler.fillRect(0, 0, 1, 1);
 				const color = new Uint32Array(sampler.getImageData(0, 0, 1, 1).data.buffer)[0];
-				rect(x, y, w, h, (dst, i) => { dst[i] = color; });
+				fill(x, y, w, h, color);
 			},
-			putImageData(image, x, y, dirtyX = 0, dirtyY = 0, width = image.width, height = image.height) {
-				transfers?.uploads.push({canvas, width, height});
+			putImageData(image, x, y, dirtyX = 0, dirtyY = 0, w = image.width, h = image.height) {
+				transfers?.uploads.push({canvas, width: w, height: h});
 				const src = words(image);
-				rect(x + dirtyX, y + dirtyY, width, height, (dst, i, px, py) => { dst[i] = src[(py - y) * image.width + px - x]; });
+				rows(x + dirtyX, y + dirtyY, w, h, (dst, py, l, r) => {
+					const row = (py - y) * image.width - x;
+					dst.set(src.subarray(row + l, row + r), py * width + l);
+				});
 			},
 			getImageData(x, y, w, h) {
 				const image = new ImageData(w, h), out = words(image);
-				rect(x, y, w, h, (src, i, px, py) => { out[(py - y) * w + px - x] = src[i]; });
+				x = Math.trunc(x); y = Math.trunc(y);
+				rows(x, y, w, h, (src, py, l, r) => out.set(src.subarray(py * width + l, py * width + r), (py - y) * w + l - x));
 				return image;
 			},
 			drawImage(source, ...args) {
 				const [sx, sy, sw, sh, x, y, w = sw, h = sh] = args.length === 8 ? args : [0, 0, source.width, source.height, ...args];
 				if (this.imageSmoothingEnabled && (sw !== w || sh !== h)) throw new Error('Smoothed scaling is not modeled');
 				transfers?.blits.push({source, canvas});
-				const src = source.getContext('2d').getImageData(sx, sy, sw, sh).data;
+				const image = source.getContext('2d').getImageData(sx, sy, sw, sh), src = image.data, rgba = words(image);
 				const dst = new Uint8ClampedArray(bitmap().buffer);
-				rect(x, y, w, h, (_, i, px, py) => {
-					const coverage = clip == null ? 1 :
-						Math.max(0, Math.min(px + 1, clip[2]) - Math.max(px, clip[0])) *
-						Math.max(0, Math.min(py + 1, clip[3]) - Math.max(py, clip[1]));
-					const s = 4 * (Math.floor((py + .5 - y) / h * sh) * sw + Math.floor((px + .5 - x) / w * sw)), d = 4 * i;
-					// Source-over: a transparent texel leaves the previous strip contents intact.
-					const alpha = coverage * src[s + 3] / 255;
-					if (!alpha) return;
-					const under = (1 - alpha) * dst[d + 3] / 255, out = alpha + under;
-					for (let c = 0; c < 3; c++) dst[d + c] = (alpha * src[s + c] + under * dst[d + c]) / out;
-					dst[d + 3] = out * 255;
+				rows(x, y, w, h, (pixels, py, l, r) => {
+					const row = Math.floor((py + .5 - y) / h * sh) * sw, dy = py * width;
+					const cy = clip == null ? 1 : Math.max(0, Math.min(py + 1, clip[3]) - Math.max(py, clip[1]));
+					for (let px = l; px < r; px++) {
+						const texel = row + Math.floor((px + .5 - x) / w * sw), s = 4 * texel;
+						const coverage = clip == null ? 1 : cy * Math.max(0, Math.min(px + 1, clip[2]) - Math.max(px, clip[0]));
+						const alpha = coverage * src[s + 3] / 255;
+						if (!alpha) continue;
+						if (alpha === 1) pixels[dy + px] = rgba[texel];
+						else {
+							const d = 4 * (dy + px), under = (1 - alpha) * dst[d + 3] / 255, out = alpha + under;
+							for (let c = 0; c < 3; c++) dst[d + c] = (alpha * src[s + c] + under * dst[d + c]) / out;
+							dst[d + 3] = out * 255;
+						}
+					}
 				});
 			},
 		}, base);

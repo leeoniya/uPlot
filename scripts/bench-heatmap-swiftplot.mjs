@@ -3,14 +3,14 @@ import {createReadStream} from 'node:fs';
 import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-const filename = 'swiftplot-0.8.0.mjs';
+const filename = 'swiftplot-0.11.0.mjs';
 const profileDir = '.cache/heatmap-height-profile';
 const modulePath = '/scripts/bench-heatmap-swiftplot-local.mjs';
-const entryUrl = 'https://esm.sh/swiftplot@0.8.0?bundle&target=es2022&exports=brush,dark,heatmap,log,plot,time,zoom';
+const entryUrl = 'https://esm.sh/swiftplot@0.11.0?bundle&target=es2022&exports=brush,dark,heatmap,log,plot,time,zoom';
 // Download this standalone ESM, not the demo's esm.sh re-export wrapper.
-const sourceUrl = 'https://esm.sh/swiftplot@0.8.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,plot,time,zoom';
-const expectedHash = '6faa15ad5f7bbb7af472651c9d88e0bd7b025a2d8e380a5bbb0fb125103630e5';
-const expectedBytes = 52241;
+const sourceUrl = 'https://esm.sh/swiftplot@0.11.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,plot,time,zoom';
+const expectedHash = 'd6e80ff877b0b61c3b476889482db11ded7f5175d4f64ac03bd45a4aaf26c81b';
+const expectedBytes = 59045;
 
 async function verifiedModule(stream, source) {
 	const chunks = [];

@@ -18,6 +18,12 @@ export function minVisibleSpan(u, key, edges) {
 	return min;
 }
 
+// Only a visible subpixel bin gets a single column. Clamp its full center to a touched pixel.
+export function subpixelColumn(rawLeft, rawRight, left, right) {
+	if (right <= left || rawRight - rawLeft >= 1) return null;
+	return Math.max(Math.floor(left), Math.min(Math.ceil(right) - 1, Math.floor((rawLeft + rawRight) / 2)));
+}
+
 export function paintedEdge(u, key, value, snap = true) {
 	const [start, end] = limits(u, key);
 	const pixel = u.valToPos(value, key, true);

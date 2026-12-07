@@ -3,7 +3,7 @@ const maxStrips = 384, maxTiles = 128, edgeTolerance = .48; // Device pixels; ex
 
 // Split only where the set of covering bins changes. Every device pixel in a
 // band has the same candidates, even on a nonuniform or partially clipped axis.
-function projectBands(axis, pixels, origin, size, gap, heights) {
+function projectBands(axis, pixels, origin, size, gap, heights, rawX) {
 	const {lo, hi, edges} = axis;
 	axis.origin = origin;
 	axis.size = size;
@@ -20,7 +20,16 @@ function projectBands(axis, pixels, origin, size, gap, heights) {
 			lo[i] = hi[i] = 0;
 			continue;
 		}
-		const a = Math.floor(start), b = Math.ceil(end);
+		let a = Math.floor(start), b = Math.ceil(end);
+		if (rawX && end - start < 1 && b - a > 1) {
+			// Two touched columns: choose by the full midpoint, not the clipped sliver.
+			const l = a === origin ? rawX(i) : start;
+			const r = b === origin + size ? rawX(i + 1) : end;
+			if (r - l < 1) {
+				if ((l + r) / 2 < a + 1) b--;
+				else a++;
+			}
+		}
 		lo[i] = a - origin;
 		hi[i] = b - origin;
 		at[lo[i]] = at[hi[i]] = 1;
@@ -119,14 +128,14 @@ export function createHeatmapPainter() {
 	const xCoverage = [];
 	let surface, bridge, image, rgba, area, palette, words, winners, usesCurrentColor, themeColor;
 
-	function paint(u, {eachColumn, xs, ys, paintHeights, cellRows, rowBase, gapX, gapY, counts, colors, lookupColor}) {
+	function paint(u, {eachColumn, xs, rawX, ys, paintHeights, cellRows, rowBase, gapX, gapY, counts, colors, lookupColor}) {
 		const {left, top, width, height} = u.bbox;
 		if (!(width > 0 && height > 0)) {
 			winners = null;
 			return;
 		}
 		const ox = Math.floor(left), oy = Math.floor(top);
-		projectBands(x, xs, ox, Math.ceil(left + width) - ox, gapX);
+		projectBands(x, xs, ox, Math.ceil(left + width) - ox, gapX, null, gapX ? null : rawX);
 		projectBands(y, ys, oy, Math.ceil(top + height) - oy, gapY, paintHeights);
 		const nx = x.count, n = nx * y.count;
 		// Index + 1 reserves zero for empty bins. Keep capacity through resizes on either axis.
@@ -155,6 +164,19 @@ export function createHeatmapPainter() {
 		eachColumn((col, start, end) => {
 			const l = x.lo[col], r = x.hi[col];
 			if (l === r) return;
+			// Dense gapless columns have one destination band. Walk only their Y spans.
+			if (!gapX && r === l + 1) {
+				for (let i = start; i < end; i++) {
+					const row = cellRows[i] - rowBase, t = y.lo[row], b = y.hi[row];
+					if (t === b) continue;
+					const count = counts[i];
+					for (let iy = t, k = t * nx + l; iy < b; iy++, k += nx) {
+						const prev = winners[k];
+						if (!prev || count > counts[prev - 1]) winners[k] = i + 1;
+					}
+				}
+				return;
+			}
 			if (gapX) {
 				const left = xs[col] + gapX / 2, right = xs[col + 1] - gapX / 2;
 				for (let ix = l; ix < r; ix++) xCoverage[ix] = overlap(ox + x.edges[ix], left, right);

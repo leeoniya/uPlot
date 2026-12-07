@@ -9,32 +9,17 @@ import {tmpdir} from 'node:os';
 import {extname, join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {parseArgs} from 'node:util';
+import {rasterOptions} from './bench-heatmap-raster-options.mjs';
 import {killBenchmarkBrowser} from './bench-browser-process.mjs';
 import {cachedChromeBinary} from './chrome-headless-shell.mjs';
 import {CDP} from './profile-manual.mjs';
 import {measureTick} from './bench-heatmap-tick.mjs';
 import {prepareSwiftplot} from './bench-heatmap-swiftplot.mjs';
 
-const {values} = parseArgs({options: {dpr: {type: 'string', default: '1,2'}, samples: {type: 'string'}, quick: {type: 'boolean'},
-	workload: {type: 'string'}, rounds: {type: 'string'}, view: {type: 'string', default: 'full'}, baseline: {type: 'string'}, arms: {type: 'string'}, trace: {type: 'boolean'}}});
-const dprs = values.dpr.split(',').map(Number), samples = Number(values.samples ?? (values.quick ? 1 : 5));
-assert(dprs.every(n => n === 1 || n === 2) && new Set(dprs).size === dprs.length, 'Use --dpr 1, 2 or 1,2');
-assert(Number.isSafeInteger(samples) && samples > 0, '--samples must be a positive integer');
-const allKinds = ['width', 'height', 'both', 'redraw'];
-const kinds = values.workload == null ? allKinds : [values.workload], view = values.view;
-const isolated = ['slider', 'setData'].includes(values.workload);
-assert(values.rounds == null || (isolated && ['1', '5'].includes(values.rounds)), '--rounds 1 or 5 requires --workload slider or setData');
-const rounds = Number(values.rounds ?? 1), burst = rounds === 5;
-assert((isolated || kinds.every(k => allKinds.includes(k))) && ['full', 'zoom', 'zoom-gap', 'mid-gap'].includes(view), 'Invalid workload or view');
-assert(isolated || (!values.trace && values.arms == null), '--trace and --arms require --workload slider or setData');
-assert(!isolated || (view === 'full' && values.baseline == null), 'The slider and setData comparisons require --view full and no frozen baseline');
+const {values, dprs, samples, kinds, view, isolated, rounds, burst, arms} = rasterOptions(process.argv.slice(2));
 const root = fileURLToPath(new URL('../', import.meta.url));
 const painterPath = '/demos/lib/heatmapPaint.js';
-const available = isolated ? ['uplot', 'swiftplot'] : values.baseline ? ['baseline', 'uplot'] : ['uplot'];
-const arms = values.arms != null ? values.arms.split(',') : available;
-assert(arms.every(arm => available.includes(arm)) && new Set(arms).size === arms.length,
-	`Select distinct available arms: ${available.join(', ')}`);
+
 const head = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null;
 const binary = await cachedChromeBinary(); // Includes CHROME_BIN; never install/update as a side effect.
 assert(binary, 'No cached Chrome. Set CHROME_BIN to a local Chrome or chrome-headless-shell executable.');

@@ -7,12 +7,15 @@ import {it} from 'node:test';
 import {prepareSwiftplot} from '../../scripts/bench-heatmap-swiftplot.mjs';
 
 const demo = 'demos/heatmap-cells-swiftplot.html';
-const filename = 'swiftplot-0.8.0.mjs';
+const filename = 'swiftplot-0.11.0.mjs';
 const profile = `.cache/heatmap-height-profile/${filename}`;
 const pinned = process.env.HEATMAP_SWIFTPLOT_MODULE || new URL(`../../${profile}`, import.meta.url);
-const sourceUrl = 'https://esm.sh/swiftplot@0.8.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,plot,time,zoom';
+const sourceUrl = 'https://esm.sh/swiftplot@0.11.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,plot,time,zoom';
 
 async function fixture(t) {
+	// A shared Happy DOM worker's timeout signals keep it alive after the download ends.
+	const NativeSignal = t.signal.constructor;
+	if (AbortSignal !== NativeSignal) t.mock.method(AbortSignal, 'timeout', NativeSignal.timeout.bind(NativeSignal));
 	const root = await mkdtemp(join(tmpdir(), 'heatmap-swiftplot-'));
 	t.after(() => rm(root, {recursive: true, force: true}));
 	const original = process.env.HEATMAP_SWIFTPLOT_MODULE, fetch = globalThis.fetch;
@@ -34,13 +37,13 @@ it('rejects the CDN wrapper, an invalid override, and a changed demo import', as
 	const requests = [];
 	globalThis.fetch = url => {
 		requests.push(url);
-		return new Response('export * from "/swiftplot@0.8.0/es2022/swiftplot.bundle.mjs";');
+		return new Response('export * from "/swiftplot@0.11.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,plot,time,zoom";');
 	};
 	await assert.rejects(prepareSwiftplot(root, cache), /SHA-256 mismatch/);
 	assert.equal(existsSync(join(cache, filename)), false);
 	process.env.HEATMAP_SWIFTPLOT_MODULE = join(root, 'missing');
 	await assert.rejects(prepareSwiftplot(root, cache), {code: 'ENOENT'});
-	await writeFile(process.env.HEATMAP_SWIFTPLOT_MODULE, Buffer.alloc(52241));
+	await writeFile(process.env.HEATMAP_SWIFTPLOT_MODULE, Buffer.alloc(59045));
 	await assert.rejects(prepareSwiftplot(root, cache), /SHA-256 mismatch/);
 	await writeFile(join(root, demo), text.replace('esm.sh', 'elsewhere.test'));
 	await assert.rejects(prepareSwiftplot(root, cache), /Expected one pinned SwiftPlot import/);
@@ -53,7 +56,7 @@ it('caches the verified download and returns identical local assets offline', {s
 	globalThis.fetch = url => { assert.equal(url, sourceUrl); return new Response(bytes); };
 	const result = await prepareSwiftplot(root, cache);
 	assert.equal(result.sourceUrl, sourceUrl);
-	assert.equal(result.sha256, '6faa15ad5f7bbb7af472651c9d88e0bd7b025a2d8e380a5bbb0fb125103630e5');
+	assert.equal(result.sha256, 'd6e80ff877b0b61c3b476889482db11ded7f5175d4f64ac03bd45a4aaf26c81b');
 	assert.equal(result.modulePath, '/scripts/bench-heatmap-swiftplot-local.mjs');
 	assert.deepEqual(result.html, Buffer.from(text.replace(/https:\/\/esm\.sh\/[^']+/, result.modulePath)));
 	assert.deepEqual(result.module, bytes);

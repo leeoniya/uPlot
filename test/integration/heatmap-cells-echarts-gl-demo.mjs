@@ -1,13 +1,10 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
-import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
+import { comparisonFrames, comparisonPage, comparisonRoot } from '../helpers/heatmap-comparison-fixtures.mjs';
 import { prepareData, colorPieces } from '../../demos/heatmap-cells-echarts.js';
 import { createCellLookup, cellSize, createDemo } from '../../demos/heatmap-cells-echarts-gl.js';
 import { sparseFrames } from '../helpers/heatmap-frames.mjs';
-
-const html = readFileSync(new URL('../../demos/heatmap-cells-echarts-gl.html', import.meta.url), 'utf8');
 
 function source(frames, name) {
 	const frame = frames.find(f => f.schema.meta?.type == 'heatmap-cells');
@@ -19,13 +16,7 @@ function close(actual, expected) {
 		`${actual} should be close to ${expected}`);
 }
 
-function rootFor(width = 0) {
-	const page = new DOMParser().parseFromString(html, 'text/html');
-	const root = document.importNode(page.querySelector('#demo'), true);
-	document.body.appendChild(root);
-	Object.defineProperty(root.querySelector('#plot'), 'clientWidth', { configurable: true, value: width });
-	return root;
-}
+const rootFor = (width = 0) => comparisonRoot('echarts-gl', width);
 
 function emitter() {
 	const handlers = new Map(), offCalls = [];
@@ -157,8 +148,8 @@ function sizeUpdate(mock, start, expected) {
 
 describe('ECharts GL heatmap cells demo', () => {
 	it('reuses native preparation for all generated cells without changing or densifying the source', {timeout: 15000}, function() {
-		const frames = generateHeatmapCells({ seed: 1, columns: 64, interval: 12 * 60 * 60 * 1000, xGapProbability: .1 });
-		const snapshot = structuredClone(frames), prepared = prepareData(frames);
+		const { frames, snapshot } = comparisonFrames();
+		const prepared = prepareData(frames);
 		const xs = source(frames, 'xMax'), lo = source(frames, 'yMin');
 		const hi = source(frames, 'yMax'), counts = source(frames, 'count');
 		assert.equal(prepared.times, xs);
@@ -504,7 +495,7 @@ describe('ECharts GL heatmap cells demo', () => {
 	});
 
 	it('loads pinned ECharts and GL in order and checks CDN and WebGL before generating data in HTML', () => {
-		const page = new DOMParser().parseFromString(html, 'text/html');
+		const page = comparisonPage('echarts-gl');
 		const scripts = [...page.querySelectorAll('script[src]')];
 		assert.deepEqual(scripts.map(script => script.getAttribute('src')), [
 			'https://fastly.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js',

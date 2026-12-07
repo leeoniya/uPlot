@@ -6,9 +6,9 @@ The `slider` and `setData` workloads compare uPlot with SwiftPlot. The `uplot` a
 
 Use Node 22 or newer and Chrome with hardware-accelerated Canvas 2D and GPU compositing. Use the same machine and executables for each comparison. If Chrome is not in the benchmark cache, set `CHROME_BIN` to its executable path.
 
-The SwiftPlot arm serves the pinned `swiftplot@0.8.0` heatmap module from the benchmark cache. On a cache miss, the driver downloads the module from `esm.sh` before measurement. It checks the SHA-256 hash before use.
+The SwiftPlot arm serves the pinned `swiftplot@0.11.0` heatmap module from the benchmark cache. On a cache miss, the driver downloads the module from `esm.sh` before measurement. It checks the SHA-256 hash before use.
 
-For offline use, copy `swiftplot-0.8.0.mjs` from a populated cache to `.cache/heatmap-height-profile/` in the production checkout. Alternatively, set `HEATMAP_SWIFTPLOT_MODULE` to the path of that exact file. This option disables the download.
+For offline use, copy `swiftplot-0.11.0.mjs` from a populated cache to `.cache/heatmap-height-profile/` in the production checkout. Alternatively, set `HEATMAP_SWIFTPLOT_MODULE` to the path of that exact file. This option disables the download.
 
 1. From the repository root, run the untraced command for your workload:
 

@@ -66,23 +66,32 @@ function validate(frames, options = {}) {
 	}
 
 	const populated = new Uint16Array(columns);
+	// Many time columns use the same interval. Only reuse a row after validating both edges.
+	const checked = new Map();
 	let previousCoord = -1;
-	for (let i = 0; i < times.length; i++) {
-		assert.ok(Number.isSafeInteger(times[i]));
-		const col = (times[i] - start) / interval - 1;
+	for (let i = 0; i < times.length;) {
+		const time = times[i], first = i;
+		assert.ok(Number.isSafeInteger(time));
+		const col = (time - start) / interval - 1;
 		assert.ok(Number.isInteger(col) && col >= 0 && col < columns);
-		assert.ok(Number.isFinite(lo[i]) && Number.isFinite(hi[i]) && lo[i] > 0 && hi[i] > lo[i]);
-		const row = Math.round(Math.log2(lo[i]) * 8) + 139;
-		assert.ok(row >= 0 && row < 169);
-		assert.ok(Math.abs(lo[i] / edges[row] - 1) < 1e-12);
-		assert.ok(Math.abs(hi[i] / edges[row + 1] - 1) < 1e-12);
-		const coord = col * 169 + row;
-		// Strict order also rejects duplicate coordinates without a large string-key Set.
-		assert.ok(coord > previousCoord, `Cell ${i} is duplicated or out of order`);
-		previousCoord = coord;
-		assert.ok(Number.isFinite(counts[i]) && counts[i] > 0);
-		assert.ok(Math.abs(counts[i] * 285 - Math.round(counts[i] * 285)) < 1e-9);
-		populated[col]++;
+		do {
+			const lower = lo[i], upper = hi[i], count = counts[i];
+			let bucket = checked.get(lower);
+			if (bucket == null || bucket.upper !== upper) {
+				assert.ok(Number.isFinite(lower) && Number.isFinite(upper) && lower > 0 && upper > lower);
+				const row = Math.round(Math.log2(lower) * 8) + 139;
+				assert.ok(row >= 0 && row < 169);
+				assert.ok(Math.abs(lower / edges[row] - 1) < 1e-12);
+				assert.ok(Math.abs(upper / edges[row + 1] - 1) < 1e-12);
+				checked.set(lower, bucket = {row, upper});
+			}
+			const coord = col * 169 + bucket.row;
+			if (coord <= previousCoord) assert.fail(`Cell ${i} is duplicated or out of order`);
+			previousCoord = coord;
+			assert.ok(Number.isFinite(count) && count > 0);
+			assert.ok(Math.abs(count * 285 - Math.round(count * 285)) < 1e-9);
+		} while (++i < times.length && times[i] === time);
+		populated[col] += i - first;
 	}
 	assert.ok(populated.every(n => n <= 169));
 	if (xGapProbability == 0)
@@ -165,25 +174,27 @@ function aggregate(cells) {
 }
 
 describe('procedural heatmap cells data', function() {
+	// Size and distribution tests share the full no-options frame; seed and grid tests need neither it nor its statistics.
 	let frames, cells, stats;
+	const defaultFrames = () => frames ??= generateHeatmapCells();
+	const defaultCells = () => cells ??= readCells(defaultFrames());
+	const defaultStats = () => stats ??= aggregate(defaultCells());
 
-	before(() => {
-		frames = generateHeatmapCells();
-		cells = readCells(frames);
-		stats = aggregate(cells);
-	}, {timeout: 15000});
+	it('emits the default frame schema, positive quantized rates, sorted unique cells, and a uniform fine grid', {timeout: 15000}, () => {
+		cells = validate(defaultFrames());
+	});
 
 	it('repeats a seed independently of intervening calls and does not mutate options', {timeout: 15000}, () => {
-		const options = Object.freeze({seed: 42, columns: 64, interval: 60000, start: -60000});
+		const options = Object.freeze({seed: 42, columns: 8, interval: 60000, start: -60000});
 		const first = generateHeatmapCells(options);
-		generateHeatmapCells({seed: 7, columns: 13});
+		generateHeatmapCells({seed: 7, columns: 3});
 		assert.deepEqual(generateHeatmapCells(options), first);
-		assert.deepEqual(options, {seed: 42, columns: 64, interval: 60000, start: -60000});
+		assert.deepEqual(options, {seed: 42, columns: 8, interval: 60000, start: -60000});
 		assert.deepEqual(generateHeatmapCells({columns: 8}), generateHeatmapCells({...defaults, columns: 8}));
 	});
 
 	it('returns fresh nested objects and arrays on every call', {timeout: 15000}, () => {
-		const options = {seed: 42, columns: 24};
+		const options = {seed: 42, columns: 4};
 		const first = generateHeatmapCells(options);
 		const second = generateHeatmapCells(options);
 		const snapshot = structuredClone(second);
@@ -200,15 +211,11 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('changes generated values, not just metadata, for different seeds', {timeout: 15000}, () => {
-		const first = generateHeatmapCells({seed: 0, columns: 64});
-		const second = generateHeatmapCells({seed: 0xffffffff, columns: 64});
+		const first = generateHeatmapCells({seed: 0, columns: 8});
+		const second = generateHeatmapCells({seed: 0xffffffff, columns: 8});
 		assert.notDeepEqual(first[0].data.values, second[0].data.values);
-		validate(first, {seed: 0, columns: 64});
-		validate(second, {seed: 0xffffffff, columns: 64});
-	});
-
-	it('emits the default frame schema, positive quantized rates, sorted unique cells, and a uniform fine grid', {timeout: 15000}, () => {
-		validate(frames);
+		validate(first, {seed: 0, columns: 8});
+		validate(second, {seed: 0xffffffff, columns: 8});
 	});
 
 	for (const options of [
@@ -224,8 +231,8 @@ describe('procedural heatmap cells data', function() {
 	}
 
 	it('changes only timestamps and interval metadata when the time origin or step changes', {timeout: 15000}, () => {
-		const original = generateHeatmapCells({seed: 9, columns: 32});
-		const options = {seed: 9, columns: 32, start: -1000, interval: 137};
+		const original = generateHeatmapCells({seed: 9, columns: 8});
+		const options = {seed: 9, columns: 8, start: -1000, interval: 137};
 		const shifted = generateHeatmapCells(options);
 		validate(shifted, options);
 		assert.deepEqual(shifted[0].data.values.slice(1), original[0].data.values.slice(1));
@@ -236,14 +243,14 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('omits whole columns deterministically without changing surviving cells', {timeout: 15000}, () => {
-		const options = Object.freeze({seed: 42, columns: 64, xGapProbability: 0.25});
+		const options = Object.freeze({seed: 42, columns: 24, xGapProbability: 0.25});
 		const sparse = generateHeatmapCells(options);
 		validate(sparse, options);
-		generateHeatmapCells({seed: 7, columns: 10, xGapProbability: 0.5});
+		generateHeatmapCells({seed: 7, columns: 4, xGapProbability: 0.5});
 		assert.deepEqual(generateHeatmapCells(options), sparse);
-		assert.deepEqual(options, {seed: 42, columns: 64, xGapProbability: 0.25});
+		assert.deepEqual(options, {seed: 42, columns: 24, xGapProbability: 0.25});
 		const kept = new Set(sparse[0].data.values[0]);
-		between(kept.size, 2, 63, 'Retained columns');
+		between(kept.size, 2, options.columns - 1, 'Retained columns');
 		const full = generateHeatmapCells({...options, xGapProbability: 0})[0].data.values;
 		assert.deepEqual(sparse[0].data.values, full.map(a => a.filter((_, i) => kept.has(full[0][i]))));
 		const moreGaps = generateHeatmapCells({...options, xGapProbability: 0.75})[0].data.values[0];
@@ -274,6 +281,7 @@ describe('procedural heatmap cells data', function() {
 
 	// Broad envelopes protect the visual character, not a particular mixture fit or seed snapshot.
 	it('keeps the default size near 250k cells with a sparse, low-rate distribution', {timeout: 15000}, () => {
+		const cells = defaultCells(), stats = defaultStats();
 		between(cells.counts.length, 225000, 275000, 'Default cell count');
 		between(cells.counts.length / (defaults.columns * 169), 0.5, 0.65, 'Grid occupancy');
 		const counts = Float64Array.from(cells.counts).sort();
@@ -291,6 +299,7 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('keeps the quiet latency region and upper tail sparse rather than filling the grid', {timeout: 15000}, () => {
+		const cells = defaultCells(), stats = defaultStats();
 		const all = stats.window(0, 1.001);
 		between(stats.bandRows.quiet / cells.counts.length, 0, 0.005, 'Quiet-region cell fraction');
 		between(all.quiet / all.total, 0, 0.002, 'Quiet-region weight fraction');
@@ -301,6 +310,7 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('retains all five major latency bands across early, middle, and late windows', {timeout: 15000}, () => {
+		const stats = defaultStats();
 		for (const [from, to] of [[0.02, 0.18], [0.3, 0.7], [0.81, 0.92], [0.93, 0.965], [0.98, 1.001]]) {
 			const window = stats.window(from, to);
 			const presence = Object.fromEntries(persistent.map(name => [name, 0]));
@@ -321,6 +331,7 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('adds substantial fast traffic at the late breakpoint without removing the original bands', {timeout: 15000}, () => {
+		const stats = defaultStats();
 		const before = stats.window(0.785, 0.795);
 		const onset = stats.window(0.797, 0.807);
 		const late = stats.window(0.81, 0.92);
@@ -335,6 +346,7 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('has a brief partial outage at the structural breakpoint, with recovery and no missing columns', {timeout: 15000}, () => {
+		const stats = defaultStats();
 		const before = stats.window(0.25, 0.26);
 		const outage = stats.window(0.263, 0.268);
 		const after = stats.window(0.27, 0.28);
@@ -352,6 +364,7 @@ describe('procedural heatmap cells data', function() {
 	});
 
 	it('suppresses the sub-millisecond band during the fast gap, then restores it', {timeout: 15000}, () => {
+		const stats = defaultStats();
 		const before = stats.window(0.90, 0.923);
 		const gap = stats.window(0.925, 0.970);
 		const after = stats.window(0.973, 1.001);
@@ -433,9 +446,10 @@ describe('procedural heatmap cells data', function() {
 					buckets ??= bucketMetadata(rateBands);
 					zeroRates ??= Object.fromEntries(names.map(name => [name, 0]));
 					// Different timestamps must not change the normalized-day phase measurements.
-					const source = seed == 1 ? cells : readCells(generateHeatmapCells({seed, start: 0, interval: 137}));
+					const source = seed == 1 ? defaultCells() : readCells(generateHeatmapCells({seed, start: 0, interval: 137}));
 					const rates = Object.fromEntries(names.map(name => [name, new Float64Array(defaults.columns)]));
 					const heights = new Float64Array(defaults.columns);
+					const rowRates = [...buckets.values()].map(bucket => bucket.names.map(name => rates[name]));
 					columns = Array.from({length: defaults.columns}, (_, col) => {
 						const t = col / (defaults.columns - 1);
 						const day = t * 35.7;
@@ -445,12 +459,11 @@ describe('procedural heatmap cells data', function() {
 					});
 					for (let i = 0; i < source.times.length; i++) {
 						const col = (source.times[i] - source.minX) / source.xSize - 1;
-						const bucket = buckets.get(source.y0[i]);
+						const {row} = buckets.get(source.y0[i]);
 						const count = source.counts[i];
 						heights[col] = Math.max(heights[col], source.y1[i]);
-						columns[col].mass[bucket.row] += count;
-						for (const name of bucket.names)
-							rates[name][col] += count;
+						columns[col].mass[row] += count;
+						for (const band of rowRates[row]) band[col] += count;
 					}
 					for (let col = 0; col < columns.length; col++) {
 						columns[col].height = heights[col];

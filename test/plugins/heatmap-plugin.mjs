@@ -10,7 +10,7 @@ import { createDemoRoot } from '../helpers/heatmap-demo.mjs';
 import { createDemo } from '../../demos/heatmap-cells.js';
 import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
 import Flatbush from '../../demos/lib/flatbush.js';
-import { minVisibleSpan, paintedEdge } from '../helpers/heatmap-edges.mjs';
+import { minVisibleSpan, paintedEdge, subpixelColumn } from '../helpers/heatmap-edges.mjs';
 import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
 import { checkEmpty, checkPaint, pixel, rasterHit } from '../helpers/heatmap-raster-oracle.mjs';
 
@@ -25,6 +25,7 @@ const linearAxis = (start, bins, align = 1, step = 1) => ({start, bins, align, s
 const enter = u => u.over.dispatchEvent(new MouseEvent('mouseenter'));
 
 function insetBoxes(boxes, gapX, gapY) {
+	if (gapX === 0 && gapY === 0) return boxes;
 	return boxes.filter(({rect: [, , w, h]}) => w > gapX && h > gapY)
 		.map(({id, count, rect: [x, y, w, h]}) => ({id, count, rect: [x + gapX / 2, y + gapY / 2, w - gapX, h - gapY]}));
 }
@@ -140,6 +141,11 @@ function projectedBox(u, x0, x1, y0, y1, snapX = true, snapY = true) {
 	return { bottom, rect: [x, y, right - x, bottom - y] };
 }
 
+function centerColumns(u, xEdges, xs) {
+	const raw = xEdges.map(v => u.valToPos(v, 'x', true));
+	return xs.slice(1).map((r, col) => subpixelColumn(raw[col], raw[col + 1], xs[col], r));
+}
+
 // The oracle uses the fixture's explicit edges, not plugin row IDs or lookup results.
 function oracleRects(u, f, gap = 0) {
 	const project = (key, edges) => {
@@ -147,7 +153,8 @@ function oracleRects(u, f, gap = 0) {
 		return edges.map(v => paintedEdge(u, key, v, snap));
 	};
 	const xs = project('x', f.xEdges), ys = project('y', f.yEdges);
-	return f.cells.map(({ col, row }, id) => ({ id, right: xs[col + 1], bottom: ys[row],
+	const centers = gap == 0 ? centerColumns(u, f.xEdges, xs) : [];
+	return f.cells.map(({ col, row }, id) => ({ id, centerX: centers[col], right: xs[col + 1], bottom: ys[row],
 		rect: [xs[col], ys[row + 1], xs[col + 1] - xs[col], ys[row] - ys[row + 1]],
 	})).filter(({ rect }) => rect[2] > 0 && rect[3] > 0)
 		.map(box => ({...box, count: (f.counts ?? f.data[1][2])[box.id]}));
@@ -665,10 +672,12 @@ describe('heatmapPlugin uniform grid', () => {
 		include: () => true, count: (col, row) => 1 + (col + row) % 2 });
 	const checkerColors = { colors: ['navy', 'gold'], colorDomain: [1, 2] };
 
-	function tiles(f, xs, ys) {
+	function tiles(u, f, xs, ys) {
+		const centers = centerColumns(u, f.xEdges, xs);
 		return f.cells.map(({col, row}, id) => {
 			const count = 1 + (col + row) % 2;
 			return {id, count, color: checkerColors.colors[count - 1], right: xs[col + 1], bottom: ys[row],
+				centerX: centers[col],
 				rect: [xs[col], ys[row + 1], xs[col + 1] - xs[col], ys[row] - ys[row + 1]]};
 		});
 	}
@@ -687,7 +696,7 @@ describe('heatmapPlugin uniform grid', () => {
 			assert.ok(raw.every(v => !Number.isInteger(v)), 'both unrounded seams distinguish snap from projection');
 			if (zoom) assert.ok(x != before[0] && y != before[1]);
 			const { left, top, width, height } = u.bbox;
-			checkOracle(u, f, tiles(f, [left, x, left + width], [top + height, y, top])); // Probe both sides of each painted edge and the CSS hover bounds.
+			checkOracle(u, f, tiles(u, f, [left, x, left + width], [top + height, y, top])); // Probe both sides of each painted edge and the CSS hover bounds.
 		}
 	});
 
@@ -705,7 +714,7 @@ describe('heatmapPlugin uniform grid', () => {
 			]) {
 				u.valToPos = (v, key) => (key == 'x' ? rawX : rawY)[v];
 				paint();
-				checkOracle(u, f, tiles(f, xs, ys));
+				checkOracle(u, f, tiles(u, f, xs, ys));
 			}
 			// The tiny first column and bottom row are now entirely offscreen.
 			u.valToPos = (v, key) => (key == 'x' ? [-4.75, -4.5, 12.75] : [101.75, 101.5, 80.25])[v];
@@ -717,7 +726,15 @@ describe('heatmapPlugin uniform grid', () => {
 			u.bbox = { left: .75, top: .75, width: 98.5, height: 98.5 };
 			u.valToPos = (v, key) => (key == 'x' ? [-10, 50.25, 110] : [110, 50.75, -10])[v];
 			paint();
-			checkOracle(u, f, tiles(f, [.75, 50, 99.25], [99.25, 51, .75]));
+			checkOracle(u, f, tiles(u, f, [.75, 50, 99.25], [99.25, 51, .75]));
+
+			// Fractional plot borders: a wide bin keeps both touched columns even when only half a pixel is visible.
+			// For a narrow bin, clipping can move its apparent midpoint into the wrong column.
+			for (const rawX of [[-2, 1.25, 1.75], [98.25, 98.75, 101], [.5, 1.375, 2]]) {
+				u.valToPos = (v, key) => (key === 'x' ? rawX : [110, 50.75, -10])[v];
+				paint();
+				checkOracle(u, f);
+			}
 		}
 		finally { plugin.hooks.destroy(); }
 	});
@@ -2415,7 +2432,7 @@ describe('heatmap cells demo integration', () => {
 	}
 
 	it('refreshes the cached asinh threshold on replacement, in-place, and empty frame updates', async () => {
-		const root = createDemoRoot();
+		const root = createDemoRoot({width: 256, height: 240});
 		const frames = framesFor([[60000, 60000, 120000, 120000], [1, 2, 1, 4], [2, 4, 2, 8], [1, 1, 1, 1]]);
 		let demo;
 		try {
@@ -2444,7 +2461,7 @@ describe('heatmap cells demo integration', () => {
 			}
 			scaleRows(.5); await Promise.resolve();
 			checkThreshold(.125, 4);
-			for (const change of [() => u.redraw(), () => u.setSize({ width: 777, height: 640 })]) {
+			for (const change of [() => u.redraw(), () => u.setSize({ width: 231, height: 261 })]) {
 				change(); await Promise.resolve();
 				checkThreshold(.125, 4);
 			}

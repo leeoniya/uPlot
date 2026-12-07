@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {it} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {rasterOptions} from '../../scripts/bench-heatmap-raster-options.mjs';
 import {measureTick} from '../../scripts/bench-heatmap-tick.mjs';
 
 const script = fileURLToPath(new URL('../../scripts/bench-heatmap-raster.mjs', import.meta.url));
-function rejectsArgs(args, error) {
-	const {status, stderr} = spawnSync(process.execPath, [script, ...args], {encoding: 'utf8', env: {...process.env, CHROME_BIN: script + '/no-chrome'}});
-	assert.equal(status, 1);
-	assert.match(stderr, error);
-}
+const rejectsArgs = (args, error) => assert.throws(() => rasterOptions(args), error);
+
+it('exits the benchmark CLI on invalid options before looking for a browser', () => {
+	const {status, stderr} = spawnSync(process.execPath, [script, '--workload', 'slider', '--arms', 'path'],
+		{encoding: 'utf8', env: {...process.env, CHROME_BIN: script + '/no-chrome'}});
+	assert.equal(status, 1, stderr);
+	assert.match(stderr, /Select distinct available arms: uplot, swiftplot/);
+});
 
 it('rejects obsolete or duplicate arms before starting Chrome', () => {
 	for (const arms of ['path', 'raster', 'uplot,path', 'swiftplot,raster', 'uplot,uplot', 'baseline'])
@@ -28,7 +32,7 @@ it('rejects invalid round counts and burst requests for sweep workloads before s
 });
 
 it('samples five timer updates without forcing GC between them or treating the launcher as an update', async () => {
-	let round = 0, heapReads = 0, counterReads = 0, endMarked = false;
+	let round = 0, heapReads = 0, counterReads = 0, drained = false, endMarked = false;
 	const keys = [], gcAtRound = [];
 	const updates = Array.from({length: 5}, (_, i) => ({submitMs: i + 1, inputToFirstRafMs: 7, inputToLastRafMs: 32,
 		inputAt: 300 * (i + 1), endAt: 300 * (i + 1) + 32}));
@@ -41,6 +45,7 @@ it('samples five timer updates without forcing GC between them or treating the l
 			else assert.equal(method, 'Performance.enable');
 		}},
 		liveHeap: async () => { gcAtRound.push(round); return {usedSize: 2**20}; },
+		delay: async ms => { assert.equal(ms, 250); assert.equal(round, 5); drained = true; },
 		ev: async expression => {
 			if (expression.startsWith('bench.waitForTickRound(')) {
 				assert.equal(expression, `bench.waitForTickRound(${++round})`);
@@ -48,7 +53,7 @@ it('samples five timer updates without forcing GC between them or treating the l
 			}
 			if (expression === 'performance.now()') return round === 2 ? updates[2].inputAt + 1 : updates[round - 1].endAt + 1;
 			if (expression === 'bench.finishTick()') return {updates, inputAt: 0};
-			if (expression.includes('heatmap:tick:end')) endMarked = true;
+			if (expression.includes('heatmap:tick:end')) { assert.ok(drained); endMarked = true; }
 			else if (expression === 'bench.readTickEventTiming()') return {duration: 16};
 			else if (expression === "bench.verifyTick('uplot')") assert.ok(endMarked);
 			else assert.equal(expression, 'bench.armTick()');

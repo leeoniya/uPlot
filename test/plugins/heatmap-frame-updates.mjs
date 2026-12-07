@@ -31,7 +31,7 @@ async function mount(t, instance, showAxes = false, {data: initial = null, ...op
 	document.body.append(host);
 	t.after(() => host.remove());
 	const u = new uPlot({
-		mode: 2, width: 400, height: 252, pxRatio: 1,
+		mode: 2, width: showAxes ? 400 : 128, height: showAxes ? 252 : 96, pxRatio: 1,
 		axes: [{ show: showAxes }, { show: showAxes }], legend: { show: false },
 		scales: { x: { time: false, range: exactRange }, y: { range: exactRange } },
 		series: [{}, {}], plugins: [instance], ...opts,

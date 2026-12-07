@@ -1,4 +1,4 @@
-import {setTimeout as delay} from 'node:timers/promises';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {snapshotProcesses, compareProcesses} from './bench-heatmap-tick-processes.mjs';
 import {startTickTrace, stopTickTrace, cancelTickTrace} from './bench-heatmap-tick-trace.mjs';
 
@@ -6,7 +6,7 @@ const mib = bytes => bytes == null ? null : bytes / 2**20;
 const pageCounters = async page => Object.fromEntries((await page.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
 
 // One control activation per fresh process. Never force a collection between rounds.
-export async function measureTick({page, browser, ev, liveHeap, arm, kind, rounds = 1, tracePath, signal}) {
+export async function measureTick({page, browser, ev, liveHeap, arm, kind, rounds = 1, tracePath, signal, delay = sleep}) {
 	if (!['slider', 'setData'].includes(kind) || ![1, 5].includes(rounds)) throw Error(`Unknown tick workload: ${kind}/${rounds}`);
 	const burst = rounds === 5, button = burst || kind === 'setData';
 	const key = button ? 'Enter' : 'ArrowRight';

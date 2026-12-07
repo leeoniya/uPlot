@@ -11,9 +11,9 @@ function frame(count) {
 	return cellsFrame([[60000], [1], [2], [count]]);
 }
 
-function mount(t, ...args) {
+function mount(t, sources, height) {
 	installRasterCanvas(t);
-	const root = createDemoRoot({width: 320, colorCount: 11});
+	const root = createDemoRoot({width: 180, height, colorCount: 11});
 	let demo;
 	function destroy() {
 		demo?.destroy();
@@ -23,7 +23,7 @@ function mount(t, ...args) {
 		try { destroy(); }
 		finally { root.remove(); }
 	});
-	demo = createDemo(root, ...args);
+	demo = createDemo(root, sources);
 	const select = root.querySelector('#dataset');
 	async function choose(id) {
 		assert.equal(select.disabled, false);
@@ -59,7 +59,8 @@ describe('heatmap cells dataset loading', () => {
 			requests.push({url, signal, respond: count => resolve({ok: true, json: async () => [frame(count)]})});
 			return promise;
 		});
-		const {select, demo, choose} = mount(t);
+		// Exercise the real default loaders, but paint the large startup frame in a small viewport.
+		const {select, demo, choose} = mount(t, undefined, 200);
 		await nextTurn();
 		assert.equal(select.value, 'synthetic');
 		assert.deepEqual(requests, []);

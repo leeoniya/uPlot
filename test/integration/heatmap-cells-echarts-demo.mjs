@@ -1,8 +1,7 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
-import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
+import { comparisonFrames, comparisonRoot } from '../helpers/heatmap-comparison-fixtures.mjs';
 import { prepareData, colorPieces, createDemo } from '../../demos/heatmap-cells-echarts.js';
 import { sparseFrames } from '../helpers/heatmap-frames.mjs';
 
@@ -24,14 +23,7 @@ function close(actual, expected) {
 		`${actual} should be close to ${expected}`);
 }
 
-function rootFor(width = 0) {
-	const html = readFileSync(new URL('../../demos/heatmap-cells-echarts.html', import.meta.url), 'utf8');
-	const page = new DOMParser().parseFromString(html, 'text/html');
-	const root = document.importNode(page.querySelector('#demo'), true);
-	document.body.appendChild(root);
-	Object.defineProperty(root.querySelector('#plot'), 'clientWidth', { configurable: true, value: width });
-	return root;
-}
+const rootFor = (width = 0) => comparisonRoot('echarts', width);
 
 function emitter() {
 	const handlers = new Map();
@@ -132,8 +124,7 @@ describe('ECharts heatmap cells demo', () => {
 	});
 
 	it('prepares and passes every generated source cell to native ECharts without changing the source', {timeout: 15000}, function() {
-		const frames = generateHeatmapCells({ seed: 1, columns: 64, interval: 12 * 60 * 60 * 1000, xGapProbability: .1 });
-		const snapshot = structuredClone(frames);
+		const { frames, snapshot } = comparisonFrames();
 		const prepared = prepareData(frames);
 		const xs = source(frames, 'xMax'), lo = source(frames, 'yMin');
 		const hi = source(frames, 'yMax'), counts = source(frames, 'count');

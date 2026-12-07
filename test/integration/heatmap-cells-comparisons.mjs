@@ -1,6 +1,6 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { comparisonFrames, comparisonRoot as rootFor } from '../helpers/heatmap-comparison-fixtures.mjs';
 import '../../scripts/instrument.mjs';
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 import { readCells, gridShape, gridCells, cellLookup, colorPosition, colorBoundary, palette, paletteRGB, cellText, setupControls } from '../../demos/heatmap-cells-compare.js';
@@ -16,14 +16,6 @@ function frames() {
 			{ name: 'count' }, { name: 'yMax' }, { name: 'xMax', config: { interval: 60000 } }, { name: 'yMin' },
 		] }, data: { values: [[3.5, 29.75, 17.25], [2, 8, 8], [60000, 60000, 180000], [1, 4, 4]] },
 	}];
-}
-
-function rootFor(name) {
-	const html = readFileSync(new URL(`../../demos/heatmap-cells-${name}.html`, import.meta.url), 'utf8');
-	const page = new DOMParser().parseFromString(html, 'text/html');
-	const root = document.importNode(page.querySelector('#demo'), true);
-	document.body.appendChild(root);
-	return root;
 }
 
 function change(root, selector, value, type = 'change') {
@@ -100,12 +92,13 @@ describe('native-library heatmap comparisons', () => {
 		assert.deepEqual(Array.from(grid.values), [3.5, NaN, NaN, NaN, NaN, NaN, 29.75, NaN, 17.25]);
 	});
 
+	const options = { seed: 1, columns: 16, start: 0, interval: 60000 };
+	let full;
 	for (const xGapProbability of [.5, 1]) {
 		it(`preserves generated column gaps in the matrix and half-open lookup (p=${xGapProbability})`, () => {
-			const options = { seed: 1, columns: 16, start: 0, interval: 60000 };
 			const input = generateHeatmapCells({ ...options, xGapProbability });
 			const snapshot = structuredClone(input);
-			const full = generateHeatmapCells(options)[0].data.values;
+			full ??= generateHeatmapCells(options)[0].data.values;
 			const cells = readCells(input), grid = gridCells(cells), find = cellLookup(cells);
 			const { times, y0, y1, counts, xSize } = cells;
 			const present = new Set(times);
@@ -122,8 +115,12 @@ describe('native-library heatmap comparisons', () => {
 					assert.ok(Number.isNaN(grid.values[row * grid.nx + col]), `absent column ${col}, row ${row}`);
 			}
 
-			const indices = new Map(times.map((time, i) => [`${time},${y0[i]}`, i]));
-			const index = (time, lo) => indices.get(`${time},${lo}`) ?? -1;
+			const indices = new Map();
+			for (let i = 0; i < times.length; i++) {
+				if (!indices.has(times[i])) indices.set(times[i], new Map());
+				indices.get(times[i]).set(y0[i], i);
+			}
+			const index = (time, lo) => indices.get(time)?.get(lo) ?? -1;
 			for (let i = 0; i < times.length; i++) {
 				const col = times[i] / xSize - 1;
 				const row = grid.yEdges.indexOf(y0[i]);
@@ -226,7 +223,7 @@ describe('native-library heatmap comparisons', () => {
 	});
 
 	it('maps every generated cell to the correct matrix pixel and sparse hover entry', {timeout: 15000}, function() {
-		const f = generateHeatmapCells({ seed: 1, columns: 64, interval: 12 * 60 * 60 * 1000, xGapProbability: .1 });
+		const { frames: f } = comparisonFrames();
 		const frame = f.find(f => f.schema.meta?.type == 'heatmap-cells');
 		const values = name => frame.data.values[frame.schema.fields.findIndex(f => f.name == name)];
 		const xs = values('xMax'), lo = values('yMin'), hi = values('yMax');

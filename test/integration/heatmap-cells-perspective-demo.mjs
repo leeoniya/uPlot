@@ -1,8 +1,7 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
-import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
+import { comparisonFrames, comparisonRoot } from '../helpers/heatmap-comparison-fixtures.mjs';
 import { colorBoundary, palette } from '../../demos/heatmap-cells-compare.js';
 import { prepareData, colorGradient, viewerConfig, createDemo, timeColumn, bucketColumn, countColumn } from '../../demos/heatmap-cells-perspective.js';
 
@@ -14,13 +13,7 @@ function frames() {
 	}];
 }
 
-function rootFor() {
-	const html = readFileSync(new URL('../../demos/heatmap-cells-perspective.html', import.meta.url), 'utf8');
-	const page = new DOMParser().parseFromString(html, 'text/html');
-	const root = document.importNode(page.querySelector('#demo'), true);
-	document.body.appendChild(root);
-	return root;
-}
+const rootFor = () => comparisonRoot('perspective');
 
 function mock(root, failAt) {
 	const calls = [];
@@ -59,7 +52,7 @@ describe('Perspective heatmap cells demo', () => {
 	});
 
 	it('maps every generated bucket to its numeric log2 center without creating missing cells', () => {
-		const f = generateHeatmapCells({ seed: 1, columns: 64, interval: 12 * 60 * 60 * 1000, xGapProbability: .1 });
+		const { frames: f } = comparisonFrames();
 		const frame = f.find(f => f.schema.meta?.type == 'heatmap-cells');
 		const values = name => frame.data.values[frame.schema.fields.findIndex(f => f.name == name)];
 		const xs = values('xMax'), lo = values('yMin'), hi = values('yMax');

@@ -16,7 +16,7 @@ const gzip = events => gzipSync(JSON.stringify({traceEvents: events}));
 
 // Exercise the actual method-keyed CDP waiter. In particular, deliver the
 // completion notification synchronously, before the Tracing.end response.
-function chrome(t, bytes, {completion = {stream: 's'}, read, endError, timeout = 1000} = {}) {
+function chrome(t, bytes, {completion = {stream: 's'}, read, endError, timeout = 1000, chunkSize = 97} = {}) {
 	const socket = new EventTarget(), calls = [];
 	const client = new CDP(socket, timeout);
 	const reply = msg => socket.dispatchEvent(new MessageEvent('message', {data: JSON.stringify(msg)}));
@@ -40,7 +40,7 @@ function chrome(t, bytes, {completion = {stream: 's'}, read, endError, timeout =
 			assert.equal(params.handle, 's');
 			assert.ok(params.size > 0 && params.size <= 1024 * 1024);
 			if (read) return read({id, reply, offset: offset++});
-			const part = bytes.subarray(offset, offset + 97);
+			const part = bytes.subarray(offset, offset + chunkSize);
 			offset += part.length;
 			result = {base64Encoded: true, data: part.toString('base64'), eof: offset === bytes.length};
 		}
@@ -55,6 +55,9 @@ function chrome(t, bytes, {completion = {stream: 's'}, read, endError, timeout =
 }
 
 async function directory(t) {
+	// Keep real transfer/analysis deadlines without Happy DOM's referenced timeout timers.
+	const NativeSignal = t.signal.constructor;
+	if (AbortSignal !== NativeSignal) t.mock.method(AbortSignal, 'timeout', NativeSignal.timeout.bind(NativeSignal));
 	const dir = await mkdtemp(join(tmpdir(), 'heatmap-tick-'));
 	t.after(() => rm(dir, {recursive: true, force: true}));
 	return dir;
@@ -291,7 +294,7 @@ it('bounds compressed data and projected thread state', async t => {
 
 it('stops inflation at the raw-byte limit, before accepting any markers', async t => {
 	const whitespace = gzipSync(Buffer.alloc(2**20, 32));
-	const {client} = chrome(t, Buffer.concat([...Array(33).fill(whitespace), gzip(marks)]));
+	const {client} = chrome(t, Buffer.concat([...Array(33).fill(whitespace), gzip(marks)]), {chunkSize: 64 * 1024});
 	await startTickTrace(client);
 	await assert.rejects(stopTickTrace(client, join(await directory(t), 'large.gz')), /inflated byte limit/);
 });

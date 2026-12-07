@@ -58,7 +58,7 @@ it('preserves source winners when X, Y, or both axes collapse on resize', async 
 		[[2, _], [_, _], [1, 6], [3, 5]],
 		full,
 		full.flatMap(row => Array(3).fill(row.flatMap(idx => [idx, idx]))), // Stretch 2× horizontally and 3× vertically.
-		[[2, _, _], [1, 4, 6], [1, 3, 5]], // A bin can touch two pixels even when narrower than one.
+		[[2, _, _], [1, 4, 6], [1, 3, 6]], // X centers map to 0, 1, 1, 2; Y bin 1 still overlaps the bottom two rows.
 		[[2, _], [1, 5]],
 	]) {
 		u.setSize({width: rows[0].length, height: rows.length});
@@ -69,6 +69,43 @@ it('preserves source winners when X, Y, or both axes collapse on resize', async 
 					`paint at (${x}, ${y}) on ${u.width}×${u.height}`);
 				hover(x, y, idx);
 			}
+		}
+	}
+});
+
+it('leaves a blank column between subpixel X centers when the gap is suppressed', async t => {
+	let gap = 1/32;
+	const f = frame(axis(8), axis(1), [1, 3, 4], [0, 0, 0], [1, 7.25, 7.5]);
+	const {u, pixel, hover} = await mount(t, f, {cellGap: () => gap}, {width: 5, height: 4});
+	// Bins 1 and 3 reach into column 1 from opposite sides. After insets they cover 15/64 + 7/64.
+	assert.deepEqual(pixel(1, 1), [255, 0, 0, 44]); // 128 × 22/64, colored by bin 3.
+	hover(1, 1, 1);
+
+	gap = 1; // Too large for a 5/8-pixel bin: the effective gap is zero.
+	u.redraw();
+	await Promise.resolve();
+	// Centers are 15/16, 35/16, 45/16. Bin 4 beats bin 3 on raw count despite their identical color.
+	for (let y = 0; y < 4; y++) {
+		for (const [x, color, idx] of [[0, low, 0], [1, clear, null], [2, high, 2]]) {
+			assert.deepEqual(pixel(x, y), color, `paint at (${x}, ${y})`);
+			hover(x, y, idx);
+		}
+	}
+});
+
+it('clips subpixel X centers without collapsing one-pixel or wider bins at zoom edges', async t => {
+	const x = {start: 1, align: 1, bins: 4, factor: 2};
+	const f = frame(x, axis(2), [1, 2, 4, 8], [1, 0, 1, 0], [9, 1, 1, 9]);
+	const {u, pixel, hover} = await mount(t, f, {}, {width: 2, height: 2, pxRatio: 2});
+	u.setScale('x', {min: 1.75, max: 9.75});
+	await Promise.resolve();
+	// Across four device pixels the edges are -3/8, 1/8, 9/8, 25/8, 57/8.
+	// Top: the half-pixel bin still touches column 0 with its center outside; the two-pixel bin overlaps columns 1–3.
+	// Bottom: the one-pixel bin straddles 0 and 1; the four-pixel bin retains its clipped sliver in 3.
+	for (const [y, row] of [[0, [0, 2, 2, 2]], [2, [1, 1, null, 3]]]) {
+		for (const [x, idx] of row.entries()) {
+			assert.deepEqual(pixel(x, y), idx == null ? clear : idx === 0 || idx === 3 ? high : low, `paint at (${x}, ${y})`);
+			hover(x, y, idx);
 		}
 	}
 });
@@ -324,7 +361,7 @@ it('clips zoomed nonuniform rows at fractional DPR without shifting painted or h
 });
 
 it('paints and hits clipped geometric bins across rounded seams on wide and tall plots', async t => {
-	const x = {start: 1, align: 1, bins: 64, factor: 1.04}, y = {...x, bins: 48, factor: 1.057};
+	const x = {start: 1, align: 1, bins: 21, factor: 1.13}, y = {...x, bins: 17, factor: 1.18};
 	const xs = [], ys = [], counts = [], ids = [];
 	for (let col = 0; col < x.bins; col++) {
 		for (let row = 0; row < y.bins; row++) {
@@ -335,14 +372,20 @@ it('paints and hits clipped geometric bins across rounded seams on wide and tall
 			counts.push((col + row) % 2 ? 9 : 1);
 		}
 	}
-	const wide = {width: 659, height: 307}, tall = {width: 347, height: 601};
-	const {u, hover} = await mount(t, frame(x, y, xs, ys, counts), {}, {...wide, padding: [5, 11, 7, 9]});
-	u.setScale('x', {min: x.factor ** 2.3, max: x.factor ** 60.6});
-	u.setScale('y', {min: y.factor ** 1.7, max: y.factor ** 44.4});
+	const wide = {width: 231, height: 125}, tall = {width: 137, height: 225};
+	const transfers = {uploads: [], blits: []};
+	const {u, hover} = await mount(t, frame(x, y, xs, ys, counts), {}, {...wide, padding: [5, 11, 7, 9]}, transfers);
+	u.setScale('x', {min: x.factor ** 2.3, max: x.factor ** (x.bins - 3.4)});
+	u.setScale('y', {min: y.factor ** 1.7, max: y.factor ** (y.bins - 3.6)});
 	for (const size of [wide, tall]) {
+		transfers.blits.length = 0;
 		u.setSize(size);
 		await Promise.resolve();
 		const {left, top, width, height} = u.bbox;
+		const bridge = transfers.blits[0].canvas;
+		assert.notEqual(bridge, u.ctx.canvas);
+		assert.equal(bridge.width >= width, size === tall, 'the tall plot expands X first');
+		assert.equal(bridge.height >= height, size === wide, 'the wide plot expands Y first');
 		// Each full bin spans more than one pixel. Its rounded edges assign each pixel
 		// to the source interval containing the pixel center, independent of any blits.
 		const binsAt = (key, factor, offset, length) => Array.from({length}, (_, i) =>
@@ -354,7 +397,7 @@ it('paints and hits clipped geometric bins across rounded seams on wide and tall
 				const id = ids[cols[px] * y.bins + rows[py]] ?? null;
 				expected.set(id == null ? clear : counts[id] === 1 ? low : high, px * 4);
 				// Cross every X seam on sample rows and every Y seam on sample columns.
-				if ((py % 43 === 0 && cols[px] !== cols[px - 1]) || (px % 61 === 0 && rows[py] !== rows[py - 1]))
+				if ((py % 23 === 0 && cols[px] !== cols[px - 1]) || (px % 31 === 0 && rows[py] !== rows[py - 1]))
 					hover(left + px, top + py, id);
 			}
 			assert.deepEqual(rgba.subarray(py * expected.length, (py + 1) * expected.length), expected,

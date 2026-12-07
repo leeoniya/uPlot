@@ -55,7 +55,9 @@ A separate seeded random stream selects the gaps. Surviving cells retain exactly
 
 The demo pages use `xGapProbability: 0.02` for approximately 2% missing interior columns. With the default seed, this produces 246,053 cells. At full scale, individual gaps can be narrower than one pixel. Zoom reveals the empty intervals.
 
-The uPlot plugin leaves gap interiors unpainted and returns no hover hit there. Drawing and hit testing use the same cell edges. With no visible cell gap, the plugin rounds shared edges to the nearest device pixel on each axis. If any visible bucket spans less than one device pixel along an axis, that axis keeps its fractional edges. The plugin measures the full bucket before it clips the edges to the viewport. At an exact cell boundary, an adjacent painted cell can still respond. The shared comparison helper instead uses half-open data bounds: left-inclusive and right-exclusive.
+Without a visible `cellGap`, uPlot assigns each time bin narrower than one device pixel to the column that contains its center. At a viewport edge, a partially visible bin uses the nearest column it touches. Wider bins and bins exactly one pixel wide keep their usual coverage. On each axis, uPlot rounds shared edges only if all visible bins span at least one device pixel before clipping. Latency bins still contribute to every pixel row they touch.
+
+If cells share a pixel, the highest raw count wins. An empty pixel stays transparent and has no hover hit. A missing interval can disappear if its neighbors share a pixel. Hover uses the painted winner but outlines its source cell. The shared comparison helper instead uses half-open data bounds: left-inclusive and right-exclusive.
 
 ## Approximation model
 

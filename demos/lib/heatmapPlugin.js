@@ -20,7 +20,8 @@ const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || 
 // Drawing and hover share grid edges. Without gaps, each axis snaps to device pixels unless it has subpixel buckets.
 // Inset half the effective gap from each clipped cell edge, except the bottom of a leading zero row.
 // Gaps affect drawing, not hit testing. Cells too small for the gap stay hoverable with full-cell outlines.
-// Each device pixel shows the highest raw count that covers it. Ties keep the first source index.
+// Without gutters, a subpixel X bin contributes only to its center column (clamped to visible pixels).
+// Each pixel shows its highest raw count. Ties keep the first source index.
 // colors is an ordered array of CSS colors. colorScale selects linear (default), sqrt, cbrt, or log.
 // Both options accept values or (u) => value. Return a new colors array when its contents change.
 // colorDomain: [min, max]. Each null endpoint uses the counts from the current frame.
@@ -425,7 +426,8 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 				}
 			}
 
-			painter.paint(u, {eachColumn, xs: x.pixels, ys: y.pixels, paintHeights, cellRows, rowBase, gapX, gapY,
+			painter.paint(u, {eachColumn, xs: x.pixels, rawX: i => u.valToPos(x.values[i], 'x', true), ys: y.pixels,
+				paintHeights, cellRows, rowBase, gapX, gapY,
 				counts: frameCounts, colors, lookupColor: colors.length > 1 && domainMin !== domainMax ? lookupColor : null});
 			ready = true;
 		}
