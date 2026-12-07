@@ -15,7 +15,7 @@ This page describes current behavior. The [faceted-mode migration investigation]
 | X ordering | Ascending, unique X values | No general ascending or uniqueness requirement |
 | Scale mapping | `series[0].scale` for X, `series[i].scale` for Y | `series[i].facets[j].scale` for each scaled facet |
 | Native cursor lookup | Binary search over shared X, then per-series refinement | No built-in nearest-X search |
-| Hover indices | Native candidates, with an optional `cursor.dataIdx` override | Application or plugin supplies `cursor.dataIdx` |
+| Hover indices | Native candidates, with chart or series overrides | Application or plugin supplies `series.dataIdx` or `cursor.dataIdx` |
 | Default drag selection | X only | X and Y |
 | Automatic Y scan | Visible shared-X interval | Full participating facets |
 | Primary X scale | `series[0].scale` | `series[1].facets[0].scale` |
@@ -23,6 +23,15 @@ This page describes current behavior. The [faceted-mode migration investigation]
 A shared array reference or `sorted: 1` declaration does not enable mode-1 cursor or visible-window behavior in mode 2.
 
 ## Data shape and configuration
+
+If the constructor receives `null` or `undefined` for data, it uses `opts.data`. If neither supplies data, uPlot creates empty columns. `plot.setData(null)` and `plot.setData()` also create these columns, even if `opts.data` contains data.
+
+- **Mode 1:** One empty array for shared X and one for each Y series.
+- **Mode 2:** A `null` placeholder at index 0, then one empty array per configured facet in each series tuple.
+
+The same defaults apply to missing entries in a dataset. You can omit a column or pass `null` or `undefined`. In mode 2, you can also omit a series tuple. For example, with a heatmap and an XY scatter series, `[null, cells]` becomes `[null, cells, [[], []]]`.
+
+Each missing column gets a separate empty array. `setData` keeps supplied columns and complete tuples by reference. It does not pad short columns, replace individual samples, or change extra columns outside the configured facets. The `setData` hook sees the resulting shape in `plot.data`.
 
 ### Mode 1: aligned columns
 
@@ -51,7 +60,7 @@ const opts = {
 
 `data[0]` contains the shared X values. Each subsequent array contains one series' Y values at those same indices. Missing samples use `null` to retain alignment.
 
-All arrays have the same length. Empty and single-point datasets are supported.
+All populated columns must have the same length. Columns can be empty. A dataset can also contain a single point.
 
 The first series entry configures shared X. It is not an ordinary Y series.
 
@@ -113,19 +122,24 @@ Mode 2 uses facet scale mappings for positional data, rather than a single `seri
 
 Additional arrays can contain bounds or metadata for custom drawing. Additional configured facets can contribute to scale extrema. Extra arrays do not automatically acquire drawing or hover behavior.
 
-For example, the [heatmap plugin](../demos/lib/heatmapPlugin.md) takes a sparse frame after plot initialization:
+For example, the [heatmap plugin](../demos/lib/heatmapPlugin.md) uses `series[1]` for sparse cells. The application can configure `series[2]` for scatter points. The plot takes both series in one `setData()` call:
 
 ```js
-heatmap.setFrame({
-	grid: {
-		x: { start: 0, bins: 3, align: 1, step: 10 },
-		y: { start: 0, bins: 2, align: 1, step: 1 },
-	},
-	data: [null, [[0, 0, 20], [0, 1, 1], [2, 5, 4]]],
-});
+const grid = {
+	x: { start: 0, bins: 3, align: 1, step: 10 },
+	y: { start: 0, bins: 2, align: 1, step: 1 },
+};
+const cells = [[0, 0, 20], [0, 1, 1], [2, 5, 4]];
+const scatter = [[5, 25], [1, 1.5]];
+heatmap.config({grid});
+plot.setData([null, cells, scatter]);
 ```
 
-The three columns are `[xs, ys, counts]`. The plugin maps the X and Y anchors to scale facets. The counts supply colors, not positions. The grid supplies the bin edges and the default scan bounds, even for the empty X bin from `10` to `20`.
+The three heatmap columns are `[xs, ys, counts]`. The plugin maps the X and Y anchors to scale facets. The counts supply colors, not positions. The grid supplies the bin edges and the default scan bounds, even for the empty X bin from `10` to `20`.
+
+`heatmap.config({grid})` stages only the grid. A new `cells` tuple or a call to `config()` triggers heatmap preparation on the next plot data update. During preparation, the plugin scans counts only for automatic color limits that it needs. A scatter-only update with the same `cells` tuple and no new config skips preparation and the scan.
+
+The plugin paints the cells from `series[1].points.paths`. It does not choose between heatmap and scatter hits. A plot without a scatter series needs only `[null, cells]`.
 
 Facet ordering declarations are:
 
@@ -143,17 +157,30 @@ Explicit scale declarations belong in `opts.scales`, including custom scales ref
 
 ## Cursor and hover
 
-Mode 1 calculates a shared nearest-X candidate with binary search. Its default refiner handles missing values, proximity, and bias separately for each series.
+Mode 1 calculates a shared nearest-X candidate with binary search. Its default refiner handles missing values, proximity, and bias separately for each series. These indices reflect X selection. They do not test whether the cursor lies inside a drawn shape.
 
-Mode 2 does not calculate that candidate. Applications that need hover selection supply `cursor.dataIdx`, typically through a plugin or an external spatial index.
+Mode 2 does not calculate that candidate. Applications that need hover selection supply a lookup callback. The callback returns an index into the series' facet arrays, or `null` for no hit.
 
-A mode-2 callback returns an index into that series' facet arrays, or `null` for no hit. Its result can drive cursor markers and live legend values. Thus, mode 2 does not disable hover indices themselves. It delegates their calculation.
+In either mode, `series.dataIdx` takes precedence over `cursor.dataIdx` for that series. A `null` result means no hit. It does not trigger the chart-wide callback. Plugins can install hit tests on their own series without wrapping another plugin’s callback.
 
 `cursor.idxs` stores per-series lookup results. `cursor.idx` is not a native shared nearest-X result in mode 2. A mode-2 callback cannot assume that its `closestIdx` and `xValue` arguments contain the mode-1 candidate.
 
 The callback can derive coordinates from the cursor position and the relevant scales. Specialized shapes can also supply custom cursor-marker bounds and legend content.
 
 Core does not build a spatial index automatically. `valToIdx()` and `posToIdx()` retain shared-X assumptions and are not general mode-2 facet lookup helpers.
+
+### Cursor markers
+
+`series.points.bbox ?? cursor.points.bbox` sets the cursor marker bounds, even with `series.points.show: false`. Neither callback selects hits. The selected callback must return `{left, top, width, height}` in CSS pixels relative to the plot area. A zero width or height hides the marker without a fallback. If neither callback exists, uPlot uses `cursor.points.size` and centers the marker on the data point.
+
+By default, `cursor.points.one` is `false`: each visible Y series can show its own marker. With `cursor.points.one: true`, the series share one marker. The selection rule depends on `cursor.focus.prox`:
+
+- **Focus enabled (`prox >= 0`):** The closest eligible series wins, as before. Focus uses `cursor.focus.dist` to measure distance and applies the `bias` and `prox` limits. The smallest absolute finite distance wins. At equal distances, the higher series index wins.
+- **Focus disabled (`prox < 0`, the default):** The highest-index visible Y series with a valid hit wins. A valid hit requires a data index with a non-null Y value. A change of marker alone does not focus a series, promote it in the draw order, or redraw the plot.
+
+Marker selection preserves all per-series indices in `cursor.idxs`. If no series qualifies, the shared marker stays hidden. If the winner hides its marker, no other series takes its place.
+
+**Compatibility:** Earlier versions ignored `cursor.points.one: true` with focus disabled and showed per-series markers instead.
 
 ## Selection and zoom
 

@@ -16,7 +16,8 @@ it('validates the submitted raster and pixel winners on the auxiliary benchmark 
 		axes: [{show: false}, {show: false}], series: [{}, {}], legend: {show: false},
 		scales: {x: {range: [0, 6]}, y: {range: [0, 1]}}, plugins: [plugin]}, null, document.body);
 	t.after(() => u.destroy());
-	plugin.setFrame(frame);
+	plugin.config({grid: frame.grid});
+	u.setData(frame.data);
 	await Promise.resolve();
 	const {ctx} = u;
 	assert.deepEqual(rasterSignature(ctx).slice(0, 4), [3, 1, 1, 2]);
@@ -26,7 +27,7 @@ it('validates the submitted raster and pixel winners on the auxiliary benchmark 
 	for (const [px, id] of [[.1, 1], [1.9, 2], [2.5, null], [3, null], [-1, null]]) {
 		assert.equal(winner(px, .5), id);
 		Object.assign(u.cursor, {left: px, top: .5});
-		assert.equal(u.cursor.dataIdx(u, 1), id);
+		assert.equal(u.series[1].dataIdx(u, 1), id);
 	}
 	ctx.upload.image.data.fill(0);
 	assert.throws(() => rasterSignature(ctx), /transparent/);

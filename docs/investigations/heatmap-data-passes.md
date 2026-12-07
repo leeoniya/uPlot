@@ -127,7 +127,7 @@ The plugin stores one paint height per row after it subtracts the effective vert
 
 Each active draw creates and fills one `Path2D` per palette entry, even an unused entry. Without an effective gap, adjacent rows of the same color share a rectangle within a column. A positive gap gives each drawable cell its own rectangle. The plugin clears each path reference after the fill and reuses the path array.
 
-Hover searches projected edges and sorted rows, not counts. The plugin caches the hit or miss at identical pixel coordinates until the next draw or frame. For a valid index, `cellAt(i)` searches the offsets and returns bounds with one count read. The [cells demo](../../demos/heatmap-cells.js) calls it for a changed hit. Numeric histogram hover searches the source edge labels, not the occupied cells. See the [row and offset inventory](heatmap-plugin-loops.md) and the [paint audit](heatmap-hot-path-audit.md) for details.
+Hover searches projected edges and sorted rows, not counts. The cursor marker and `onHover` use the result of the series hit test. Neither needs a second lookup. For a valid index, `cellAt(i)` searches the offsets and returns bounds with one count read. The [cells demo](../../demos/heatmap-cells.js) calls it for a changed hit. Numeric histogram hover searches the source edge labels, not the occupied cells. See the [row and offset inventory](heatmap-plugin-loops.md) and the [paint audit](heatmap-hot-path-audit.md) for details.
 
 ## Adapter measurement
 

@@ -64,7 +64,7 @@ Each arm uses the same full view of the seeded dataset: 246,053 cells. The drive
 
 The plot stays at 960 × 560 CSS pixels throughout the sample. After an untimed warmup click, Chrome sends one trusted `Enter` keypress to the focused `#set-data` button. The browser produces one trusted `click`. The handler submits the same 246,053 cells again.
 
-- **uPlot:** The handler creates new frame, data, and facet containers. It borrows the existing coordinate and count columns. It calls `heatmap.setFrame`, which calls `u.setData`.
+- **uPlot:** The handler creates a new data array and a new heatmap facet tuple. The tuple uses the existing coordinate and count columns. The handler stages the grid with `heatmap.config({grid})` and passes the data to `u.setData()`. The plugin scans the counts for the automatic color domain.
 - **SwiftPlot:** `values.subarray()` creates a new typed array view of the same dense buffer. The handler calls `chart.update` with a replacement heatmap mark that uses this view.
 
 Timing excludes dataset generation, the first uPlot frame adaptation, and SwiftPlot grid densification. No click generates new data. The numeric values stay the same. New container identities do not imply that all caches are cold.

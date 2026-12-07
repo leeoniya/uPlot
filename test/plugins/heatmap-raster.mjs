@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { heatmapPlugin } from '../../demos/lib/heatmapPlugin.js';
+import { applyHeatmapFrame } from '../helpers/heatmap-frames.mjs';
 import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
 
 const axis = bins => ({start: 0, step: 1, bins, align: 1});
@@ -12,15 +13,15 @@ const clear = [0, 0, 0, 0], low = [0, 0, 255, 255], high = [255, 0, 0, 128];
 
 async function mount(t, initial, options = {}, chart = {}, transfers) {
 	installRasterCanvas(t, transfers);
-	let hovered;
+	const hovered = [];
 	const plugin = heatmapPlugin({colors: ['blue', 'rgba(255,0,0,0.5)'], colorDomain: [1, 9],
-		onHover: (u, idx) => { hovered = idx; }, ...options});
+		onHover: (u, idx) => hovered.push(idx), ...options});
 	const u = new uPlot({mode: 2, width: 2, height: 2, pxRatio: 1, padding: [0, 0, 0, 0],
 		axes: [{show: false}, {show: false}], series: [{}, {}], legend: {show: false},
 		scales: {x: {time: false, range: exactRange}, y: {range: exactRange}}, plugins: [plugin], ...chart,
 	}, null, document.body);
 	t.after(() => u.destroy());
-	plugin.setFrame(initial);
+	applyHeatmapFrame(u, plugin, initial);
 	await Promise.resolve();
 
 	function pixel(x, y) {
@@ -32,11 +33,11 @@ async function mount(t, initial, options = {}, chart = {}, transfers) {
 		const canvas = u.ctx.canvas;
 		u.setCursor({left: (x + dx) * u.width / canvas.width - parseFloat(u.over.style.left),
 			top: (y + dy) * u.height / canvas.height - parseFloat(u.over.style.top)});
-		assert.equal(u.cursor.dataIdx(u, 1), expected, `dataIdx at pixel (${x}, ${y})`);
-		assert.equal(hovered, expected, `onHover at pixel (${x}, ${y})`);
+		assert.equal(u.cursor.idxs[1], expected, `selected source at pixel (${x}, ${y})`);
+		assert.equal(hovered.at(-1), expected, `onHover at pixel (${x}, ${y})`);
 	}
 
-	return {u, plugin, pixel, hover, hovered: () => hovered};
+	return {u, plugin, pixel, hover, hovered};
 }
 
 function collidingFrame() {
@@ -72,27 +73,41 @@ it('preserves source winners when X, Y, or both axes collapse on resize', async 
 	}
 });
 
-it('refreshes the stationary winner on count edits and clears it on empty frames', async t => {
+it('reports a repainted winner on the next cursor update and clears hidden or empty hits', async t => {
 	const f = collidingFrame();
 	const {u, plugin, pixel, hover, hovered} = await mount(t, f);
 	hover(0, 1, 1);
+	u.setSeries(1, {show: false});
+	await Promise.resolve();
+	assert.deepEqual(pixel(0, 1), clear);
+	hover(1, 1, null);
+	assert.equal(u.series[1].dataIdx(u, 1), null);
+	assert.equal(u.series[1].points.bbox(u, 1).width, 0);
+	u.setSeries(1, {show: true});
+	await Promise.resolve();
+	hover(0, 1, 1);
+
+	const beforePaint = hovered.length;
 	f.data[1][2].set([1, 2, 1, 3]);
 	u.redraw();
 	await Promise.resolve();
-	assert.equal(hovered(), 3, 'a redraw updates onHover without another pointer move');
-	assert.equal(u.cursor.idxs[1], 3, 'the native cursor also switches source');
 	assert.deepEqual(pixel(0, 1), low);
-	assert.deepEqual(plugin.cellAt(hovered()), {x0: 1, x1: 2, y0: 0, y1: 1, count: 3});
+	assert.equal(hovered.length, beforePaint, 'a paint-only redraw does not call onHover');
+	assert.equal(u.cursor.idxs[1], 1, 'redraw leaves the native cursor selection alone');
+	hover(0, 1, 3, .25);
+	assert.deepEqual(plugin.cellAt(hovered.at(-1)), {x0: 1, x1: 2, y0: 0, y1: 1, count: 3});
 
 	f.data[1][2][1] = 3;
-	plugin.setFrame(f);
+	applyHeatmapFrame(u, plugin, f);
 	await Promise.resolve();
-	assert.equal(hovered(), 1, 'equal maxima keep the first source, not the previous winner');
+	hover(0, 1, 1); // Equal maxima keep the first source, not the previous winner.
 	assert.deepEqual(plugin.cellAt(1), {x0: 0, x1: 1, y0: 1, y1: 2, count: 3});
 
-	plugin.setFrame(frame(axis(4), axis(4), [], [], []));
+	applyHeatmapFrame(u, plugin, frame(axis(4), axis(4), [], [], []));
 	await Promise.resolve();
-	assert.equal(hovered(), null);
+	hover(1, 1, null);
+	assert.equal(u.series[1].dataIdx(u, 1), null);
+	assert.equal(u.series[1].points.bbox(u, 1).width, 0);
 	assert.equal(plugin.cellAt(null), null);
 	for (const x of [0, 1]) for (const y of [0, 1]) {
 		assert.deepEqual(pixel(x, y), clear);
@@ -100,9 +115,9 @@ it('refreshes the stationary winner on count edits and clears it on empty frames
 	}
 
 	const next = frame(axis(2), axis(2), [1], [1], [9]);
-	plugin.setFrame(next);
+	applyHeatmapFrame(u, plugin, next);
 	await Promise.resolve();
-	assert.equal(u.data, next.data);
+	assert.equal(u.data[1], next.data[1]);
 	assert.deepEqual(pixel(1, 0), high);
 	hover(1, 0, 0);
 	assert.deepEqual(plugin.cellAt(0), {x0: 1, x1: 2, y0: 1, y1: 2, count: 9});
@@ -122,7 +137,7 @@ it('keeps cell gaps transparent on both axes and recolors the current frame', as
 	}
 	// Gaps are paint-only: each side still selects its own source cell.
 	hover(59, 30, 1);
-	assert.deepEqual(u.cursor.points.bbox(u, 1), {left: 1, top: 1, width: 58, height: 58});
+	assert.deepEqual(u.series[1].points.bbox(u, 1), {left: 1, top: 1, width: 58, height: 58});
 	hover(60, 30, 2);
 	hover(30, 60, 0);
 	palette = ['#00ff00', '#0000ff'];
@@ -214,7 +229,7 @@ it('uploads compact bands once and clears reused strips on repaint and resize', 
 	}
 
 	const bridge = check(true);
-	plugin.setFrame(removed);
+	applyHeatmapFrame(u, plugin, removed);
 	await Promise.resolve();
 	assert.equal(check(false), bridge, 'same-size frame reuses the intermediate canvas');
 	for (const size of [small, large]) {
@@ -222,7 +237,7 @@ it('uploads compact bands once and clears reused strips on repaint and resize', 
 		await Promise.resolve();
 		check(false);
 	}
-	plugin.setFrame(full);
+	applyHeatmapFrame(u, plugin, full);
 	await Promise.resolve();
 	check(true);
 	u.redraw();
@@ -258,7 +273,7 @@ it('matches occupied pixel area across fractional plot edges and two-axis resize
 it('expands the zero marker without changing its source interval or painting the spacers', async t => {
 	const y = {start: -2, bins: 3, align: 1, factor: 2, nearZero: [-1, 1], zeroBucket: [-.02, .02]};
 	const f = frame(axis(1), y, [0, 0, 0], [-2, -.02, 1], [1, 9, 1]);
-	const {u, plugin, pixel, hover, hovered} = await mount(t, f, {zeroHeight: 6}, {width: 10, height: 40});
+	const {u, plugin, pixel, hover} = await mount(t, f, {zeroHeight: 6}, {width: 10, height: 40});
 	for (const [py, idx, color] of [[3, 2, low], [16, null, clear], [17, 1, high], [22, 1, high], [23, null, clear], [36, 0, low]]) {
 		assert.deepEqual(pixel(5, py), color);
 		hover(5, py, idx);
@@ -268,7 +283,6 @@ it('expands the zero marker without changing its source interval or painting the
 	u.setSeries(1, {show: false});
 	await Promise.resolve();
 	assert.deepEqual(pixel(5, 20), clear);
-	assert.equal(hovered(), null);
 	hover(5, 20, null);
 	u.setSeries(1, {show: true});
 	await Promise.resolve();

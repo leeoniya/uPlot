@@ -29,6 +29,14 @@ export function installRasterCanvas(t, transfers) {
 			restore() { [clip, this.imageSmoothingEnabled] = stack.pop(); },
 			beginPath() { pathRect = null; },
 			rect(x, y, w, h) { pathRect = [x, y, x + w, y + h]; },
+			fill(...args) {
+				base.fill(...args);
+				// Unbatched native square points fill the current rectangle, not a Path2D.
+				if (args.length === 0 && pathRect) {
+					const [l, t, r, b] = pathRect;
+					this.fillRect(l, t, r - l, b - t);
+				}
+			},
 			clip() { clip = pathRect; },
 			createImageData: (w, h) => new ImageData(w, h),
 			clearRect(x, y, w, h) { rect(x, y, w, h, (dst, i) => { dst[i] = 0; }); },

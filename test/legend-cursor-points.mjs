@@ -340,6 +340,22 @@ describe('legend membership of cursor points', () => {
 		});
 	}
 
+	it('filters the unfocused shared marker by its owner, not by the nearest legend row', async () => {
+		const u = await plot({
+			cursor: { points: { one: true }, trackDists: true },
+			legend: { sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b], limit: () => [0, 1] },
+		});
+		const pts = markers(u);
+		assert.equal(pts.length, 1);
+		for (const nearest of [1, 4, 2]) {
+			move(u, data[nearest][0]);
+			assert.deepEqual(u.legend.order, [nearest]);
+			assert.equal(pts[0].classList.contains(excludedClass), nearest != 4);
+			assert.equal(pts[0].classList.contains('u-off'), false);
+			assert.equal(pts[0].style.transform, `translate(0px,${u.valToPos(data[4][0], 'y')}px)`);
+		}
+	});
+
 	it('keeps one:true globally closest and updates its exclusion when closest changes with the same legend order', async () => {
 		const u = await plot({
 			cursor: { focus: { prox: Infinity }, points: { one: true } },

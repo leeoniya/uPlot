@@ -1346,6 +1346,19 @@ describe('legend selection', () => {
 		}
 	});
 
+	it('breaks finite focus ties by later series index without admitting infinite distances', async () => {
+		const dists = [Infinity, 3, -3, 5, Infinity];
+		const { u } = await plot({ cursor: { focus: { prox: Infinity, dist: (u, si) => dists[si] } } });
+		move(u, 20);
+		assert.equal(u.series[2]._focus, true, 'the later of the two nearest series wins');
+		u.focus.bias = -1;
+		move(u, 20);
+		assert.equal(u.series[1]._focus, true, 'bias excludes the later tied series above the cursor');
+		dists.fill(Infinity);
+		move(u, 20);
+		assert.ok(u.series.slice(1).every(s => s._focus == null), 'infinite proximity does not admit an infinite distance');
+	});
+
 	it('keeps distances finite for series rejected by focus bias or proximity and resets the old focus', async () => {
 		const { u } = await plot({ cursor: { trackDists: true, focus: { prox: Infinity, bias: 1 } } });
 		const dists = u.cursor.dists;
@@ -1383,6 +1396,34 @@ describe('legend selection', () => {
 		await frame();
 		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
 	});
+
+	for (const mode of [1, 2]) {
+		it(`uses series.dataIdx instead of cursor.dataIdx for both hits and misses in mode ${mode}`, async () => {
+			const calls = [];
+			function override(self, si, idx, x) {
+				assert.ok(this === self.series[si]);
+				calls.push(['series', si, idx, x]);
+				return si == 1 ? 2 : null;
+			}
+			const { u } = await plot({ mode, series: { 1: { dataIdx: override }, 3: { dataIdx: override } }, cursor: {
+				trackDists: true,
+				dataIdx(self, si, idx, x) {
+					assert.ok(this === self.cursor);
+					calls.push(['cursor', si, idx, x]);
+					return 0;
+				},
+			} });
+			move(u, 30, 1.25);
+			const args = mode == 1 ? [1, 1.25] : [undefined, undefined];
+			const expected = [['series', 1], ['cursor', 2], ['series', 3], ['cursor', 4]];
+			if (mode == 1)
+				expected.unshift(['cursor', 0]);
+			assert.deepEqual(calls, expected.map(call => [...call, ...args]));
+			assert.deepEqual(u.cursor.idxs.slice(1), [2, 0, null, 0]);
+			assert.deepEqual(u.legend.idxs.slice(1), [2, 0, null, 0]);
+			expectDists(u, distancesAt(u, 30, [30, 40, null, 25]));
+		});
+	}
 
 	it('selects mode 2 series using their own active indices and distances, never a synthetic X row', async () => {
 		const idxs = [null, 2, 0, 1, 2];

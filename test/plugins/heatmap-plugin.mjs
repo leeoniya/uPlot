@@ -4,7 +4,8 @@ import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { rangeY } from '../../src/rangeY.js';
 import { heatmapPlugin } from '../../demos/lib/heatmapPlugin.js';
-import { cellsFrame } from '../helpers/heatmap-frames.mjs';
+import { scatterPlugin } from '../../demos/lib/scatterPlugin.js';
+import { applyHeatmapFrame, cellsFrame } from '../helpers/heatmap-frames.mjs';
 import { createDemoRoot } from '../helpers/heatmap-demo.mjs';
 import { createDemo } from '../../demos/heatmap-cells.js';
 import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
@@ -177,7 +178,7 @@ function canvasMapping(u) {
 function pixelQuery(u, px, py, expected, mapping = canvasMapping(u)) {
 	u.cursor.left = px / mapping.x - mapping.left;
 	u.cursor.top = py / mapping.y - mapping.top;
-	const actual = u.cursor.dataIdx(u, 1);
+	const actual = u.series[1].dataIdx(u, 1);
 	assert.equal(actual, expected, actual === expected ? undefined : `canvas (${px}, ${py})`);
 }
 
@@ -210,7 +211,7 @@ function checkHits(u, boxes) {
 		const y = (mapping.top + (py / mapping.y - mapping.top)) * mapping.y;
 		const expected = rasterHit(u, boxes, x, y);
 		pixelQuery(u, px, py, expected, mapping);
-		const box = u.cursor.points.bbox(u, 1);
+		const box = u.series[1].points.bbox(u, 1);
 		assert.deepEqual(box, expected == null ? hidden : hoverBoxes[expected]);
 	}
 }
@@ -223,7 +224,7 @@ function checkOracle(u, f, boxes = oracleRects(u, f)) {
 
 function hover(u, x, y, id) {
 	u.setCursor({ left: u.valToPos(x, 'x'), top: u.valToPos(y, 'y') });
-	assert.equal(u.cursor.dataIdx(u, 1), id);
+	assert.equal(u.cursor.idxs[1], id);
 }
 
 function sourceBox(u, f, idx, snap = true) {
@@ -343,23 +344,30 @@ function isolated(options, canvas = document.createElement('canvas')) {
 		ctx: canvas.getContext('2d'),
 		valToPos(value, key) { projected[key].push(value); return key == 'x' ? value : 100 - value; },
 		posToVal() { assert.fail('heatmap lookup must use projected edges'); },
-		setCursor() {}, setData(data) { this.data = data; }, redraw() {},
+		setCursor({left, top}, fire = true) {
+			this.cursor.left = left;
+			this.cursor.top = top;
+			this.cursor.idxs[1] = this.series[1].dataIdx(this, 1);
+			if (fire) plugin.hooks.setCursor?.(this);
+		},
+		setData(data) { this.data = data; plugin.hooks.setData(this); }, redraw() {},
 	};
-	const opts = { series: [{}, {}] };
+	const opts = { series: u.series, cursor: u.cursor };
 	plugin.opts(u, opts);
-	Object.assign(u.cursor, opts.cursor);
+	u.cursor = opts.cursor;
 	plugin.hooks.init(u, opts);
-	// The chart normally sizes and clears the destination before invoking draw hooks.
-	const draw = plugin.hooks.draw;
-	plugin.hooks.draw = u => {
+	function paint() {
 		const w = Math.max(Math.ceil(u.bbox.left + u.bbox.width), Math.round(u.width * u.pxRatio));
 		const h = Math.max(Math.ceil(u.bbox.top + u.bbox.height), Math.round(u.height * u.pxRatio));
 		if (canvas.width !== w) canvas.width = w;
 		if (canvas.height !== h) canvas.height = h;
 		u.ctx.clearRect(0, 0, w, h);
-		draw(u);
-	};
-	return { u, plugin, projected };
+		plugin.hooks.drawClear?.(u);
+		if (u.series[1].show && u.data?.[1][0].length)
+			u.series[1].points.paths(u, 1, 0, u.data[1][0].length - 1);
+		plugin.hooks.draw?.(u);
+	}
+	return { u, plugin, projected, paint };
 }
 
 // Happy DOM and bitmap readback use their own Maps and typed arrays. Keep them
@@ -388,10 +396,10 @@ function trackTyped(run, allocations = []) {
 }
 
 function trackPreparation(plugin, run) {
-	const setFrame = plugin.setFrame, allocations = [];
-	plugin.setFrame = frame => trackTyped(() => setFrame(frame), allocations);
+	const prepare = plugin.hooks.setData, allocations = [];
+	plugin.hooks.setData = u => trackTyped(() => prepare(u), allocations);
 	try { run(allocations); }
-	finally { plugin.setFrame = setFrame; }
+	finally { plugin.hooks.setData = prepare; }
 }
 
 function withoutIndexes(run, allowMaps = false) {
@@ -427,7 +435,7 @@ describe('heatmapPlugin uniform grid', () => {
 		const plugin = heatmapPlugin(options);
 		const u = new uPlot({
 			mode: 2, width, height, pxRatio,
-			padding: [20, 30, 20, 30], axes: [{ show: false }, { show: false }], legend: { show: false },
+			padding: [20, 30, 20, 30], axes: [{ show: false }, { show: false }], legend: { show: false, ...display.legend },
 			series: [{}, {}],
 			scales: {
 				x: { time: false, auto: false, min: f.xEdges[0], max: f.xEdges.at(-1), distr: f.grid.x.factor ? 3 : 1, ...display.x },
@@ -436,7 +444,7 @@ describe('heatmapPlugin uniform grid', () => {
 			plugins: [plugin],
 		}, null, document.body);
 		plots.push(u);
-		plugin.setFrame({data: f.data, grid: f.grid});
+		applyHeatmapFrame(u, plugin, f);
 		await Promise.resolve();
 		return {u, plugin};
 	}
@@ -463,7 +471,7 @@ describe('heatmapPlugin uniform grid', () => {
 				const id = rasterHit(u, painted, canX, canY) ?? gutterHit(boxes, canX, canY);
 				pixelQuery(u, px, py, id, mapping);
 				if (id == null) continue;
-				const box = u.cursor.points.bbox(u, 1);
+				const box = u.series[1].points.bbox(u, 1);
 				retainedBox ??= box;
 				assert.equal(box, retainedBox, 'hover reuses the existing bounds object');
 				const { rect: [left, top, width, height] } = boxes.find(b => b.id == id);
@@ -477,33 +485,61 @@ describe('heatmapPlugin uniform grid', () => {
 	}
 
 
-	it('keeps caller cursor styling and uses the heatmap for hit testing', () => {
+	it('sets cell hit testing and bounds without configuring the chart cursor', () => {
 		const plugin = heatmapPlugin();
-		const opts = {series: [{}, {}], cursor: {x: true, points: {stroke: 'red', width: 3}}};
+		const bare = {series: [{}, {}]};
+		plugin.opts(null, bare);
+		assert.equal(bare.cursor, undefined);
+		const globalIdx = () => 0, otherIdx = () => 1;
+		const globalBox = () => ({left: 1, top: 2, width: 3, height: 4});
+		const otherBox = () => ({left: 5, top: 6, width: 7, height: 8});
+		const cursor = Object.freeze({x: true, dataIdx: globalIdx, points: Object.freeze({stroke: 'red', width: 3, bbox: globalBox})});
+		const opts = {series: [{}, {}, {dataIdx: otherIdx, points: {bbox: otherBox}}], cursor};
 		plugin.opts(null, opts);
-		assert.equal(opts.cursor.x, true);
-		assert.equal(opts.cursor.y, false);
-		assert.equal(opts.cursor.points.stroke, 'red');
-		assert.equal(opts.cursor.points.width, 3);
-		assert.equal(opts.cursor.dataIdx({}), null);
-		assert.equal(opts.cursor.points.bbox().width, 0);
+		assert.equal(opts.cursor, cursor);
+		assert.equal(opts.series[2].dataIdx, otherIdx);
+		assert.equal(opts.series[1].dataIdx(opts, 1), null);
+		assert.equal(opts.series[1].points.bbox(opts, 1).width, 0);
+		assert.equal(opts.series[2].points.bbox, otherBox);
 	});
+
+	for (const scatterFirst of [false, true]) {
+		it(`reports overlapping cell and point hits independently (scatter first: ${scatterFirst})`, async () => {
+			const f = fixture({nx: 1, ny: 2, y: {step: 1}, include: () => true});
+			const hovered = [];
+			const heatmap = heatmapPlugin({onHover: (u, id) => hovered.push([id, u.cursor.idxs[2]])});
+			const scatter = scatterPlugin({hover: true, include: new Set([2]), points: {size: 10}});
+			heatmap.config({grid: f.grid});
+			const u = new uPlot({
+				mode: 2, width: 200, height: 200, axes: [], legend: {show: false},
+				series: [{}, {}, {fill: 'red'}], plugins: scatterFirst ? [scatter, heatmap] : [heatmap, scatter],
+			}, [...f.data, [[.5], [1.5]]], document.body);
+			plots.push(u);
+			await Promise.resolve();
+			assert.equal(u.cursor.points.bbox, undefined);
+			for (const [y, cell, point] of [[1.5, 1, 0], [.5, 0, null]]) {
+				u.setCursor({left: u.valToPos(.5, 'x'), top: u.valToPos(y, 'y')});
+				assert.deepEqual(u.cursor.idxs.slice(1), [cell, point]);
+				assert.deepEqual(hovered.at(-1), [cell, point], 'onHover runs after both series resolve their indices');
+			}
+		});
+	}
 
 	it('reads a dynamic cellGap once per draw, not during hover', () => {
 		const f = fixture({ nx: 1, ny: 2, y: {step: 1}, include: () => true });
 		let gap = 0, calls = 0;
-		const { u, plugin } = isolated({ cellGap: plot => {
+		const { u, plugin, paint } = isolated({ cellGap: plot => {
 			assert.equal(plot, u);
 			calls++;
 			return gap;
 		} });
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			u.valToPos = (v, key) => key == 'x' ? v * 10 : 100 - v * 10;
 			for (const value of [0, .25, .5, 0]) {
 				gap = value;
 				const before = calls;
-				plugin.hooks.draw(u);
+				paint();
 				assert.equal(calls, before + 1);
 				const boxes = oracleRects(u, f, gap);
 				checkPaint(u, insetBoxes(boxes, gap, gap), gap > 0);
@@ -519,22 +555,22 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture({ nx: 2, ny: 2, y: {step: 1}, include: () => true });
 		for (const ratio of [1, 2]) {
 			for (const gap of [.25, .5, 1]) {
-				const { u, plugin } = isolated({ cellGap: gap });
+				const { u, plugin, paint } = isolated({ cellGap: gap });
 				try {
 					u.pxRatio = ratio;
 					u.bbox.width = u.bbox.height = 100 * ratio;
-					plugin.setFrame(f);
+					applyHeatmapFrame(u, plugin, f);
 					for (const [w, h] of [[1, 20], [20, 1], [5, 5], [10, 10], [2, 2], [19.25, 19.25], [19.5, 19.5], [20, 20]]) {
 						u.valToPos = (v, key) => (key == 'x' ? v * w : 100 - v * h) * ratio;
-						plugin.hooks.draw(u);
+						paint();
 						const enabled = w > gap && h > gap && (w - gap) * (h - gap) >= .9 * w * h;
 						const boxes = oracleRects(u, f, enabled ? gap : 0);
 						checkPaint(u, enabled ? insetBoxes(boxes, gap * ratio, gap * ratio) : boxes, enabled);
 						u.cursor.left = w / 2;
 						u.cursor.top = 100 - h / 2;
-						assert.equal(u.cursor.dataIdx(u, 1), 0);
+						assert.equal(u.series[1].dataIdx(u, 1), 0);
 						const top = Math.round((100 - h) * ratio) / ratio;
-						assert.deepEqual(u.cursor.points.bbox(u, 1), enabled ?
+						assert.deepEqual(u.series[1].points.bbox(u, 1), enabled ?
 							{ left: gap / 2, top: 100 - h + gap / 2, width: w - gap, height: h - gap } :
 							{ left: 0, top, width: Math.round(w * ratio) / ratio, height: 100 - top });
 					}
@@ -546,13 +582,13 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('uses the smallest row even when the center row is large, without extra projections', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, include: () => true });
-		const { u, plugin, projected } = isolated({ cellGap: 1 });
+		const { u, plugin, projected, paint } = isolated({ cellGap: 1 });
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			for (const [edges, enabled] of [[[100, 99, 40, 0], false], [[100, 51, 49, 0], false], [[100, 80, 40, 0], true]]) {
 				u.valToPos = (v, key) => { projected[key].push(v); return key == 'x' ? v * 50 : edges[v]; };
 				projected.x.length = projected.y.length = 0;
-				plugin.hooks.draw(u);
+				paint();
 				assert.deepEqual(projected, { x: f.xEdges, y: f.yEdges }, 'reuse projected edges without extra projection or source scans');
 				const boxes = oracleRects(u, f, enabled ? 1 : 0);
 				checkPaint(u, enabled ? insetBoxes(boxes, 1, 1) : boxes, enabled);
@@ -563,9 +599,9 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('uses full spans of intersecting intervals and ignores offscreen and collapsed intervals', () => {
 		const f = fixture({ nx: 3, ny: 3, y: {step: 1}, include: () => true });
-		const { u, plugin } = isolated({ cellGap: 1 });
+		const { u, plugin, paint } = isolated({ cellGap: 1 });
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			for (const [xs, ys, enabled] of [
 				[[0, 1, 50, 100], [100, 80, 40, 0], false],
 				[[-1, 1, 50, 100], [101, 99, 50, 0], false],
@@ -575,7 +611,7 @@ describe('heatmapPlugin uniform grid', () => {
 				[[0, 30, 60, 100], [200, -10, -20, -30], true],
 			]) {
 				u.valToPos = (v, key) => (key == 'x' ? xs : ys)[v];
-				plugin.hooks.draw(u);
+				paint();
 				const boxes = oracleRects(u, f, enabled ? 1 : 0);
 				checkPaint(u, enabled ? insetBoxes(boxes, 1, 1) : boxes, enabled);
 			}
@@ -585,26 +621,26 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('keeps a clipped row shorter than the active gap hoverable without painting it', () => {
 		const f = fixture({ nx: 1, ny: 2, y: {step: 1}, include: () => true });
-		const { u, plugin } = isolated({ cellGap: 1 });
+		const { u, plugin, paint } = isolated({ cellGap: 1 });
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			u.valToPos = (v, key) => key == 'x' ? 100 * v : 149.5 - 50 * v;
-			plugin.hooks.draw(u);
+			paint();
 			checkPaint(u, [{rect: [.5, 50, 99, 49]}], true);
 			pixelQuery(u, 50, 99.75, 0);
-			assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 99.5, width: 100, height: .5 });
+			assert.deepEqual(u.series[1].points.bbox(u, 1), { left: 0, top: 99.5, width: 100, height: .5 });
 		}
 		finally { plugin.hooks.destroy(); }
 	});
 
 	it('retains a quarter-pixel gap when a second zoom leaves no complete row or column', () => {
 		const f = fixture({ nx: 2, ny: 2, y: {step: 1}, include: () => true });
-		const { u, plugin } = isolated({ cellGap: .25 });
+		const { u, plugin, paint } = isolated({ cellGap: .25 });
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			for (const size of [50, 100]) {
 				u.valToPos = (v, key) => 50 + (v - 1) * (key == 'x' ? size : -size);
-				plugin.hooks.draw(u);
+				paint();
 				checkPaint(u, insetBoxes(oracleRects(u, f, .25), .25, .25), true);
 			}
 		}
@@ -613,11 +649,11 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('includes near-zero regular rows in the minimum gap height', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, y0: -1, include: () => true });
-		const { u, plugin } = isolated({ cellGap: 1 });
+		const { u, plugin, paint } = isolated({ cellGap: 1 });
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			u.valToPos = (v, key) => key == 'x' ? v * 50 : [100, 99, 98, 0][v + 1];
-			plugin.hooks.draw(u);
+			paint();
 			checkPaint(u, oracleRects(u, f));
 			pixelQuery(u, 25, 99.5, 0);
 			pixelQuery(u, 25, 50, 2);
@@ -656,10 +692,10 @@ describe('heatmapPlugin uniform grid', () => {
 	});
 
 	it('uses full intersecting spans per axis: one subpixel bucket preserves even its wider neighbors', () => {
-		const f = checkerboard(), { u, plugin } = isolated(checkerColors);
+		const f = checkerboard(), { u, plugin, paint } = isolated(checkerColors);
 		u.bbox = { left: .25, top: .25, width: 99.5, height: 99.5 };
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			for (const [rawX, rawY, xs, ys] of [
 				// An exactly one-pixel minimum qualifies; a half-pixel minimum does not.
 				[[10.25, 11.25, 80.625], [88.75, 88.25, 30.25], [10, 11, 81], [88.75, 88.25, 30.25]],
@@ -668,19 +704,19 @@ describe('heatmapPlugin uniform grid', () => {
 				[[-4, .75, 104], [112, 99.125, -9], [.25, 1, 99.75], [99.75, 99, .25]],
 			]) {
 				u.valToPos = (v, key) => (key == 'x' ? rawX : rawY)[v];
-				plugin.hooks.draw(u);
+				paint();
 				checkOracle(u, f, tiles(f, xs, ys));
 			}
 			// The tiny first column and bottom row are now entirely offscreen.
 			u.valToPos = (v, key) => (key == 'x' ? [-4.75, -4.5, 12.75] : [101.75, 101.5, 80.25])[v];
-			plugin.hooks.draw(u);
+			paint();
 			checkPaint(u, [{color: 'navy', rect: [.25, 80, 12.75, 19.75]}]);
 			pixelQuery(u, 12.875, 80.125, 3);
 
 			// Rounding these fractional clip limits inward would leave a strip of unpainted canvas.
 			u.bbox = { left: .75, top: .75, width: 98.5, height: 98.5 };
 			u.valToPos = (v, key) => (key == 'x' ? [-10, 50.25, 110] : [110, 50.75, -10])[v];
-			plugin.hooks.draw(u);
+			paint();
 			checkOracle(u, f, tiles(f, [.75, 50, 99.25], [99.25, 51, .75]));
 		}
 		finally { plugin.hooks.destroy(); }
@@ -723,10 +759,10 @@ describe('heatmapPlugin uniform grid', () => {
 			checkGap(u, f, .5);
 			hover(u, .5, .75, f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == .5));
 			hover(u, 2.5, 4, null);
-			plugin.setFrame(emptyFrame());
+			applyHeatmapFrame(u, plugin, emptyFrame());
 			await Promise.resolve();
 			checkEmpty(u);
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			await Promise.resolve();
 			checkGap(u, f, .5);
 		}
@@ -735,19 +771,19 @@ describe('heatmapPlugin uniform grid', () => {
 	it('suppresses gaps and restores full cells when the gap consumes either dimension', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, include: () => true });
 		for (const cellGap of [1, 2]) {
-			const { u, plugin } = isolated({ cellGap });
+			const { u, plugin, paint } = isolated({ cellGap });
 			try {
-				plugin.setFrame(f);
-				plugin.hooks.draw(u);
+				applyHeatmapFrame(u, plugin, f);
+				paint();
 				checkPaint(u, oracleRects(u, f));
 				pixelQuery(u, .5, 99.5, 0);
-				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 99, width: 1, height: 1 });
+				assert.deepEqual(u.series[1].points.bbox(u, 1), { left: 0, top: 99, width: 1, height: 1 });
 				pixelQuery(u, 1, 99.5, 3);
 				u.valToPos = (v, key) => key == 'x' ? v * 10 : 100 - v;
-				plugin.hooks.draw(u);
+				paint();
 				checkPaint(u, oracleRects(u, f));
 				pixelQuery(u, 5, 99.5, 0);
-				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 99, width: 10, height: 1 });
+				assert.deepEqual(u.series[1].points.bbox(u, 1), { left: 0, top: 99, width: 10, height: 1 });
 			}
 			finally { plugin.hooks.destroy(); }
 		}
@@ -791,8 +827,11 @@ describe('heatmapPlugin uniform grid', () => {
 			u.redraw();
 			await Promise.resolve();
 			assertOverlay();
+			const {left, top} = u.cursor, id = u.cursor.idxs[1];
 			u.setPxRatio(dpr == 1.25 ? 2 : 1.25);
 			await Promise.resolve();
+			u.setCursor({left, top});
+			assert.equal(u.cursor.idxs[1], id);
 			assertOverlay();
 		});
 	}
@@ -915,7 +954,7 @@ describe('heatmapPlugin uniform grid', () => {
 			const {u, plugin} = await mount(f, 1.25, { onPrepare: recordPrepare(prepared) }, { y: { distr, asinh: .01 } });
 			for (const unit of [.5, 1 / 64, 4]) {
 				f = make(unit);
-				plugin.setFrame(f);
+				applyHeatmapFrame(u, plugin, f);
 				u.setScale('y', { min: -8 * unit, max: 8 * unit });
 				await Promise.resolve();
 				assert.deepEqual(prepared.at(-1), [u, -8 * unit, 8 * unit, unit]);
@@ -928,14 +967,14 @@ describe('heatmapPlugin uniform grid', () => {
 			f.grid.y.nearZero[1] /= 2;
 			f.data[1][1].forEach((v, i, a) => { a[i] = v / 2; });
 			f.yEdges = f.yEdges.map(v => v / 2);
-			plugin.setFrame(f);
-			assert.equal(u.cursor.dataIdx(u, 1), null, 'setFrame invalidates cached hover');
+			applyHeatmapFrame(u, plugin, f);
+			assert.equal(u.series[1].dataIdx(u, 1), null, 'setData invalidates cached hover');
 			assert.deepEqual(prepared.at(-1), [u, -16, 16, 2]);
 			u.redraw(); await Promise.resolve(); checkOracle(u, f);
-			plugin.setFrame(emptyFrame()); await Promise.resolve();
+			applyHeatmapFrame(u, plugin, emptyFrame()); await Promise.resolve();
 			assert.deepEqual(prepared.at(-1), [u, null, null, 1]);
 			checkEmpty(u); hover(u, .5, 0, null);
-			plugin.setFrame(f); await Promise.resolve(); checkOracle(u, f);
+			applyHeatmapFrame(u, plugin, f); await Promise.resolve(); checkOracle(u, f);
 		});
 
 		it(`rebuilds signed extents across one-sided and two-sided data on display ${distr}`, async () => {
@@ -946,7 +985,7 @@ describe('heatmapPlugin uniform grid', () => {
 				{ y: { distr, asinh: .25, min: -16, max: 16 } });
 			for (const edges of [[-8, -4, -2, -1], [1, 2, 4, 8], [-16, -8, -4], [.25, .5, 1], [-8, -4, .5, 1, 2]]) {
 				const f = edgeFixture(edges, grid, () => true);
-				plugin.setFrame(f); await Promise.resolve();
+				applyHeatmapFrame(u, plugin, f); await Promise.resolve();
 				assert.deepEqual(prepared.at(-1), [u, edges[0], edges.at(-1), Math.min(...edges.map(Math.abs))]);
 				checkOracle(u, f);
 				hover(u, .5, 0, null);
@@ -961,7 +1000,7 @@ describe('heatmapPlugin uniform grid', () => {
 			checkOracle(u, f);
 			for (const edges of [[-3, -2, -1, 0], [0, 1, 2, 3]]) {
 				const next = edgeFixture(edges, {step: 1}, () => true);
-				plugin.setFrame(next); await Promise.resolve();
+				applyHeatmapFrame(u, plugin, next); await Promise.resolve();
 				assert.deepEqual(prepared.at(-1), [u, edges[0], edges.at(-1), 1]);
 				checkOracle(u, next);
 			}
@@ -1016,12 +1055,12 @@ describe('heatmapPlugin uniform grid', () => {
 	it('returns prepared log X and signed Y bounds by source index, even before draw', () => {
 		const x1 = 2, x4 = 16;
 		const prepared = [], domains = [];
-		const {u, plugin} = isolated({onPrepare: recordPrepare(prepared), onColorScale: info => domains.push(info)});
+		const { u, plugin, paint } = isolated({onPrepare: recordPrepare(prepared), onColorScale: info => domains.push(info)});
 		try {
-			plugin.hooks.draw(u);
+			paint();
 			assert.equal(plugin.cellAt(0), null);
 			assert.deepEqual([prepared, domains], [[], []], 'init and draw do not prepare an implicit frame');
-			plugin.setFrame({data: [null, [[x1, x1, x4, x4], [-8, -.125, 4, 16], [1, 2, 1, 1]]],
+			applyHeatmapFrame(u, plugin, {data: [null, [[x1, x1, x4, x4], [-8, -.125, 4, 16], [1, 2, 1, 1]]],
 				grid: {x: {start: x1, bins: 4, factor: 2, align: -1}, y: markerAxis(-8, 5, [-4, 4], .125)}});
 			assert.deepEqual(prepared, [[u, -8, 32, 4]]);
 			assert.equal(domains.length, 1);
@@ -1038,11 +1077,11 @@ describe('heatmapPlugin uniform grid', () => {
 	});
 
 	it('clips the first arithmetic histogram bin on log without changing the bounds returned by cellAt', () => {
-		const {u, plugin} = isolated({});
+		const { u, plugin } = isolated({});
 		try {
 			Object.assign(u.scales.y, {distr: 3, log: 2});
 			for (const [align, start, labels] of [[-1, 1, ['-Inf', '1', '3']], [1, -1, ['-1', '1', '+Inf']]]) {
-				plugin.setFrame({grid: {x: linearAxis(1, 1, -1), y: {start, bins: 2, step: 2, align, labels}},
+				applyHeatmapFrame(u, plugin, {grid: {x: linearAxis(1, 1, -1), y: {start, bins: 2, step: 2, align, labels}},
 					data: [null, [[1], [start], [7]]]});
 				assert.deepEqual(plugin.cellAt(0), {x0: 0, x1: 1, y0: -1, y1: 1, count: 7});
 			}
@@ -1060,7 +1099,7 @@ describe('heatmapPlugin uniform grid', () => {
 				[[[1, -zero, zero], [2, regular, 2 * regular]], markerAxis(-zero, 2, [null, regular]), -zero, 2 * regular, regular],
 				[[[1, -2 * regular, -regular], [2, -zero, zero]], markerAxis(-2 * regular, 2, [-regular, null]), -2 * regular, zero, regular],
 			]) {
-				plugin.setFrame(zeroFixture(rows, y, 2));
+				applyHeatmapFrame(u, plugin, zeroFixture(rows, y, 2));
 				assert.deepEqual(prepared.at(-1), [u, min, max, threshold]);
 			}
 		}
@@ -1078,9 +1117,9 @@ describe('heatmapPlugin uniform grid', () => {
 	function checkZeroCursor(u, hovered, px, py, id, rect) {
 		const m = canvasMapping(u);
 		u.setCursor({ left: px / m.x - m.left, top: py / m.y - m.top });
-		assert.equal(u.cursor.dataIdx(u, 1), id);
+		assert.equal(u.cursor.idxs[1], id);
 		assert.equal(hovered.at(-1), id);
-		const { left, top, width, height } = u.cursor.points.bbox(u, 1);
+		const { left, top, width, height } = u.series[1].points.bbox(u, 1);
 		if (id == null)
 			assert.deepEqual([width, height], [0, 0]);
 		else
@@ -1210,11 +1249,11 @@ describe('heatmapPlugin uniform grid', () => {
 	it('does not round neighboring rows across a narrow zero marker', () => {
 		const edge = 1 / 64;
 		const f = zeroFixture([[1, -1, -edge], [1, -tiny, tiny], [1, edge, 1]], markerAxis(-1, 3, [-edge, edge], tiny, 64));
-		const { u, plugin } = isolated({zeroHeight: .5, colors: ['blue', 'red'], colorDomain: [1, 2] });
+		const { u, plugin, paint } = isolated({zeroHeight: .5, colors: ['blue', 'red'], colorDomain: [1, 2] });
 		u.valToPos = (v, key) => key == 'x' ? 50 * v : 50.125 - 2 * v;
 		try {
-			plugin.setFrame(f);
-			plugin.hooks.draw(u);
+			applyHeatmapFrame(u, plugin, f);
+			paint();
 			const top = 50.125 - 2 * edge, bottom = 50.125 + 2 * edge;
 			const boxes = [[0, bottom, 50, 52 - bottom], [0, top, 50, bottom - top], [0, 48, 50, top - 48]]
 				.map((rect, id) => ({rect, id, count: id === 1 ? 2 : 1, color: id === 1 ? 'red' : 'blue',
@@ -1234,14 +1273,14 @@ describe('heatmapPlugin uniform grid', () => {
 			checkZeroCursor(u, hovered, x + w / 2, y + 1, 1, rect);
 		}
 		checkWide();
-		plugin.setFrame(zeroFixture([[1, -2, -1]], {start: -2, bins: 1, align: 1, factor: 2})); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, zeroFixture([[1, -2, -1]], {start: -2, bins: 1, align: 1, factor: 2})); await Promise.resolve();
 		checkPaint(u, [{...sourceBox(u, f, 0), color: 'blue'}]);
 		checkZeroCursor(u, hovered, u.valToPos(.5, 'x', true), u.valToPos(0, 'y', true), null);
 		height = 0;
-		plugin.setFrame(zeroFixture([[1, -2, -1], [1, -tiny, tiny]], markerAxis(-2, 2, [-1, null]))); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, zeroFixture([[1, -2, -1], [1, -tiny, tiny]], markerAxis(-2, 2, [-1, null]))); await Promise.resolve();
 		checkPaint(u, [{...sourceBox(u, f, 0), color: 'blue'}]);
 		hover(u, .5, 0, null);
-		plugin.setFrame(f); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, f); await Promise.resolve();
 		checkWide();
 	});
 
@@ -1256,7 +1295,7 @@ describe('heatmapPlugin uniform grid', () => {
 		for (const edges of [[.125, .25, .5, 1], [-8, -4, -2], [-1, -.5, -.25], [2, 4, 8],
 			[-4, -2, -1, -.5, .5, 1, 2, 4]]) {
 			const f = edgeFixture(edges, gridY);
-			plugin.setFrame(f); await Promise.resolve();
+			applyHeatmapFrame(u, plugin, f); await Promise.resolve();
 			assert.deepEqual(prepared.at(-1).slice(1, 3), occupiedBounds(f));
 			checkOracle(u, f);
 		}
@@ -1266,13 +1305,13 @@ describe('heatmapPlugin uniform grid', () => {
 		it(`prepares signed edges without reading scale.clamp on display ${distr}`, () => {
 			const f = edgeFixture(signedEdges(2, -3, 2), {factor: 2}, () => true);
 			const prepared = [];
-			const { u, plugin } = isolated({
+			const { u, plugin, paint } = isolated({
 				onPrepare: recordPrepare(prepared) });
 			u.scales.y = { distr, get clamp() { throw new Error('Plugin must not access scale.clamp'); } };
 			try {
-				plugin.setFrame(f);
+				applyHeatmapFrame(u, plugin, f);
 				assert.deepEqual(prepared, [[u, -4, 4, .125]]);
-				plugin.hooks.draw(u);
+				paint();
 				checkPaint(u, oracleRects(u, f));
 				pixelQuery(u, .5, 97, f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
 			}
@@ -1290,7 +1329,7 @@ describe('heatmapPlugin uniform grid', () => {
 		assert.equal(u.scales.y._asinh, .125);
 		checkOracle(u, f);
 		f = edgeFixture([-32, -16, -8, .25, .5, 1], {factor: 2}, () => true);
-		plugin.setFrame(f); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, f); await Promise.resolve();
 		assert.deepEqual(prepared.at(-1), [u, -32, 1, .25]);
 		checkOracle(u, f);
 		f.grid.y.start /= 4;
@@ -1298,8 +1337,8 @@ describe('heatmapPlugin uniform grid', () => {
 		f.grid.y.nearZero[1] /= 4;
 		f.data[1][1].forEach((v, i, a) => { a[i] = v / 4; });
 		f.yEdges = f.yEdges.map(v => v / 4);
-		plugin.setFrame(f);
-		assert.equal(u.cursor.dataIdx(u, 1), null, 'setFrame invalidates cached hover');
+		applyHeatmapFrame(u, plugin, f);
+		assert.equal(u.series[1].dataIdx(u, 1), null, 'setData invalidates cached hover');
 		assert.deepEqual(prepared.at(-1), [u, -8, .25, .0625]);
 		u.redraw(); await Promise.resolve();
 		assert.equal(prepared.length, 3);
@@ -1311,14 +1350,14 @@ describe('heatmapPlugin uniform grid', () => {
 		checkOracle(u, f);
 		assert.equal(prepared.length, 3);
 		const smaller = edgeFixture([-2, -1, -.5, .5, 1, 2], {factor: 2}, () => true);
-		plugin.setFrame(smaller); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, smaller); await Promise.resolve();
 		assert.deepEqual(prepared.at(-1), [u, -2, 2, .5]);
 		checkOracle(u, smaller);
-		plugin.setFrame(emptyFrame()); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, emptyFrame()); await Promise.resolve();
 		assert.deepEqual(prepared.at(-1), [u, null, null, 1]);
 		checkEmpty(u);
 		hover(u, .5, -3, null);
-		plugin.setFrame(f); await Promise.resolve();
+		applyHeatmapFrame(u, plugin, f); await Promise.resolve();
 		assert.deepEqual(prepared.at(-1), [u, -8, .25, .0625]);
 		assert.equal(u.scales.y._asinh, .0625);
 		checkOracle(u, f);
@@ -1326,19 +1365,19 @@ describe('heatmapPlugin uniform grid', () => {
 
 	it('bounds signed IDs by actual nearest edges and reuses their buffer through initially empty, grow, shrink, and empty data', () => {
 		const prepared = [];
-		const { u, plugin, projected } = isolated({onPrepare: recordPrepare(prepared) });
+		const { u, plugin, projected, paint } = isolated({onPrepare: recordPrepare(prepared) });
 		try {
 			trackPreparation(plugin, allocations => {
-				plugin.setFrame(emptyFrame());
+				applyHeatmapFrame(u, plugin, emptyFrame());
 				assert.deepEqual(prepared.at(-1), [u, null, null, 1]);
 				for (const [first, last, nx] of [[-8, -5, 1], [2, 8, 5], [-4, 0, 1], [-3, 0, 0], [1, 4, 2]]) {
 					const f = edgeFixture(signedEdges(2, first, last), {factor: 2}, () => true, nx);
-					plugin.setFrame(f);
+					applyHeatmapFrame(u, plugin, f);
 					const ids = allocations.at(-1)[1];
 					assert.equal(ids.length, allocations.length == 1 ? 6 : 60);
 					f.cells.forEach(({ row }, i) => assert.equal(ids[i], row, 'monotonic IDs retain only an empty central gap'));
 					projected.y.length = 0;
-					plugin.hooks.draw(u);
+					paint();
 					assert.deepEqual(projected.y, nx ? f.yEdges : [], 'no synthetic zero edges or extra exponent rows');
 				}
 				assert.deepEqual(allocations.map(([name, ids]) => [name, ids.length]), [['Uint32Array', 6], ['Uint32Array', 60]]);
@@ -1353,13 +1392,13 @@ describe('heatmapPlugin uniform grid', () => {
 		const ys = f.data[1][1];
 		// Two producers can round the anchor for the same geometric row differently.
 		for (const [i, {col, row}] of f.cells.entries()) if (col & 1) ys[i] = 2 ** (row / 8);
-		const {plugin} = isolated();
+		const { u, plugin } = isolated();
 		try {
 			for (const shift of [0, 4]) {
 				const y = f.grid.y;
 				y.start = factor ** -shift;
 				y.bins = 40 + shift;
-				plugin.setFrame(f);
+				applyHeatmapFrame(u, plugin, f);
 				for (const [i, {row}] of f.cells.entries())
 					assert.equal(plugin.cellAt(i).y0, y.start * factor ** (row + shift));
 			}
@@ -1376,13 +1415,13 @@ describe('heatmapPlugin uniform grid', () => {
 		const [xs, ys, counts] = f.data[1];
 		const data = [null, [watchColumn(xs, () => xReads++), watchColumn(ys, () => yReads++), watchColumn(counts, () => countReads++)]];
 		const prepared = [];
-		const { u, plugin, projected } = isolated({onPrepare: recordPrepare(prepared)}, budgetCanvas());
+		const { u, plugin, projected, paint } = isolated({onPrepare: recordPrepare(prepared)}, budgetCanvas());
 		u.scales.y = { distr: 4, get clamp() { throw new Error('Plugin must not access scale.clamp'); } };
 		try {
 			Math.log = value => { logs++; return log(value); };
 			Math.abs = value => { absolutes++; return abs(value); };
 			trackPreparation(plugin, allocations => {
-				withoutIndexes(() => plugin.setFrame({data, grid: f.grid}), true);
+				withoutIndexes(() => applyHeatmapFrame(u, plugin, {data, grid: f.grid}), true);
 				assert.ok(logs <= rows + 6, 'logarithms scale with unique rows, not cells');
 				assert.ok(absolutes <= f.xEdges.length + f.yEdges.length, 'threshold work is bounded by the grid size');
 				assert.ok(xReads < f.cells.length, 'run searches avoid a full X scan');
@@ -1397,7 +1436,7 @@ describe('heatmapPlugin uniform grid', () => {
 					for (let repeat = 0; repeat < 3; repeat++) {
 						projected.x.length = projected.y.length = 0;
 						const beforeAbs = absolutes;
-						plugin.hooks.draw(u);
+						paint();
 						assert.deepEqual(projected.x, f.xEdges);
 						assert.deepEqual(projected.y, f.yEdges);
 						assert.equal(logs, preparedLogs);
@@ -1406,14 +1445,14 @@ describe('heatmapPlugin uniform grid', () => {
 					}
 					const beforeHoverAbs = absolutes, beforeHoverCounts = countReads;
 					pixelQuery(u, 2.5, 99, null); // Missing column.
-					assert.deepEqual(u.cursor.points.bbox(u, 1), { left: -10, top: -10, width: 0, height: 0 });
+					assert.deepEqual(u.series[1].points.bbox(u, 1), { left: -10, top: -10, width: 0, height: 0 });
 					pixelQuery(u, .5, 97, f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
-					assert.equal(u.cursor.dataIdx(u, 1), f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
+					assert.equal(u.series[1].dataIdx(u, 1), f.cells.findIndex(c => c.col == 0 && f.yEdges[c.row] == 2));
 					assert.equal(logs, preparedLogs, 'hover does not transform grid coordinates');
 					assert.equal(absolutes, beforeHoverAbs, 'hover does not transform signed grid coordinates');
 					assert.equal(countReads, beforeHoverCounts, 'hover reads the painted winner, not its count');
 					trackTyped(redraw => {
-						plugin.hooks.draw(u);
+						paint();
 						pixelQuery(u, 2.5, 99, null);
 						assert.equal(redraw.length, 0, 'a warm draw and hover reuse all typed buffers');
 					});
@@ -1421,8 +1460,8 @@ describe('heatmapPlugin uniform grid', () => {
 				assert.deepEqual([xReads, yReads], preparedReads, 'paint and hover reuse prepared coordinates');
 				checkHits(u, oracleRects(u, f));
 				for (const next of [emptyFrame(), f, f]) {
-					withoutIndexes(() => plugin.setFrame(next), true);
-					withoutIndexes(() => plugin.hooks.draw(u));
+					withoutIndexes(() => applyHeatmapFrame(u, plugin, next), true);
+					withoutIndexes(() => paint());
 					assert.deepEqual(prepared.at(-1), next == f ? [u, -16, 16, .0625] : [u, null, null, 1]);
 				}
 				assert.equal(allocations.length, 1, 'repeated preparation adds no per-cell typed buffers');
@@ -1435,8 +1474,8 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture();
 		const {u} = await mount(f);
 		assert.deepEqual(u.series[1].facets.map(f => f.scale), ['x', 'y']);
-		assert.equal(u.series[1].paths(u, 1, 0, 1), null);
-		assert.equal(u.series[1].points.show(u, 1), false);
+		assert.ok(u.series[1].points._paths == null, 'immediate raster paint leaves no cached point path');
+		assert.equal(u.series[1].points.show(u, 1), true);
 		checkOracle(u, f, oracleRects(u, f).map(box => ({...box, color: 'steelblue'})));
 	});
 
@@ -1451,7 +1490,7 @@ describe('heatmapPlugin uniform grid', () => {
 			checkPaint(u, boxes);
 		}
 
-		it('uses the observed linear domain and publishes setFrame changes before draw', async () => {
+		it('uses the observed linear domain and publishes setData changes before draw', async () => {
 			const f = countsFixture([12, 10, 20, 14]);
 			const events = [];
 			const {u, plugin} = await mount(f, 1, { colors, onColorScale: info => events.push(info) });
@@ -1461,31 +1500,31 @@ describe('heatmapPlugin uniform grid', () => {
 			checkDraw(u, f, colors, [0, 0, 2, 1]);
 
 			const next = countsFixture([30, 24, 22, 20]);
-			plugin.setFrame(next);
+			applyHeatmapFrame(u, plugin, next);
 			assert.equal(events.length, 2);
 			assert.deepEqual([events[1].min, events[1].max], [20, 30]);
 			await Promise.resolve();
 			checkDraw(u, next, colors, [2, 1, 0, 0]);
 
 			next.data[1][2][0] = 40;
-			plugin.setFrame(next);
+			applyHeatmapFrame(u, plugin, next);
 			assert.equal(events.length, 3);
 			assert.deepEqual([events[2].min, events[2].max], [20, 40]);
 			await Promise.resolve();
 			checkDraw(u, next, colors, [2, 0, 0, 0]);
 
 			next.data[1][2][1] = 36;
-			plugin.setFrame(next);
+			applyHeatmapFrame(u, plugin, next);
 			await Promise.resolve();
 			checkDraw(u, next, colors, [2, 2, 0, 0]);
 			assert.equal(events.length, 3, 'interior counts can change color without a new domain');
 
-			plugin.setFrame(emptyFrame());
+			applyHeatmapFrame(u, plugin, emptyFrame());
 			assert.equal(events.length, 4);
 			assert.deepEqual([events[3].min, events[3].max], [0, 0]);
 			await Promise.resolve();
 			checkEmpty(u);
-			plugin.setFrame(emptyFrame());
+			applyHeatmapFrame(u, plugin, emptyFrame());
 			await Promise.resolve();
 			assert.equal(events.length, 4);
 		});
@@ -1503,7 +1542,7 @@ describe('heatmapPlugin uniform grid', () => {
 				const info = events[0];
 				assert.deepEqual([info.min, info.max, info.scale, info.stops], [min, max, 'sqrt', [[0, 'navy'], [.25, 'gold'], [1, 'red']]]);
 				checkDraw(u, f, colors, indices);
-				plugin.setFrame(emptyFrame());
+				applyHeatmapFrame(u, plugin, emptyFrame());
 				assert.equal(events.length, domain.includes(null) ? 2 : 1);
 				assert.deepEqual([events.at(-1).min, events.at(-1).max], emptyDomain);
 			});
@@ -1533,7 +1572,7 @@ describe('heatmapPlugin uniform grid', () => {
 
 			// The first and last columns define the domain but neither is visible after zoom.
 			for (const i of [0, 4])
-				Object.defineProperty(f.data[1][2], i, { get() { assert.fail(`offscreen count ${i} read after setFrame`); } });
+				Object.defineProperty(f.data[1][2], i, { get() { assert.fail(`offscreen count ${i} read after setData`); } });
 			u.setScale('x', { min: 1, max: 4 });
 			await Promise.resolve();
 			assert.equal(events.length, 1);
@@ -1561,7 +1600,7 @@ describe('heatmapPlugin uniform grid', () => {
 		it('paints exact linear/root and bounded log colors on both sides of each transition without per-cell color math', () => {
 			const palette = Array.from({length: 24}, (_, i) => `rgb(${i * 10},0,0)`);
 			let scale;
-			const {u, plugin} = isolated({colors: palette, colorScale: () => scale});
+			const { u, plugin, paint } = isolated({colors: palette, colorScale: () => scale});
 			try {
 				// The wider domain requires a finer log grid. Constant counts must all use the first color.
 				for (const [min, max, modes] of [[.001, .002, colorModes], [.125, 2048, ['log']], [1.234, 1.234, colorModes]]) {
@@ -1570,9 +1609,9 @@ describe('heatmapPlugin uniform grid', () => {
 						const counts = min == max ? [min, min] : [min, ...colorBoundaryCounts(scale, min, max), max];
 						// One visible unit square per count makes the palette index observable without a chart layout.
 						u.width = u.bbox.width = counts.length;
-						plugin.setFrame(countsFixture(counts));
+						applyHeatmapFrame(u, plugin, countsFixture(counts));
 						const grid = scale == 'log' && min != max ? approximateLogTransitions(min, max) : null;
-						withoutColorMath(() => plugin.hooks.draw(u));
+						withoutColorMath(() => paint());
 						counts.forEach((v, x) => assert.deepEqual(pixel(u, x, 99),
 							[10 * expectedColorIndex(v, scale, min, max, 23, grid), 0, 0, 255], `${scale} on [${min}, ${max}]`));
 					}
@@ -1600,19 +1639,19 @@ describe('heatmapPlugin uniform grid', () => {
 			count: (col, row) => [1, 2, 0, 3, 11, 4, 5][row] });
 		const snapshot = structuredClone(f.data), selected = [], hovered = [];
 		const data = withCountReads(f.data, (_, id) => selected.push(id));
-		const { u, plugin } = isolated({ colors: ['red', 'red'], colorDomain: [1, 11],
+		const { u, plugin, paint } = isolated({ colors: ['red', 'red'], colorDomain: [1, 11],
 			onHover: (self, id) => hovered.push([self, id]) });
 		try {
-			plugin.setFrame({data, grid: f.grid});
-			plugin.hooks.draw(u);
+			applyHeatmapFrame(u, plugin, {data, grid: f.grid});
+			paint();
 			const boxes = oracleRects(u, f);
 			checkReadBudget(selected, boxes.map(box => box.id));
 			checkPaint(u, boxes.map(box => ({...box, color: 'red'})));
 			for (const { id, rect: [x, y, w, h] } of boxes) {
-				pixelQuery(u, x + w / 2, y + h / 2, id);
-				plugin.hooks.setCursor(u);
+				u.setCursor({left: x + w / 2, top: y + h / 2});
+				assert.equal(u.cursor.idxs[1], id);
 				assert.deepEqual(hovered.at(-1), [u, id]);
-				assert.deepEqual(u.cursor.points.bbox(u, 1), { left: x, top: y, width: w, height: h });
+				assert.deepEqual(u.series[1].points.bbox(u, 1), { left: x, top: y, width: w, height: h });
 				for (const py of [y, y + h])
 					pixelQuery(u, x + w / 2, py, rasterHit(u, boxes, x + w / 2, py));
 			}
@@ -1628,22 +1667,22 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture({ nx: 1, ny: 8, y: {step: 1}, y0: -4, include: () => true });
 		const selected = [];
 		const data = withCountReads(f.data, (_, id) => selected.push(id));
-		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 17] });
+		const { u, plugin, paint } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 17] });
 		try {
-			plugin.setFrame({data, grid: f.grid});
+			applyHeatmapFrame(u, plugin, {data, grid: f.grid});
 			for (const [pixels, ids] of [
 				[[54, 53, 52, 51, 50, 49, 48, 47, 46], [0, 1, 2, 3, 4, 5, 6, 7]],
 				[[100, 99, 98, 97, 97, 97, 96, 96, 95], [0, 1, 2, 5, 7]],
 			]) {
 				u.valToPos = (v, key) => key == 'x' ? v : pixels[v + 4];
 				selected.length = 0;
-				plugin.hooks.draw(u);
+				paint();
 				checkReadBudget(selected, ids);
 				const boxes = oracleRects(u, f);
 				checkPaint(u, boxes.map(box => ({...box, color: 'red'})));
 				for (const { id, rect: [x, y, w, h] } of boxes) {
 					pixelQuery(u, x + w / 2, y + h / 2, id);
-					assert.deepEqual(u.cursor.points.bbox(u, 1), { left: x, top: y, width: w, height: h });
+					assert.deepEqual(u.series[1].points.bbox(u, 1), { left: x, top: y, width: w, height: h });
 					for (const py of [y, y + h])
 						pixelQuery(u, .5, py, rasterHit(u, boxes, .5, py));
 				}
@@ -1657,15 +1696,15 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture({ nx: 2, ny: 3, y: {step: 1}, include: () => true, count: (col, row, id) => 2 - id % 2 });
 		const snapshot = structuredClone(f.data), prepared = [];
 		let scale = 'linear';
-		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 4],
+		const { u, plugin, paint } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 4],
 			colorScale: () => scale, onPrepare: () => prepared.push(true) });
 		const draw = (frame, colors) => {
-			plugin.hooks.draw(u);
+			paint();
 			if (frame == null) checkEmpty(u);
 			else checkPaint(u, oracleRects(u, frame).map(box => ({...box, color: colors[box.id] === 'b' ? 'blue' : 'red'})));
 		};
 		try {
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			draw(f, 'rrrrrr');
 			scale = 'sqrt';
 			draw(f, 'brbrbr');
@@ -1673,25 +1712,25 @@ describe('heatmapPlugin uniform grid', () => {
 			f.data[1][2].fill(1);
 			draw(f, 'rrrrrr');
 			pixelQuery(u, .5, 98.5, 1);
-			assert.deepEqual(u.cursor.points.bbox(u, 1), { left: 0, top: 98, width: 1, height: 1 });
+			assert.deepEqual(u.series[1].points.bbox(u, 1), { left: 0, top: 98, width: 1, height: 1 });
 			assert.equal(prepared.length, 1, 'color and count redraws need no preparation');
 
 			const next = fixture({ nx: 1, ny: 4, y: {step: 1}, include: (col, row) => row != 1, count: () => 2 });
 			scale = 'linear';
-			plugin.setFrame(next);
+			applyHeatmapFrame(u, plugin, next);
 			pixelQuery(u, .5, 98.5, null);
 			draw(next, 'rrr');
 			pixelQuery(u, .5, 98.5, null);
 			next.data[1][1].forEach((v, i, a) => { a[i] = v + 10; });
 			next.grid.y.start += 10;
-			plugin.setFrame(next);
+			applyHeatmapFrame(u, plugin, next);
 			next.yEdges = next.yEdges.map(v => v + 10);
 			draw(next, 'rrr');
 			pixelQuery(u, .5, 86.5, 2);
-			plugin.setFrame(emptyFrame());
+			applyHeatmapFrame(u, plugin, emptyFrame());
 			draw(null);
 			pixelQuery(u, .5, 86.5, null);
-			plugin.setFrame(f);
+			applyHeatmapFrame(u, plugin, f);
 			draw(f, 'rrrrrr');
 			pixelQuery(u, 1.5, 97.5, 5);
 			assert.equal(prepared.length, 5);
@@ -1710,7 +1749,7 @@ describe('heatmapPlugin uniform grid', () => {
 		for (const [x, y, id] of [[1, 0, 3], [1, 1, null], [2, 0, 5], [2, 1, null],
 			[1, .5, null], [2, .5, null], [1.5, .5, null], [2.5, .5, null]]) {
 			u.setCursor({ left: paintedEdge(u, 'x', x) / m.x - m.left, top: paintedEdge(u, 'y', y) / m.y - m.top });
-			assert.equal(u.cursor.dataIdx(u, 1), id);
+			assert.equal(u.cursor.idxs[1], id);
 			assert.deepEqual(calls.at(-1), [u, id]);
 		}
 		checkPaint(u, oracleRects(u, f).map(box => ({...box, color: box.count === 1 ? 'red' : 'blue'})));
@@ -1742,11 +1781,11 @@ describe('heatmapPlugin uniform grid', () => {
 		let reads = 0;
 		const frame = {data: withCountReads(f.data, () => reads++), grid: f.grid};
 		withoutIndexes(() => {
-			const { u, plugin, projected } = isolated({colors: ['navy', 'gold'], colorDomain: [1, 1e6]}, budgetCanvas());
+			const { u, plugin, projected, paint } = isolated({colors: ['navy', 'gold'], colorDomain: [1, 1e6]}, budgetCanvas());
 			try {
-				plugin.setFrame(frame);
+				applyHeatmapFrame(u, plugin, frame);
 				withoutIndexes(() => {
-					plugin.hooks.draw(u);
+					paint();
 					assert.deepEqual(projected.x, f.xEdges);
 					assert.deepEqual(projected.y, f.yEdges);
 					pixelQuery(u, .5, 99.5, 0);
@@ -1756,13 +1795,13 @@ describe('heatmapPlugin uniform grid', () => {
 					assert.ok(reads >= f.cells.length && reads <= 2 * f.cells.length, 'bounded candidate and winner reads');
 					reads = 0;
 					u.valToPos = (v, key) => key == 'x' ? v - 8 : 100 - v;
-					plugin.hooks.draw(u);
+					paint();
 					assert.equal(reads, 0, 'fully collapsed columns never enter their cell loop');
 
 					pixelQuery(u, 0, 99.5, null);
 				});
-				plugin.setFrame(frame);
-				withoutIndexes(() => plugin.hooks.draw(u));
+				applyHeatmapFrame(u, plugin, frame);
+				withoutIndexes(() => paint());
 			}
 			finally { plugin.hooks.destroy(); }
 		}, true);
@@ -1780,15 +1819,15 @@ describe('heatmapPlugin uniform grid', () => {
 			let reads = 0;
 			const [xs, ys, counts] = f.data[1];
 			const data = [null, [watchColumn(xs, () => reads++), ys, counts]];
-			const { u, plugin } = isolated();
+			const { u, plugin, paint } = isolated();
 			u.bbox.width = 2048;
 			u.bbox.height = 300;
 			const projectX = spacing == 'geometric' ? Math.log2 : v => v;
 			u.valToPos = (v, key) => key == 'x' ? projectX(v) : 300 - v;
 			try {
-				plugin.setFrame({data, grid: f.grid});
+				applyHeatmapFrame(u, plugin, {data, grid: f.grid});
 				assert.ok(reads < f.cells.length / 2, 'run search avoids a full X scan');
-				plugin.hooks.draw(u);
+				paint();
 				let start = 0;
 				for (let col = 0; col < lengths.length; col++) {
 					assert.equal(pixel(u, col * 2, 300 - lengths[col])[3], 255);
@@ -1803,17 +1842,17 @@ describe('heatmapPlugin uniform grid', () => {
 		});
 	}
 
-	it('prepares only on setFrame, retains one four-byte row ID per cell, and reuses capacity through growth/shrink/empty', () => {
+	it('prepares on setData, retains one four-byte row ID per cell, and reuses capacity through growth/shrink/empty', () => {
 		const f = fixture({ y: {step: 1}, nx: 8, ny: 8, include: () => true });
 		let reads = 0;
 		const onRead = () => reads++;
-		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 64] });
+		const { u, plugin, paint } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 64] });
 		try {
 			trackPreparation(plugin, allocations => {
 				let coordReads = 0;
 				const [xs, ys, counts] = f.data[1];
 				const frame = {data: [null, [watchColumn(xs, () => coordReads++), watchColumn(ys, () => coordReads++), watchColumn(counts, onRead)]], grid: f.grid};
-				plugin.setFrame(frame);
+				applyHeatmapFrame(u, plugin, frame);
 				assert.equal(reads, 0, 'a fixed domain needs no count scan');
 				assert.equal(allocations.length, 1);
 				const [name, rows] = allocations[0];
@@ -1824,19 +1863,19 @@ describe('heatmapPlugin uniform grid', () => {
 				coordReads = 0;
 				for (let i = 0; i < 3; i++) {
 					u.bbox.width += 1;
-					plugin.hooks.draw(u);
+					paint();
 					pixelQuery(u, 5.5, 93.5, 5 * 8 + 6);
 				}
 				assert.equal(coordReads, 0, 'paint and hover did not revisit the source coordinates');
-				plugin.setFrame(frame);
+				applyHeatmapFrame(u, plugin, frame);
 				assert.equal(allocations.length, 1);
 				for (const n of [65, 3, 0, 64, 129]) {
 					const next = fixture({ y: {step: 1}, nx: n, ny: 1, include: () => true });
 					const before = reads;
-					plugin.setFrame({data: withCountReads(next.data, onRead), grid: next.grid});
+					applyHeatmapFrame(u, plugin, {data: withCountReads(next.data, onRead), grid: next.grid});
 					assert.equal(reads, before);
-					assert.equal(u.cursor.dataIdx(u, 1), null, 'setFrame invalidates the previous query');
-					plugin.hooks.draw(u);
+					assert.equal(u.series[1].dataIdx(u, 1), null, 'setData invalidates the previous query');
+					paint();
 					pixelQuery(u, .5, 99.5, n ? 0 : null);
 					if (n == 3 || n == 0) pixelQuery(u, 10.5, 99.5, null);
 				}
@@ -1854,7 +1893,7 @@ describe('heatmapPlugin uniform grid', () => {
 		const {u, plugin} = await mount(f);
 		hover(u, .5, 1.5, null);
 		f.data = original;
-		plugin.setFrame(f);
+		applyHeatmapFrame(u, plugin, f);
 		await Promise.resolve();
 		checkOracle(u, f);
 		for (let i = 0; i < original[1][0].length; i++) {
@@ -1865,12 +1904,12 @@ describe('heatmapPlugin uniform grid', () => {
 		f.yEdges = f.yEdges.map(v => v * 2);
 		f.grid.x.start += 1;
 		f.grid.y.start *= 2;
-		plugin.setFrame(f);
-		assert.equal(u.cursor.dataIdx(u, 1), null);
+		applyHeatmapFrame(u, plugin, f);
+		assert.equal(u.series[1].dataIdx(u, 1), null);
 		u.redraw();
 		await Promise.resolve();
 		checkOracle(u, f);
-		plugin.setFrame(emptyFrame());
+		applyHeatmapFrame(u, plugin, emptyFrame());
 		await Promise.resolve();
 		checkEmpty(u);
 		hover(u, 1.5, 3, null);
@@ -1929,12 +1968,12 @@ describe('heatmapPlugin uniform grid', () => {
 		const f = fixture({ nx: 2, ny: 8, y: {step: 1}, include: (col, row) => row != 4 && row != 5 });
 		const reads = [];
 		const data = withCountReads(f.data, (count, id) => reads.push(id));
-		const { u, plugin } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 12] });
+		const { u, plugin, paint } = isolated({ colors: ['red', 'blue'], colorDomain: [1, 12] });
 		u.valToPos = (v, key) => key == 'x' ? v : 100 - Math.floor(v / 2);
 		try {
-			plugin.setFrame({data, grid: f.grid});
+			applyHeatmapFrame(u, plugin, {data, grid: f.grid});
 			assert.deepEqual(reads, [], 'a fixed domain needs no count scan');
-			plugin.hooks.draw(u);
+			paint();
 			checkReadBudget(reads, [1, 3, 5, 7, 9, 11]); // Interior zero-height rows aren't candidates or winners.
 			reads.length = 0;
 			pixelQuery(u, .5, 99.5, 1);
@@ -1945,32 +1984,27 @@ describe('heatmapPlugin uniform grid', () => {
 		finally { plugin.hooks.destroy(); }
 	});
 
-	it('uses cached pixel bounds without inverse projections and reuses hover boxes before mouse entry', () => {
+	it('reuses the hover box before mouse entry and does not query the pointer on repaint', () => {
 		const f = fixture({ nx: 4, ny: 4, y: {step: 1}, include: () => true });
 		const calls = [];
-		const { u, plugin } = isolated({ onHover: (self, id) => calls.push([self, id]) });
+		let gap = 0, colors = ['red'];
+		const { u, plugin, paint } = isolated({cellGap: () => gap, colors: () => colors,
+			onHover: (self, id) => { assert.equal(self, u); calls.push(id); }});
 		try {
-			plugin.setFrame(f);
-			plugin.hooks.draw(u);
-			pixelQuery(u, .5, 99.5, 0);
-			const box = u.cursor.points.bbox(u, 1);
-			for (let i = 0; i < 4; i++) {
-				pixelQuery(u, .5, 99.5, 0);
-				plugin.hooks.setCursor(u);
-			}
-			assert.deepEqual(calls.at(-1), [u, 0]);
-			pixelQuery(u, 1.5, 98.5, 5);
-			assert.equal(u.cursor.points.bbox(u, 1), box);
-			u.cursor.idxs[1] = 5;
-			plugin.hooks.draw(u);
-			assert.deepEqual(calls.at(-1), [u, 5]);
-			pixelQuery(u, .5, 99.5, 0);
-			u.series[1].show = false;
-			plugin.hooks.draw(u);
-			pixelQuery(u, .5, 99.5, null);
-			u.series[1].show = true;
-			plugin.hooks.draw(u);
-			pixelQuery(u, .5, 99.5, 0);
+			applyHeatmapFrame(u, plugin, f);
+			paint();
+			u.setCursor({left: .5, top: 99.5});
+			const box = u.series[1].points.bbox(u, 1);
+			for (let i = 0; i < 4; i++)
+				u.setCursor({left: .5, top: 99.5});
+			u.setCursor({left: 1.5, top: 98.5});
+			assert.equal(u.series[1].points.bbox(u, 1), box);
+			assert.deepEqual(calls, [0, 0, 0, 0, 0, 5]);
+
+			// A private lookup can bypass both the series dataIdx and the public setCursor.
+			Object.defineProperty(u.cursor, 'top', {get() { assert.fail('paint sampled the pointer'); }});
+			colors = ['blue']; paint();
+			gap = 1 / 32; paint();
 		}
 		finally { plugin.hooks.destroy(); }
 	});
@@ -1992,29 +2026,69 @@ describe('heatmapPlugin uniform grid', () => {
 		}
 	});
 
-	it('refreshes a stationary cursor for changed bounds but not for palette-only paint', async () => {
+	it('defers hover after palette and gap repaints until the next cursor update', async t => {
 		let gap = 0, colors = ['red'];
-		const f = fixture({nx: 2, ny: 2, include: () => true});
-		const {u, plugin} = await mount(f, 1, {cellGap: () => gap, colors: () => colors});
+		const hovered = [];
+		const f = fixture({nx: 2, ny: 2, y: {step: 1}, include: () => true});
+		const {u, plugin} = await mount(f, 1, {cellGap: () => gap, colors: () => colors, onHover: (u, id) => hovered.push(id)});
 		enter(u);
 		const [x, y, w, h] = sourceBox(u, f, 0).rect;
-		u.setCursor({left: x + w / 2 - u.bbox.left, top: y + h / 2 - u.bbox.top});
-		assert.equal(u.cursor.idxs[1], 0);
-		const point = u.over.querySelector('.u-cursor-pt'), move = u.cursor.move;
-		let moves = 0;
-		u.cursor.move = (...args) => { moves++; return move(...args); };
+		const pos = {left: x + w / 2 - u.bbox.left, top: y + h / 2 - u.bbox.top};
+		u.setCursor({...pos, left: pos.left + w});
+		assert.equal(u.cursor.idxs[1], 2);
+		assert.equal(hovered.at(-1), 2);
+		hovered.length = 0;
+
+		const point = u.over.querySelector('.u-cursor-pt');
+		const move = t.mock.method(u.cursor, 'move');
+		async function repaint() {
+			const moves = move.mock.callCount();
+			u.redraw(false, false); await Promise.resolve();
+			assert.deepEqual(hovered, [], 'paint must not report a hover');
+			assert.equal(move.mock.callCount(), moves, 'paint must not replay setCursor');
+			assert.equal(parseFloat(point.style.width), w);
+		}
 		colors = ['blue'];
-		u.redraw(false, false); await Promise.resolve();
-		assert.equal(moves, 0, 'a palette change does not run the cursor pipeline');
-		const width = parseFloat(point.style.width);
-		gap = 1;
-		u.redraw(false, false); await Promise.resolve();
-		assert.equal(moves, 1, 'refresh the DOM outline even though the source index did not change');
-		assert.equal(parseFloat(point.style.width), width - 1);
-		u.redraw(false, false); await Promise.resolve();
-		assert.equal(moves, 1, 'the outline is already current');
-		plugin.setFrame(f); await Promise.resolve();
-		assert.equal(moves, 2, 'setFrame runs only the native cursor update');
+		await repaint();
+		assert.deepEqual(pixel(u, x + w / 2, y + h / 2), [0, 0, 255, 255]);
+		u.setCursor(pos);
+		assert.equal(u.cursor.idxs[1], 0);
+		assert.deepEqual(hovered, [0]);
+		hovered.length = 0;
+
+		gap = 2;
+		await repaint();
+		assert.equal(pixel(u, x, y + h / 2)[3], 0, 'the painted cell already has its new gap');
+
+		u.setCursor(pos);
+		assert.equal(u.cursor.idxs[1], 0);
+		assert.deepEqual(hovered, [0], 'the update reports the cell even when its index is unchanged');
+		const expected = {left: x - u.bbox.left + 1, top: y - u.bbox.top + 1, width: w - 2, height: h - 2};
+		assert.deepEqual(u.series[1].points.bbox(u, 1), expected);
+		const [left, top] = point.style.transform.match(/-?[\d.]+/g).map(Number);
+		assert.deepEqual({left, top, width: parseFloat(point.style.width), height: parseFloat(point.style.height)}, expected);
+
+		applyHeatmapFrame(u, plugin, f); await Promise.resolve();
+		assert.equal(move.mock.callCount(), 3, 'setData adds only the native cursor update');
+		assert.deepEqual(hovered, [0, 0]);
+	});
+
+	it('reports a miss for a hidden cursor or empty frame without a live legend', async () => {
+		const f = fixture({nx: 1, ny: 1, y: {step: 1}, include: () => true});
+		const hovered = [];
+		const {u, plugin} = await mount(f, 1, {onHover: (u, id) => hovered.push(id)}, {legend: {live: false}});
+		const pos = {left: u.valToPos(.5, 'x'), top: u.valToPos(.5, 'y')};
+		function update(at, expected) {
+			hovered.length = 0;
+			u.setCursor(at);
+			assert.deepEqual(hovered, [expected]);
+		}
+		update(pos, 0);
+		update({left: -10, top: -10}, null);
+		assert.equal(u.series[1].points.bbox(u, 1).width, 0);
+		update(pos, 0);
+		applyHeatmapFrame(u, plugin, emptyFrame()); await Promise.resolve();
+		update(pos, null);
 	});
 });
 
@@ -2178,7 +2252,7 @@ describe('heatmap cells demo integration', () => {
 			assert.equal(destroyed, 1);
 			assert.equal(initial.root.isConnected, false);
 			assert.equal(root.querySelectorAll('.uplot').length, 1);
-			assert.equal(latest.data, originalData);
+			assert.equal(latest.data[1], originalData[1]);
 			assert.deepEqual(latest.data, dataSnapshot);
 			assert.deepEqual([latest.width, latest.height], [317, 320]);
 			assert.equal(select.value, 'asinh');
@@ -2189,7 +2263,7 @@ describe('heatmap cells demo integration', () => {
 			assert.deepEqual([latest.scales.y.distr, latest.scales.y.min, latest.scales.y.max], [4, 0, maxY]);
 			assert.equal(latest.scales.y._asinh, minY);
 			(latest.hooks.setData ??= []).push(plot => {
-				assert.notEqual(plot.data, originalData);
+				assert.notEqual(plot.data[1], originalData[1]);
 				facets.forEach((column, i) => assert.equal(plot.data[1][i], column));
 				dataCalls++;
 			});
@@ -2271,7 +2345,7 @@ describe('heatmap cells demo integration', () => {
 			for (const mode of ['linear', 'asinh']) {
 				select.value = mode; select.dispatchEvent(new Event('change')); await Promise.resolve();
 				const u = demo.plot;
-				assert.equal(u.data, replacement.data, 'display changes retain externally replaced data');
+				assert.equal(u.data[1], replacement.data[1], 'display changes retain externally replaced cells');
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [240000, 360000]);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode == 'linear' ? linearDemoBounds(u, -8, 0) : [-8, 0]);
 				assert.equal(u.scales.y.asinh(noReads, 'y'), .5, 'nearest edge is not the signed minimum');
@@ -2285,7 +2359,7 @@ describe('heatmap cells demo integration', () => {
 			}
 			const u = demo.plot;
 			root.querySelector('#set-data').click(); await Promise.resolve();
-			assert.notEqual(u.data, replacement.data, 'the data button submits a fresh wrapper');
+			assert.notEqual(u.data[1], replacement.data[1], 'the data button submits a fresh cell tuple');
 			replacement.data[1].forEach((column, i) => assert.equal(u.data[1][i], column));
 			checkOracle(u, f);
 			const [ms, lo, hi, counts] = source.data.values;
@@ -2296,7 +2370,7 @@ describe('heatmap cells demo integration', () => {
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [-16, 0]);
 			assert.equal(u.scales.y._asinh, 1);
 			// The declared grid still spans the same range when it has no occupied cells.
-			demo.setFrame({...next, data: [null, [[], [], []]]}); await Promise.resolve();
+			demo.setFrame({...next, data: empty()}); await Promise.resolve();
 			assert.deepEqual([u.scales.x.min, u.scales.x.max], [300000, 420000]);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [-16, 0]);
 			assert.equal(u.scales.y.asinh(noReads, 'y'), 1);
@@ -2558,7 +2632,7 @@ describe('heatmap cells demo integration', () => {
 					f = demoFixture(source);
 					watchData(next.data);
 					demo.setFrame(next);
-					assert.equal(u.data, next.data);
+					assert.equal(u.data[1], next.data[1]);
 				}
 				else if (phase == 2) {
 					f.counts = f.counts.slice().reverse().map(v => v * 2);
@@ -2584,7 +2658,7 @@ describe('heatmap cells demo integration', () => {
 		const lo = xs.map((_, i) => 2 ** (i % 8));
 		const source = cellsFrame([xs, lo, lo.map(v => 2 * v), xs.map((_, i) => i + 1)]);
 		let domain;
-		const {plugin} = isolated({onColorScale: ({min, max}) => { domain = [min, max]; }});
+		const { u, plugin } = isolated({onColorScale: ({min, max}) => { domain = [min, max]; }});
 		const {min, max} = Math;
 		// Allow bounded spacing probes, but catch a column-sized argument list without exhausting the stack.
 		const bounded = fn => (...args) => {
@@ -2594,7 +2668,7 @@ describe('heatmap cells demo integration', () => {
 		try {
 			Math.min = bounded(min);
 			Math.max = bounded(max);
-			plugin.setFrame(adaptHeatmapFrame(source));
+			applyHeatmapFrame(u, plugin, adaptHeatmapFrame(source));
 		}
 		finally { Math.min = min; Math.max = max; }
 		assert.deepEqual(domain, [1, 64]);

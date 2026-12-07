@@ -3,6 +3,8 @@ import { rangeY } from '../src/rangeY.js';
 import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.js';
 import { heatmapPlugin } from './lib/heatmapPlugin.js';
+import { scatterPlugin } from './lib/scatterPlugin.js';
+import { adaptExemplarFrame, generateClassicExemplarFrame, generateNativeExemplarFrame } from './lib/heatmapExemplarData.js';
 import { bucketLabel } from './lib/heatmapBuckets.js';
 import { canLog, factorInfo } from './lib/heatmapGrid.js';
 import { setupRepeatControls } from './lib/heatmapRepeatControls.js';
@@ -133,11 +135,12 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 	}
 	updatePalette();
 
-	let heatmap;
+	let heatmap, exemplars;
+	const exemplarToggle = root.querySelector('#exemplars');
 
 	const readout = root.querySelector('#hover');
 	const readoutText = readout.firstChild ?? readout.appendChild(document.createTextNode(''));
-	let hoverIdx;
+
 	const hint = `Hover a cell for its bounds and ${valueLabel.toLowerCase()}. Drag to zoom; double-click to reset. Changing Y scale resets zoom.`;
 	const status = root.querySelector('#status');
 	readoutText.data = hint;
@@ -189,17 +192,46 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 	heightValue.data = `${height.value}px`;
 
 	function setFrame(frame) {
+		exemplars = null;
 		source = frame.schema ? frame : null;
 		numericY = source ? inferHeatmapGrid(source, true).y : null;
 		activeFrame = source ? adaptHeatmapFrame(source, yScale.value !== 'ordinal') : frame;
 		installFrame();
 	}
 
-	function applyFrame(u, frame) {
-		hoverIdx = undefined;
-		heatmap.setFrame(frame);
-		const {x, y} = frame.grid;
-		const summary = `${frame.data[1][0].length.toLocaleString()} cells · ${x.bins}`;
+	function prepareExemplars() {
+		const {x, y} = activeFrame.grid;
+		const rows = source?.schema.meta?.type === 'heatmap-rows';
+		const classic = rows || !source && y.ordinal && y.align !== 0;
+		const native = !rows && !(numericY ?? y).ordinal;
+		exemplarToggle.disabled = !x.time || x.ordinal || !(x.step > 0) || !(classic || native);
+		if (exemplarToggle.disabled || !exemplarToggle.checked) {
+			exemplars = null;
+			return null;
+		}
+		if (exemplars == null) {
+			// Sample source buckets, not their current display coordinates.
+			let input = activeFrame;
+			if (classic && !y.ordinal) input = adaptHeatmapFrame(source);
+			else if (!classic && y.ordinal) input = adaptHeatmapFrame(source, true);
+			const frame = (classic ? generateClassicExemplarFrame : generateNativeExemplarFrame)(input, {seed: 1});
+			const columns = Object.fromEntries(frame.schema.fields.map((f, i) => [f.name, frame.data.values[i]]));
+			exemplars = {frame, columns};
+		}
+		const positiveLog = mode.startsWith('log');
+		if (exemplars.positiveLog !== positiveLog) {
+			exemplars.points = adaptExemplarFrame(exemplars.frame, y, positiveLog);
+			exemplars.positiveLog = positiveLog;
+		}
+		return exemplars.points;
+	}
+
+	function applyFrame(u, cells) {
+		const {grid} = activeFrame;
+		heatmap.config({grid});
+		u.setData([null, cells, prepareExemplars()]);
+		const {x, y} = grid;
+		const summary = `${cells[0].length.toLocaleString()} cells · ${x.bins}`;
 		if (yKind === 'geometric') {
 			const label = !time ? 'columns' : x.step % 60000 !== 0 ? `${x.step / 1000}-second intervals` :
 				`${x.step === 60000 ? 'one' : x.step / 60000}-minute intervals`;
@@ -216,6 +248,26 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 				if (mode.startsWith('log') && y.start === 0) status.textContent += ` (zero clipped to ${format(min)} on log)`;
 			}
 		}
+	}
+
+	function updateReadout(u) {
+		const [, i, event] = u.cursor.idxs;
+		if (event != null) {
+			const {Time, Value, le, ge, method, route, status_code, traceID} = exemplars.columns;
+			const bucket = le ? ` · le: ${le[event]}` : ge ? ` · ge: ${ge[event]}` : '';
+			readoutText.data = `Exemplar · ${new Date(Time[event]).toISOString()} · Value: ${Value[event]}${bucket}` +
+				` · ${method[event]} ${route[event]} (${status_code[event]}) · traceID: ${traceID[event]}`;
+		}
+		else if (i != null) {
+			const {x0, x1, y0, y1, count} = heatmap.cellAt(i);
+			const {x: gx, y: gy} = activeFrame.grid;
+			const x = bucketLabel(gx, u.data[1][0][i]) ?? (time ?
+				u.axes[0].values(u, [x0, x1], 0, 0, gx.step).join('–').replace(/\n/g, ' ') + ' UTC' :
+				`${format(x0)}–${format(x1)}`);
+			const y = bucketLabel(gy, u.data[1][1][i]) ?? `${formatY(y0)}–${formatY(y1)}`;
+			readoutText.data = `${x} · Y: ${y} · ${valueLabel}: ${format(count)}`;
+		}
+		else readoutText.data = hint;
 	}
 
 	function createPlot(width, plotHeight = height.valueAsNumber) {
@@ -273,7 +325,12 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 			width,
 			height: plotHeight,
 			legend: { show: false },
-			cursor: { drag: { x: true, y: true, setRange: clampDragRange } },
+			tooltip: { show: false },
+			cursor: {
+				x: false, y: false,
+				points: { one: true, fill: 'transparent', stroke: 'white', width: 1 },
+				drag: { x: true, y: true, setRange: clampDragRange },
+			},
 			scales: {
 				x: { time, range: exactRange },
 				y: {
@@ -292,7 +349,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 					size: histogram ? uPlot.autoAxisSize : 85,
 				},
 			],
-			hooks: {init: [u => {
+			hooks: {setLegend: [updateReadout], init: [u => {
 				if (tickAware) {
 					const y = u.scales.y, scan = y.scan;
 					y.scan = (...args) => includeZero(...scan(...args));
@@ -309,7 +366,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 				};
 				axis.ticks.filter = axis.grid.filter = (u, splits, ...rest) => splits === candidates ? visible : axis.filter(u, splits, ...rest);
 			}]},
-			series: [{}, { label: 'Heatmap' }],
+			series: [{}, { label: 'Heatmap' }, { label: 'Exemplars', scan: false }],
 			plugins: [heatmap = heatmapPlugin({
 				cellGap: () => gap,
 				zeroHeight,
@@ -323,26 +380,18 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 						`linear-gradient(to right, ${stops.map(([offset, color]) => `${color} ${offset * 100}%`).join(', ')})`;
 				},
 				onPrepare: limitToOccupied ? (u, minY, maxY) => { occupiedMax = maxY; } : undefined,
-				onHover(u, i) {
-					if (i === hoverIdx)
-						return;
-					hoverIdx = i;
-					if (i == null) { readoutText.data = hint; return; }
-					const {x0, x1, y0, y1, count} = heatmap.cellAt(i);
-					const {x: gx, y: gy} = activeFrame.grid;
-					const x = bucketLabel(gx, u.data[1][0][i]) ?? (time ?
-						u.axes[0].values(u, [x0, x1], 0, 0, gx.step).join('–').replace(/\n/g, ' ') + ' UTC' :
-						`${format(x0)}–${format(x1)}`);
-					const y = bucketLabel(gy, u.data[1][1][i]) ?? `${formatY(y0)}–${formatY(y1)}`;
-					readoutText.data = `${x} · Y: ${y} · ${valueLabel}: ${format(count)}`;
-				},
+			}), scatterPlugin({
+				include: new Set([2]), hover: true,
+				points: {shape: 2, width: 0, fill: 'magenta'},
+				// A size descriptor clips even uniform squares to the interactive plot area.
+				disp: {size: {kind: 1, values: () => 7}},
 			})],
 		};
 		if (isLog) Object.assign(opts.axes[1], {logExp: true, filter: heatmap.filterLogSplits});
 		return new uPlot(opts, null, host);
 	}
 
-	function installFrame(frame = activeFrame) {
+	function installFrame(cells = activeFrame.data[1]) {
 		const prevKind = yKind, prevMode = mode;
 		syncYScale();
 		if (!plot || yKind !== prevKind || mode !== prevMode) {
@@ -351,7 +400,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 			readoutText.data = hint;
 			plot = createPlot(width, plotHeight);
 		}
-		applyFrame(plot, frame);
+		applyFrame(plot, cells);
 	}
 	installFrame();
 
@@ -376,18 +425,19 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 			return setFrame(source);
 		installFrame();
 	};
-	const refreshFrame = () => {
-		const [empty, facets] = activeFrame.data;
-		installFrame({...activeFrame, data: [empty, facets.slice()]});
+	const toggleExemplars = () => {
+		plot.setData([null, plot.data[1], prepareExemplars()], false);
+		plot.redraw(false, false);
 	};
+	const refreshFrame = () => installFrame(activeFrame.data[1].slice());
 	const controls = [
 		[height, 'input', setHeight], [cellGap, 'input', setGap], [setFrameButton, 'click', refreshFrame],
 		[yScale, 'change', setYScale], [colorScale, 'change', setColorScale],
-		[colorCountInput, 'input', setColorCount],
+		[colorCountInput, 'input', setColorCount], [exemplarToggle, 'change', toggleExemplars],
 	];
 	for (const [control, event, handler] of controls) {
 		control.addEventListener(event, handler);
-		if (control !== yScale) control.disabled = false;
+		if (control !== yScale && control !== exemplarToggle) control.disabled = false;
 	}
 	window.addEventListener('resize', resize);
 	const cleanupRepeats = setupRepeatControls(root);

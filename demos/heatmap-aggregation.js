@@ -30,6 +30,7 @@ function plotSize() {
 
 const plot = new uPlot({
 	mode: 2, ...plotSize(), legend: {show: false},
+	cursor: {x: false, y: false, points: {fill: 'transparent', stroke: 'white', width: 1}},
 	scales: {x: {time: false, axis: 0}, y: {axis: 1}},
 	axes: [{dom: false}, {dom: false}],
 	tooltip: {
@@ -69,11 +70,12 @@ function run(button) {
 			}
 		}
 		const start = performance.now();
-		const result = aggregateHeatmap(...points, nx, ny, bounds);
+		const frame = aggregateHeatmap(...points, nx, ny, bounds);
 		const aggregateMs = performance.now() - start;
-		const occupied = result.data[1][2].length;
+		const occupied = frame.data[1][2].length;
 
-		heatmap.setFrame(result);
+		heatmap.config({grid: frame.grid});
+		plot.setData(frame.data);
 		status.textContent = `${occupied.toLocaleString()} occupied (${(100 * occupied / (nx * ny)).toFixed(2)}%)` +
 			` · aggregation: ${aggregateMs.toFixed(2)} ms`;
 	}

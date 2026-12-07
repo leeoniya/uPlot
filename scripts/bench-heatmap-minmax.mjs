@@ -61,7 +61,11 @@ function framePhase(frame, expected, paint) {
 			scales: {y: {distr: 4, asinh: () => bounds?.[2] ?? 1}},
 			series: [{}, {}], plugins: [plugin], hooks: {draw: [() => draws++]},
 		}, null, document.body) : bindPreparation(plugin, 4);
-		const install = () => plugin.setFrame(frame);
+		const install = () => {
+			// Both arms reuse the tuple. Restage the grid so each sample measures preparation.
+			plugin.config({grid: frame.grid});
+			u.setData(frame.data);
+		};
 		const update = paint ? () => u.batch(install) : install;
 		function run() { update(); return domain; }
 		assert.equal(prepares, 0);

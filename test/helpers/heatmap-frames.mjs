@@ -1,3 +1,9 @@
+// Single-series charts can commit the frame's data without adding any sibling facets.
+export function applyHeatmapFrame(u, plugin, {grid, data}) {
+	plugin.config({grid});
+	u.setData(data);
+}
+
 // Grafana cell input, before adaptation. Times are upper edges in milliseconds.
 export function cellsFrame(values, {interval = 60000, unit} = {}) {
 	return {schema: {meta: {type: 'heatmap-cells'}, fields: [

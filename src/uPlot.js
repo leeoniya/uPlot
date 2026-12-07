@@ -248,6 +248,23 @@ function setDefault(o, i, xo, yo) {
 	return assign({}, (i == 0 ? xo : yo), o);
 }
 
+// Copy only containers with missing slots; plugins can use tuple and column identity to cache work.
+function fillData(data, defs, faceted) {
+	let filled = data ?? [];
+
+	for (let i = 0; i < defs.length; i++) {
+		let prev = filled[i];
+		let next = faceted && i > 0 ? fillData(prev, defs[i].facets) : prev ?? (faceted ? null : []);
+		if (next !== prev) {
+			if (filled === data)
+				filled = data.slice();
+			filled[i] = next;
+		}
+	}
+
+	return filled;
+}
+
 function snapNumX(self, dataMin, dataMax, scaleKey) {
 	if (dataMin == null)
 		return nullNullTuple;
@@ -1307,7 +1324,7 @@ export default function uPlot(opts, data, then) {
 	const focus = self.focus = assign({}, opts.focus || {alpha: 0.3}, cursor.focus);
 
 	const cursorFocus = focus.prox >= 0;
-	const cursorOnePt = cursorFocus && points.one;
+	const cursorOnePt = points.one;
 
 	// series-intersection markers
 	let cursorPts = [];
@@ -1620,7 +1637,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function setData(_data, _resetScales) {
-		let rawData = _data ?? [];
+		let rawData = fillData(_data, series, mode == 2);
 
 		if (rawData !== self.data)
 			clearDispCache();
@@ -1632,9 +1649,6 @@ export default function uPlot(opts, data, then) {
 				dataLen += data[i][0].length;
 		}
 		else {
-			if (rawData.length == 0)
-				rawData = [[]];
-
 			self.data = rawData;
 			data0 = rawData[0];
 			dataLen = data0.length;
@@ -2921,7 +2935,7 @@ export default function uPlot(opts, data, then) {
 	function hideCursorPoint(i) {
 		let s = series[i];
 
-		if (!s.show && showCursor) {
+		if (!s.show && showCursor && (!cursorOnePt || i == cursorPtSeries)) {
 			let pt = cursorOnePt ? cursorPts[0] : cursorPts[i];
 			pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 		}
@@ -2940,7 +2954,7 @@ export default function uPlot(opts, data, then) {
 			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
 			if (cursorDists != null && !show)
 				cursorDists[i] = inf;
-			if (cursorDists != null || hasLegendSelection())
+			if (cursorOnePt || cursorDists != null || hasLegendSelection())
 				shouldSetCursor = cursor.left >= 0;
 		}
 
@@ -3198,6 +3212,8 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
+	const cursorPointBBox = s => s.points.bbox ?? points.bbox;
+
 	function setCursorPointPos(pt, si, left, top, width, height) {
 		let s = series[si];
 
@@ -3206,7 +3222,7 @@ export default function uPlot(opts, data, then) {
 			return;
 		}
 
-		if (points.bbox != null) {
+		if (cursorPointBBox(s) != null) {
 			let off = width <= 0 || height <= 0 || left + width <= 0 || top + height <= 0 || left >= plotWidCss || top >= plotHgtCss;
 
 			// Preserve exact CSS bounds and show rectangles that partially overlap the plot.
@@ -3361,7 +3377,8 @@ export default function uPlot(opts, data, then) {
 				xPos = valToPosX(data[0][idx], scaleX, xDim, 0);
 			}
 
-			// closest pt values
+			// The shared marker follows focus, or the last visible hit when focus is disabled.
+			let pointSeries = null;
 			let _ptLft = -10;
 			let _ptTop = -10;
 			let _ptWid = 0;
@@ -3376,7 +3393,7 @@ export default function uPlot(opts, data, then) {
 				let idx1  = activeIdxs[i];
 				let yVal1 = idx1 == null ? null : (mode == 1 ? data[i][idx1] : data[i][1][idx1]);
 
-				let idx2  = cursor.dataIdx(self, i, idx, valAtPosX);
+				let idx2  = (s.dataIdx == null ? cursor : s).dataIdx(self, i, idx, valAtPosX);
 				let yVal2 = idx2 == null ? null : (mode == 1 ? data[i][idx2] : data[i][1][idx2]);
 
 				shouldSetLegend = shouldSetLegend || yVal2 != yVal1 || idx2 != idx1;
@@ -3395,7 +3412,7 @@ export default function uPlot(opts, data, then) {
 						if (cursorDists != null)
 							cursorDists[i] = dist >= 0 ? dist : inf;
 
-						if (cursorFocus && dist < closestDist) {
+						if (cursorFocus && dist <= closestDist && dist < inf) {
 							let bias = focus.bias;
 
 							if (bias != 0) {
@@ -3423,7 +3440,8 @@ export default function uPlot(opts, data, then) {
 					}
 
 					// Custom bounds can change without a new data index or legend value.
-					if (shouldSetLegend || cursorOnePt || points.bbox != null) {
+					let getBBox = cursorPointBBox(s);
+					if (shouldSetLegend || cursorOnePt || getBBox != null) {
 						let hPos, vPos;
 
 						if (scaleX.ori == 0) {
@@ -3437,8 +3455,7 @@ export default function uPlot(opts, data, then) {
 
 						let ptWid, ptHgt, ptLft, ptTop,
 							ptStroke, ptFill,
-							centered = true,
-							getBBox = points.bbox;
+							centered = true;
 
 						if (getBBox != null) {
 							centered = false;
@@ -3460,7 +3477,8 @@ export default function uPlot(opts, data, then) {
 						ptStroke = points.stroke(self, i);
 
 						if (cursorOnePt) {
-							if (i == closestSeries && closestDist <= focus.prox) {
+							if (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null) {
+								pointSeries = i;
 								_ptLft = ptLft;
 								_ptTop = ptTop;
 								_ptWid = ptWid;
@@ -3476,14 +3494,8 @@ export default function uPlot(opts, data, then) {
 				}
 			}
 
-			// if only using single hover point (at cursorPts[0])
-			// we have trigger styling at last visible series (once closestSeries is settled)
-			if (cursorOnePt) {
-				let pointSeries = closestDist <= focus.prox ? closestSeries : null;
-
-				if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || points.bbox != null)
-					placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
-			}
+			if (cursorOnePt && (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || !_centered))
+				placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
 		}
 
 		// nit: cursor.drag.setSelect is assumed always true

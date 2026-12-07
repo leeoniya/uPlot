@@ -3059,6 +3059,18 @@ var uPlot = (function() {
 	function setDefault(o, i, xo, yo) {
 		return assign({}, i == 0 ? xo : yo, o);
 	}
+	function fillData(data, defs, faceted) {
+		let filled = data ?? [];
+		for (let i = 0; i < defs.length; i++) {
+			let prev = filled[i];
+			let next = faceted && i > 0 ? fillData(prev, defs[i].facets) : prev ?? (faceted ? null : []);
+			if (next !== prev) {
+				if (filled === data) filled = data.slice();
+				filled[i] = next;
+			}
+		}
+		return filled;
+	}
 	function snapNumX(self, dataMin, dataMax, scaleKey) {
 		if (dataMin == null) return nullNullTuple;
 		if (dataMin == dataMax) return self.scales[scaleKey].distr == 2 ? [dataMin, dataMax + 1] : rangeNum(dataMin, dataMax, rangePad, true);
@@ -3773,7 +3785,7 @@ var uPlot = (function() {
 		points.fill = fnOrSelf(points.fill);
 		const focus = self.focus = assign({}, opts.focus || { alpha: .3 }, cursor.focus);
 		const cursorFocus = focus.prox >= 0;
-		const cursorOnePt = cursorFocus && points.one;
+		const cursorOnePt = points.one;
 		let cursorPts = [];
 		let cursorPtsLft = [];
 		let cursorPtsTop = [];
@@ -3984,14 +3996,13 @@ var uPlot = (function() {
 			}
 		}
 		function setData(_data, _resetScales) {
-			let rawData = _data ?? [];
+			let rawData = fillData(_data, series, mode == 2);
 			if (rawData !== self.data) clearDispCache();
 			if (mode == 2) {
 				self.data = self._data = data = rawData;
 				dataLen = 0;
 				for (let i = 1; i < series.length; i++) dataLen += data[i][0].length;
 			} else {
-				if (rawData.length == 0) rawData = [[]];
 				self.data = rawData;
 				data0 = rawData[0];
 				dataLen = data0.length;
@@ -4774,7 +4785,7 @@ var uPlot = (function() {
 		}
 		self.setSelect = setSelect;
 		function hideCursorPoint(i) {
-			if (!series[i].show && showCursor) {
+			if (!series[i].show && showCursor && (!cursorOnePt || i == cursorPtSeries)) {
 				let pt = cursorOnePt ? cursorPts[0] : cursorPts[i];
 				pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 			}
@@ -4791,7 +4802,7 @@ var uPlot = (function() {
 			if (showChanged) {
 				shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
 				if (cursorDists != null && !show) cursorDists[i] = inf;
-				if (cursorDists != null || hasLegendSelection()) shouldSetCursor = cursor.left >= 0;
+				if (cursorOnePt || cursorDists != null || hasLegendSelection()) shouldSetCursor = cursor.left >= 0;
 			}
 			if (showChanged && stackedSeries[i]) {
 				stackDirty.add(s.scale);
@@ -4952,13 +4963,14 @@ var uPlot = (function() {
 				return changed;
 			}
 		}
+		const cursorPointBBox = (s) => s.points.bbox ?? points.bbox;
 		function setCursorPointPos(pt, si, left, top, width, height) {
 			let s = series[si];
 			if (cursor.left < 0 || s == null || !s.show) {
 				elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 				return;
 			}
-			if (points.bbox != null) {
+			if (cursorPointBBox(s) != null) {
 				let off = width <= 0 || height <= 0 || left + width <= 0 || top + height <= 0 || left >= plotWidCss || top >= plotHgtCss;
 				elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
 				return;
@@ -5067,6 +5079,7 @@ var uPlot = (function() {
 					idx = cursor.idx = closestIdx(valAtPosX, data[0], i0, i1);
 					xPos = valToPosX(data[0][idx], scaleX, xDim, 0);
 				}
+				let pointSeries = null;
 				let _ptLft = -10;
 				let _ptTop = -10;
 				let _ptWid = 0;
@@ -5078,7 +5091,7 @@ var uPlot = (function() {
 					let s = series[i];
 					let idx1 = activeIdxs[i];
 					let yVal1 = idx1 == null ? null : mode == 1 ? data[i][idx1] : data[i][1][idx1];
-					let idx2 = cursor.dataIdx(self, i, idx, valAtPosX);
+					let idx2 = (s.dataIdx == null ? cursor : s).dataIdx(self, i, idx, valAtPosX);
 					let yVal2 = idx2 == null ? null : mode == 1 ? data[i][idx2] : data[i][1][idx2];
 					shouldSetLegend = shouldSetLegend || yVal2 != yVal1 || idx2 != idx1;
 					activeIdxs[i] = idx2;
@@ -5089,7 +5102,7 @@ var uPlot = (function() {
 							let mouseYPos = scaleX.ori == 1 ? mouseLeft1 : mouseTop1;
 							let dist = abs(focus.dist(self, i, idx2, yPos, mouseYPos));
 							if (cursorDists != null) cursorDists[i] = dist >= 0 ? dist : inf;
-							if (cursorFocus && dist < closestDist) {
+							if (cursorFocus && dist <= closestDist && dist < 1e400) {
 								let bias = focus.bias;
 								if (bias != 0) {
 									let mouseYVal = posToVal(mouseYPos, s.scale);
@@ -5105,7 +5118,8 @@ var uPlot = (function() {
 								}
 							}
 						}
-						if (shouldSetLegend || cursorOnePt || points.bbox != null) {
+						let getBBox = cursorPointBBox(s);
+						if (shouldSetLegend || cursorOnePt || getBBox != null) {
 							let hPos, vPos;
 							if (scaleX.ori == 0) {
 								hPos = xPos2;
@@ -5114,7 +5128,7 @@ var uPlot = (function() {
 								hPos = yPos;
 								vPos = xPos2;
 							}
-							let ptWid, ptHgt, ptLft, ptTop, ptStroke, ptFill, centered = true, getBBox = points.bbox;
+							let ptWid, ptHgt, ptLft, ptTop, ptStroke, ptFill, centered = true;
 							if (getBBox != null) {
 								centered = false;
 								let bbox = getBBox(self, i);
@@ -5130,7 +5144,8 @@ var uPlot = (function() {
 							ptFill = points.fill(self, i);
 							ptStroke = points.stroke(self, i);
 							if (cursorOnePt) {
-								if (i == closestSeries && closestDist <= focus.prox) {
+								if (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null) {
+									pointSeries = i;
 									_ptLft = ptLft;
 									_ptTop = ptTop;
 									_ptWid = ptWid;
@@ -5143,10 +5158,7 @@ var uPlot = (function() {
 						}
 					}
 				}
-				if (cursorOnePt) {
-					let pointSeries = closestDist <= focus.prox ? closestSeries : null;
-					if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || points.bbox != null) placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
-				}
+				if (cursorOnePt && (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || !_centered)) placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
 			}
 			if (select.show && dragging) {
 				if (src != null) {

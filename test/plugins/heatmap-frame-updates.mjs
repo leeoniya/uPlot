@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { heatmapPlugin } from '../../demos/lib/heatmapPlugin.js';
+import { applyHeatmapFrame } from '../helpers/heatmap-frames.mjs';
 import { paintedEdge } from '../helpers/heatmap-edges.mjs';
 import { installRasterCanvas } from '../helpers/heatmap-raster-canvas.mjs';
 
@@ -25,7 +26,7 @@ function watchColumn(values, onRead) {
 
 const categoryAxis = labels => ({start: 0, bins: labels.length, align: 0, step: 1, ordinal: true, labels});
 
-async function mount(t, instance, showAxes = false, opts = {}) {
+async function mount(t, instance, showAxes = false, {data: initial = null, ...opts} = {}) {
 	const host = document.createElement('div');
 	document.body.append(host);
 	t.after(() => host.remove());
@@ -34,7 +35,7 @@ async function mount(t, instance, showAxes = false, opts = {}) {
 		axes: [{ show: showAxes }, { show: showAxes }], legend: { show: false },
 		scales: { x: { time: false, range: exactRange }, y: { range: exactRange } },
 		series: [{}, {}], plugins: [instance], ...opts,
-	}, null, host);
+	}, initial, host);
 	t.after(() => u.destroy());
 	await nextPaint();
 
@@ -43,27 +44,27 @@ async function mount(t, instance, showAxes = false, opts = {}) {
 	u.setData = (...args) => { calls.push(args[0]); return setData(...args); };
 	let updates = 0, draws = 0;
 	(u.hooks.setData ??= []).push(() => updates++);
-	u.hooks.draw.push(() => draws++);
+	(u.hooks.draw ??= []).push(() => draws++);
 
-	async function apply(frame, beforePaint) {
+	async function apply(frame) {
 		const raw = frame.data, before = calls.length, beforeDraw = draws;
-		instance.setFrame(frame);
-		assert.equal(calls.length, before + 1, 'setData is called once before setFrame returns');
+		applyHeatmapFrame(u, instance, frame);
+		assert.equal(calls.length, before + 1, 'only the owner calls setData');
 		assert.equal(calls[before], raw);
 		assert.equal(updates, before + 1, 'the original uPlot setData ran synchronously');
-		assert.equal(u.data, raw);
-		beforePaint?.();
+		assert.equal(u.data[1], raw[1]);
+
 		await nextPaint();
 		assert.equal(calls.length, before + 1, 'no deferred setData');
 		assert.equal(updates, before + 1, 'no second update coalesced into the same draw');
 		assert.equal(draws, beforeDraw + 1, 'one committed draw');
-		assert.equal(u.data, raw);
+		assert.equal(u.data[1], raw[1]);
 		assert.equal(root.parentNode, host);
 		assert.equal(host.querySelectorAll('canvas').length, 1);
 		assert.equal(root.querySelector('canvas'), canvas);
 	}
 
-	return { u, apply };
+	return { u, apply, get draws() { return draws; }, get updates() { return updates; } };
 }
 
 function checkScales(u, x, y) {
@@ -85,7 +86,7 @@ function pixel(u, x, y) {
 
 function hover(u, x, y) {
 	u.setCursor({ left: u.valToPos(x, 'x'), top: u.valToPos(y, 'y') });
-	return u.cursor.dataIdx(u, 1);
+	return u.cursor.idxs[1];
 }
 
 // The oracle uses explicit cell edges in source order, not grid IDs or palette fill order.
@@ -105,57 +106,135 @@ function checkCells(u, cells, hovered) {
 
 describe('sparse heatmap frame updates', () => {
 	beforeEach(t => installRasterCanvas(t));
-	it('prepares each frame once before handing it to uPlot, and reuses it on redraw', async t => {
-		const prepared = [], domains = [], observed = [];
-		let paletteReads = 0, checkPrepared;
+	it('stages config without work, prepares the installed data synchronously, and reuses it on redraw', async t => {
+		const prepared = [], domains = [];
+		let paletteReads = 0;
 		const instance = heatmapPlugin({
 			colors: () => { paletteReads++; return colors; },
 			onPrepare: (plot, min, max) => prepared.push({plot, data: plot.data, bounds: [min, max]}),
 			onColorScale: ({min, max}) => domains.push([min, max]),
 		});
-		const {u, apply} = await mount(t, instance);
-		assert.deepEqual(u.data, [null, [[], [], []]]);
+		const chart = await mount(t, instance), {u} = chart;
+		assert.deepEqual(u.data, [null, [[], []]]);
 		assert.equal(instance.cellAt(0), null);
 		assert.equal(instance.asinhThreshold, 1);
 		assert.ok(!bitmap(u).some(Boolean), 'empty canvas');
 		assert.equal(paletteReads, 0, 'mounting does not request colors');
 		assert.equal(prepared.length, 0, 'mounting does not prepare a frame');
 		assert.deepEqual(domains, [], 'mounting does not publish a color domain');
-		assert.equal(instance.hooks.setData, undefined);
-
-		// Check at method entry, before uPlot can run any hooks or schedule its paint.
-		for (const method of ['setData', 'redraw']) {
-			const original = u[method];
-			u[method] = (...args) => { checkPrepared(u); return original(...args); };
-		}
-		u.hooks.setData.unshift(plot => { checkPrepared(plot); observed.push(plot.data); });
 
 		for (const [i, start] of [2, 8].entries()) {
 			const x = categoryAxis(['A', i ? 'C' : 'B']), y = {start, bins: 4, align: 1, step: 2};
 			const reads = [], lastY = start + 2 * (i + 1);
 			const raw = data([0, i], watchColumn([start, lastY], idx => reads.push(idx)), [1, i + 2]);
-			checkPrepared = plot => {
-				assert.equal(instance.asinhThreshold, start, 'the new Y threshold is available before setData');
-				assert.deepEqual(reads, [0, 1], 'each numeric row anchor was mapped exactly once');
-				assert.deepEqual(plot.scales.y.scan(plot, 'y').slice(0, 2), [start, start + 8]);
-				assert.deepEqual(instance.cellAt(1), {x0: i - .5, x1: i + .5, y0: lastY, y1: lastY + 2, count: i + 2});
-			};
-			await apply({data: raw, grid: {x, y}}, () => {
-				assert.equal(prepared.length, i + 1);
-				assert.equal(prepared[i].plot, u);
-				assert.equal(prepared[i].data, raw, 'onPrepare sees the installed frame on the actual plot');
-				assert.deepEqual(prepared[i].bounds, [start, lastY + 2]);
-				assert.equal(observed.length, i + 1);
-				assert.equal(observed[i], raw);
-				assert.deepEqual(domains[i], [1, i + 2]);
-			});
+			const before = u.data, draws = chart.draws, palettes = paletteReads;
+			assert.equal(instance.config({grid: {x, y}}), undefined);
+			await nextPaint();
+			assert.equal(u.data, before);
+			assert.equal(chart.updates, i);
+			assert.equal(chart.draws, draws, 'config did not schedule a paint');
+			assert.equal(prepared.length, i);
+			assert.equal(paletteReads, palettes);
+			assert.equal(domains.length, i);
+
+			u.setData(raw);
+			assert.equal(prepared.length, i + 1);
+			assert.equal(prepared[i].plot, u);
+			assert.equal(prepared[i].data[1], raw[1], 'onPrepare sees the tuple installed by the owner');
+			assert.deepEqual(prepared[i].bounds, [start, lastY + 2]);
+			assert.deepEqual(domains[i], [1, i + 2]);
+			assert.equal(instance.asinhThreshold, start);
+			assert.deepEqual(u.scales.y.scan(u, 'y').slice(0, 2), [start, start + 8]);
+			assert.deepEqual(instance.cellAt(1), {x0: i - .5, x1: i + .5, y0: lastY, y1: lastY + 2, count: i + 2});
+			await nextPaint();
 			u.redraw();
 			await nextPaint();
-			checkPrepared(u);
+			assert.deepEqual(reads, [0, 1], 'draw and redraw reuse the mapped numeric rows');
 			assert.equal(prepared.length, i + 1, 'redraw does not prepare the frame again');
 			assert.equal(domains.length, i + 1);
 		}
 	});
+
+	it('scans counts for a new heatmap tuple but not for a scatter-only update', async t => {
+		let reads = 0;
+		const domains = [], grid = {x: categoryAxis(['X']), y: categoryAxis(['A', 'B'])};
+		const counts = watchColumn([3, 8], () => reads++);
+		const instance = heatmapPlugin({colors, colorDomain: [null, 10], onColorScale: ({min, max}) => domains.push([min, max, reads])});
+		const heat = [[0, 0], [0, 1], counts];
+		instance.config({grid});
+		const {u} = await mount(t, instance, false, {
+			series: [{}, {}, {facets: [{scale: 'x'}, {scale: 'y'}]}], data: [null, heat, undefined],
+		});
+		assert.equal(u.data[1], heat);
+		assert.deepEqual(u.data[2], [[], []]);
+		assert.deepEqual(domains, [[3, 10, 2]], 'the scan supplies the minimum and preserves the fixed maximum');
+		const scatter = [[0], [1]];
+		reads = 0;
+		u.setData([null, heat, scatter]);
+		assert.equal(u.data[2], scatter);
+		assert.equal(reads, 0, 'synchronous preparation did not revisit heatmap counts');
+		u.setData([null, [[0], [0], watchColumn([12], () => reads++)], scatter]);
+		assert.deepEqual(domains[1], [10, 10, 1], 'a new heatmap tuple refreshes the domain');
+	});
+
+	it('paints cells and native points in series order on setData and cached-path redraw', async t => {
+		const prepared = [], red = [255, 0, 0, 255];
+		const instance = heatmapPlugin({colors: ['navy'], onPrepare: u => prepared.push(u.data[1])});
+		const facets = [[0, 1], [0, 1], [5, 8]], points = [[1.5], [1.5]];
+		const chart = await mount(t, instance, false, {
+			data: [null, facets, null],
+			scales: {x: {time: false, range: [0, 2]}, y: {range: [0, 2]}},
+			series: [{}, {}, {facets: [{scale: 'x'}, {scale: 'y'}], paths: () => null,
+				points: {show: true, shape: 2, size: 8, width: 0, fill: 'red', paths: uPlot.paths.points({batch: false})}}],
+		});
+		const {u} = chart, heatmapPoints = u.series[1].points, paths = heatmapPoints.paths;
+		heatmapPoints.paths = (...args) => {
+			assert.equal(pixel(u, 1.5, 1.5)[3], 0, 'the canvas is clear before series 1');
+			const result = paths(...args);
+			assert.deepEqual(pixel(u, 1.5, 1.5), navy, 'paths painted the cell under the point');
+			return result;
+		};
+
+		const axis = {start: 0, step: 1, align: 1, bins: 2};
+		const composed = [null, facets, points];
+		assert.equal(prepared.length, 0);
+		assert.equal(u.data[1], facets);
+		instance.config({grid: {x: axis, y: axis}});
+		u.setData(composed);
+		await nextPaint();
+		assert.equal(u.data[1], facets);
+		assert.equal(u.data[2], points);
+		assert.equal(prepared.length, 1, 'first config prepares even the already-installed tuple');
+		assert.deepEqual([chart.updates, chart.draws], [1, 1]);
+		assert.deepEqual(pixel(u, 1.5, 1.5), red, 'the native point covers the heatmap pixel');
+		assert.equal(hover(u, 1.5, 1.5), 1);
+		assert.notEqual(u.cursor.idxs[2], 1, 'the points series must not receive heatmap index 1');
+
+		u.redraw(false, false);
+		await nextPaint();
+		assert.deepEqual([chart.updates, chart.draws], [1, 2]);
+		assert.deepEqual(pixel(u, .5, .5), navy, 'redraw repainted the heatmap after the canvas clear');
+		assert.deepEqual(pixel(u, 1.5, 1.5), red, 'the point remains on top after redraw');
+		assert.equal(prepared.length, 1);
+
+		const otherPoints = [[.5], [.5]];
+		u.setData([null, facets, otherPoints]);
+		await nextPaint();
+		assert.equal(prepared.length, 1, 'replacing only the points tuple reuses heatmap preparation');
+		const newTuple = facets.slice();
+		u.setData([null, newTuple, otherPoints]);
+		assert.equal(prepared.length, 2, 'a new heatmap tuple prepares without config even with the same columns');
+		assert.equal(prepared[1], newTuple);
+		await nextPaint();
+
+		u.setSeries(1, {focus: true});
+		await nextPaint();
+		assert.deepEqual(pixel(u, .5, .5), navy, 'the focused heatmap paints over the point');
+		u.setSeries(null, {focus: true});
+		await nextPaint();
+		assert.deepEqual(pixel(u, .5, .5), red, 'clearing focus restores series order');
+	});
+
 	it('replaces both grids with one update and keeps declared bounds when no cells remain', async t => {
 		const hovered = [], domains = [];
 		const instance = heatmapPlugin({colors, onHover: (u, i) => hovered.push(i), onColorScale: ({min, max}) => domains.push([min, max])});
@@ -178,7 +257,7 @@ describe('sparse heatmap frame updates', () => {
 		checkScales(u, [10, 60], [-1.5, 13.5]);
 		assert.ok(!bitmap(u).some(Boolean), 'empty frame clears the previous pixels');
 		assert.equal(instance.cellAt(0), null);
-		assert.equal(u.cursor.dataIdx(u, 1), null);
+		assert.equal(hover(u, 25, 3), null);
 		assert.equal(hovered.at(-1), null);
 		assert.deepEqual(domains.at(-1), [0, 0]);
 		await apply({data: raw, grid});
@@ -306,13 +385,19 @@ describe('sparse heatmap frame updates', () => {
 		const x = {start: 0, bins: 3, step: 1, align: 0};
 		const ys = Uint8Array.of(1, 3, 2), counts = [15, 2, 20];
 		const y = {start: 0, bins: 4, align: 0, step: 1};
-		const frame = {data: [null, [[0, 0, 2], ys, counts]], grid: {x, y}};
-		await apply(frame);
+		const config = {grid: {x, y}};
+		const frame = {...config, data: [null, [[0, 0, 2], ys, counts]]};
+		instance.config(config);
+		u.setData(frame.data);
+		await nextPaint();
 		assert.deepEqual(bounds.at(-1), [.5, 3.5]);
 		assert.equal(hover(u, 0, 3), 1);
 		ys[1] = 2;
 		counts[1] = 12;
-		await apply(frame);
+		instance.config(config);
+		u.setData(frame.data);
+		assert.equal(bounds.length, 2, 'the same config object forces preparation of the same mutated tuple');
+		await nextPaint();
 		assert.deepEqual(bounds.at(-1), [.5, 2.5]);
 		assert.equal(hover(u, 0, 2), 1);
 		assert.equal(hover(u, 0, 3), null);

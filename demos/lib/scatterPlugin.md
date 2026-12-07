@@ -26,15 +26,17 @@ const chart = new uPlot({
 
 ## Configuration
 
+- `include` and `exclude` accept a `Set` of series indices. Both default to `null`, so the plugin selects all data series (indices 1 and higher).
+- `include: new Set([2, 4])` selects only series 2 and 4. `exclude: new Set([1])` selects all data series except series 1. If both are set, `include` takes precedence.
 - `points` supplies common `series.points` defaults. Per-series point configuration takes precedence, except for `points.paths`.
 - `points.shape` selects circles (`1`, the default) or squares (`2`). TypeScript exposes these values as `uPlot.Series.PointShape.Circle` and `.Square`.
-- `points.size` and `disp.size` specify the outer diameter or square side length in CSS pixels, including the outline.
+- `points.size` and `disp.size` specify the outer diameter or square side length in CSS pixels. This size includes the outline.
 - `disp` passes native display descriptors to `uPlot.paths.points()`. It supports colors, CSS sizes, and scale-backed sizes.
 - `batch` defaults to `false`, with or without `disp`. Points paint individually in data or filter order.
 - `hover` defaults to `false`. This setting adds no spatial index or hover hooks.
-- With `hover: true`, the plugin supplies point selection and cursor marker sizes. It does not configure series focus.
+- With `hover: true`, the plugin selects a point and supplies default bounds for its cursor marker. It does not configure series focus.
 
-The plugin owns `series.paths` and `series.points.paths` for the initial series.
+The plugin owns `series.paths` and `series.points.paths` for the selected initial series.
 It defaults `points.show` to `true` and point fill to the series fill.
 Pixel alignment defaults to zero unless the chart or series specifies it.
 The caller must set `mode: 2` before chart construction.
@@ -42,11 +44,11 @@ The caller must set `mode: 2` before chart construction.
 ## Batched points
 
 `batch: true` constructs each point once and shares one `Path2D` between the fill and stroke of each group.
-The `disp.fill` color defines each group when that descriptor exists.
+If the configuration includes `disp.fill`, its color defines each group.
 Otherwise, `disp.stroke` defines the groups.
 Without color descriptors, all points share one group.
 
-Each group must have one fill/stroke combination, including null colors that suppress a channel.
+All points in a group must use the same fill and stroke. A null color suppresses that channel.
 The first drawn member supplies the other style for the group.
 The builder does not detect or support mismatched combinations within a group.
 Omitted descriptors use the uniform point styles.
@@ -104,31 +106,29 @@ Native per-point painting preserves translucent overlaps.
 
 ## Hover lifecycle
 
-The plugin reserves one Flatbush slot per data point in each visible series before drawing.
-Drawn point bounds go directly into the index in absolute canvas coordinates.
-Each hover query converts the CSS cursor position to canvas coordinates once.
-Skipped points receive zero-sized `(0, 0, 0, 0)` placeholders, which cannot produce hover hits.
-The point builder culls by center coordinates, not individual point bounds.
-Hover selection uses circular bounds for circles and rectangular bounds for squares.
-For scale-backed `disp.size`, its center window extends beyond each plot edge by half the largest configured diameter.
-This includes partially visible edge bubbles without changing the displayed scale ranges.
-Strict plot clipping still applies, and hover selects only the visible portion inside the plot.
+With `hover: true`, the plugin sets `series.dataIdx` on each selected series.
+`u.cursor.idxs[seriesIdx]` contains the data index for the hit, or `null` for a miss.
+The plugin leaves `cursor.dataIdx` and the hit tests for other series unchanged.
 
-Per-series offsets map Flatbush IDs back to data indices.
-There is no temporary bounds array or per-point ID map.
-Custom point filters retain their index-array references, including their drawing order.
-A filter can return at most as many entries as the series has data points.
-Filter arrays must remain unchanged until the next draw.
-The index includes placeholder slots, so its capacity depends on visible-series data lengths rather than the number of drawn points.
-It defers `finish()` until plot entry, unless both cursor coordinates are already nonnegative.
-A programmatic cursor update inside the plot also finishes a pending index.
-The plugin refreshes selection after a redraw beneath a stationary pointer.
-Chart destruction removes the entry listener and releases the index.
+The cursor must be inside the plot and inside the circle or square.
+For scale-backed `disp.size`, the point builder includes bubbles whose centers lie just outside the plot.
+Only the part inside the plot accepts a hit.
+For overlapping points, selection prefers the smallest point, then the nearest center, then the last point the builder visits.
+The builder visits points in data or filter order, even with `batch: true`.
 
-Selection compares point sizes, then center distances, then callback order.
-It prefers the smallest point, then the closest center, then the last point in data or filter order.
-Batching does not change this selection order, even when color groups change the paint order.
-The retained hover state contains only the series index, data index, and diameter.
-The plugin owns `cursor.dataIdx` and `cursor.points.size` when hover is enabled.
-Other cursor configuration and caller hooks remain available.
-All scatter demos leave series focus disabled. Point hover updates do not dim series, repaint the chart, or rebuild the spatial index.
+By default, `series.points.bbox` gives the marker the full bounds of the hit point, even at a plot edge.
+The bounds include the outline and pixel alignment. Positions use CSS pixels from the top left of the plot.
+A miss gives the marker zero width and height.
+If the configuration supplies `series.points.bbox` or `cursor.points.bbox`, the plugin keeps that callback. The series callback takes precedence.
+The plugin does not change `cursor.points.size`.
+
+Each draw reserves one Flatbush slot per data point in each visible, selected series.
+The point builder records bounds in canvas coordinates. Skipped points have empty slots and cannot produce hits.
+The plugin uses one range per series to map slots to data indices. It does not store a separate ID per point.
+A filter array must remain unchanged until the next draw. It cannot contain more entries than the series has data points.
+On `u.destroy()`, the plugin releases its references to the Flatbush index and the filter arrays.
+
+The first cursor query inside the plot finishes the new index.
+All selected series share the result for the same cursor position until the next draw.
+A redraw does not make the plugin call `setCursor` for a stationary pointer.
+The next cursor update uses the new index, even at the same position. Both pointer movement and `u.setCursor()` update the cursor.

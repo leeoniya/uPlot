@@ -100,6 +100,7 @@ async function mount(factory, fixture, display, clipped) {
 	const yRange = clipped ? crop(...fullY.map(fwd)).map(bwd) : fullY;
 	const working = factory === heatmapPlugin;
 	const plugin = working ? factory({colors: ['#4682b4']}) : factory({xSize: fixture.xSize, grid: fixture.grid});
+	if (working) plugin.config({grid: fixture.frame.grid});
 	const u = new uPlot({
 		mode: 2, width: 1001, height: 601, pxRatio: 1.25,
 		padding: [20, 20, 20, 20], axes: [{ show: false }, { show: false }], legend: { show: false },
@@ -109,8 +110,7 @@ async function mount(factory, fixture, display, clipped) {
 			y: { distr: display == 'log' ? 3 : display == 'asinh' ? 4 : 1, range: yRange, asinh: fixture.threshold },
 		},
 		plugins: [plugin],
-	}, working ? null : fixture.data, document.body);
-	if (working) plugin.setFrame(fixture.frame);
+	}, working ? fixture.frame.data : fixture.data, document.body);
 	await Promise.resolve();
 	if (working) rasterSignature(u.ctx); // Reject blank draws before collecting queries.
 	assert.deepEqual([u.scales.x.min, u.scales.x.max], xRange);
@@ -137,10 +137,13 @@ function queries(u, profile, count) {
 	return points;
 }
 
+// The pinned plugins predate series.dataIdx and install their lookup on the cursor.
+const heatmapLookup = u => u.series[1].dataIdx ?? u.cursor.dataIdx;
+
 function query(u, left, top) {
 	u.cursor.left = left;
 	u.cursor.top = top;
-	return u.cursor.dataIdx(u, 1);
+	return heatmapLookup(u)(u, 1);
 }
 
 function validate(states, fixture, traces) {
@@ -187,7 +190,7 @@ function validate(states, fixture, traces) {
 }
 
 function runner(u, points) {
-	const cursor = u.cursor, lookup = cursor.dataIdx;
+	const cursor = u.cursor, lookup = heatmapLookup(u);
 	return repeats => {
 		let checksum = 0;
 		for (let repeat = 0; repeat < repeats; repeat++) {

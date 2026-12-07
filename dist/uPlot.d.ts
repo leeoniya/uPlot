@@ -2,7 +2,7 @@ declare class uPlot {
 	/** when passing a function for @targ, call init() after attaching self.root to the DOM */
 	constructor(
 		opts: uPlot.Options,
-		data?: uPlot.AlignedData,
+		data?: uPlot.DataInput | null,
 		targ?: HTMLElement | ((self: uPlot, init: Function) => void)
 	);
 
@@ -79,8 +79,8 @@ declare class uPlot {
 	/** destroys DOM, removes resize & scroll listeners, etc. */
 	destroy(): void;
 
-	/** sets the chart data & redraws. (default resetScales = true) */
-	setData(data: uPlot.AlignedData, resetScales?: boolean): void;
+	/** Sets the chart data and redraws. Missing series and columns get empty arrays. (default resetScales = true) */
+	setData(data?: uPlot.DataInput | null, resetScales?: boolean): void;
 
 	/** sets scale bounds & redraws. null bounds request auto-ranging */
 	setRange(scaleKey: string, min: number | null, max: number | null): void;
@@ -255,6 +255,18 @@ declare namespace uPlot {
 		xValues: number[] | TypedArray,
 		...yValues: ((number | null | undefined)[] | TypedArray)[],
 	]
+
+	type InputColumn = AlignedData[number] | null | undefined;
+	type InputTuple = [x?: InputColumn, y?: InputColumn, ...extra: (unknown[] | TypedArray | null | undefined)[]];
+
+	/** Input can omit columns in either mode, or entire series tuples in mode 2. */
+	export type DataInput = TypedArray[] | [
+		xValues?: number[] | TypedArray | null | undefined,
+		...yValues: InputColumn[],
+	] | [
+		placeholder: null | undefined,
+		...series: (InputTuple | null | undefined)[],
+	];
 
 	export class DateZoned extends Date {
 		tz: string;
@@ -495,7 +507,7 @@ declare namespace uPlot {
 		ctxAttrs?: CanvasRenderingContext2DSettings;
 
 		/** data for chart, if none is provided as argument to constructor */
-		data?: AlignedData;
+		data?: DataInput | null;
 
 		/** converts a unix timestamp to Date that's time-adjusted for the desired timezone */
 		tzDate?: LocalDateFromUnix;
@@ -583,6 +595,8 @@ declare namespace uPlot {
 
 		export type MouseListenerFactory<T extends HTMLElement | Document = HTMLElement> = (self: uPlot, targ: T, handler: MouseListener, onlyTarget?: boolean) => MouseListener | null;
 
+		/** The series or cursor that supplies the callback is its receiver.
+		 * Mode 1 supplies closestIdx and xValue. In mode 2, both arguments are undefined. */
 		export type DataIdxRefiner       = (self: uPlot, seriesIdx: number, closestIdx: number, xValue: number) => number | null;
 
 		export type MousePosRefiner      = (self: uPlot, mouseLeft: number, mouseTop: number) => LeftTop;
@@ -601,6 +615,7 @@ declare namespace uPlot {
 		export namespace Points {
 			export type Show   = boolean | ((self: uPlot, seriesIdx: number) => HTMLElement);
 			export type Size   = number  | ((self: uPlot, seriesIdx: number) => number);
+			/** Returns cursor marker bounds in CSS pixels relative to the plot area. A zero width or height hides the marker. */
 			export type BBox   = (self: uPlot, seriesIdx: number) => uPlot.BBox;
 			export type Width  = number  | ((self: uPlot, seriesIdx: number, size: number) => number);
 			export type Stroke = CanvasRenderingContext2D['strokeStyle'] | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['strokeStyle']);
@@ -609,11 +624,15 @@ declare namespace uPlot {
 
 		export interface Points {
 			show?:   Points.Show;
-			/** only show single y-closest point on hover (only works when cursor.focus.prox >= 0) */
+			/** Defaults to `false` (one cursor marker per Y series). With `true`, at most one marker appears.
+			 * With cursor focus enabled, the closest eligible series wins according to cursor.focus.
+			 * Without cursor focus, the highest-index visible Y series with a valid hit wins.
+			 * In that case, a marker change does not focus or promote a series or redraw the plot.
+			 * Selection preserves `cursor.idxs`. If no series qualifies, the marker stays hidden. The winner can also hide its marker. */
 			one?:    boolean;
 			/** hover point diameter in CSS pixels */
 			size?:   Points.Size;
-			/** hover point bbox in CSS pixels (will be used instead of size) */
+			/** Default cursor marker bounds for series without a points.bbox callback. Without either callback, the marker uses size and centers on the point. */
 			bbox?:   Points.BBox;
 			/** hover point outline width in CSS pixels */
 			width?:  Points.Width;
@@ -696,11 +715,12 @@ declare namespace uPlot {
 		}
 
 		export interface Focus {
-			/** minimum cursor proximity to datapoint in CSS pixels for focus activation, disabled: < 0, enabled: <= 1e6 */
+			/** Maximum distance for focus, in CSS pixels by default. A negative value disables focus. */
 			prox: number;
 			/** when non-zero, will only focus next series towards or away from zero */
 			bias?: FocusBias; // 0
-			/** measures cursor y distance to a series in CSS pixels (for triggering setSeries hook with closest) */
+			/** Measures distance from the cursor to the series, along the Y scale in CSS pixels by default.
+			 * Focus compares absolute finite distances. At equal distances, the eligible series with the higher index wins. */
 			dist?: (self: uPlot, seriesIdx: number, dataIdx: number, valPos: number, curPos: number) => number;
 		}
 
@@ -736,7 +756,7 @@ declare namespace uPlot {
 		/** closest data index to cursor (closestIdx) */
 		idx?: number | null;
 
-		/** returns data idx used for hover points & legend display (defaults to closestIdx) */
+		/** Returns the index for hover points and the legend, or null for no match. The default uses closestIdx and the cursor.hover options. */
 		dataIdx?: Cursor.DataIdxRefiner;
 
 		/** a series-matched array of indices returned by dataIdx() */
@@ -1108,6 +1128,10 @@ declare namespace uPlot {
 			/** if boolean or returns boolean, points are drawn with defined options, else fn should draw own custom points via self.ctx */
 			show?: Points.Show;
 
+			/** Overrides cursor.points.bbox for this series, even with points.show: false.
+			 * Sets only the cursor marker bounds, in CSS pixels relative to the plot area. It does not select hits. */
+			bbox?: Cursor.Points.BBox;
+
 			paths?: Points.PathBuilder;
 
 			/** may return an array of points indices to draw */
@@ -1216,6 +1240,9 @@ declare namespace uPlot {
 
 		/** whether path and point drawing should offset canvas to try drawing crisp lines */
 		pxAlign?: number | boolean; // 1
+
+		/** Replaces cursor.dataIdx for this series. A null result means no match, with no fallback to cursor.dataIdx. */
+		dataIdx?: Cursor.DataIdxRefiner;
 
 		/** Legend label. The tooltip deep-clones HTMLElement labels without their event listeners. */
 		label?: string | HTMLElement;
@@ -1500,7 +1527,7 @@ declare namespace uPlot {
 	export namespace Hooks {
 		export interface Defs {
 			/** fires after opts are defaulted & merged but data has not been set and scales have not been ranged */
-			init?:       (self: uPlot, opts: Options, data: AlignedData) => void;
+			init?:       (self: uPlot, opts: Options, data: DataInput | null | undefined) => void;
 
 			/** fires after each initial and subsequent series addition (discern via self.status == 0 or 1) */
 			addSeries?:  (self: uPlot, seriesIdx: number) => void;

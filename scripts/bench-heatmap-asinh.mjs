@@ -58,19 +58,23 @@ async function mount(f, variant) {
 	const y = { distr: 4, log: 2, scan: false, range: () => yRange };
 	// Explicitly request core scanning: scan:false now defaults omitted asinh to 1.
 	y.asinh = variant.adaptive ? (u, key) => uPlot.scan(u, key, null, null, true)[2] ?? 1 : () => threshold;
+	plugin.config({grid: f.frame.grid});
+	assert.equal(prepared, 0, 'Config does not prepare a frame');
 	const u = new uPlot({
 		mode: 2, width: 1000, height: 560, pxRatio: 1,
 		axes: [], padding: [0, 0, 0, 0], legend: { show: false },
 		scales: { x: { time: false, scan: false, range: () => xRange }, y },
 		series: [{}, {}], plugins: [plugin], hooks: { draw: [() => { draws++; }] },
-	}, null, document.body);
-	assert.equal(prepared, 0, 'Mount does not prepare a frame');
-	plugin.setFrame(f.frame);
+	}, f.frame.data, document.body);
 	await Promise.resolve();
 	assert.equal(prepared, 1);
 	assert.ok(draws > 0, 'Initial draw completed');
 	return {
-		u, plugin,
+		u,
+		update({grid, data}) {
+			plugin.config({grid});
+			u.setData(data);
+		},
 		get prepared() { return prepared; }, get draws() { return draws; },
 	};
 }
@@ -106,13 +110,13 @@ async function benchmark(f) {
 		for (const shifted of [false, true, false]) {
 			const geometry = [];
 			for (const state of states) {
-				state.plugin.setFrame(shifted ? f.shifted : f.frame);
+				state.update(shifted ? f.shifted : f.frame);
 				await Promise.resolve();
 				geometry.push(validate(state, f, shifted));
 			}
 			assert.deepEqual(geometry[0], geometry[1], 'Same threshold, ranges, and submitted bitmap');
 		}
-		for (const stage of ['cold-threshold', 'warm-threshold', 'setFrame', 'redraw', 'initialization']) {
+		for (const stage of ['cold-threshold', 'warm-threshold', 'setData', 'redraw', 'initialization']) {
 			const values = [[], []];
 			const iterations = stage == 'warm-threshold' ? 20000 : stage == 'initialization' ? 1 : repeats;
 			for (let sample = -warmups; sample < samples; sample++) {
@@ -132,16 +136,16 @@ async function benchmark(f) {
 						if (stage == 'cold-threshold') sink += u.scales.y.asinh(u, 'y');
 						else if (stage == 'initialization') fresh = await mount(f, variants[vi]);
 						else {
-							if (stage == 'setFrame') state.plugin.setFrame(i % 2 == 0 ? f.shifted : f.frame);
+							if (stage == 'setData') state.update(i % 2 == 0 ? f.shifted : f.frame);
 							else u.redraw();
 							await Promise.resolve();
 						}
 						elapsed += performance.now() - start;
 						if (fresh) { validate(fresh, f); fresh.u.destroy(); }
 					}
-					if (stage == 'setFrame' || stage == 'redraw') {
+					if (stage == 'setData' || stage == 'redraw') {
 						assert.equal(state.draws - beforeDraws, iterations, 'Every update completed a draw');
-						assert.equal(state.prepared - beforePrepare, stage == 'setFrame' ? iterations : 0);
+						assert.equal(state.prepared - beforePrepare, stage == 'setData' ? iterations : 0);
 						validate(state, f);
 					}
 					if (sample >= 0) values[vi].push(elapsed / iterations);

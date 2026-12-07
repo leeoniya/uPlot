@@ -17,7 +17,8 @@ if (kind === 'borrowed') {
 const colors = Array.from({length: 24}, (_, i) => `hsl(${i * 15} 100% 50%)`);
 const plugin = heatmapPlugin({colors: () => colors});
 const u = bindPreparation(plugin, kind === 'signed' ? 4 : kind === 'borrowed' ? 1 : 3);
-const update = () => plugin.setFrame({grid, data: [null, facets.slice()]});
+plugin.config({grid});
+const update = () => u.setData([null, facets.slice()]);
 for (let i = 0; i < 20; i++) update();
 const ms = [], frames = 40;
 const before = getHeapStatistics().total_allocated_bytes;

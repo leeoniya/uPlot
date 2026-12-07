@@ -152,6 +152,73 @@ describe('plugin options', () => {
 		assert.ok(u.ctx.log.some(([name]) => name == 'stroke'), 'faceted data renders');
 	});
 
+	for (const mode of [1, 2]) {
+		it(`creates independent empty columns for nullish data in mode ${mode}`, async () => {
+			const series = [{}, {}, mode == 1 ? {} : { facets: [{ scale: 'x' }, { scale: 'y' }, { scale: 'y' }] }];
+			const empty = mode == 1 ? [[], [], []] : [null, [[], []], [[], [], []]];
+			const input = mode == 1 ? [[1], [2], [3]] : [null, [[1], [2]], [[1], [3], [4]]];
+			const seen = [];
+			const u = plot(options({ mode, series, hooks: { setData: [u => seen.push(u.data)] } }), null);
+
+			function checkEmpty() {
+				assert.equal(seen.at(-1), u.data);
+				assert.deepEqual(u.data, empty);
+				const columns = mode == 1 ? u.data : u.data.slice(1).flat();
+				assert.equal(new Set(columns).size, columns.length);
+			}
+
+			checkEmpty();
+			for (const missing of [undefined, null]) {
+				u.setData(input);
+				await Promise.resolve();
+				assert.equal(u.data, input);
+				u.setData(missing);
+				checkEmpty();
+				await Promise.resolve();
+			}
+		});
+	}
+
+	it('fills missing aligned columns without padding samples or changing the input', async () => {
+		const xs = Float64Array.of(1, 2), ys = Object.freeze([null, 4]);
+		const input = Object.freeze([xs, null, ys, , undefined]);
+		const u = plot(options({ series: Array.from({length: 6}, () => ({})) }), input);
+		await Promise.resolve();
+		assert.deepEqual(u.data, [xs, [], ys, [], [], []]);
+		assert.equal(u.data[0], xs);
+		assert.equal(u.data[2], ys);
+		assert.equal(new Set(u.data).size, 6);
+
+		u.setData([undefined, ys]);
+		await Promise.resolve();
+		assert.deepEqual(u.data, [[], ys, [], [], [], []]);
+	});
+
+	it('copies only incomplete mode-2 tuples and preserves extra columns', async () => {
+		const xs = Float64Array.of(1, 2), ys = Object.freeze([3, null]);
+		const complete = Object.freeze([xs, ys]);
+		const extra = Object.freeze(['a', 'b']);
+		const partial = Object.freeze([xs, null, , extra, undefined]);
+		const input = Object.freeze([undefined, complete, partial, null]);
+		const u = plot(options({ mode: 2, series: [{}, {}, {
+			facets: [{scale: 'x'}, {scale: 'y'}, {scale: 'y'}],
+		}, {}, {}] }), input);
+		await Promise.resolve();
+		assert.deepEqual(u.data, [null, complete, [xs, [], [], extra, undefined], [[], []], [[], []]]);
+		assert.equal(u.data[1], complete);
+		assert.equal(u.data[2][0], xs);
+		assert.equal(u.data[2][3], extra);
+		assert.notEqual(u.data[2][1], u.data[2][2]);
+		assert.notEqual(u.data[3], u.data[4]);
+
+		const full = u.data;
+		u.setData(full);
+		assert.equal(u.data, full, 'a complete frame passes through unchanged');
+		u.setData([]);
+		await Promise.resolve();
+		assert.deepEqual(u.data, [null, [[], []], [[], [], []], [[], []], [[], []]]);
+	});
+
 	it('uses final pxRatio and ctxAttrs when creating the canvas', async () => {
 		const getContext = HTMLCanvasElement.prototype.getContext;
 		const calls = [];

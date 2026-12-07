@@ -8,7 +8,7 @@ import { scatterPlugin } from '../../demos/lib/scatterPlugin.js';
 
 const tick = () => Promise.resolve();
 const ops = log => log.flatMap(([name, ...entries]) => entries.map(args => ({name, args})));
-const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
+const close = (actual, expected, tolerance = 1e-8) => assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected}`);
 const columns = rows => [0, 1, 2, 3].map(i => rows.map(row => row[i]));
 const dataFor = (...regions) => [null, ...Array.from({length: 4}, (_, i) => columns(regions[i] ?? []))];
 const fixture = () => dataFor(
@@ -19,7 +19,7 @@ const fixture = () => dataFor(
 );
 
 function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, levels = false, configure = () => {}} = {}) {
-	const indexes = [], titles = [], listeners = [], removed = [], cursorCalls = [];
+	const indexes = [], titles = [];
 	let scatter = null;
 	let levelPlot = null;
 
@@ -88,24 +88,7 @@ function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, level
 		for (const [key, range] of Object.entries({x: [0, 100], y: [0, 100], y2: [-100, 0]}))
 			opts.scales[key].range = range;
 		configure(opts);
-		opts.hooks ??= {};
-		opts.hooks.init = [u => {
-			const add = u.over.addEventListener.bind(u.over);
-			const remove = u.over.removeEventListener.bind(u.over);
-			u.over.addEventListener = (type, listener, options) => {
-				if (type == 'mouseenter') listeners.push(listener);
-				return add(type, listener, options);
-			};
-			u.over.removeEventListener = (type, listener, options) => {
-				if (type == 'mouseenter') removed.push(listener);
-				return remove(type, listener, options);
-			};
-			const setCursor = u.setCursor;
-			u.setCursor = (cursor, fire, pub) => {
-				cursorCalls.push({same: cursor === u.cursor, fire, pub});
-				return setCursor(cursor, fire, pub);
-			};
-		}, ...(opts.hooks.init ?? [])];
+
 		return new uPlot(opts, data, target);
 	}
 	Object.assign(DemoPlot, uPlot);
@@ -121,8 +104,7 @@ function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, level
 	const {u, shapeToggle} = new Function('uPlot', 'scatterPlugin', source + '\nreturn {u: u2, shapeToggle};')(DemoPlot, trackedPlugin);
 	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level']);
 	return {
-		u, scatter, levelPlot, shapeToggle, indexes, listeners, removed, cursorCalls,
-		enter: () => u.over.dispatchEvent(new MouseEvent('mouseenter')),
+		u, scatter, levelPlot, shapeToggle, indexes,
 		latest(count) {
 			const index = indexes.at(-1);
 			assert.ok(index, 'draw creates an index');
@@ -141,6 +123,33 @@ function center(u, seriesIdx, dataIdx = 0) {
 	};
 }
 
+const marker = (u, si) => u.over.querySelectorAll('.u-cursor-pt')[u.cursor.points.one ? 0 : si - 1];
+
+function cssBox(u, [x0, y0, x1, y1]) {
+	const canvas = u.root.querySelector('canvas');
+	const sx = parseFloat(canvas.parentNode.style.width) / canvas.width;
+	const sy = parseFloat(canvas.parentNode.style.height) / canvas.height;
+	return {
+		left: x0 * sx - parseFloat(u.over.style.left), top: y0 * sy - parseFloat(u.over.style.top),
+		width: (x1 - x0) * sx, height: (y1 - y0) * sy,
+	};
+}
+
+function expectBox(u, si, expected) {
+	const pt = marker(u, si);
+	assert.equal(pt.classList.contains('u-off'), expected == null);
+	if (expected == null) return;
+	const {left, top, width, height} = expected;
+	const [, x, y] = pt.style.transform.match(/^translate\(([^,]+)px,\s*([^,]+)px\)$/);
+	close(+x, left);
+	close(+y, top);
+	// CSS serializes fractional dimensions to six decimal places in the test DOM.
+	close(parseFloat(pt.style.width), width, 1e-6);
+	close(parseFloat(pt.style.height), height, 1e-6);
+	assert.equal(pt.style.marginLeft, '0px');
+	assert.equal(pt.style.marginTop, '0px');
+}
+
 function selected(u, seriesIdx = null, dataIdx = 0) {
 	assert.deepEqual(u.cursor.idxs.slice(1), [1, 2, 3, 4].map(si => si == seriesIdx ? dataIdx : null));
 	assert.equal(u.tooltip.idxs, u.cursor.idxs);
@@ -156,10 +165,10 @@ describe('scatter plugin', () => {
 		const legend = {live: false};
 		const cursor = {show: false};
 		const facets = [{scale: 'x'}, {scale: 'y'}];
-		const value = () => 'custom';
+		const value = () => 'custom', dataIdx = () => 1;
 		const opts = {
 			scales, hooks, legend, cursor,
-			series: [null, {facets, fill: 'red', value, pxAlign: 1, points: {size: 12, fill: 'blue'}}],
+			series: [null, {facets, fill: 'red', value, dataIdx, pxAlign: 1, points: {size: 12, fill: 'blue'}}],
 		};
 		const plugin = scatterPlugin({points: {size: 5, width: 0}});
 		plugin.opts({mode: 2}, opts);
@@ -171,6 +180,7 @@ describe('scatter plugin', () => {
 		const series = opts.series[1];
 		assert.equal(series.facets, facets);
 		assert.equal(series.value, value);
+		assert.equal(series.dataIdx, dataIdx);
 		assert.equal(series.pxAlign, 1);
 		assert.equal(series.paths(), null);
 		assert.equal(series.points.show, true);
@@ -180,13 +190,93 @@ describe('scatter plugin', () => {
 		assert.equal(typeof series.points.paths, 'function');
 	});
 
-	it('does not install series focus configuration for point hover', () => {
+	for (const [name, filter, expected] of [
+		['default', {}, [1, 2, 3]],
+		['include', {include: new Set([0, 2])}, [2]],
+		['exclude', {exclude: new Set([1, 3])}, [2]],
+		['empty include', {include: new Set()}, []],
+		['empty exclude', {exclude: new Set()}, [1, 2, 3]],
+		['include takes precedence', {include: new Set([2]), exclude: new Set([2])}, [2]],
+	]) {
+		it(`configures only the selected series (${name})`, () => {
+			const paths = () => ({}), points = {show: false};
+			const opts = {series: [null, ...Array.from({length: 3}, () => ({paths, points}))]};
+			scatterPlugin(filter).opts({}, opts);
+			for (let si = 1; si < opts.series.length; si++) {
+				if (expected.includes(si)) assert.equal(opts.series[si].paths(), null);
+				else {
+					assert.deepEqual(opts.series[si], {paths, points});
+					assert.equal(opts.series[si].points, points);
+				}
+			}
+		});
+	}
+
+	it('selects scatter hits across gaps and preserves cursor callbacks for other series', async () => {
+		const globalIdx = () => 0, otherIdx = () => null, size = (u, si) => si + 1;
+		const u = new uPlot({
+			mode: 2, width: 400, height: 300, pxRatio: 1, axes: [],
+			scales: {x: {time: false, range: [0, 100]}, y: {range: [0, 100]}},
+			series: [null, {dataIdx: otherIdx}, {fill: 'red'}, {}, {fill: 'blue'}],
+			cursor: {dataIdx: globalIdx, points: {size}},
+			plugins: [scatterPlugin({hover: true, include: new Set([4, 2]), points: {size: 10, width: 0}})],
+		}, [null, ...[20, 40, 60, 80].map(x => [[x], [50]])], document.body);
+		try {
+			await tick();
+			assert.equal(u.cursor.dataIdx, globalIdx);
+			assert.equal(u.series[1].dataIdx, otherIdx);
+			assert.equal(u.cursor.points.size, size);
+			for (const si of [2, 4, 1]) {
+				u.setCursor(center(u, si));
+				assert.deepEqual(u.cursor.idxs.slice(1), [null, si === 2 ? 0 : null, 0, si === 4 ? 0 : null]);
+				assert.equal(marker(u, 3).style.width, '4px');
+				assert.equal(marker(u, 3).style.marginLeft, '-2px');
+				for (const i of [2, 4]) {
+					const {left, top} = center(u, i);
+					expectBox(u, i, i == si ? {left: left - 5, top: top - 5, width: 10, height: 10} : null);
+				}
+			}
+
+			u.delSeries(1);
+			u.setData([null, ...u.data.slice(2)]);
+			await tick();
+			u.setCursor(center(u, 3));
+			assert.deepEqual(u.cursor.idxs.slice(1), [null, 0, 0]);
+		}
+		finally { u.destroy(); }
+	});
+
+	it('installs hover on the series without adding chart-wide cursor options', () => {
 		const opts = {series: [null, {fill: 'red'}]};
 		scatterPlugin({hover: true}).opts({mode: 2}, opts);
-		assert.equal(Object.hasOwn(opts.cursor, 'focus'), false);
-		assert.equal(typeof opts.cursor.dataIdx, 'function');
-		assert.equal(typeof opts.cursor.points.size, 'function');
+		assert.equal(opts.cursor, undefined);
+		assert.equal(typeof opts.series[1].dataIdx, 'function');
+		assert.equal(typeof opts.series[1].points.bbox, 'function');
 	});
+
+	for (const useChartBBox of [false, true]) {
+		it(`preserves caller bbox callbacks on scatter hits (chart bbox: ${useChartBBox})`, async t => {
+			const a = {left: 2.25, top: 7, width: 8, height: 12};
+			const b = {left: 9, top: 3.75, width: 17, height: 5};
+			const chartBBox = () => a, seriesBBox = () => b;
+			const u = new uPlot({
+				mode: 2, width: 400, height: 300, pxRatio: 1, axes: [],
+				scales: {x: {time: false, range: [0, 100]}, y: {range: [0, 100]}},
+				series: [null, {fill: 'red'}, {fill: 'blue', points: {bbox: seriesBBox}}],
+				cursor: {points: {one: true, bbox: useChartBBox ? chartBBox : undefined}},
+				plugins: [scatterPlugin({hover: true, points: {size: 10, width: 0}})],
+			}, [null, [[25], [50]], [[75], [50]]], document.body);
+			t.after(() => u.destroy());
+			await tick();
+			assert.equal(u.series[2].points.bbox, seriesBBox);
+			for (const si of [1, 2]) {
+				const {left, top} = center(u, si);
+				u.setCursor({left, top});
+				assert.equal(u.cursor.idxs[si], 0);
+				expectBox(u, si, si == 2 ? b : useChartBBox ? a : {left: left - 5, top: top - 5, width: 10, height: 10});
+			}
+		});
+	}
 
 	for (const batch of [undefined, false, true]) {
 		it(`uses ordered uniform scatter painting unless batching is enabled (${batch})`, async () => {
@@ -257,7 +347,7 @@ describe('scatter plugin', () => {
 				u.setCursor(center(u, 1));
 				await tick();
 				assert.equal(u.cursor.idxs[1], 0);
-				assert.equal(u.cursor.points.size(u, 1), 10);
+				assert.equal(marker(u, 1).style.width, '10px');
 				assert.equal(u.cursor.x, false);
 				assert.equal(u.cursor.points.fill(u, 1), 'blue');
 				assert.equal(u.focus.alpha, 1);
@@ -286,6 +376,38 @@ describe('scatter demo bubbles', () => {
 		await tick();
 		return demo.u;
 	}
+
+	it('counts a series with both callbacks wrapped, even after its index changes', async () => {
+		const u = await plot();
+		const s = u.series[3], dataIdx = s.dataIdx, paths = s.points.paths;
+		s.dataIdx = (...args) => dataIdx(...args);
+		s.points.paths = (...args) => paths(...args);
+		u.redraw();
+		await tick();
+		demo.latest(4);
+		u.setCursor(center(u, 3));
+		selected(u, 3);
+
+		u.delSeries(2);
+		u.setData([null, u.data[1], ...u.data.slice(3)]);
+		await tick();
+		const index = demo.latest(3);
+		u.setCursor(center(u, 2));
+		assert.deepEqual(u.cursor.idxs.slice(1), [null, 0, null]);
+		expectBox(u, 2, cssBox(u, index.bounds[1]));
+	});
+
+	it('does not query the old index on a retained chart after destroy', async () => {
+		const u = await plot(undefined, {configure: opts => { opts.series[1].points = {filter: () => [0]}; }});
+		u.setCursor(center(u, 1));
+		selected(u, 1);
+		const index = demo.latest(4), searches = index.searches.length;
+		u.destroy();
+		u.cursor.left++;
+		assert.equal(u.series[1].dataIdx(u, 1), null);
+		assert.equal(index.searches.length, searches);
+		assert.equal(u.series[1].points.bbox(u, 1).width, 0);
+	});
 
 	it('updates bubble hover across series without dimming, painting or index rebuilds', async t => {
 		t.mock.getter(document.documentElement, 'clientWidth', () => 1024);
@@ -321,7 +443,7 @@ describe('scatter demo bubbles', () => {
 			assert.equal(tooltip.querySelector('.u-value').textContent, u.data[si][3][0]);
 			assert.deepEqual(u.legend.values, stats);
 			assert.equal(legend.innerHTML, legendHTML);
-			assert.ok(u.cursor.points.size(u, si) > 0);
+			expectBox(u, si, cssBox(u, index.bounds[si - 1]));
 			assert.ok(u.series.slice(1).every(s => s._focus == null && s.alpha == 1));
 		}
 		u.setCursor({left: -10, top: -10});
@@ -388,8 +510,7 @@ describe('scatter demo bubbles', () => {
 				u.setCursor(pos);
 				await tick();
 				assert.equal(u.cursor.idxs[1], di);
-				if (pos.left >= 0)
-					assert.equal(u.cursor.points.size(u, 1), di == null ? 0 : 10);
+				expectBox(u, 1, di == null ? null : cssBox(u, index.bounds[di]));
 				if (di != null)
 					assert.equal(u.legend.values[1].level, u.data[1][2][di]);
 				assert.equal(u.series[1]._focus, null);
@@ -404,7 +525,7 @@ describe('scatter demo bubbles', () => {
 		});
 	}
 
-	it('toggles level point shapes and refreshes stationary corner hover', async () => {
+	it('uses the new point shape on the next cursor update at the same corner', async () => {
 		await plot(undefined, {levels: true});
 		const u = demo.levelPlot;
 		const toggle = demo.shapeToggle;
@@ -416,7 +537,8 @@ describe('scatter demo bubbles', () => {
 		const data = u.data;
 		const cache = u.series[1]._disp;
 		const pos = center(u, 1);
-		u.setCursor({left: pos.left + 4, top: pos.top + 4});
+		const corner = {left: pos.left + 4, top: pos.top + 4};
+		u.setCursor(corner);
 		await tick();
 		assert.equal(u.cursor.idxs[1], null, 'circle excludes bounding-box corner');
 
@@ -428,7 +550,13 @@ describe('scatter demo bubbles', () => {
 			assert.equal(u.series[1].points.shape, square ? 2 : 1);
 			assert.equal(u.data, data);
 			assert.equal(u.series[1]._disp, cache, 'shape change retains cached palette');
-			assert.equal(u.cursor.idxs[1], square ? 0 : null, 'redraw refreshes hover without moving the cursor');
+			assert.equal(demo.indexes.at(-1).searches.length, 0, 'a shape-only redraw does not query a stationary cursor');
+			if (square)
+				u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + corner.left, clientY: u.rect.top + corner.top}));
+			else
+				u.setCursor(corner);
+			assert.equal(u.cursor.idxs[1], square ? 0 : null);
+			expectBox(u, 1, square ? cssBox(u, demo.indexes.at(-1).bounds[0]) : null);
 			const fills = ops(u.ctx.log.slice(start)).filter(e => e.name == 'fill');
 			assert.ok(fills.length > 0);
 			for (const fill of fills) {
@@ -511,7 +639,7 @@ describe('scatter demo bubbles', () => {
 			mouse(bubble, 'mousemove', center(bubble, 2));
 			await tick();
 			selected(bubble, 2);
-			assert.equal(bubble.cursor.points.size(bubble, 2), 31);
+			expectBox(bubble, 2, cssBox(bubble, index.bounds[1]));
 			mouse(bubble, 'mouseleave');
 			mouse(scatter, 'mouseenter');
 			mouse(scatter, 'mousemove', center(scatter, 1));
@@ -538,7 +666,7 @@ describe('scatter demo bubbles', () => {
 		assert.deepEqual(u.legend.idxs, [null, null, null, null, null]);
 	});
 
-	it('allocates data slots but defers finish until entry, once per index', async () => {
+	it('finishes each index only on its first query inside the plot', async () => {
 		const u = await plot();
 		const first = demo.latest(4);
 		assert.equal(first.finishes, 0);
@@ -548,11 +676,9 @@ describe('scatter demo bubbles', () => {
 			assert.equal(first.finishes, 0, 'both cursor coordinates must be inside');
 			assert.equal(first.searches.length, 0);
 		}
-		demo.enter();
-		demo.enter();
-		assert.equal(first.finishes, 1);
 		u.setCursor(center(u, 1));
 		selected(u, 1);
+		assert.equal(first.finishes, 1);
 		u.setCursor({left: -10, top: -10});
 		u.redraw(true);
 		await tick();
@@ -560,37 +686,35 @@ describe('scatter demo bubbles', () => {
 		assert.notEqual(second, first);
 		assert.equal(second.finishes, 0, 'rebuilding outside does not sort the new index');
 		assert.equal(second.searches.length, 0);
-		demo.enter();
-		demo.enter();
+		u.setCursor(center(u, 2));
+		selected(u, 2);
 		assert.equal(second.finishes, 1);
 		assert.equal(first.finishes, 1);
 	});
 
-	it('finishes on programmatic hover and refreshes a stationary cursor after inside redraws', async () => {
+	it('does not call setCursor after a redraw and uses the new index at the same position', async t => {
 		const u = await plot(dataFor([[50, -50, 100, 'before']]));
 		const cursor = center(u, 1);
 		u.setCursor(cursor);
 		selected(u, 1);
 		assert.equal(demo.latest(1).finishes, 1, 'setCursor does not need a mouseenter event');
 		await tick();
+		const setCursor = t.mock.method(u, 'setCursor');
 		for (const [data, expected] of [
 			[dataFor([[85, -50, 100, 'moved']]), null],
 			[dataFor([], [[50, 50, 100, 'replacement']]), 2],
 		]) {
 			const previous = demo.latest(1);
-			demo.cursorCalls.length = 0;
+			setCursor.mock.resetCalls();
 			u.setData(data, false);
 			u.redraw(true);
 			await tick();
 			const index = demo.latest(1);
 			assert.notEqual(index, previous);
-			assert.equal(index.finishes, 1);
-			assert.ok(index.searches.length > 0);
-			assert.ok(demo.cursorCalls.some(call => call.same && call.fire === false && call.pub === false),
-				'draw refreshes hover without publishing cursor events');
-			assert.equal(u.cursor.left, cursor.left);
-			assert.equal(u.cursor.top, cursor.top);
+			assert.equal(setCursor.mock.callCount(), 0);
+			u.setCursor(cursor);
 			selected(u, expected);
+			expectBox(u, expected ?? 1, expected == null ? null : cssBox(u, index.bounds[0]));
 		}
 	});
 
@@ -602,7 +726,9 @@ describe('scatter demo bubbles', () => {
 		selected(u, 1);
 		u.setCursor({left: (x1 - u.bbox.left) / u.pxRatio - 1, top: (y1 - u.bbox.top) / u.pxRatio - 1});
 		selected(u);
-		assert.equal(u.cursor.points.size(u, 1), 0);
+		expectBox(u, 1, null);
+		const {width, height} = u.series[1].points.bbox(u, 1);
+		assert.deepEqual([width, height], [0, 0]);
 		assert.equal(index.searches.at(-1).visits.length, 1, 'rectangle hit reaches the circle filter');
 		u.setCursor({
 			left: ((x0 + x1) / 2 + (x1 - x0) * .49 - u.bbox.left) / u.pxRatio,
@@ -616,7 +742,7 @@ describe('scatter demo bubbles', () => {
 		u.setCursor(center(u, 1));
 		selected(u, 2);
 		assert.equal(demo.latest(2).searches.at(-1).visits.length, 2);
-		close(u.cursor.points.size(u, 2), 31);
+		expectBox(u, 2, cssBox(u, demo.latest(2).bounds[1]));
 	});
 
 	it('prefers the nearest center for equal diameters', async () => {
@@ -659,6 +785,7 @@ describe('scatter demo bubbles', () => {
 			const focused = demo.latest(3);
 			assert.notEqual(focused, first, 'focus alone rebuilds the index, including at alpha 1');
 			assert.deepEqual(focused.bounds, [first.bounds[1], first.bounds[2], first.bounds[0]]);
+			u.setCursor(center(u, 1));
 			selected(u, 1, 0);
 			u.setCursor(center(u, 3));
 			selected(u, 3);
@@ -667,6 +794,7 @@ describe('scatter demo bubbles', () => {
 			u.setSeries(null, {focus: true});
 			await tick();
 			assert.deepEqual(demo.latest(3).bounds, first.bounds);
+			u.setCursor(center(u, 1));
 			selected(u, 2);
 		});
 	}
@@ -702,6 +830,7 @@ describe('scatter demo bubbles', () => {
 			selected(u, 2);
 			u.redraw(true);
 			await tick();
+			u.setCursor(center(u, 2));
 			selected(u, 2);
 		}
 	});
@@ -786,7 +915,7 @@ describe('scatter demo bubbles', () => {
 		assert.equal(u.series[2]._disp, cache);
 		u.setCursor(center(u, 2));
 		selected(u, 2);
-		close(u.cursor.points.size(u, 2), 16);
+		assert.equal(marker(u, 2).style.width, '16px');
 
 		u.setData(dataFor([[50, -50, 400, 'new maximum']], [[50, 50, 100, 'new small']]));
 		await tick();
@@ -804,24 +933,39 @@ describe('scatter demo bubbles', () => {
 		assert.equal(demo.indexes.length, 1, 'empty data allocates no new index');
 	});
 
-	for (const pxRatio of [1, 2]) {
-		it(`indexes and hovers visible portions of outside-center bubbles at all edges (DPR ${pxRatio})`, async () => {
+	for (const pxRatio of [1, 1.25, 2]) {
+		it(`matches the painted bounds of partially clipped bubbles at all edges (DPR ${pxRatio})`, async () => {
 			const u = await plot(dataFor([
 				[-1, -50, 100, 'left'], [101, -50, 100, 'right'],
 				[50, 1, 100, 'top'], [50, -101, 100, 'bottom'],
 				[-100, -50, 100, 'far outside'],
-			]), {pxRatio});
+			]), {pxRatio, configure: opts => {
+				Object.assign(opts, {width: 401, height: 303, pxAlign: 1, padding: [11.5, 17.25, 23.75, 30.5]});
+				opts.series[1].points = {width: 1.003}; // The builder rounds canvas stroke widths to three decimals.
+			}});
 			const index = demo.latest(5);
 			assert.equal(index.finishes, 0);
 			assert.deepEqual(index.bounds[4], [0, 0, 0, 0]);
-			assert.ok(index.bounds.slice(0, 4).every(b => b[2] - b[0] === 61 * pxRatio));
+			// The native builder paints these four arcs under one translation and stroke width.
+			const paint = ops(u.ctx.log);
+			const arcs = paint.filter(e => e.name == 'arc');
+			assert.equal(arcs.length, 4);
+			const before = paint.slice(0, paint.indexOf(arcs[0]));
+			const [dx, dy] = before.findLast(e => e.name == 'translate').args;
+			const width = before.findLast(e => e.name == 'lineWidth').args;
 			for (let di = 0; di < 4; di++) {
 				const pos = center(u, 1, di);
 				u.setCursor({
-					left: Math.max(1, Math.min(u.bbox.width / pxRatio - 1, pos.left)),
-					top: Math.max(1, Math.min(u.bbox.height / pxRatio - 1, pos.top)),
+					left: Math.max(0, Math.min(parseFloat(u.over.style.width), pos.left)),
+					top: Math.max(0, Math.min(parseFloat(u.over.style.height), pos.top)),
 				});
 				selected(u, 1, di);
+				const [x, y, radius] = arcs[di].args;
+				const r = radius + width / 2;
+				const expected = cssBox(u, [x + dx - r, y + dy - r, x + dx + r, y + dy + r]);
+				const bounds = u.series[1].points.bbox(u, 1);
+				for (const key in expected) close(bounds[key], expected[key]);
+				expectBox(u, 1, expected);
 			}
 			assert.equal(index.finishes, 1);
 			assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 100]);
@@ -847,6 +991,7 @@ describe('scatter demo bubbles', () => {
 		u.setSeries(1, {show: false});
 		await tick();
 		demo.latest(2);
+		u.setCursor(center(u, 2, 1));
 		selected(u, 2, 1);
 		u.setCursor({left: 0, top: 0});
 		selected(u);
@@ -901,17 +1046,17 @@ describe('scatter demo bubbles', () => {
 		u.setSeries(1, {show: false});
 		await tick();
 		demo.latest(3);
+		u.setCursor(center(u, 1));
 		selected(u);
 		u.setSeries(1, {show: true});
 		await tick();
 		demo.latest(4);
+		u.setCursor(center(u, 1));
 		selected(u, 1);
 		for (let si = 1; si <= 4; si++) u.setSeries(si, {show: false});
 		const count = demo.indexes.length;
 		await tick();
 		assert.equal(demo.indexes.length, count, 'all-hidden draw creates no index');
-		selected(u);
-		demo.enter();
 		u.setCursor(center(u, 1));
 		selected(u);
 		u.setData(dataFor([[50, -50, 100, 'new A']]), false);
@@ -934,7 +1079,6 @@ describe('scatter demo bubbles', () => {
 				assert.deepEqual(demo.latest(slots).bounds, Array.from({length: slots}, () => [0, 0, 0, 0]));
 				assert.equal(demo.latest(slots).finishes, 0);
 			}
-			demo.enter();
 			u.setCursor({left: 0, top: 0});
 			selected(u);
 			u.setCursor({left: 100, top: 100});
@@ -950,9 +1094,8 @@ describe('scatter demo bubbles', () => {
 			u.setData(empty(), false);
 			u.redraw(true);
 			await tick();
-			selected(u);
-			demo.enter();
 			u.setCursor({left: 100, top: 100});
+			selected(u);
 			assert.equal(demo.indexes.length, count + (slots > 0 ? 1 : 0));
 			if (slots > 0)
 				assert.deepEqual(demo.latest(slots).bounds, Array.from({length: slots}, () => [0, 0, 0, 0]));
@@ -977,7 +1120,7 @@ describe('scatter demo bubbles', () => {
 				close(y1 - y0, diameter * pxRatio);
 				u.setCursor(cursor);
 				selected(u, si);
-				close(u.cursor.points.size(u, si), diameter);
+				expectBox(u, si, cssBox(u, index.bounds[si - 1]));
 				const query = index.searches.at(-1).box;
 				close(query[0], u.bbox.left + cursor.left * pxRatio);
 				close(query[1], u.bbox.top + cursor.top * pxRatio);
@@ -985,7 +1128,7 @@ describe('scatter demo bubbles', () => {
 			}
 			u.setCursor({left: 0, top: 0});
 			selected(u);
-			assert.equal(u.cursor.points.size(u, 4), 0);
+			expectBox(u, 4, null);
 
 			const searches = index.searches.length;
 			for (const cursor of [
@@ -1001,19 +1144,4 @@ describe('scatter demo bubbles', () => {
 		});
 	}
 
-	it('removes the entry listener and cannot finish a pending index after destroy', async () => {
-		const u = await plot();
-		const index = demo.latest(4);
-		assert.equal(index.finishes, 0);
-		assert.equal(demo.listeners.length, 1);
-		const over = u.over;
-		demo.destroy();
-		assert.deepEqual(demo.removed, demo.listeners);
-		over.dispatchEvent(new MouseEvent('mouseenter'));
-		// A retained callback must not resurrect an index whose chart was destroyed.
-		for (const listener of demo.listeners) listener.call(over, new MouseEvent('mouseenter'));
-		await tick();
-		assert.equal(index.finishes, 0);
-		assert.equal(index.searches.length, 0);
-	});
 });

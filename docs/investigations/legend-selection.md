@@ -383,7 +383,7 @@ This includes structural changes even when the selected numeric indices remain u
 - The X row does not create a hover point.
 - Cursor exit hides points even when the idle legend shows all series or final-sample values.
 - With `legend.show: false`, membership still uses `legend.order` for external legends and tooltips.
-- With `points.one: true`, core keeps its existing closest-point choice and hides that point if its series is excluded.
+- With `cursor.points.one: true`, the [cursor marker rules](../data-modes.md#cursor-markers) select the series. If `legend.order` excludes that series, the marker stays hidden.
 
 The single-point gate also updates inside the existing point-position block when the chosen series changes.
 This handles updates that do not evaluate legend selection.

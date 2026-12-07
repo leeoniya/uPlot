@@ -26,8 +26,8 @@ export type GridAxis = {
 );
 
 /**
- * A sparse frame for a mode-2 heatmap. `setFrame(frame)` reads only `data` and `grid`.
- * `adaptHeatmapFrame(source)` returns this shape directly. The caller needs no conversion.
+ * A sparse frame for a mode-2 heatmap. `adaptHeatmapFrame(source)` returns this shape directly.
+ * `plugin.config({grid})` stages only the grid. The caller passes `frame.data` to the plot constructor or to `u.setData()`.
  *
  * - The adapters always supply `grid.x.time`. A hand-built frame can omit it.
  * - On a time axis, X anchors and edges use Unix milliseconds, including the bounds from `cellAt(i)`.

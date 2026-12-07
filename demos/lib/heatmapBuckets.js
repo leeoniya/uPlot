@@ -1,5 +1,5 @@
 export const edgeLabel = v => v === -Infinity ? '-Inf' : v === Infinity ? '+Inf' : String(v);
-const edgeValue = s => s === '-Inf' ? -Infinity : s === '+Inf' || s === 'Inf' ? Infinity : Number(s);
+export const edgeValue = s => s === '-Inf' ? -Infinity : s === '+Inf' || s === 'Inf' ? Infinity : Number(s);
 
 // Check adjacent observations at both ends and throughout the domain. Confidence checks are
 // bounded, not a validation pass over every cell or every label in a trusted producer's frame.

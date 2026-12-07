@@ -53,7 +53,7 @@ Both demos mount with `null` data. At mount, the plugin does not prepare cells, 
 
 - **Axis layout:** A change to category labels, edge labels, or the active log mask can require layout even at unchanged bounds. The conditional `plot.redraw(false, true)` requests layout in the commit that `setData` already scheduled. The [frame update tests](../../test/plugins/heatmap-frame-updates.mjs) count one data update and one paint per call on the mounted plot.
 - **Callbacks:** After data installation and before paint, the plugin updates the color scale and calls `onPrepare` if supplied. Callbacks can read the new cells. A redraw reuses the prepared rows, offsets, and count domain.
-- **Stationary cursor:** Each draw checks the hit and outline. A changed hit or outline under an active cursor triggers `setCursor(u.cursor, false, false)`. This updates the cursor without a `setCursor` hook, sync message, or heatmap paint. A [palette change alone](../../test/plugins/heatmap-plugin.mjs) skips that update.
+- **Stationary cursor:** The heatmap no longer checks the pointer during a redraw. A [gap or palette change](../../test/plugins/heatmap-plugin.mjs) leaves the cursor alone. The next cursor update uses the new geometry.
 
 ## Labels and display metadata
 

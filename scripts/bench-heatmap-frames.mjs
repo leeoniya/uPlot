@@ -40,9 +40,15 @@ export function generatedFixture(columns, signed = false, zeroBucket = false) {
 	return {bounds, frame: sparseFrame(bounds, step)};
 }
 
-// Preparation only: setFrame installs the data, but the fake plot never schedules a draw.
+// Match uPlot's data installation and hook order, without scheduling a draw.
 export function bindPreparation(plugin, distr = 1) {
-	const u = {axes: [], scales: {y: {distr, log: 2}}, setData(data) { this.data = data; }, redraw() {}};
+	const u = {
+		axes: [], scales: {y: {distr, log: 2}}, redraw() {},
+		setData(data) {
+			u.data = data;
+			plugin.hooks.setData(u);
+		},
+	};
 	plugin.hooks.init(u, {axes: []});
 	return u;
 }

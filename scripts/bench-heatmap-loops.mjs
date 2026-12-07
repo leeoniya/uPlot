@@ -4,6 +4,12 @@ import uPlot from '../src/uPlot.js';
 import { heatmapPlugin } from '../demos/lib/heatmapPlugin.js';
 import { bindPreparation, generatedFixture } from './bench-heatmap-frames.mjs';
 
+// Stage the grid on each update: the same facet tuple alone would reuse preparation.
+function updateFrame(plugin, u, {grid, data}) {
+	plugin.config({grid});
+	u.setData(data);
+}
+
 export async function setup(names, baseline, quick) {
 	const columns = quick ? 64 : 2569;
 	const positive = generatedFixture(columns), signed = generatedFixture(columns, true);
@@ -27,8 +33,8 @@ export async function setup(names, baseline, quick) {
 			let plugin, prepare;
 			if (working) {
 				plugin = heatmapPlugin(options);
-				bindPreparation(plugin, kind === 'signed' ? 4 : kind === 'ordinal' ? 1 : 3);
-				prepare = () => plugin.setFrame(f.frame);
+				const u = bindPreparation(plugin, kind === 'signed' ? 4 : kind === 'ordinal' ? 1 : 3);
+				prepare = () => updateFrame(plugin, u, f.frame);
 			}
 			else {
 				// b708302d's positional API; the browser serves all its imports from that ref.
@@ -45,14 +51,14 @@ export async function setup(names, baseline, quick) {
 		let draws = 0, prepares = 0;
 		const opts = {colors, cellGap: .25, onPrepare: () => prepares++};
 		const plugin = working ? heatmapPlugin(opts) : baseline({...opts, xSize: x.step});
-		const data = [null, bounds];
+		if (working) plugin.config({grid: frame.grid});
+		const data = working ? frame.data : [null, bounds];
 		const u = new uPlot({width: 1000, height: 560, pxRatio: 1, mode: 2, axes: [], padding: [0,0,0,0],
 			legend: {show: false}, scales: {x: {time: false, scan: false, range: [xs[0] - x.step, xs.at(-1)]},
 				y: {distr: 3, log: 2, scan: false, range: [y.start, y.start * y.factor ** y.bins]}}, series: [{}, {}], plugins: [plugin],
 			hooks: {draw: [() => draws++]},
-		}, working ? null : data, document.body);
-		const update = working ? () => plugin.setFrame(frame) : () => u.setData(data);
-		if (working) { assert(prepares === 0, 'Constructor prepared a frame'); update(); }
+		}, data, document.body);
+		const update = working ? () => updateFrame(plugin, u, frame) : () => u.setData(data);
 		await Promise.resolve();
 		assert(prepares === 1 && draws > 0, 'Missing initial frame');
 		// A compressed pixel can belong to a different cell than the one under its center.

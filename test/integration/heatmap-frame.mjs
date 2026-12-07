@@ -19,10 +19,11 @@ it('preserves fractional aggregateHeatmap bounds and uses the original columns',
 	const u = new uPlot({mode: 2, width: 400, height: 250, series: [{}, {}], plugins: [plugin]}, null, document.body);
 	t.after(() => u.destroy());
 	await new Promise(requestAnimationFrame);
-	plugin.setFrame(agg);
+	plugin.config({grid: agg.grid});
+	u.setData(agg.data);
 	await new Promise(requestAnimationFrame);
 
-	assert.equal(u.data, agg.data);
+	assert.equal(u.data[1], agg.data[1]);
 	columns.forEach((column, i) => assert.equal(u.data[1][i], column));
 	const {x0, y0} = plugin.cellAt(0);
 	const {x1, y1} = plugin.cellAt(agg.data[1][2].length - 1);

@@ -120,6 +120,190 @@ function assertAligned(u, idx, si = 1) {
 		assert.ok(Math.abs(actual[i] - expected[i]) < 1e-9, `${i == 0 ? 'x' : 'y'} center: DOM ${actual[i]}, canvas ${expected[i]}`);
 }
 
+describe('shared cursor point ownership', () => {
+	const values = [[0, 1, 2, 3, 4], [20, 20, 20, 20, null], [0, 60, null, 60, 60]];
+	const upperIdxs = [1, 0, 2, null, null];
+
+	async function sharedPlot(t, { focus = {}, bbox } = {}) {
+		const u = new uPlot({
+			width: 400, height: 100, pxRatio: 1, pxAlign: 0, padding: [0, 0, 0, 0],
+			axes: [{ show: false }, { show: false }], legend: { show: false },
+			scales: { x: { time: false, range: [0, 4] }, y: { range: [0, 100] } },
+			cursor: { focus, points: { one: true, bbox }, dataIdx: (u, si, idx) => idx },
+			series: [{}, { stroke: 'red' }, { stroke: 'blue', dataIdx: (u, si, idx) => upperIdxs[idx] }],
+		}, values, document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		return u;
+	}
+
+	function move(u, x, y = 20) {
+		u.setCursor({ left: u.valToPos(x, 'x'), top: u.valToPos(y, 'y') });
+	}
+
+	function expectMarker(u, si, idx) {
+		const pts = u.over.querySelectorAll('.u-cursor-pt');
+		assert.equal(pts.length, 1, 'one DOM marker for all series');
+		assert.equal(pts[0].classList.contains('u-off'), si == null);
+		if (si != null) {
+			const x = u.valToPos(values[0][idx], 'x');
+			const y = u.valToPos(values[si][idx], 'y');
+			assert.equal(pts[0].style.transform, `translate(${x}px,${y}px)`, `series ${si}, data index ${idx}`);
+		}
+	}
+
+	it('uses the last visible hit without focusing or redrawing on cursor motion', async t => {
+		const u = await sharedPlot(t);
+		let draws = 0, focusEvents = 0;
+		u.hooks.draw = [() => draws++];
+		u.hooks.setSeries = [() => focusEvents++];
+		for (const [x, upperIdx, owner, ownerIdx] of [
+			[0, 1, 2, 1],       // Cursor is over series 1; series 2 hits a different X.
+			[1, 0, 2, 0],       // Both the winning index and Y are zero.
+			[2, 2, 1, 2],       // A resolved index with a null Y is not a hit.
+			[3, null, 1, 3],    // A null index is not a hit, even with data at cursor X.
+			[4, null, null, null],
+			[0, 1, 2, 1],
+		]) {
+			move(u, x);
+			assert.deepEqual(u.cursor.idxs, [x, x, upperIdx]);
+			expectMarker(u, owner, ownerIdx);
+			assert.ok(u.series.slice(1).every(s => s._focus == null && s.alpha == 1));
+		}
+		u.setCursor({ left: -10, top: -10 });
+		expectMarker(u, null);
+		move(u, 0);
+		expectMarker(u, 2, 1);
+		await new Promise(requestAnimationFrame);
+		assert.equal(draws, 0, 'marker ownership changes do not repaint the canvas');
+		assert.equal(focusEvents, 0, 'marker ownership changes do not emit setSeries');
+	});
+
+	it('transfers ownership when the winning series is hidden or shown', async t => {
+		const u = await sharedPlot(t);
+		move(u, 0);
+		expectMarker(u, 2, 1);
+		u.setSeries(2, { show: false });
+		await Promise.resolve();
+		expectMarker(u, 1, 0);
+		u.setSeries(2, { show: true });
+		await Promise.resolve();
+		expectMarker(u, 2, 1);
+		u.setSeries(1, { show: false });
+		await Promise.resolve();
+		expectMarker(u, 2, 1);
+	});
+
+	it('does not fall back when a valid winner returns an empty bbox', async t => {
+		const winnerBox = { left: 20, top: 10, width: 8, height: 8 };
+		const u = await sharedPlot(t, {
+			focus: { prox: -2 },
+			bbox: (u, si) => si == 2 ? winnerBox : { left: 10, top: 10, width: 8, height: 8 },
+		});
+		const pt = u.over.querySelector('.u-cursor-pt');
+		for (const width of [8, 0, 8]) {
+			winnerBox.width = width;
+			move(u, 0);
+			assert.equal(pt.classList.contains('u-off'), width == 0);
+			if (width > 0)
+				assert.equal(pt.style.transform, 'translate(20px,10px)');
+		}
+		move(u, 4);
+		expectMarker(u, null); // Positive bbox dimensions cannot make missing data a hit.
+	});
+
+	it('still follows focus distance, later-index ties, bias, and proximity when focus is enabled', async t => {
+		const u = await sharedPlot(t, { focus: { prox: 30 } });
+		for (const [y, bias, owner] of [[20, 0, 1], [40, 0, 2], [50, -1, 1], [100, 0, null], [60, 0, 2]]) {
+			u.focus.bias = bias;
+			move(u, 0, y);
+			assert.deepEqual(u.series.slice(1).map(s => s._focus), owner == null ? [null, null] : [owner == 1, owner == 2]);
+			expectMarker(u, owner, owner == 1 ? 0 : 1);
+		}
+	});
+});
+
+describe('series.points.bbox', () => {
+	async function plotWithBounds(t, one, seriesBBox, chartBBox) {
+		const u = await plot({ one, pxRatio: 1.5, bbox: chartBBox });
+		t.after(() => u.destroy());
+		u.addSeries({ stroke: 'blue', points: { bbox: seriesBBox } });
+		u.setData([...data, [20, 35, 65, 15, 80]]);
+		await Promise.resolve();
+		return u;
+	}
+
+	function expectBounds(pt, { left, top, width, height }) {
+		assert.ok(!pt.classList.contains('u-off'));
+		assert.equal(pt.style.transform, `translate(${left}px,${top}px)`);
+		assert.equal(pt.style.width, `${width}px`);
+		assert.equal(pt.style.height, `${height}px`);
+		assert.equal(pt.style.marginLeft, '0px');
+		assert.equal(pt.style.marginTop, '0px');
+	}
+
+	function expectCentered(u, pt) {
+		assertAligned(u, 1, 1);
+		const size = u.series[1].points.size;
+		assert.equal(pt.style.width, `${size}px`);
+		assert.equal(pt.style.height, `${size}px`);
+		assert.equal(pt.style.marginLeft, `${-size / 2}px`);
+		assert.equal(pt.style.marginTop, `${-size / 2}px`);
+	}
+
+	it('switches one shared marker between series bounds, a centered point, and no winner', async t => {
+		const box = { left: -1.25, top: 10.5, width: 7, height: 7 };
+		const u = await plotWithBounds(t, true, () => box);
+		u.focus.prox = 5;
+		const pts = u.over.querySelectorAll('.u-cursor-pt');
+		assert.equal(pts.length, 1);
+		const pt = pts[0];
+		hover(u, 1, 2);
+		expectBounds(pt, box);
+		hover(u, 1, 1);
+		expectCentered(u, pt); // Same size as the box; only the anchor changes.
+		hover(u, 1, 2);
+		expectBounds(pt, box);
+		box.top += 4;
+		hover(u, 1, 2);
+		expectBounds(pt, box);
+
+		u.setCursor({ left: u.cursor.left, top: 0 }); // Both series are outside focus proximity.
+		assert.ok(pt.classList.contains('u-off'));
+		u.setPxRatio(2);
+		await Promise.resolve();
+		assert.ok(pt.classList.contains('u-off'));
+		hover(u, 1, 1);
+		expectCentered(u, pt);
+	});
+
+	for (const chartBounds of [false, true]) {
+		it(`updates independent markers at the same index with chart bbox=${chartBounds}`, async t => {
+			const box = { left: 12.25, top: 23.5, width: 8.5, height: 12.75 };
+			const fallback = { left: 32.5, top: 6.25, width: 18, height: 9 };
+			const u = await plotWithBounds(t, false, (self, si) => {
+				assert.equal(self, u);
+				assert.equal(si, 2);
+				return box;
+			}, chartBounds ? (self, si) => {
+				assert.equal(self, u);
+				assert.equal(si, 1, 'only the series without an override uses the chart bbox');
+				return fallback;
+			} : undefined);
+			const pts = u.over.querySelectorAll('.u-cursor-pt');
+			assert.equal(pts.length, 2);
+			for (const width of [8.5, 0, 16.25]) {
+				box.width = width;
+				hover(u, 1, 2);
+				if (chartBounds) expectBounds(pts[0], fallback);
+				else expectCentered(u, pts[0]);
+				if (width == 0) assert.ok(pts[1].classList.contains('u-off'), 'empty series bounds hide only this marker');
+				else expectBounds(pts[1], box);
+			}
+		});
+	}
+});
+
 describe('cursor point alignment', () => {
 	for (const one of [false, true]) {
 		for (const pxRatio of [1, 1.25, 1.5, 2, 3]) {

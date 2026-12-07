@@ -53,11 +53,11 @@ try {
 	const {x, y} = frame.grid;
 	const colors = Array.from({length: 24}, (_, i) => 'hsl(' + (240 - i * 10) + ' 90% 50%)');
 	const plugin = heatmapPlugin({colors, ${variant === 'baseline' ? 'xSize: x.step' : ''}});
+	${variant === 'working' ? 'plugin.config({grid: frame.grid});' : ''}
 	const u = new uPlot({width: 1232, height: 560, pxRatio: 1, mode: 2, axes: [], padding: [0,0,0,0],
 		legend: {show: false}, scales: {x: {time: false, range: () => [x.start - x.step, bounds[0].at(-1)]},
 		y: {distr: 3, log: 2, range: () => [y.start, y.start * y.factor ** y.bins]}}, series: [{}, {}], plugins: [plugin]},
-		${variant === 'baseline' ? '[null, bounds]' : 'null'}, document.body);
-	${variant === 'working' ? 'plugin.setFrame(frame);' : ''}
+		${variant === 'baseline' ? '[null, bounds]' : 'frame.data'}, document.body);
 	const result = await (${measure})(u, REVERSE, ${warmups}, ${repeats});
 	await fetch('/report', {method: 'POST', body: JSON.stringify(result)});
 } catch (error) { await fetch('/report', {method: 'POST', body: JSON.stringify({error: error.stack})}); }
@@ -89,7 +89,7 @@ async function measure(u, reverse, warmups, repeats) {
 			await tick(); // Frame pacing is outside the timer.
 			const before = draws;
 			const start = performance.now();
-			u.batch(redraw); // uPlot commits synchronously, including the plugin's draw hook.
+			u.batch(redraw); // Commit the redraw synchronously before readback.
 			const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height);
 			const end = performance.now();
 			if (draws !== before + 1 || rgba.data.length !== canvas.width * canvas.height * 4) throw Error('Incomplete draw/readback');

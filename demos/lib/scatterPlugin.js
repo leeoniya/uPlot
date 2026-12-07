@@ -2,30 +2,28 @@ import uPlot from '../../src/uPlot.js';
 import Flatbush from './flatbush.js';
 
 // One instance per mode-2 chart. Scales, facets, styles, and legend formatting belong to the caller.
-export function scatterPlugin({points = {}, disp, batch = false, hover = false} = {}) {
-	const hit = hover ? pointHover() : null;
-	const pointPaths = uPlot.paths.points({batch, disp, each: hit?.each});
-		const paths = hit == null ? pointPaths : (u, si, i0, i1, indices) => {
-			hit.setFilter(si, indices);
-			return pointPaths(u, si, i0, i1, indices);
-		};
+export function scatterPlugin({points = {}, disp, batch = false, hover = false, include = null, exclude = null} = {}) {
+	const hit = hover ? pointHover(batch, disp) : null;
+	const paths = hit?.paths ?? uPlot.paths.points({batch, disp});
 
 	return {
 		opts(u, opts) {
-
 			for (let si = 1; si < opts.series.length; si++) {
+				if (include != null) {
+					if (!include.has(si)) continue;
+				}
+				else if (exclude != null && exclude.has(si)) continue;
+
 				const series = opts.series[si];
 				series.paths = () => null;
 				series.pxAlign ??= opts.pxAlign ?? 0;
 				series.points = {show: true, fill: series.fill, ...points, ...series.points, paths};
-			}
-
-			if (hit != null) {
-				opts.cursor = uPlot.assign({}, hit.cursor, opts.cursor, {
-					dataIdx: hit.cursor.dataIdx,
-					points: {size: hit.cursor.points.size},
-
-				});
+				if (hit != null) {
+					hit.initialIdxs.push(si);
+					series.dataIdx = hit.dataIdx;
+					if (opts.cursor?.points?.bbox == null)
+						series.points.bbox ??= hit.bbox;
+				}
 			}
 		},
 		hooks: hit?.hooks ?? {},
@@ -33,45 +31,46 @@ export function scatterPlugin({points = {}, disp, batch = false, hover = false} 
 }
 
 // Unordered mode-2 data needs a spatial lookup, independently of point rendering.
-function pointHover() {
+function pointHover(batch, disp) {
+	const initialIdxs = [];
+	const owned = new WeakSet();
+	const emptyBox = {left: 0, top: 0, width: 0, height: 0};
+	const box = {...emptyBox};
+	let queryLeft, queryTop;
+	let cssToCanvasX, cssToCanvasY, cssLeft, cssTop, cssWidth, cssHeight;
 	let hoverIndex = null;
 	let indexReady = false;
 	let hoverSeries = null;
 	let hoverDataIdx = null;
-	let hoverDiameter = 0;
-	const slots = [];
+	const ranges = [];
 	let nextSlot = 0;
-	let slotEnd = 0;
-
-	function cursorInside(u) {
-		return u.cursor.left >= 0 && u.cursor.top >= 0;
-	}
-
-	function finishHoverIndex() {
-		if (hoverIndex != null && nextSlot == hoverIndex.numItems && !indexReady) {
-			hoverIndex.finish();
-			indexReady = true;
-		}
-	}
 
 	function clearHoverIndex() {
 		hoverIndex = hoverSeries = hoverDataIdx = null;
-		hoverDiameter = 0;
 		indexReady = false;
-		slots.length = 0;
-		nextSlot = slotEnd = 0;
+		queryLeft = NaN;
+		ranges.length = nextSlot = 0;
 	}
 
 	function resetHoverIndex(u) {
 		clearHoverIndex();
 		let count = 0;
 		for (let si = 1; si < u.series.length; si++) {
-			const length = u.series[si].show ? u.data[si][0].length : 0;
-			slots[si] = {start: -1, length, indices: null, square: u.series[si].points.shape == 2};
-			count += length;
+			const s = u.series[si];
+			if (s.show && owned.has(s))
+				count += u.data[si][0].length;
 		}
-		if (count > 0)
+		if (count > 0) {
+			// The canvas dimensions and plot bbox round independently at fractional DPR.
+			cssToCanvasX = Math.round(u.width * u.pxRatio) / u.width;
+			cssToCanvasY = Math.round(u.height * u.pxRatio) / u.height;
+			const style = u.over.style;
+			cssLeft = parseFloat(style.left);
+			cssTop = parseFloat(style.top);
+			cssWidth = parseFloat(style.width);
+			cssHeight = parseFloat(style.height);
 			hoverIndex = new Flatbush(count);
+		}
 	}
 
 	function padSlots(end) {
@@ -81,102 +80,88 @@ function pointHover() {
 		}
 	}
 
-	function buildHoverIndex(u) {
-		if (hoverIndex != null)
-			padSlots(hoverIndex.numItems);
+	function each(u, si, di, left, top, width, height) {
+		const {start, indices} = ranges[ranges.length - 1];
+		const offset = indices == null ? di : indices.indexOf(di, nextSlot - start);
+		padSlots(start + offset);
+		hoverIndex.add(left, top, left + width, top + height);
+		nextSlot++;
+	}
 
-		if (cursorInside(u)) {
-			finishHoverIndex();
-			// Geometry can change beneath a stationary pointer.
-			u.setCursor(u.cursor, false, false);
+	const pointPaths = uPlot.paths.points({batch, disp, each});
+
+	function paths(u, si, i0, i1, indices) {
+		// Ranges follow paint order, which can differ from series order after focus changes.
+		const end = nextSlot + u.data[si][0].length;
+		ranges.push({si, start: nextSlot, end, indices, square: u.series[si].points.shape == 2});
+		const result = pointPaths(u, si, i0, i1, indices);
+		padSlots(end);
+		return result;
+	}
+
+	function lookup(left, top) {
+		hoverSeries = hoverDataIdx = null;
+		if (!(left >= 0 && top >= 0 && left <= cssWidth && top <= cssHeight))
+			return;
+
+		if (!indexReady) {
+			hoverIndex.finish();
+			indexReady = true;
 		}
+		const cx = (cssLeft + left) * cssToCanvasX;
+		const cy = (cssTop + top) * cssToCanvasY;
+		let diameter = Infinity, dist = Infinity, bestId = -1;
+		hoverIndex.search(cx, cy, cx, cy, (id, x0, y0, x1, y1) => {
+			const w = x1 - x0;
+			if (w == 0 || w > diameter) return false;
+
+			const range = ranges.find(r => id < r.end);
+			const d = (x0 + w / 2 - cx) ** 2 + ((y0 + y1) / 2 - cy) ** 2;
+			if (!range.square && d > w * w / 4) return false;
+
+			// Prefer the smallest point, then nearest center, then last-added point.
+			if (w < diameter || d < dist || d == dist && id > bestId) {
+				diameter = w;
+				dist = d;
+				bestId = id;
+				hoverSeries = range.si;
+				const offset = id - range.start;
+				hoverDataIdx = range.indices == null ? offset : range.indices[offset];
+				box.left = x0 / cssToCanvasX - cssLeft;
+				box.top = y0 / cssToCanvasY - cssTop;
+				box.width = w / cssToCanvasX;
+				box.height = (y1 - y0) / cssToCanvasY;
+			}
+			return false; // Do not collect candidate IDs.
+		});
+	}
+
+	function dataIdx(u, si) {
+		if (hoverIndex == null || nextSlot != hoverIndex.numItems) return null;
+		const {left, top} = u.cursor;
+		if (left !== queryLeft || top !== queryTop) {
+			queryLeft = left;
+			queryTop = top;
+			lookup(left, top);
+		}
+		return si == hoverSeries ? hoverDataIdx : null;
 	}
 
 	return {
-		setFilter(seriesIdx, indices) {
-			// Reserve each series in paint order, after padding the previous series.
-			padSlots(slotEnd);
-			const slot = slots[seriesIdx];
-			slot.start = nextSlot;
-			slotEnd = nextSlot + slot.length;
-			slot.indices = indices;
-		},
-		each: (u, seriesIdx, dataIdx, lft, top, wid, hgt) => {
-			const slot = slots[seriesIdx];
-			const offset = slot.indices == null ? dataIdx : slot.indices.indexOf(dataIdx, Math.max(0, nextSlot - slot.start));
-			// Empty slots preserve data indices when the point builder skips a point.
-			padSlots(slot.start + offset);
-
-			hoverIndex.add(lft, top, lft + wid, top + hgt);
-			nextSlot++;
-		},
-		cursor: {
-			dataIdx: (u, seriesIdx) => {
-				if (seriesIdx == 1) {
-					hoverSeries = hoverDataIdx = null;
-					hoverDiameter = 0;
-					let dist = Infinity;
-					let diameter = Infinity;
-					let bestId = -1;
-					let cx = u.cursor.left * u.pxRatio;
-					let cy = u.cursor.top * u.pxRatio;
-
-					if (hoverIndex != null && nextSlot == hoverIndex.numItems && cursorInside(u) && cx <= u.bbox.width && cy <= u.bbox.height) {
-						finishHoverIndex();
-						cx += u.bbox.left;
-						cy += u.bbox.top;
-						hoverIndex.search(cx, cy, cx, cy, (id, x0, y0, x1, y1) => {
-							const w = x1 - x0;
-
-							if (w == 0 || w > diameter)
-								return false;
-							const square = slots.some(slot => slot.square && slot.start != -1 && id >= slot.start && id < slot.start + slot.length);
-							const d = (x0 + w / 2 - cx) ** 2 + ((y0 + y1) / 2 - cy) ** 2;
-							// Flatbush already checks square containment. Distance still breaks equal-size ties.
-							if (!square && d > w * w / 4)
-								return false;
-
-							// Prefer the smallest point, then nearest center, then last-added point.
-							if (w < diameter || d < dist || d == dist && id > bestId) {
-								diameter = w;
-								dist = d;
-								bestId = id;
-							}
-
-							// Select here without collecting a result array of candidate IDs.
-							return false;
-						});
-
-						if (bestId != -1) {
-							for (let si = 1; si < slots.length; si++) {
-								const slot = slots[si];
-								if (slot.start != -1 && bestId >= slot.start && bestId < slot.start + slot.length) {
-									hoverSeries = si;
-									const offset = bestId - slot.start;
-									hoverDataIdx = slot.indices == null ? offset : slot.indices[offset];
-									hoverDiameter = diameter;
-									break;
-								}
-							}
-						}
-					}
-				}
-
-				return seriesIdx == hoverSeries ? hoverDataIdx : null;
-			},
-			points: {
-				size: (u, seriesIdx) => seriesIdx == hoverSeries ? hoverDiameter / u.pxRatio : 0,
-			},
-
-		},
+		initialIdxs, paths, dataIdx,
+		bbox: (u, si) => si == hoverSeries && u.cursor.left >= 0 ? box : emptyBox,
 		hooks: {
-			init: u => u.over.addEventListener('mouseenter', finishHoverIndex),
-			destroy: u => {
-				u.over.removeEventListener('mouseenter', finishHoverIndex);
-				clearHoverIndex();
+			init: u => {
+				// Runtime series keep their identity when indices shift or callers wrap callbacks.
+				for (const si of initialIdxs) owned.add(u.series[si]);
+				initialIdxs.length = 0;
 			},
+			destroy: clearHoverIndex,
 			drawClear: resetHoverIndex,
-			draw: buildHoverIndex,
+			draw: () => {
+				// A disabled series can skip its point builder entirely.
+				if (hoverIndex != null) padSlots(hoverIndex.numItems);
+			},
 		},
 	};
 }

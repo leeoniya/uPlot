@@ -70,7 +70,7 @@ The [preparation probe](../../scripts/bench-heatmap-prepare.mjs) ran on the VM w
 
 To reproduce the isolated case, run `node --max-old-space-size=512 scripts/bench-heatmap-prepare.mjs positive`. The other cases are `sparse`, `signed`, and `borrowed`. To compare revisions, use the same probe and Node binary for both.
 
-There was no cached Chrome binary on this VM. These measurements do not establish a change in browser GC frequency, display latency, or GPU work. On the production machine, run the following commands on both revisions with the same Chrome binary:
+There was no cached Chrome binary on this VM. These measurements do not establish a change in browser GC frequency, display latency, or GPU work. The commands below apply to the two-renderer checkout. On the current checkout, use `--arms uplot` to measure the same bitmap painter.
 
 ```sh
 node scripts/bench-heatmap-raster.mjs --workload setData --arms path,raster --rounds 5 --samples 5 --dpr 1

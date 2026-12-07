@@ -19,10 +19,15 @@ const legend: uPlot.Legend = {
 	},
 };
 
+declare const markerBounds: uPlot.Cursor.Points.BBox;
+
 const opts: uPlot.Options = {
 	width: 400,
 	height: 300,
-	series: [{}, {}],
+	series: [{}, {
+		dataIdx: (self, si, idx) => self.series[si].show ? idx : null,
+		points: { show: false, bbox: markerBounds },
+	}],
 	legend,
 	tooltip: {
 		show: true,
@@ -37,6 +42,9 @@ const opts: uPlot.Options = {
 	},
 	cursor: { trackDists: true },
 };
+
+// @ts-expect-error A cursor marker bounds callback must return a box.
+const invalidMarkerBounds: uPlot.Series.Points = { bbox: () => null };
 
 const order: readonly number[] | undefined = u.legend.order;
 const count: number | undefined = u.legend.count;

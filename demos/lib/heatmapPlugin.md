@@ -1,8 +1,8 @@
 # Heatmap frames
 
-The [heatmap plugin](heatmapPlugin.js) takes a sparse frame through `setFrame()` after plot initialization. [`adaptHeatmapFrame()`](heatmapFrameAdapters.js) converts Grafana data to this format. The [aggregation demo](../heatmap-aggregation.js) produces the same format directly.
+The [heatmap plugin](heatmapPlugin.js) takes the grid from `heatmap.config()`. The plot takes the cell data. [`adaptHeatmapFrame()`](heatmapFrameAdapters.js) converts Grafana data to a sparse frame. The [aggregation demo](../heatmap-aggregation.js) produces the same format directly.
 
-Create one plugin per mode-2 plot. For a time axis, set `ms: 1` in the top-level uPlot options. Pass `null` as the initial plot data. After initialization, call `setFrame(frame)` on the plugin:
+Create one plugin per mode-2 plot. Before you construct the plot, stage the grid for the initial frame. Pass `frame.data` to the plot constructor:
 
 ```js
 import { adaptHeatmapFrame } from './lib/heatmapFrameAdapters.js';
@@ -10,26 +10,42 @@ import { heatmapPlugin } from './lib/heatmapPlugin.js';
 
 const frame = adaptHeatmapFrame(source, true);
 const heatmap = heatmapPlugin({ colors: ['steelblue', 'gold'] });
-const u = new uPlot({
+heatmap.config({grid: frame.grid});
+const plot = new uPlot({
   mode: 2, ms: 1, width: 600, height: 320, scales: { x: { time: frame.grid.x.time } },
+  cursor: { x: false, y: false, points: { fill: 'transparent', stroke: 'white', width: 1 } },
   legend: { show: false }, series: [{}, {}], plugins: [heatmap],
-}, null, host);
-heatmap.setFrame(frame);
+}, frame.data, host);
 ```
 
-`ms: 1` configures the plot, not the frame or plugin. With this option, a custom `tzDate` receives Unix milliseconds. For UTC, the cells demo uses `tzDate: ms => uPlot.tzDate(ms, 'Etc/UTC')` without a unit conversion.
+For a time axis in Unix milliseconds, the plot uses `ms: 1`. This option belongs to the plot, not the frame or plugin. With this option, a custom `tzDate` receives Unix milliseconds. For UTC, the cells demo uses `tzDate: ms => uPlot.tzDate(ms, 'Etc/UTC')` without a unit conversion.
 
-For every update, pass the complete frame to `setFrame()`, even for a label change alone.
+You can also construct the plot with `null` data. `heatmap.config({grid})` stages only the grid. It does not change the plot data or draw cells. The next plot data update applies the staged config.
 
-Initialization does not prepare a frame. Each `setFrame()` call prepares its frame exactly once and commits it with one `u.setData(frame.data)` call. The same commit handles axis layout for supplied labels and changes to the active log tick filter. A redraw reuses the prepared frame.
+To replace a frame on an existing plot:
+
+```js
+heatmap.config({grid: frame.grid});
+plot.setData(frame.data);
+```
+
+Without a new config, the plugin compares the heatmap facet tuple (`frame.data[1]`) by reference. If the tuple is the same object, the plugin reuses the prepared heatmap. A new tuple triggers preparation, even with the original columns. A new `config()` call forces preparation at the next data update, even with the original tuple.
+
+For a label-only change, stage the updated grid before you call `plot.setData(frame.data)`. Preparation uses the `setData` hook before scale calculation. If you use `plot.batch()`, keep hook deferral off.
 
 ## Painting and hover
+
+The plugin paints cells from `series[1].points.paths`. Custom builds need `FEAT_POINTS`. With focus disabled, native points in `series[2]` paint over the cells. The plot takes both series in one call: `plot.setData([null, frame.data[1], [xs, ys]])`. The [mode-2 example](../../docs/data-modes.md#facets-and-ordering) shows both facet tuples.
+
+The plugin uses `series[1].dataIdx` to find the cell and `series[1].points.bbox` to outline it. It leaves `cursor.dataIdx`, `cursor.points.bbox`, and other series unchanged. If a point overlaps a cell, both series can report a hit in `u.cursor.idxs`. The application chooses which hit to show.
+
+A heatmap repaint does not request a cursor update or call `onHover`. If a repaint changes the cell under a stationary pointer, the next cursor update uses the new cell geometry.
 
 The raster stores a source index for each group of pixels with the same coverage. If several cells cover a pixel, the highest raw count wins. Equal counts keep the first source index. The pixel color, hover count, and source bounds refer to that winner. Empty pixels stay transparent.
 
 With an active cell gap, the occupied fraction of each pixel scales the winner’s opacity. Fractional gaps can therefore show even between pixel-aligned cells. A fully transparent gutter still permits geometric hover. The raster does not blend neighboring cell colors. If the smallest visible bin would retain less than 90% of its area, the plugin suppresses the gap.
 
-Both dimensions can change on any draw. Resizing or zooming rebuilds the pixel mapping. An ordinary redraw also reads the current counts, including in-place edits. The raster does not allocate a dense array the size of the source grid. Its memory use depends on the visible plot in device pixels.
+Both dimensions can change on any draw. Resizing or zooming rebuilds the pixel mapping. A redraw reads the current counts for painting but reuses the cached color domain. The raster does not allocate a dense array the size of the source grid. Its memory use depends on the visible plot in device pixels.
 
 If the palette uses `currentColor`, a redraw picks up changes to the canvas `color`. You can keep the same palette array.
 
@@ -40,6 +56,8 @@ If the palette uses `currentColor`, a redraw picks up changes to the canvas `col
 [HeatmapFrame.types.ts](HeatmapFrame.types.ts) defines the complete frame shape and documents the adapter guarantees.
 
 `frame.data` is `[null, [xs, ys, counts]]`: three equal-length numeric columns, one entry per occupied cell. Each pair `xs[i], ys[i]` gives the finite anchors of one bin on the declared grid. X increases between runs of equal X anchors. Y increases strictly within each run. Counts must be finite and positive. Fractions are valid.
+
+If you edit counts in place, pass a new facet tuple to refresh the automatic color limits: `plot.setData([null, [xs, ys, counts]])`. To reuse the tuple, call `heatmap.config({grid})` before `plot.setData(frame.data)`.
 
 `frame.grid.x` and `frame.grid.y` each describe one axis:
 
@@ -142,7 +160,7 @@ The demo checks `y = numericY ?? currentY`, where `currentY` is the active frame
 
 ## Zero and log ticks
 
-`heatmap.asinhThreshold` returns the smallest nonzero absolute edge of a regular Y bin, or `1` if none exists. `setFrame()` updates this read-only value for every display scale. Reading it does not require `onPrepare` or a scan of the occupied rows.
+`heatmap.asinhThreshold` returns the smallest nonzero absolute edge of a regular Y bin. If no such edge exists, it returns `1`. The plugin updates this read-only value during preparation for every display scale. It needs neither `onPrepare` nor a scan of the occupied rows.
 
 A lower-anchored geometric bucket that starts at zero is an ordinary bucket. Its grid has `nearZero: [null, positiveEdge]`. Log display clips its lower edge to `positiveEdge / factor`. Its source anchor stays zero.
 
@@ -158,8 +176,43 @@ For matching bases, a tick increment smaller than a bucket keeps only ticks on b
 
 - `cellGap` and `zeroHeight` accept finite, nonnegative sizes in CSS pixels, or functions of the plot that return those sizes.
 - `colors` accepts a nonempty array of CSS colors. `colorScale` accepts `linear` (default), `sqrt`, `cbrt`, or `log`. Both accept functions of the plot. For a palette change, return a new array.
-- `colorDomain: [min, max]` uses finite, ordered endpoints. A `null` endpoint uses the current counts. Equal endpoints or one color give a solid legend. A nonconstant log scale with multiple colors requires a positive minimum. See the [lookup limits](../../docs/investigations/heatmap-color-luts.md#definitions-and-existing-exact-modes). `onColorScale({min, max, scale, stops})` supplies legend stops.
-- By default, the plugin hides crosshairs and outlines the hovered cell in white. `cursor.x`, `cursor.y`, and `cursor.points` control their appearance.
+- `colorDomain: [min, max]` defaults to `[null, null]`. Each `null` requests an automatic limit. Fixed limits must be finite and ordered. With two fixed limits, the plugin skips the count scan.
+- For automatic limits, the `setData` hook scans the counts during preparation. It skips this scan for a static one-color palette without `onColorScale`. A `colors` function can return multiple colors, so it needs the scan even for an initial palette of one color.
+- A nonconstant log scale with multiple colors requires a positive minimum. See the [lookup limits](../../docs/investigations/heatmap-color-luts.md#definitions-and-existing-exact-modes).
+- `onColorScale({min, max, scale, stops})` supplies legend stops. Equal endpoints or one color give a solid legend.
+- The plugin supplies the cell marker bounds. The panel controls crosshair visibility and marker appearance. The example above hides both crosshairs and uses a white outline with a transparent fill.
+
+
+## Synthetic exemplar frames
+
+The [exemplar generators](heatmapExemplarData.js) take an adapted heatmap frame. Each returns one Grafana annotation frame, not a uPlot scatter tuple.
+
+```js
+const classic = generateClassicExemplarFrame(ordinalHeatmap, {seed: 7, count: 160});
+const native = generateNativeExemplarFrame(numericHeatmap, {seed: 7, count: 160});
+```
+
+Both generators require a regular time axis in Unix milliseconds. The classic generator needs an ordinal `le` or `ge` histogram. It copies the exact upper label for `le` or the exact lower label for `ge`. It samples a finite raw `Value` in `(lower, upper]` for `le` or `[lower, upper)` for `ge`.
+
+The native generator needs a numeric Y grid. It samples the numeric bucket directly, including signed and zero buckets. Values use source coordinates, not clipped display coordinates.
+
+The defaults are `seed: 1`, `count: 40`, and `recentFraction: 0.25`. This fraction selects the last quarter of the declared time range. Set it to `1` for the full range. The generators select occupied cells in proportion to their counts and distribute timestamps within those cells. Hot bands receive more events than sparse tails. Empty windows produce an empty frame with the same schema. Change the unsigned 32-bit seed to generate another sample.
+
+In the [heatmap demo](../heatmap-cells.html), **Generate exemplars** is off by default. On compatible datasets, it adds magenta squares from a fixed seed. On an ordinal axis, the native point builder centers each square in its bucket. On a numeric axis, it centers each square at the raw `Value`.
+
+Each plot keeps the heatmap in series 1 and the exemplars in series 2. Without exemplars, the demo passes `null` for series 2. uPlot supplies empty X and Y columns for that series. The checkbox changes only the exemplar data. The plot keeps its zoom. The heatmap tuple stays the same, so the plugin skips preparation.
+
+The demo uses `cursor.points.one: true` and leaves cursor focus disabled. If the cursor hits both a cell and an exemplar, `cursor.idxs` retains both hits. The shared marker outlines the exemplar because it has the higher series index. The readout shows the exemplar instead of the cell. There is no tooltip.
+
+The scatter plugin supplies the bounds of the painted exemplar through `series[2].points.bbox`. After a redraw, the next cursor update uses the new bounds.
+
+To write fixtures from the repository root:
+
+```sh
+node scripts/generate-heatmap-exemplars.mjs classic demos/data/heatmap-caddy.json --seed 7 > exemplars-classic.json
+node scripts/generate-heatmap-exemplars.mjs classic demos/data/heatmap-classic-log.json --seed 7 > exemplars-ge.json
+node scripts/generate-heatmap-exemplars.mjs native demos/data/heatmap-parity.json --count 160 > exemplars-native.json
+```
 
 ## Demo fixtures
 
