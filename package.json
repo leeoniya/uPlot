@@ -67,7 +67,7 @@
     "json-stringify-pretty-compact": "^4.0.0",
     "meriyah": "^7.4.4",
 
-    "rolldown": "^1.3.4"
+    "rolldown": "^1.4.0"
   },
   "nyc": {
     "include": [
