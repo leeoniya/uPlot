@@ -30,11 +30,14 @@ for (const filename of coverageMap.files()) {
 }
 
 for (const [title, map] of [['uPlot core', core], ['Plugins', plugins]]) {
-	if (map.files().length === 0)
+	const files = map.files();
+	if (files.length === 0)
 		continue;
 
+	// Allow a full filename plus indentation, percentages, separators, and the uncovered-lines header.
+	const maxCols = files.reduce((width, file) => Math.max(width, relative(process.cwd(), file).length + 64), process.stdout.columns || 80);
 	console.log('\n' + title);
-	new SmartTextReport().execute(report.createContext({
+	new SmartTextReport({ maxCols }).execute(report.createContext({
 		dir: process.cwd(),
 		coverageMap: map,
 	}));

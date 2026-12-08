@@ -16,7 +16,7 @@ function location(line, column = 0) {
 function coverage(path, statements, functions, branches) {
 	return {
 		path,
-		statementMap: Object.fromEntries([1, 2, 3, 4].map((line, id) => [id, location(line)])),
+		statementMap: Object.fromEntries(statements.map((_, id) => [id, location(id + 1)])),
 		fnMap: Object.fromEntries([1, 3].map((line, id) => [id, {
 			name: 'fn' + id, decl: location(line), loc: location(line), line,
 		}])),
@@ -127,14 +127,18 @@ describe('coverage text report', function() {
 		assert.doesNotMatch(pluginTable, /uPlot\.js/);
 	});
 
-	it('reports a plugin-only run without an empty core table', { timeout: 15000 }, () => {
+	it('keeps piped plugin filenames intact but shortens long lists of uncovered lines', { timeout: 15000 }, () => {
+		const hits = Array.from({ length: 40 }, (_, i) => i % 2);
 		writeCoverage(join(cwd, 'coverage/part.json'),
-			coverage(join(cwd, 'demos/lib/scatterPlugin.js'), [1, 1, 1, 1], [1, 1], [1, 1, 1, 1]),
+			coverage(join(cwd, 'demos/lib/candlestickPlugin.js'), hits, [1, 1], [1, 1, 1, 1]),
 		);
 		const output = run(['coverage']);
 		assert.match(output, /Plugins/);
 		assert.doesNotMatch(output, /uPlot core/);
-		assert.deepEqual(row(output, 'All files'), ['100', '100', '100', '100', '']);
+		assert.deepEqual(row(output, 'All files'), ['50', '100', '100', '50', '']);
+		const cells = row(output, 'candlestickPlugin.js');
+		assert.deepEqual(cells.slice(0, 4), ['50', '100', '100', '50']);
+		assert.match(cells[4], /^\.\.\..*,39$/);
 	});
 
 	for (const emptyMaps of [false, true]) {

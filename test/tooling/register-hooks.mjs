@@ -68,11 +68,12 @@ describe('coverage loader (ESTree)', function() {
 
 	it('instruments the selected plugins and their dependencies but not Flatbush or demo scaffolding', { timeout: 15000 }, () => {
 		const result = coverage(undefined, undefined, cwd, [
-			'demos/lib/barChartPlugin.js', 'demos/lib/heatmapPlugin.js', 'demos/lib/scatterPlugin.js',
+			'demos/lib/barChartPlugin.js', 'demos/lib/candlestickPlugin.js', 'demos/lib/heatmapPlugin.js', 'demos/lib/scatterPlugin.js',
 		]);
 		const pluginFiles = Object.keys(result).filter(path => path.includes('/demos/')).sort();
 		assert.deepEqual(pluginFiles, [
-			'barChartPlugin.js', 'barHover.js', 'barValues.js', 'distr.js', 'heatmapPlugin.js', 'scatterPlugin.js',
+			'barChartPlugin.js', 'barHover.js', 'barValues.js', 'candlestickPlugin.js', 'distr.js',
+			'heatmapColorLut.js', 'heatmapFrame.js', 'heatmapGrid.js', 'heatmapPaint.js', 'heatmapPlugin.js', 'scatterPlugin.js',
 		].map(name => fileURLToPath(new URL('../../demos/lib/' + name, import.meta.url))).sort());
 		for (const filename of pluginFiles)
 			assert.ok(Object.keys(result[filename].fnMap).length > 0, filename);

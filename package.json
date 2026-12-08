@@ -78,6 +78,10 @@
       "demos/lib/barValues.js",
       "demos/lib/candlestickPlugin.js",
       "demos/lib/distr.js",
+      "demos/lib/heatmapColorLut.js",
+      "demos/lib/heatmapFrame.js",
+      "demos/lib/heatmapGrid.js",
+      "demos/lib/heatmapPaint.js",
       "demos/lib/heatmapPlugin.js",
       "demos/lib/scatterPlugin.js"
     ],

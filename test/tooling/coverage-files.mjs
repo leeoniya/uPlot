@@ -103,7 +103,7 @@ describe('coverage file selection', () => {
 		assert.throws(() => select({ relativePath: false }), /relative to cwd/);
 	});
 
-	it('selects the core and six plugins from the project coverage config', () => {
+	it('selects the core, plugins, and plugin helpers from the project coverage config', () => {
 		const config = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8')).nyc;
 		const selection = coverageFiles({ ...config, cwd: project });
 		const files = selection.files();
@@ -111,8 +111,10 @@ describe('coverage file selection', () => {
 		assert.ok(files.includes(join(project, 'dist/uPlot.esm.js')));
 		assert.equal(files.includes(join(project, 'src/paths/catmullRomCentrip.js')), false);
 		assert.equal(files.includes(join(project, 'demos/lib/flatbush.js')), false);
-		assert.deepEqual(files.filter(file => file.startsWith(join(project, 'demos') + sep)),
-			['barChartPlugin', 'barHover', 'barValues', 'distr', 'heatmapPlugin', 'scatterPlugin'].map(name => join(project, 'demos/lib', name + '.js')).sort());
+		assert.deepEqual(files.filter(file => file.startsWith(join(project, 'demos') + sep)), [
+			'barChartPlugin', 'barHover', 'barValues', 'candlestickPlugin', 'distr',
+			'heatmapColorLut', 'heatmapFrame', 'heatmapGrid', 'heatmapPaint', 'heatmapPlugin', 'scatterPlugin',
+		].map(name => join(project, 'demos/lib', name + '.js')).sort());
 		assert.ok(files.every(selection.shouldInstrument));
 	});
 });

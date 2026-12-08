@@ -114,10 +114,9 @@ It does not use the built-in coverage reports from Node or Bun.
 The tables cover:
 
 - **uPlot core**: the existing `src` and distribution coverage.
-- **Plugins**: `barChartPlugin.js`, `barHover.js`, `barValues.js`, `distr.js`, `heatmapPlugin.js`, and `scatterPlugin.js` under `demos/lib/`.
+- **Plugins**: the bar chart, candlestick, heatmap, and scatter plugins and their first-party helpers under `demos/lib/`.
 
-The plugin list includes the local dependencies of the three plugins, except Flatbush.
-Other demo modules, controls, data generators, and third-party libraries remain outside coverage instrumentation.
+The plugin table excludes third-party libraries such as Flatbush. It also excludes demo controls and data generators.
 The `nyc.include` list in `package.json` defines the instrumented files.
 `scripts/coverage-files.mjs` selects files with native filesystem globs and path matching.
 It supports string or array patterns, directory patterns, negated include/exclude patterns, and extension filters.
