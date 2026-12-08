@@ -73,6 +73,15 @@ export function installRasterCanvas(t, transfers) {
 				rows(x, y, w, h, (pixels, py, l, r) => {
 					const row = Math.floor((py + .5 - y) / h * sh) * sw, dy = py * width;
 					const cy = clip == null ? 1 : Math.max(0, Math.min(py + 1, clip[3]) - Math.max(py, clip[1]));
+					// A stretched one-texel column has the same source color across the row.
+					if (sw === 1) {
+						const alpha = src[4 * row + 3];
+						if (alpha === 0) return;
+						if (alpha === 255 && cy === 1 && (clip == null || l >= clip[0] && r <= clip[2])) {
+							pixels.fill(rgba[row], dy + l, dy + r);
+							return;
+						}
+					}
 					for (let px = l; px < r; px++) {
 						const texel = row + Math.floor((px + .5 - x) / w * sw), s = 4 * texel;
 						const coverage = clip == null ? 1 : cy * Math.max(0, Math.min(px + 1, clip[2]) - Math.max(px, clip[0]));

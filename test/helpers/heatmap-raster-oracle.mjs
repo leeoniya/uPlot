@@ -64,5 +64,9 @@ export function checkPaint(u, boxes, gapped = false) {
 
 export function checkEmpty(u) {
 	const {width, height} = u.ctx.canvas;
-	assert.ok(!u.ctx.getImageData(0, 0, width, height).data.some(byte => byte !== 0), 'empty frame leaves no painted pixels');
+	const {data} = u.ctx.getImageData(0, 0, width, height);
+	const pixels = new Uint32Array(data.buffer, data.byteOffset, width * height);
+	for (let i = 0; i < pixels.length; i++) {
+		if (pixels[i] !== 0) assert.fail(`empty frame has a nonzero pixel at (${i % width}, ${Math.floor(i / width)})`);
+	}
 }

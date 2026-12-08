@@ -75,6 +75,10 @@ function participationPlot(mode, candidate, added, extraData = []) {
 		width: 400,
 		height: 300,
 		mode,
+		axes: [],
+		drawOrder: [],
+		cursor: { show: false },
+		legend: { show: false },
 		scales: {
 			x: { time: false, range: (u, min, max) => [min, max] },
 			y: { range: (u, min, max) => [min, max] },
