@@ -1,4 +1,4 @@
-// @antv/g2@5.4.8/dist/g2.min.js exposes G2 and includes its Canvas renderer (MIT).
+// @antv/g2/dist/g2.min.js exposes G2 and includes its Canvas renderer (MIT).
 function prepData(packed) {
 	const fields = packed[0];
 	const data = new Array((packed.length - fields - 1) / fields);

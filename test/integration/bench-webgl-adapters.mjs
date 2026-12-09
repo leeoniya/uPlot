@@ -262,13 +262,13 @@ describe('benchmark WebGL adapters', () => {
 			assert.equal(config.xScale, xAxis.scale);
 			assert.equal(config.pixelRatio, 2);
 			assert.equal(config.lineWidth, 0.5);
-			assert.equal(config.equals(column, column), true);
-			assert.equal(config.equals(column, column.slice()), false);
+			assert.equal(config.equals, undefined);
 			for (const j of [0, 12345, 55549]) {
 				assert.equal(config.crossValue(column[j], j), data.x[j]);
 				assert.equal(config.mainValue(column[j]), column[j]);
 			}
 			const mapped = config.scaleMapper(config.xScale);
+			assert.equal(mapped.scale, config.xScale);
 			assert.deepEqual(mapped.webglScale.domain(), [0, 1770]);
 			assert.equal(mapped.scale(data.x[0]), 0);
 			assert.equal(mapped.scale(data.x.at(-1)), 1770);
@@ -340,8 +340,8 @@ describe('benchmark WebGL adapters', () => {
 		const {CDP} = await import('../../scripts/profile-manual.mjs');
 		const root = new URL('../../', import.meta.url);
 		const pins = {
-			bokeh: ['@bokeh/bokehjs@3.10.1/build/js/bokeh.min.js', '@bokeh/bokehjs@3.10.1/build/js/bokeh-gl.min.js', '@bokeh/bokehjs@3.10.1/build/js/bokeh-api.min.js'],
-			d3fc: ['d3@7.9.0/dist/d3.min.js', 'd3fc@15.2.13/build/d3fc.min.js'],
+			bokeh: ['@bokeh/bokehjs@3.10.2/build/js/bokeh.min.js', '@bokeh/bokehjs@3.10.2/build/js/bokeh-gl.min.js', '@bokeh/bokehjs@3.10.2/build/js/bokeh-api.min.js'],
+			d3fc: ['d3@7.9.2/dist/d3.min.js', 'd3fc@15.2.13/build/d3fc.min.js'],
 		};
 		const assets = new Map();
 		await Promise.all(Object.values(pins).flat().map(async path => {

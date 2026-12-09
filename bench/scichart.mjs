@@ -1,4 +1,4 @@
-// SciChart.js 6.0.14; browser global: SciChart (index.min.js).
+// SciChart.js browser global: SciChart (index.min.js).
 // The shared loader supplies prefetched, stable wasmUrl / wasmNoSimdUrl in
 // benchmarkSciChartOptions, or wasmBinary / wasmNoSimdBinary ArrayBuffers.
 // Normal WASM compilation-cache reuse is intentional; native init and ingestion
@@ -70,7 +70,7 @@ export function prepData(packed) {
 
 export function configureRuntime() {
 	if (!globalThis.SciChart)
-		throw new Error('Load scichart 6.0.14 index.min.js before makeChart().');
+		throw new Error('Load scichart/index.min.js before makeChart().');
 
 	const options = globalThis.benchmarkSciChartOptions ?? {};
 

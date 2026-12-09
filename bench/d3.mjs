@@ -149,32 +149,32 @@ function canvasRenderer(host, line, series, ticks, drawSeries, size) {
 	const overlayCtx = setupCanvas(overlay, size);
 	line.context(plotCtx);
 
-	function redraw() {
-	const {width, height, plotRight, plotBottom} = size;
-	plotCtx.clearRect(0, 0, width, height);
-	drawAxes(plotCtx, ticks, size);
+	function update(series, ticks) {
+		const {width, height, plotRight, plotBottom} = size;
+		plotCtx.clearRect(0, 0, width, height);
+		drawAxes(plotCtx, ticks, size);
 
-	plotCtx.save();
-	plotCtx.beginPath();
-	plotCtx.rect(plotLeft, plotTop, plotRight - plotLeft, plotBottom - plotTop);
-	plotCtx.clip();
-	plotCtx.lineWidth = 1 / pxRatio;
-
-	for (const [values, scale, color] of series) {
+		plotCtx.save();
 		plotCtx.beginPath();
-		if (drawSeries)
-			drawSeries(plotCtx, values, scale);
-		else
-			line.y(value => pxRound(scale(value)))(values);
-		plotCtx.strokeStyle = color;
-		plotCtx.stroke();
+		plotCtx.rect(plotLeft, plotTop, plotRight - plotLeft, plotBottom - plotTop);
+		plotCtx.clip();
+		plotCtx.lineWidth = 1 / pxRatio;
+
+		for (const [values, scale, color] of series) {
+			plotCtx.beginPath();
+			if (drawSeries)
+				drawSeries(plotCtx, values, scale);
+			else
+				line.y(value => pxRound(scale(value)))(values);
+			plotCtx.strokeStyle = color;
+			plotCtx.stroke();
+		}
+		plotCtx.restore();
 	}
-	plotCtx.restore();
-	}
-	redraw();
+	update(series, ticks);
 
 	return {
-		update(nextTicks) { ticks = nextTicks; redraw(); },
+		update,
 		resize() {
 			setupCanvas(plot, size);
 			setupCanvas(overlay, size);
@@ -223,12 +223,12 @@ function svgRenderer(host, line, series, ticks, drawSeries, size) {
 		.attr("font-family", "Arial").attr("font-size", 10)
 		.attr("fill", "#000").attr("stroke-width", 1 / pxRatio);
 	const grid = axes.append("g").attr("class", "grid").attr("stroke", "rgba(0,0,0,0.1)");
-	function drawGrid() {
+	function drawGrid(ticks) {
 		grid.selectAll('line').data(ticks.pct).join('line')
 			.attr('x1', plotLeft).attr('x2', plotRight)
 			.attr('y1', ([y]) => pxRound(y)).attr('y2', ([y]) => pxRound(y));
 	}
-	drawGrid();
+	drawGrid(ticks);
 
 	for (const [name, values, x, anchor] of [
 		["pct", ticks.pct, plotLeft - 8, "end"],
@@ -276,9 +276,8 @@ function svgRenderer(host, line, series, ticks, drawSeries, size) {
 		.attr("pointer-events", "all").node();
 
 	return {
-		update(nextTicks) {
-			ticks = nextTicks;
-			drawGrid();
+		update(series, ticks) {
+			drawGrid(ticks);
 			for (const [name, x] of [['pct', plotLeft - 8], ['mb', plotRight + 8]])
 				axes.select(`.axis-${name}`).selectAll('text').data(ticks[name]).join('text')
 					.attr('x', x).attr('y', ([y]) => y).text(([, label]) => label);
@@ -322,23 +321,19 @@ const resizes = new WeakMap();
 const hovers = new WeakMap();
 
 function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer = "canvas", minmax = false} = {}) {
-	let [xs, cpu, ram, tcp] = data;
 	const size = {width: 1920, height: 600, plotRight: 1920 - margin.right, plotBottom: 600 - margin.bottom};
-	const xScale = d3.scaleTime()
-		.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1])
-		.range([plotLeft, size.plotRight]);
-	const pctScale = d3.scaleLinear()
-		.domain(xs.length ? [
-			Math.min(d3.min(cpu), d3.min(ram)),
-			Math.max(d3.max(cpu), d3.max(ram)),
-		] : [0, 1])
-		.nice()
-		.range([size.plotBottom, plotTop]);
-	const mbScale = d3.scaleLinear()
-		.domain(xs.length ? d3.extent(tcp) : [0, 1])
-		.nice()
-		.range([size.plotBottom, plotTop]);
-	const series = [[cpu, pctScale, "red"], [ram, pctScale, "blue"], [tcp, mbScale, "green"]];
+	const xScale = d3.scaleTime().range([plotLeft, size.plotRight]);
+	const pctScale = d3.scaleLinear().range([size.plotBottom, plotTop]);
+	const mbScale = d3.scaleLinear().range([size.plotBottom, plotTop]);
+	let xs, cpu, ram, tcp, series;
+	function setData(input) {
+		[xs, cpu, ram, tcp] = input;
+		xScale.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
+		pctScale.domain(xs.length ? [Math.min(d3.min(cpu), d3.min(ram)), Math.max(d3.max(cpu), d3.max(ram))] : [0, 1]).nice();
+		mbScale.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
+		series = [[cpu, pctScale, "red"], [ram, pctScale, "blue"], [tcp, mbScale, "green"]];
+	}
+	setData(data);
 	const line = d3.line()
 		.defined(value => value != null)
 		.x((value, i) => pxRound(xScale(xs[i])));
@@ -421,13 +416,9 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer = "can
 		},
 	};
 	updates.set(chart, input => {
-		[xs, cpu, ram, tcp] = input;
-		xScale.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
-		pctScale.domain(xs.length ? [Math.min(d3.min(cpu), d3.min(ram)), Math.max(d3.max(cpu), d3.max(ram))] : [0, 1]).nice();
-		mbScale.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
-		[cpu, ram, tcp].forEach((values, i) => { series[i][0] = values; });
+		setData(input);
 		pointerLeave();
-		surface.update(axisTicks(xScale, pctScale, mbScale));
+		surface.update(series, axisTicks(xScale, pctScale, mbScale));
 	});
 	resizes.set(chart, ({width, height}) => {
 		pointerLeave();
@@ -437,7 +428,7 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer = "can
 		pctScale.range([size.plotBottom, plotTop]);
 		mbScale.range([size.plotBottom, plotTop]);
 		surface.resize();
-		surface.update(axisTicks(xScale, pctScale, mbScale));
+		surface.update(series, axisTicks(xScale, pctScale, mbScale));
 	});
 	hovers.set(chart, input => {
 		const rect = host.querySelector('#plot').getBoundingClientRect();

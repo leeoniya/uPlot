@@ -353,7 +353,7 @@ describe('CanvasJS and Bokeh stacked-series pages', () => {
 			if (id === 'canvasjs') {
 				const notice = page.querySelector('p.license');
 				assert.ok(notice.textContent.includes('CC BY-NC 3.0'));
-				assert.equal(notice.querySelector('a').getAttribute('href'), 'https://cdn.jsdelivr.net/npm/@canvasjs/charts@3.17.8/LICENSE');
+				assert.equal(notice.querySelector('a').getAttribute('href'), 'https://cdn.jsdelivr.net/npm/@canvasjs/charts@3.18.2/LICENSE');
 			}
 		});
 	}

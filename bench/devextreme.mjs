@@ -1,6 +1,6 @@
 import {hoverTargets, nearHoverIndex, visibleText} from './hover.mjs';
 
-// https://cdn3.devexpress.com/jslib/26.1.6/js/dx.viz.js is the minified production bundle.
+// Load the production dx.viz.js from the pinned DevExpress CDN release.
 // https://js.devexpress.com/jQuery/Documentation/ApiReference/UI_Components/dxChart/
 // Evaluation warnings remain intact. Licensed runs must configure a valid v26.1 runtime key.
 function prepData(packed) {
@@ -25,6 +25,7 @@ function makeChart(data, host, wait, runtimeOptions) {
 
 async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled = false} = {}) {
 	let chart;
+	const empty = data.length === 0;
 	try {
 		let resolve, reject;
 		const ready = new Promise((done, fail) => { resolve = done; reject = fail; });
@@ -60,8 +61,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 			legend: {visible: true, verticalAlignment: 'bottom', horizontalAlignment: 'center'},
 			onInitialized: e => { chart = e.component; },
 			onDone: () => resolve(),
-						// Empty series never emit done in 26.1.6; drawn still reports the axes render.
-						onDrawn: () => { if (data.length === 0) resolve(); },
+			// Empty series need not emit done; drawn still reports the axes render.
+			onDrawn: () => { if (empty) resolve(); },
 			onIncidentOccurred: ({target}) => {
 				// W-codes include vendor evaluation notices; do not suppress them.
 				if (target.id?.startsWith('E'))
@@ -79,7 +80,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 	}
 }
 
-async function updateChart(chart, input, host, wait) {
+async function setOptionAndWait(chart, key, value, event, wait) {
 	let done, incident;
 	try {
 		await new Promise((resolve, reject) => {
@@ -88,38 +89,24 @@ async function updateChart(chart, input, host, wait) {
 				if (target.id?.startsWith('E'))
 					reject(new Error(`DevExtreme ${target.id}: ${target.text}`));
 			};
-			chart.on(input.length === 0 ? 'drawn' : 'done', done);
+			chart.on(event, done);
 			chart.on('incidentOccurred', incident);
-			chart.option('dataSource', input);
+			chart.option(key, value);
 		});
 		if (wait) wait.textContent = 'Done!';
 	}
 	finally {
-		chart.off(input.length === 0 ? 'drawn' : 'done', done);
+		chart.off(event, done);
 		chart.off('incidentOccurred', incident);
 	}
 }
 
-async function resizeChart(chart, {width, height}, host, wait) {
-	let drawn, incident;
-	try {
-		await new Promise((resolve, reject) => {
-			drawn = resolve;
-			incident = ({target}) => {
-				if (target.id?.startsWith('E'))
-					reject(new Error(`DevExtreme ${target.id}: ${target.text}`));
-			};
-			// Animations are disabled; drawn also covers charts with no series points.
-			chart.on('drawn', drawn);
-			chart.on('incidentOccurred', incident);
-			chart.option('size', {width, height});
-		});
-		if (wait) wait.textContent = 'Done!';
-	}
-	finally {
-		chart.off('drawn', drawn);
-		chart.off('incidentOccurred', incident);
-	}
+function updateChart(chart, input, host, wait) {
+	return setOptionAndWait(chart, 'dataSource', input, input.length === 0 ? 'drawn' : 'done', wait);
+}
+
+function resizeChart(chart, {width, height}, host, wait) {
+	return setOptionAndWait(chart, 'size', {width, height}, 'drawn', wait);
 }
 
 function destroyChart(chart) {
@@ -141,7 +128,7 @@ function getHoverPlan(chart, input, host) {
 			return {x: rect.left + x * sx, y: rect.top + y * sy};
 		}),
 		verify(target) {
-			// 26.1.6 keeps the tooltipShown target and its formatted model here.
+			// The tracker holds the tooltipShown target and the tooltip holds its formatted model.
 			// Read only during diagnostics; no event subscription or hover setter.
 			const tooltip = chart._tooltip;
 			const selected = chart._tracker?.pointAtShownTooltip;

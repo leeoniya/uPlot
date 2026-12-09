@@ -1,6 +1,6 @@
 import {hoverTargets, visibleText, nearHoverIndex} from './hover.mjs';
 
-// d3@7.9.0/dist/d3.min.js then d3fc@15.2.13/build/d3fc.min.js; globals d3 and fc.
+// Load d3/dist/d3.min.js before d3fc/build/d3fc.min.js (globals d3 and fc).
 function prepData(packed) {
 	const fields = packed[0];
 	const count = (packed.length - fields - 1) / fields;
@@ -116,7 +116,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 		// historical data for Float32. Project through D3 in double precision,
 		// using d3fc's public scaleMapper API, then upload screen coordinates.
 		const scaleMapper = scale => ({
-			scale: scale.copy(),
+			scale,
 			webglScale: fc.webglScaleLinear().domain(scale.range()),
 		});
 		for (let i = 0; i < values.length; i++) {
@@ -131,7 +131,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 				const color = d3.color(colors[i]);
 				const stroke = fc.webglStrokeColor().value([color.r / 255, color.g / 255, color.b / 255, 1]);
 				series = fc.seriesWebglLine().pixelRatio(ratio).lineWidth(1 / ratio)
-					.scaleMapper(scaleMapper).equals((previous, next) => previous === next)
+					.scaleMapper(scaleMapper)
 					.decorate(program => stroke(program));
 			}
 			series.context(chart.context).xScale(x).yScale(scales[i])

@@ -26,10 +26,11 @@ export async function makeChart(input, host, wait) {
 }
 
 export function validateChart(chart, input, {rows}) {
-	const data = chart.getOptions().data;
-	// The 14.2.0 public proxy exposes the native chart here. Do not count options.series.
-	assertSeries(chart.chart.series.map(() => data), rows);
-	if (data.some((row, i) => +row.time !== +input[i].time || SERIES.some(({id}) => row[id] !== input[i][id])))
+	// Diagnostic only: the v15 proxy exposes the line nodes under chart.chart, not in getOptions().
+	const series = chart.chart.series.map(s => s.getNodeData());
+	assertSeries(series, rows);
+	if (series.some((nodes, s) => nodes.some((point, i) =>
+		+point.xValue !== +input[i].time || point.yValue !== input[i][SERIES[s].id])))
 		throw new Error('AG Charts dashboard source data mismatch.');
 	return true;
 }

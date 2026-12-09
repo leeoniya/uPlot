@@ -55,16 +55,16 @@ function vendor(id, {boosted = false, sync = false} = {}) {
 		constructor(host, options) {
 			const r = record(host, options), chart = r.chart;
 			const set = series => {
-				chart.w = {config: {series: clone(series)}, globals: {
-					series: series.map(s => s.data.map(p => p[1])), seriesX: series.map(s => s.data.map(p => p[0])),
-				}};
+				const state = {seriesNames: series.map(s => s.name),
+					series: series.map(s => s.data.map(p => p[1])), seriesX: series.map(s => s.data.map(p => p[0]))};
+				chart.getState = () => state;
 			};
 			set(options.series);
 			chart.render = r.ready;
 			chart.updateSeries = (series, animate) => { fail(); assert.equal(animate, false); set(series); return r.ready(); };
-			r.values = () => chart.w.globals.series.map((ys, s) => ys.map((y, i) => [chart.w.globals.seriesX[s][i], y]));
-			r.corrupt = key => { chart.w.globals[key === 'x' ? 'seriesX' : 'series'][4][0]++; };
-			r.drop = () => chart.w.globals.series.pop();
+			r.values = () => chart.getState().series.map((ys, s) => ys.map((y, i) => [chart.getState().seriesX[s][i], y]));
+			r.corrupt = key => { chart.getState()[key === 'x' ? 'seriesX' : 'series'][4][0]++; };
+			r.drop = () => chart.getState().series.pop();
 			return chart;
 		}
 	};

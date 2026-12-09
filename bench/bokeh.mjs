@@ -1,4 +1,4 @@
-// @bokeh/bokehjs@3.10.1: build/js/bokeh{,-gl,-api}.min.js, in that order; global Bokeh.
+// @bokeh/bokehjs: build/js/bokeh{,-gl,-api}.min.js, in that order; global Bokeh.
 import {hoverTargets, nearHoverIndex, visibleText} from './hover.mjs';
 function prepData(packed) {
 	const fields = packed[0];
@@ -71,7 +71,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {outputBac
 
 	let view;
 	try {
-		// In 3.10.1 show() resolves only after the document becomes idle.
+		// show() resolves only after the document becomes idle.
 		view = await Bokeh.Plotting.show(plot, host);
 		if (outputBackend === 'webgl' && (!view.canvas_view.webgl || renderers.some(renderer => !view.renderer_views.get(renderer)?.has_webgl)))
 			throw new Error('Bokeh benchmark requires WebGL line rendering; Canvas fallback is not allowed.');
@@ -105,7 +105,7 @@ async function resizeChart(view, {width, height}, host, wait) {
 }
 
 async function waitForReady(view) {
-	// 3.10.1 chains async glyph ingestion and throttled paints onto root.ready.
+	// Bokeh chains async glyph ingestion and throttled paints onto root.ready.
 	// Ingestion can extend that chain while an earlier ready promise resolves.
 	let ready;
 	do {

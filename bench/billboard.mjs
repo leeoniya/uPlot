@@ -1,6 +1,6 @@
 import {hoverTargets, nearHoverIndex, visibleText} from './hover.mjs';
 
-// billboard.js@4.1.3/dist/billboard.pkgd.min.js exposes bb and includes D3 (MIT).
+// billboard.js/dist/billboard.pkgd.min.js exposes bb and includes D3 (MIT).
 // Canvas styles also use dist/billboard.min.css.
 function prepData(packed) {
 	const fields = packed[0];
@@ -114,7 +114,7 @@ export function getHoverPlan(chart, input, host) {
 			y: rect.top + (state.margin.top + internal.getYScaleById(ids[seriesIndex])(input[seriesIndex + 1][index + 1])) * sy,
 		})),
 		verify(target) {
-			// 4.1.3 binds the actual displayed grouped rows in showTooltip(), clearing them on hide.
+			// showTooltip() binds the displayed grouped rows and clears them on hide.
 			const tooltip = $el.tooltip.node();
 			const selected = $el.tooltip.datum();
 			const seriesIndex = target.seriesIndex, id = ids[seriesIndex];

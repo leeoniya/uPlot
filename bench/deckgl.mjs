@@ -1,6 +1,6 @@
 import {hoverTargets, visibleText, nearHoverIndex} from './hover.mjs';
 
-// Globals d3 and deck: d3@7.9.0/dist/d3.min.js and deck.gl@9.4.0/dist.min.js.
+// Globals d3 and deck: d3/dist/d3.min.js and deck.gl/dist.min.js.
 const replacements = new WeakMap();
 const resizes = new WeakMap();
 const pendingRenders = new WeakMap();

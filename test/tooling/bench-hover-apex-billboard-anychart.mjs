@@ -25,43 +25,46 @@ function element(textContent = '', parentElement = null) {
 
 function apexFixture() {
 	const input = [0, 1, 2].map(s => rows.map(row => [row[0], row[s + 1]]));
-	const host = element(), tooltip = element(), item = element('', tooltip);
+	const host = element(), tooltip = element('', host), item = element('', tooltip);
+	let items = [item];
+	host.querySelector = selector => selector === '.apexcharts-tooltip' ? tooltip : null;
+	tooltip.querySelectorAll = selector => selector === '.apexcharts-tooltip-series-group' ? items : [];
 	const label = element('', item), valueNode = element('', item);
 	item.querySelector = selector => selector.endsWith('label') ? label : valueNode;
-	const g = {
-		svgWidth: 1200, svgHeight: 500, translateX: 37, translateY: 19,
+	const state = {
+		svgWidth: 1200, svgHeight: 500,
+		config: {chart: {dataReducer: {enabled: false}}, series: names.map(name => ({name})),
+			tooltip: {y: {formatter: (value, {seriesIndex}) => `${value} ${seriesIndex === 2 ? 'MB' : '%'}`}}},
 		seriesXvalues: input.map(data => data.map(([x]) => xPixel(x))),
 		seriesYvalues: input.map((data, s) => data.map(([, y]) => yPixel(y, s))),
 		series: input.map(data => data.map(([, y]) => y)), seriesX: input.map(data => data.map(([x]) => x)),
-		tooltip: {ttItems: [item], getElTooltip: () => tooltip},
 	};
-	const chart = {w: {globals: g, dom: {elWrap: host}, interact: {capturedSeriesIndex: -1, capturedDataPointIndex: -1},
-		config: {chart: {dataReducer: {enabled: false}}, series: names.map(name => ({name})),
-			tooltip: {y: {formatter: (value, {seriesIndex}) => `${value} ${seriesIndex === 2 ? 'MB' : '%'}`}}}}};
+	const chart = {getState: () => state, w: {globals: {translateX: 37, translateY: 19}, dom: {elWrap: host},
+		interact: {capturedSeriesIndex: -1, capturedDataPointIndex: -1}}};
 	let selected;
 	const select = (index, seriesIndex) => {
 		selected = {index, seriesIndex};
 		Object.assign(chart.w.interact, {capturedSeriesIndex: seriesIndex, capturedDataPointIndex: index});
 		label.textContent = `${names[seriesIndex]}:`;
-		valueNode.textContent = chart.w.config.tooltip.y.formatter(g.series[seriesIndex][index], {seriesIndex});
+		valueNode.textContent = state.config.tooltip.y.formatter(state.series[seriesIndex][index], {seriesIndex});
 		item.textContent = label.textContent + valueNode.textContent;
 		tooltip.textContent = item.textContent;
 	};
 	return {chart, input, host, tooltip, select,
 		shared(index, capturedSeriesIndex) {
 			select(index, capturedSeriesIndex);
-			chart.w.config.tooltip.shared = true;
-			g.tooltip.ttItems = names.map((name, s) => {
-				const item = element(`${name}: ${g.series[s][index]}`, tooltip);
+			state.config.tooltip.shared = true;
+			items = names.map((name, s) => {
+				const item = element(`${name}: ${state.series[s][index]}`, tooltip);
 				const label = element(`${name}:`, item);
-				const value = element(chart.w.config.tooltip.y.formatter(g.series[s][index], {seriesIndex: s}), item);
+				const value = element(state.config.tooltip.y.formatter(state.series[s][index], {seriesIndex: s}), item);
 				item.querySelector = selector => selector.endsWith('label') ? label : value;
 				return item;
 			});
 		},
-		staleText() { valueNode.textContent += '0'; },
-		wrongValue() { g.series[selected.seriesIndex][selected.index]++; },
-		wrongX() { g.seriesX[selected.seriesIndex][selected.index]++; },
+		staleText(s = 0) { items[s].querySelector('.apexcharts-tooltip-text-y-value').textContent += '0'; },
+		wrongValue() { state.series[selected.seriesIndex][selected.index]++; },
+		wrongX() { state.seriesX[selected.seriesIndex][selected.index]++; },
 		clear() { chart.w.interact.capturedDataPointIndex = -1; },
 	};
 }
@@ -209,7 +212,10 @@ describe('unsampled ApexCharts, Billboard and AnyStock hover plans', () => {
 		it(`${name}: preparation and measurements do not read diagnostic state`, async () => {
 			const f = fixtures[name]();
 			const fail = () => { throw new Error('Diagnostic state read outside verify'); };
-			if (name === 'apexcharts') Object.defineProperty(f.chart.w, 'interact', {get: fail});
+			if (name === 'apexcharts') {
+				Object.defineProperty(f.chart.w, 'interact', {get: fail});
+				f.host.querySelector = fail;
+			}
 			if (name === 'billboard') f.chart.internal.$el.tooltip.datum = fail;
 			if (name === 'anychart') f.chart.chart.tooltip = fail;
 			const plan = adapter.getHoverPlan(f.chart, f.input, f.host);
@@ -226,7 +232,7 @@ describe('unsampled ApexCharts, Billboard and AnyStock hover plans', () => {
 		assert.equal(plan.verify(target).seriesIndex, 0);
 		for (const s of [1, 2]) {
 			f.shared(target.index, 2);
-			f.chart.w.globals.tooltip.ttItems[s].querySelector('value').textContent = 'stale';
+			f.staleText(s);
 			assert.ok(!plan.verify(target));
 		}
 	});
@@ -248,7 +254,7 @@ describe('unsampled ApexCharts, Billboard and AnyStock hover plans', () => {
 
 	it('rejects sampling even if the unsampled export is called directly', () => {
 		const apex = apexFixture();
-		apex.chart.w.config.chart.dataReducer.enabled = true;
+		apex.chart.getState().config.chart.dataReducer.enabled = true;
 		assert.throws(() => apexcharts.getHoverPlan(apex.chart, apex.input, apex.host), /unsampled/);
 		const stock = anyFixture();
 		stock.sample();

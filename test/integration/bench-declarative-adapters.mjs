@@ -191,7 +191,7 @@ describe('declarative benchmark adapters', () => {
 		const spec = state.spec;
 		assert.equal(spec.width, 1920);
 		assert.equal(spec.height, 600);
-		assert.deepEqual(spec.autosize, {type: 'fit', contains: 'padding'});
+		assert.deepEqual(spec.autosize, {type: 'fit', contains: 'padding', resize: true});
 		assert.equal(spec.data.length, 1);
 		assert.equal(spec.data[0].transform, undefined);
 		assert.deepEqual(spec.data[0].values, data);

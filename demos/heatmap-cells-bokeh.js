@@ -38,7 +38,7 @@ export async function createDemo(root, frames, Bokeh = globalThis.Bokeh) {
 		source, fill_color: { field: 'color', transform: mapper }, line_color: null,
 		nonselection_fill_alpha: 1,
 	});
-	// Source-derived optimization, not official performance advice: BokehJS 3.10.0 api/figure.ts creates a hover glyph; renderers/glyph_renderer.ts repaints on inspection when it exists.
+	// Hover updates the readout without repainting the inspected quad.
 	renderer.hover_glyph = null;
 	for (const axis of [...plot.xaxis, ...plot.yaxis]) {
 		axis.major_label_text_color = '#b7bdc5';

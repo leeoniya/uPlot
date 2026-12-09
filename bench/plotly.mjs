@@ -1,6 +1,6 @@
 import {hoverTargets, visibleText, nearHoverIndex} from './hover.mjs';
 
-// plotly.js-dist-min@4.1.2/plotly.min.js exposes Plotly (MIT).
+// plotly.js-dist-min/plotly.min.js exposes Plotly (MIT).
 function prepData(packed) {
 	const fields = packed[0];
 	const count = (packed.length - fields - 1) / fields;

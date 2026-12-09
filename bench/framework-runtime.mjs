@@ -13,16 +13,17 @@ function reactDependencies(version = reactVersion) {
 		moduleDependency('react-dom', version, 'benchmarkReactDOMClient', `react@${version}`, 'client'),
 	];
 }
-const muiPins = reactPins(reactVersion) + ',@mui/material@9.5.0,@mui/system@9.5.0,@emotion/react@11.14.0,@emotion/styled@11.14.1';
+const muiPins = reactPins(reactVersion) + ',@mui/material@9.6.0,@mui/system@9.6.0,@emotion/react@11.14.0,@emotion/styled@11.14.1';
+const d3Scale = moduleDependency('d3-scale', '4.0.3', 'benchmarkD3Scale');
 export const frameworkDependencies = {
 	recharts: [...reactDependencies(),
-			moduleDependency('recharts', '3.10.1', 'benchmarkRecharts', reactPins(reactVersion)),
-			moduleDependency('d3-scale', '4.0.2', 'benchmarkD3Scale'),
-		],
-	muicharts: [...reactDependencies(), moduleDependency('@mui/x-charts', '9.16.0', 'benchmarkMuiCharts', muiPins, 'LineChart')],
+		moduleDependency('recharts', '3.11.3', 'benchmarkRecharts', reactPins(reactVersion)),
+		d3Scale,
+	],
+	muicharts: [...reactDependencies(), moduleDependency('@mui/x-charts', '9.19.0', 'benchmarkMuiCharts', muiPins, 'LineChart')],
 	financialcharts: [...reactDependencies('18.3.1'),
 		moduleDependency('react-financial-charts', '2.0.1', 'benchmarkFinancialCharts', reactPins('18.3.1')),
-		moduleDependency('d3-scale', '4.0.2', 'benchmarkD3Scale'),
+		d3Scale,
 	],
 	visx: [...reactDependencies(),
 		...['shape', 'axis', 'scale', 'grid'].map(name => moduleDependency('@visx/' + name, '4.0.0',

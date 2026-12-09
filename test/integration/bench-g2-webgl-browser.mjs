@@ -156,7 +156,7 @@ async function smokeSample() {
 			assert.ok(binary, 'No cached Chrome executable. Run npm run bench -- --install-only or set CHROME_BIN; this test never installs a browser.');
 			await access(binary, constants.X_OK);
 			const assets = new Map();
-			for (const name of ['antv-g2-5.4.8-dist-g2.min.js', 'antv-g-lite-2.7.2-dist-index.umd.min.js', 'antv-g-webgl-2.1.3-dist-index.umd.min.js'])
+			for (const name of ['antv-g2-5.4.9-dist-g2.min.js', 'antv-g-lite-2.7.3-dist-index.umd.min.js', 'antv-g-webgl-2.1.4-dist-index.umd.min.js'])
 				assets.set('/' + name, await readFile(join(cache, name)));
 			for (const path of ['bench/g2.mjs', 'bench/g2-webgl.mjs', 'scripts/bench-webgl.mjs'])
 				assets.set('/' + path, await readFile(new URL(path, root)));

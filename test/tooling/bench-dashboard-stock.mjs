@@ -126,10 +126,11 @@ function vendor(id) {
 	else if (base === 'amcharts') {
 		const entity = {new(root, options) { return {options, get(key) { return options[key]; }, set(key, value) { options[key] = value; return value; }}; }};
 		globalThis.am5 = {
-			registry: {version: '5.21.4'}, color: value => value,
+			color: value => value,
 			Root: {new(host) {
 				const s = state(host, {width: Number.parseInt(host.style.width), height: Number.parseInt(host.style.height)});
 				const root = s.chart = {_state: s, container: {children: list()}, dispose: s.dispose,
+					get _logo() { assert.fail('The adapter must leave amCharts branding untouched'); },
 					events: {on(name, fn) { s.on(name, fn); return {dispose() { s.off(name, fn); }}; }}};
 				s.corruptSeries = () => root.container.children.getIndex(0).series.values.pop();
 				s.corruptRows = () => { s.series[0].data.values = s.series[0].data.values.slice(1); };

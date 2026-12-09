@@ -11,11 +11,13 @@ export function makeChart(input, host, wait) {
 
 export function makeChartWithOptions(input, host, wait, {boost = {}} = {}) {
 	return new Promise((resolve, reject) => {
-		const rendered = new Set();
+		let rendered = new Set();
 		let chart, loaded = false;
-		const complete = () => {
+		const complete = series => {
+			if (!rendered) return;
+			if (series) rendered.add(series);
 			if (loaded && chart.series.every(series => !series.boosted || rendered.has(series))) {
-				loaded = false;
+				rendered = null;
 				if (wait) wait.textContent = 'Done!';
 				resolve(chart);
 			}
@@ -36,7 +38,7 @@ export function makeChartWithOptions(input, host, wait, {boost = {}} = {}) {
 				plotOptions: {series: {
 					animation: false,
 					marker: {enabled: false, states: {hover: {enabled: false}}},
-					events: {renderedCanvas() { rendered.add(this); complete(); }},
+					events: {renderedCanvas() { complete(this); }},
 				}},
 				series: SERIES.map(({id, label, color}, i) => ({id, name: label, color, dataTable: input[i], yAxis: 0})),
 			});

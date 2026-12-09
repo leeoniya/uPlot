@@ -1,8 +1,6 @@
 import {hoverTargets, visibleText, nearHoverIndex} from './hover.mjs';
 
-const hoverStates = new WeakMap();
-const cleanups = new WeakMap();
-const updates = new WeakMap();
+const states = new WeakMap();
 
 function prepData(packed) {
 	const fields = packed[0];
@@ -49,22 +47,16 @@ function makeChart(data, host, wait) {
 	const colors = ['red', 'blue', 'green'];
 	const series = [];
 	const buttons = [];
-	const hoverState = {series, buttons, param: null};
-	hoverStates.set(chart, hoverState);
+	const state = {series, buttons, lastValues: data.map(points => points.at(-1)?.value), param: null, legend, host, position};
 	const format = (value, index) => `${value == null ? '--' : Number(value.toFixed(2))} ${index === 2 ? 'MB' : '%'}`;
-	const updateLegend = param => {
-		hoverState.param = param ?? null;
+	state.updateLegend = param => {
+		state.param = param ?? null;
 		series.forEach((line, i) => {
-			const point = param?.time == null ? data[i][data[i].length - 1] : param.seriesData.get(line);
-			buttons[i].textContent = `${names[i]}: ${format(point?.value, i)}`;
+			const value = param?.time == null ? state.lastValues[i] : param.seriesData.get(line)?.value;
+			buttons[i].textContent = `${names[i]}: ${format(value, i)}`;
 		});
 	};
-
-	cleanups.set(chart, () => {
-		chart.unsubscribeCrosshairMove(updateLegend);
-		legend.remove();
-		host.style.position = position;
-	});
+	states.set(chart, state);
 
 	try {
 		for (let i = 0; i < names.length; i++) {
@@ -101,14 +93,8 @@ function makeChart(data, host, wait) {
 		attribution.style.cssText = 'margin-left:auto;color:#555;font-size:10px;pointer-events:auto';
 		legend.append(attribution);
 
-		updates.set(chart, input => {
-			series.forEach((line, i) => line.setData(input[i]));
-			data = input;
-			updateLegend();
-			chart.timeScale().fitContent();
-		});
-		updateLegend();
-		chart.subscribeCrosshairMove(updateLegend);
+		state.updateLegend();
+		chart.subscribeCrosshairMove(state.updateLegend);
 		chart.timeScale().fitContent();
 		if (wait) wait.textContent = 'Done!';
 		return chart;
@@ -120,10 +106,13 @@ function makeChart(data, host, wait) {
 }
 
 function destroyChart(chart) {
-	cleanups.get(chart)?.();
-	cleanups.delete(chart);
-	updates.delete(chart);
-	hoverStates.delete(chart);
+	const state = states.get(chart);
+	if (state) {
+		chart.unsubscribeCrosshairMove(state.updateLegend);
+		state.legend.remove();
+		state.host.style.position = state.position;
+		states.delete(chart);
+	}
 	chart.remove();
 }
 
@@ -140,7 +129,13 @@ export function makeLifecycleChart(data, host, wait) {
 }
 
 function updateChart(chart, input, host, wait) {
-	updates.get(chart)(input);
+	const state = states.get(chart);
+	state.series.forEach((line, i) => {
+		line.setData(input[i]);
+		state.lastValues[i] = input[i].at(-1)?.value;
+	});
+	state.updateLegend();
+	chart.timeScale().fitContent();
 	return rendered(chart, wait);
 }
 
@@ -152,7 +147,7 @@ export function resizeChart(chart, {width, height}, host, wait) {
 }
 
 export function getHoverPlan(chart, input, host) {
-	const state = hoverStates.get(chart);
+	const state = states.get(chart);
 	const rect = host.getBoundingClientRect();
 	const sx = rect.width / host.clientWidth, sy = rect.height / host.clientHeight;
 	const timeScale = chart.timeScale();

@@ -1052,10 +1052,10 @@ describe('shared browser sample lifecycle', () => {
 
 	it('exports deck.gl runtime version, representation, stroke and sample-count metadata', () => {
 		const source = browserSource.slice(browserSource.indexOf('function environment('), browserSource.indexOf('let invoked = null;'));
-		const runtime = {navigator: {userAgent: 'test'}, uPlot: null, dpr: 2, d3: {version: '7.9.0'}, deck: {Deck: {VERSION: '9.4.0'}}};
+		const runtime = {navigator: {userAgent: 'test'}, uPlot: null, dpr: 2, d3: {version: '7.9.2'}, deck: {Deck: {VERSION: '9.4.2'}}};
 		const environment = runInNewContext(source + '\nenvironment;', runtime);
-		assert.equal(environment().deckglVersion, '9.4.0');
-		assert.equal(environment().d3Version, '7.9.0');
+		assert.equal(environment().deckglVersion, '9.4.2');
+		assert.equal(environment().d3Version, '7.9.2');
 		delete runtime.deck;
 		assert.equal(environment().deckglVersion, null);
 		const report = browserFixture({variants: ['deckgl']}).api.begin();

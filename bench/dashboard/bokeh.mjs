@@ -5,7 +5,7 @@ export const prepData = prepColumns;
 
 function requireWebGL(view, renderers) {
 	const webgl = view.canvas_view.webgl;
-	// In 3.10.1 the shared initializer caches its result after awaiting module loading,
+	// The shared initializer caches its result after awaiting module loading,
 	// not its pending promise. Batched first-use can exhaust the context limit.
 	if (!webgl)
 		throw new Error('Bokeh dashboard WebGL initialization failed; concurrent first-use can exceed the browser context limit. Canvas fallback is not allowed.');

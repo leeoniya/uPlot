@@ -19,8 +19,8 @@ function render(chart, action) {
 export async function makeChart(input, host, wait) {
 	const options = globalThis.benchmarkLightningChartOptions;
 	if (typeof options?.license !== 'string' || !options.license.trim())
-		throw new Error('LightningChart 9.0.0 requires benchmarkLightningChartOptions.license (a vendor-issued key).');
-	if (!globalThis.lcjs) throw new Error('Load @lightningchart/lcjs@9.0.0 before dashboard initialization.');
+		throw new Error('LightningChart requires benchmarkLightningChartOptions.license (a vendor-issued key).');
+	if (!globalThis.lcjs) throw new Error('Load @lightningchart/lcjs before dashboard initialization.');
 	const timeoutMs = options.timeoutMs ?? 30000;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('LightningChart timeoutMs must be positive and finite.');
 	const chart = handle(host, 'LightningChart', false);
@@ -68,8 +68,7 @@ export async function makeChart(input, host, wait) {
 
 export async function updateChart(chart, input, host, wait) {
 	await render(chart, () => chart.instance.getSeries().forEach((line, i) => {
-		line.clear();
-		line.setMaxSampleCount(input.x.length).appendSamples({x: input.x, y: input.ys[i]});
+		line.setMaxSampleCount(input.x.length).setSamples({x: input.x, y: input.ys[i]});
 	}));
 	done(wait);
 }

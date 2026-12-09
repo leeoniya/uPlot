@@ -557,7 +557,7 @@ describe('stacked-series comparison pages', () => {
 				for (const binding of ['react', 'react-dom', 'react-dom/client'])
 					assert.equal(imports[binding], reference[binding], `${id}: shared pinned React`);
 				const [binding, pathname, version] = {
-					muicharts: ['@mui/x-charts/LineChart', '/@mui/x-charts@9.16.0/LineChart', '9.16.0'],
+					muicharts: ['@mui/x-charts/LineChart', '/@mui/x-charts@9.19.0/LineChart', '9.19.0'],
 					nivo: ['@nivo/line', '/@nivo/line@0.99.0', '0.99.0'],
 					victory: ['victory', '/victory@38.1.1', '38.1.1'],
 				}[id];

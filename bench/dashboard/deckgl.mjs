@@ -35,7 +35,7 @@ function rendered(chart, resolve) {
 }
 
 export async function makeChart(input, host, wait) {
-	if (!globalThis.deck) throw new Error('Dashboard requires deck.gl@9.4.0.');
+	if (!globalThis.deck) throw new Error('Load deck.gl before dashboard initialization.');
 	const chart = handle(host, 'deck.gl');
 	try {
 		frame(chart);

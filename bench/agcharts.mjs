@@ -1,4 +1,4 @@
-// ag-charts-community@14.2.0/dist/umd/ag-charts-community.min.js exposes agCharts (MIT).
+// ag-charts-community/dist/umd/ag-charts-community.min.js exposes agCharts (MIT).
 // The UMD bundle registers all Community modules, including native line aggregation.
 function prepData(packed) {
 	const fields = packed[0];
@@ -57,7 +57,7 @@ async function makeChart(data, host, wait) {
 }
 
 async function updateChart(chart, input, host, wait) {
-	// In 14.2.0 updateDelta replaces the data array and awaits native rendering.
+	// Replace the whole dataset, not a transaction against the previous rows.
 	await chart.updateDelta({data: input});
 	if (wait) wait.textContent = 'Done!';
 }

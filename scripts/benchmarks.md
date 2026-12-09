@@ -65,40 +65,40 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | --- | --- |
 | `uplot` | Local production assets in `dist/` |
 | `uplot-release` | `uplot` 1.6.32, production JS and CSS |
-| `swiftplot` | `swiftplot` 0.13.0, production ESM through esm.sh |
-| `chartjs` | `chart.js` 4.6.1, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
-| `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.0 |
+| `swiftplot` | `swiftplot` 0.13.1, production ESM through esm.sh |
+| `chartjs` | `chart.js` 4.6.3, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
+| `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.2 |
 | `echarts` | `echarts` 6.1.0 |
 | `flot` | `flot` 4.2.6, `jquery` 3.7.1 |
 | `dygraphs` | `dygraphs` 2.2.2 |
-| `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.4.1, including `dist/features/renderer-canvas.js` |
+| `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.10.0, including `dist/features/renderer-canvas.js` |
 | `highcharts`, `highcharts-svg` | `highcharts` 13.1.1, including `modules/boost.js` |
-| `lightweight` | `lightweight-charts` 5.2.1 |
-| `plotly`, `plotly-svg` | `plotly.js-dist-min` 4.1.2 |
-| `canvasjs` | `@canvasjs/charts` 3.17.8 |
+| `lightweight` | `lightweight-charts` 5.4.0 |
+| `plotly`, `plotly-svg` | `plotly.js-dist-min` 4.3.1 |
+| `canvasjs` | `@canvasjs/charts` 3.18.2 |
 | `zingchart` | `zingchart` 2.9.16-1 |
-| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.21.4, `index.js` and `xy.js` |
-| `bokeh`, `bokeh-canvas` | `@bokeh/bokehjs` 3.10.1, core, GL, and plotting API bundles |
-| `d3fc`, `d3fc-canvas` | `d3fc` 15.2.13 and `d3` 7.9.0 |
-| `deckgl` | `d3` 7.9.0, then `deck.gl` 9.4.0, `dist.min.js` |
-| `agcharts` | `ag-charts-community` 14.2.0, Community UMD bundle |
+| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.25.1, `index.js` and `xy.js` |
+| `bokeh`, `bokeh-canvas` | `@bokeh/bokehjs` 3.10.2, core, GL, and plotting API bundles |
+| `d3fc`, `d3fc-canvas` | `d3fc` 15.2.13 and `d3` 7.9.2 |
+| `deckgl` | `d3` 7.9.2, then `deck.gl` 9.4.2, `dist.min.js` |
+| `agcharts` | `ag-charts-community` 15.0.0, Community UMD bundle |
 | `vega` | `vega` 6.4.0, `build/vega.min.js` |
-| `scichart` | `scichart` 6.0.14, `index.min.js` and SIMD/non-SIMD WASM assets |
-| `lightningchart` | `@lightningchart/lcjs` 9.0.0, `dist/lcjs.iife.es2019.js` |
-| `billboard` | `billboard.js` 4.1.3, packaged D3 bundle and CSS |
-| `g2` | `@antv/g2` 5.4.8, Canvas bundle |
-| `g2-webgl` | `@antv/g2` 5.4.8, `@antv/g-lite` 2.7.2, `@antv/g-webgl` 2.1.3, production UMD bundles in that order |
-| `syncfusion` | `@syncfusion/ej2-charts` 35.1.41 and its global dependencies |
-| `devextreme`, `devextreme-sampled` | DevExpress 26.1.6, production `dx.viz.js` |
+| `scichart` | `scichart` 6.0.19, `index.min.js` and SIMD/non-SIMD WASM assets |
+| `lightningchart` | `@lightningchart/lcjs` 9.1.1, `dist/lcjs.iife.es2019.js` |
+| `billboard` | `billboard.js` 4.1.5, packaged D3 bundle and CSS |
+| `g2` | `@antv/g2` 5.4.9, Canvas bundle |
+| `g2-webgl` | `@antv/g2` 5.4.9, `@antv/g-lite` 2.7.3, `@antv/g-webgl` 2.1.4, production UMD bundles in that order |
+| `syncfusion` | `@syncfusion/ej2-charts` 35.2.15 and its global dependencies |
+| `devextreme`, `devextreme-sampled` | DevExpress 26.1.7, production `dx.viz.js` |
 | `jscharting` | `jscharting` 3.4.0, minified `dist/jscharting.js`, reported build `3.4.0.20230215`. Standalone only. |
-| `kendo` | `@progress/kendo-ui` 2026.3.1015, `umd/kendo.dataviz.min.js`, with jQuery |
+| `kendo` | `@progress/kendo-ui` 2026.4.1111, `umd/kendo.dataviz.min.js`, with jQuery 4.1.0 |
 | `chartgpu` | `chartgpu` 0.4.0, production ESM through esm.sh |
 | `anychart`, `anychart-sampled` | `anychart` 9.0.0, core and stock bundles |
 | `fusiontime`, `fusiontime-sampled` | `fusioncharts` 4.2.3, core and timeseries bundles |
 | `googlecharts` | Frozen `52`, `corechart`, mutable `https://www.gstatic.com/charts/loader.js` |
-| `recharts` | `recharts` 3.10.1, `d3-scale` 4.0.2 |
-| `muicharts` | `@mui/x-charts` 9.16.0, `LineChart` entry |
-| `financialcharts` | `react-financial-charts` 2.0.1, `d3-scale` 4.0.2 |
+| `recharts` | `recharts` 3.11.3, `d3-scale` 4.0.3 |
+| `muicharts` | `@mui/x-charts` 9.19.0, `LineChart` entry |
+| `financialcharts` | `react-financial-charts` 2.0.1, `d3-scale` 4.0.3 |
 | `visx` | `@visx/shape`, `@visx/axis`, `@visx/scale`, and `@visx/grid` 4.0.0 |
 
 ### Production ESM and remote runtime delivery
@@ -106,7 +106,7 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 The React adapters use production esm.sh entries with exact entry and peer versions, targeting ES2022.
 Recharts, MUI, and visx pin React, React DOM, and `react-is` to 19.3.1.
 React Financial Charts pins those packages to 18.3.1.
-MUI also pins `@mui/material` and `@mui/system` to 9.5.0, `@emotion/react` to 11.14.0, and `@emotion/styled` to 11.14.1.
+MUI also pins `@mui/material` and `@mui/system` to 9.6.0, `@emotion/react` to 11.14.0, and `@emotion/styled` to 11.14.1.
 
 The CLI integration uses `scripts/bench-module-bundle.mjs` and the existing Rolldown/cache path before browser startup and chart timers.
 It bundles all module dependencies for a variant together. Separate dependency bundles can duplicate React and break shared hooks or context identity.
@@ -157,13 +157,13 @@ The modules use these performance choices:
 | `d3fc-canvas` | Native `seriesCanvasLine`, the same SVG axes and cursor, and full Float64 columns. One-physical-pixel lines, with DPR 1 for validation. No sampling. |
 | `deckgl` | D3 automatic time and independent y axes, with full-data deck.gl `PathLayer` lines. Scaling occurs inside initialization. No sampling. Explicit WebGL2. |
 | `agcharts` | Community Canvas lines, native line aggregation, keyed axes, no point markers, and no Enterprise modules. |
-| `vega` | Canvas lines from one wide dataset, independent y scales, and no sampling or fold transform. |
+| `vega` | Canvas lines from one wide dataset, independent y scales, and no sampling or fold transform. Native `autosize.resize` refits the axes on replacement. |
 | `scichart` | WebGL/WASM lines, Float64 input, native `Auto` resampling (observed MinMax-equivalent), and full native data retention. |
 | `lightningchart` | Progressive Float64 x data, native zoom-dependent grouping, no automatic sorting, and full input retention. |
 | `billboard` | Canvas lines, named columns, native `y`/`y2`, no animation or markers, and `boost.useWorker: false`. |
 | `g2` | Canvas lines from wide rows, shared percentage-scale keys, a separate TCP scale key, explicit `fill: 'none'`, and no animation. |
 | `g2-webgl` | Standalone only. The same G2 configuration with `G.WebGL.Renderer`, three native GPU path checks, and renderer-owned context capture. |
-| `syncfusion` | Canvas lines, Date input, native pixel-tolerance reduction, and no animation or markers. |
+| `syncfusion` | Canvas lines from a shared chart data source, Date input, native pixel-tolerance reduction, and no animation or markers. |
 | `devextreme` | Continuous datetime axis, `aggregation: {enabled: false}`, and `synchronizeMultiAxes: false`. |
 | `devextreme-sampled` | Native average aggregation with `aggregationGroupWidth: 1`. The continuous datetime axis and independent value axes remain unchanged. |
 | `jscharting` | Standalone only. Ordinary lines, numeric XY pairs, time axis, independent y axes, and no adapter decimator. |
@@ -174,7 +174,7 @@ The modules use these performance choices:
 | `fusiontime-sampled` | Native default calendar bins through omission of `xAxis.binning`. Average aggregation and `multiCanvas: false` remain unchanged. |
 | `googlecharts` | Classic `LineChart`, datetime column, native `targetAxisIndex`, and no startup animation or markers. |
 | `recharts` | SVG lines, public calendar ticks from `d3-scale`, continuous time scale, independent `yAxisId` values, and no animation or markers. |
-| `muicharts` | Community SVG `LineChart`, continuous time scale, independent y axes, and no animation or markers. |
+| `muicharts` | Community SVG `LineChart` with stable axis and series definitions. Updates replace the dataset. No animation or markers. |
 | `financialcharts` | Canvas lines, continuous `scaleTime()`, `plotFull: true`, and two native Chart contexts at the same origin. |
 | `visx` | Custom SVG composition with native lines, axes, grid, and independent scales. Domain scans and component construction remain inside initialization. |
 
@@ -187,7 +187,7 @@ It projects X for each sample and projects Y only for emitted vertices. Null gap
 Full-resolution data remains available for cursor lookup and automatic axis ranges.
 Reduction costs belong to chart initialization and updates, not data preparation. This reduction preserves column extrema, not necessarily identical rasterized pixels.
 
-ApexCharts 8.4.1 does not support `dataReducer.name: 'minmax'`.
+ApexCharts 8.10.0 does not support `dataReducer.name: 'minmax'`.
 Its scalar-line path calls LTTB directly, regardless of a supplied reducer name.
 The base demo disables reduction because LTTB can omit one of two opposite extrema in a bucket.
 For the base variant, the harness checks that all three parsed series contain 55,550 values after initialization, outside the chart timing window.
@@ -230,7 +230,7 @@ The harness captures this context and applies its existing completion protocol, 
 
 
 Recharts generates `scaleTime().domain([data[0].time, data[data.length - 1].time]).ticks(12).map(Number)` inside `makeChart()` and supplies public `XAxis.ticks`.
-In Recharts 3.10.1, automatic `niceTicks` applies only to linear scales.
+Recharts 3.11.3 otherwise selects data timestamps for this time axis.
 The adapter supplies calendar ticks through the public API and retains all input rows and data-derived bounds.
 
 The FusionTime base sets `minute: [1]` and empty arrays for `year`, `month`, `day`, `hour`, `second`, and `millisecond` in `xAxis.binning`.
@@ -310,8 +310,6 @@ Dygraphs uses the public date ticker to preserve calendar ticks with numeric tim
 
 Normal chart and legend construction still creates DOM elements inside initialization.
 
-The amCharts static-logo override uses a private API to stop its entrance animation.
-It preserves the logo and link, but needs a version and license review before publication.
 Interaction features still differ: ZingChart disables trackers and tooltips, while other adapters provide different hover and legend behavior.
 Highcharts completion awaits its Boost canvas events, not a guarantee that all deferred hover-tree work has finished.
 These limits prevent a claim of identical output or interaction costs across libraries.
@@ -325,11 +323,11 @@ These references describe the supported data formats and configuration:
 - [Chart.js performance](https://www.chartjs.org/docs/latest/general/performance.html) and [sampling requirements](https://www.chartjs.org/docs/latest/configuration/decimation.html).
 - [ECharts dataset formats](https://echarts.apache.org/handbook/en/concepts/dataset/) and [6.1.0 typed-data implementation](https://github.com/apache/echarts/blob/6.1.0/src/data/helper/dataProvider.ts).
 - [Flot data and axis API](https://www.flotcharts.org/flot/docs/API/) and [Dygraphs native formats](https://dygraphs.com/data.html).
-- [ApexCharts canvas renderer](https://apexcharts.com/docs/options/chart/renderer/) and [8.4.1 data-reduction implementation](https://cdn.jsdelivr.net/npm/apexcharts@8.4.1/src/modules/Data.js).
+- [ApexCharts canvas renderer](https://apexcharts.com/docs/options/chart/renderer/) and [8.10.0 data-reduction implementation](https://cdn.jsdelivr.net/npm/apexcharts@8.10.0/src/modules/Data.js).
 - [Highcharts Boost guidance](https://www.highcharts.com/docs/advanced-chart-features/boost-module) and [Plotly initialization API](https://plotly.com/javascript/plotlyjs-function-reference/).
 - [CanvasJS data formats](https://canvasjs.com/docs/charts/basics-of-creating-html5-chart/working-with-data/) and [Lightweight Charts time-scale configuration](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/TimeScaleOptions).
 - [amCharts grouping guidance](https://www.amcharts.com/docs/v5/charts/xy-chart/axes/date-axis/#Performance_implications).
-- [LightningChart 9 declarations](https://cdn.jsdelivr.net/npm/@lightningchart/lcjs@9.0.0/dist/lcjs.d.ts).
+- [LightningChart 9 declarations](https://cdn.jsdelivr.net/npm/@lightningchart/lcjs@9.1.1/dist/lcjs.d.ts).
 
 LightningChart runtime validation requires a valid user-supplied key. API checks alone do not establish a successful browser run.
 
@@ -343,7 +341,7 @@ Runnable code does not establish permission for every use. The applicable vendor
 | Highcharts | Proprietary license terms. |
 | CanvasJS | Branded noncommercial or evaluation use. Commercial use requires a license. |
 | ZingChart | Branded evaluation distribution. The demo supplies no license keys. |
-| amCharts | Linkware terms require the original license and prohibit disabling, hiding, or altering the branding link. The demo retains the logo and link, but removes its entrance animation. |
+| amCharts | Linkware terms require the original license and prohibit disabling, hiding, or altering the branding link. The demo leaves the logo, link, and animation unchanged. |
 | Lightweight Charts | Apache-2.0 with attribution requirements. The demo retains the attribution logo and adds a TradingView notice and link. |
 | Plotly | MIT. |
 | AG Charts Community | MIT Community bundle only. No Enterprise modules. |
@@ -906,7 +904,7 @@ Each populated operation times the actual demo preparation function separately f
 uPlot uses its own shared preparation function, with timestamps in seconds and the default time scale.
 Lightweight Charts and SciChart also use timestamps in seconds.
 Syncfusion, DevExtreme, Kendo, and Google Charts prepare Date values.
-The other adapters prepare numeric millisecond timestamps. Financial Charts constructs Date values through its x accessor during initialization.
+The other adapters prepare numeric millisecond timestamps. Financial Charts passes them directly to its time scale.
 The benchmark does not convert uPlot data to milliseconds or override its chart configuration.
 Small initialization includes host setup, configuration construction, chart construction with two points per series, async library completion, and the initial microtask commit.
 Data operations include the native update call, any ingestion work, and adapter readiness.
@@ -919,9 +917,7 @@ The measured sequence performs no per-point verification or harness DOM/canvas r
 
 Async completion follows each module's library-specific promise or event.
 Highcharts also waits for Boost hover-point processing. amCharts waits for an idle render loop after `frameended`.
-The amCharts adapter shows the logo immediately in its final state, with its link, tooltip, and hover behavior intact.
-A version-specific override gives only its entrance animations zero duration. The vendor's delayed callback remains, but starts no animation.
-This override uses `root._logo` and requires review when the pinned version changes.
+An idle amCharts render loop does not exclude future frames. The vendor's delayed logo animation can overlap a later measurement.
 LightningChart waits for `renderframe` without pending async rendering.
 Bokeh awaits `Plotting.show()` and document idle. AG Charts awaits `waitForUpdate()`. Vega awaits `runAsync()`.
 SciChart awaits `renderInstructionsCompleted` with no invalidation or animation. d3fc submits its initial draw synchronously and calls `gl.flush()`.

@@ -1,6 +1,6 @@
 import {WIDTH, HEIGHT, SERIES, prepRows, assertSeries} from './common.mjs';
-import {staticBranding, updateChart, destroyChart} from '../amcharts.mjs';
-export {updateChart, destroyChart} from '../amcharts.mjs';
+import {updateChart, destroyChart} from '../amcharts.mjs';
+export {updateChart, destroyChart};
 export const prepData = prepRows;
 
 export function makeChart(input, host, wait) {
@@ -14,7 +14,6 @@ export async function makeChartWithOptions(input, host, wait, {sampling = false}
 	const root = am5.Root.new(host);
 	try {
 		root.autoResize = false;
-		staticBranding(root, am5.registry.version);
 		// No Animated theme, appear(), or bullets: the default series is static.
 		const chart = root.container.children.push(am5xy.XYChart.new(root, {layout: root.verticalLayout}));
 		chart.set('cursor', am5xy.XYCursor.new(root, {}));

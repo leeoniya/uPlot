@@ -172,8 +172,8 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 
 	it('pins deck.gl after D3 and permits standalone and benchmark selection', () => {
 		assert.deepEqual(demoDependencies.deckgl, [
-			{name: 'd3', version: '7.9.0', path: 'dist/d3.min.js'},
-			{name: 'deck.gl', version: '9.4.0', path: 'dist.min.js'},
+			{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
+			{name: 'deck.gl', version: '9.4.2', path: 'dist.min.js'},
 		]);
 		assert.deepEqual(demoDependencies.deckgl[0], demoDependencies.d3[0]);
 		assert.equal(benchmarkVariants[benchmarkVariants.indexOf('financialcharts') + 1], 'deckgl');
@@ -244,7 +244,7 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 
 	it('resolves local and npm dependencies and gives explicit remote URLs precedence', () => {
 		assert.equal(dependencyUrl({path: '../dist/uPlot.min.css'}, new URL('bench/demo.mjs', root)), new URL('dist/uPlot.min.css', root).href);
-		assert.equal(dependencyUrl(demoDependencies.d3[0]), 'https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js');
+		assert.equal(dependencyUrl(demoDependencies.d3[0]), 'https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js');
 		for (const dependency of demoDependencies.amcharts) {
 			assert.match(dependency.url, /^https:\/\/cdn\.jsdelivr\.net\/gh\/amcharts\/amcharts5-dist@/);
 			assert.equal(dependencyUrl(dependency, root), dependency.url);

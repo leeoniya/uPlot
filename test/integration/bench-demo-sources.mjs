@@ -57,7 +57,6 @@ function expectedExports(id) {
 	if (['flot', 'lightweight', 'recharts', 'muicharts', 'financialcharts', 'visx'].includes(id)) names.push('makeLifecycleChart');
 	if (id === 'googlecharts') names.push('prepareRuntime');
 	if (id === 'scichart') names.push('configureRuntime', 'licenseReady');
-	if (id === 'amcharts') names.push('staticBranding');
 	return names.sort();
 }
 

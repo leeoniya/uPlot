@@ -8,10 +8,11 @@
 	</head>
 	<body>
 		<main id="demo">
-			<h1>Sparse heatmap · BokehJS 3.10.0</h1>
+			<h1>Sparse heatmap · BokehJS 3.10.2</h1>
 			<p>Native WebGL quads using the same synthetic dataset (~250k generated cells) and colors as the <a href="heatmap-cells.html">uPlot</a>,
 			<a href="heatmap-cells-echarts.html">ECharts</a>, and <a href="heatmap-cells-echarts-gl.html">ECharts GL</a> demos.</p>
 			<p>Datetime X and logarithmic Y axes use the original cell boundaries. Bokeh handles drawing, hit testing, and zoom.
+			The demo uses the marker shaders from the BokehJS release without a local patch.
 			This comparison uses the positive log view only. WebGL requires browser support.</p>
 			<p id="status">Generating ~250k synthetic heatmap cells…</p>
 			<div class="controls">
@@ -34,9 +35,9 @@
 			<output id="hover"></output>
 			<p>Other comparisons: <a href="heatmap-cells-plotly.html">Plotly.js</a> · <a href="heatmap-cells-d3fc.html">D3FC</a> · <a href="heatmap-cells-observable.html">Observable Plot</a>.</p>
 		</main>
-		<script src="https://cdn.bokeh.org/bokeh/release/bokeh-3.10.0.min.js"></script>
-		<script src="https://cdn.bokeh.org/bokeh/release/bokeh-gl-3.10.0.min.js"></script>
-		<script src="https://cdn.bokeh.org/bokeh/release/bokeh-api-3.10.0.min.js"></script>
+		<script src="https://cdn.bokeh.org/bokeh/release/bokeh-3.10.2.min.js"></script>
+		<script src="https://cdn.bokeh.org/bokeh/release/bokeh-gl-3.10.2.min.js"></script>
+		<script src="https://cdn.bokeh.org/bokeh/release/bokeh-api-3.10.2.min.js"></script>
 		<script type="module">
 			import { createDemo } from './heatmap-cells-bokeh.js';
 			import { generateHeatmapCells } from './lib/heatmapCellsData.js';

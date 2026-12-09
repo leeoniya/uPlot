@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {resolveObjectURL} from 'node:buffer';
 import * as scichart from '../../bench/scichart.mjs';
 import * as lightningchart from '../../bench/lightningchart.mjs';
+import {smallLifecycleData} from '../../bench/lifecycle-data.mjs';
 
 const packed = Object.freeze(JSON.parse(readFileSync(new URL('../../bench/data.json', import.meta.url))));
 const host = Object.freeze({id: 'benchmark-scientific', style: Object.freeze({width: '1920px', height: '600px'})});
@@ -83,6 +84,7 @@ function lcMock() {
 		setAnimationsEnabled(value) { this.animations = value; },
 		getDefaultAxisX: () => axes[0], getDefaultAxisY: () => axes[1],
 		addAxisY(options) { assert.deepEqual(options, {opposite: true}); return axes[2]; },
+		getSeries() { return this.lines; },
 		addEventListener: (name, fn) => chartEvents.set(name, fn),
 		removeEventListener: name => chartEvents.delete(name),
 		addLineSeries(options) {
@@ -91,7 +93,12 @@ function lcMock() {
 				setName(value) { this.name = value; return this; },
 				setMaxSampleCount(value) { this.capacity = value; return this; },
 				setStrokeStyle(value) { this.stroke = value; return this; },
-				appendSamples(value) { this.data = value; return this; },
+				appendSamples(value) {
+					assert.equal(this.data, undefined, 'appendSamples is only for initialization');
+					this.data = value; return this;
+				},
+				setSamples(value) { this.data = value; return this; },
+				clear() { this.data = {x: [], y: []}; return this; },
 			};
 			this.lines.push(line);
 			return line;
@@ -410,6 +417,46 @@ describe('scientific benchmark adapters', () => {
 		lightningchart.destroyChart(mock.chart);
 		lightningchart.destroyChart(mock.chart);
 		assert.equal(mock.lc.disposals, 1);
+	});
+
+	it('LightningChart: replaces all columns on retained series and waits for a complete render', async () => {
+		const mock = installLC();
+		const small = lightningchart.prepData(smallLifecycleData(packed));
+		const full = lightningchart.prepData(packed);
+		const pending = lightningchart.makeChart(small, host);
+		const frame = pending => mock.engineEvents.get('renderframe')({asyncRenderingPending: pending});
+		frame(false);
+		const chart = await pending;
+		try {
+			const lines = chart.getSeries().slice();
+			assert.equal(lines.length, 3);
+			for (const data of [full, small]) {
+				const wait = {textContent: 'Updating...'};
+				const updating = lightningchart.updateChart(chart, data, host, wait);
+				frame(true);
+				await turn();
+				assert.equal(wait.textContent, 'Updating...');
+				frame(false);
+				assert.equal(await updating, chart);
+				assert.equal(wait.textContent, 'Done!');
+				assert.equal(chart.getSeries().length, lines.length);
+				for (const [i, key] of ['cpu', 'ram', 'tcp'].entries()) {
+					assert.equal(chart.getSeries()[i], lines[i]);
+					assert.equal(lines[i].capacity, data.x.length);
+					assert.equal(lines[i].data.x, data.x);
+					assert.equal(lines[i].data.y, data[key]);
+				}
+			}
+			const empty = lightningchart.prepData(packed.slice(0, packed[0] + 1));
+			const clearing = lightningchart.updateChart(chart, empty, host);
+			frame(false);
+			await clearing;
+			for (const line of lines) {
+				assert.equal(line.capacity, small.x.length);
+				assert.deepEqual(line.data, {x: [], y: []});
+			}
+		}
+		finally { lightningchart.destroyChart(chart); }
 	});
 
 	for (const mode of ['timeout', 'destroy']) {

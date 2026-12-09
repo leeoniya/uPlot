@@ -173,7 +173,7 @@ describe('framework benchmark adapters', () => {
 	});
 
 	it('MUI uses native dual axes and disables marks, highlights, and animation', async () => {
-		await muicharts.makeChart(muicharts.prepData(small), state.host);
+		const chart = await muicharts.makeChart(muicharts.prepData(small), state.host);
 		const props = walk(state.tree, 'MuiLineChart')[0].props;
 		assert.equal(props.width, 1920); assert.equal(props.height + 40, 600);
 		assert.equal(props.xAxis[0].scaleType, 'time');
@@ -182,6 +182,28 @@ describe('framework benchmark adapters', () => {
 		assert.deepEqual(props.series.map(series => series.yAxisId), ['percent', 'percent', 'mb']);
 		assert.equal(props.skipAnimation, true);
 		for (const series of props.series) { assert.equal(series.showMark, false); assert.equal(series.disableHighlight, true); assert.equal(series.curve, 'linear'); }
+		muicharts.destroyChart(chart);
+	});
+
+	it('MUI constructs options per sample and retains them when replacing data', async () => {
+		const smallData = muicharts.prepData(small), fullData = muicharts.prepData(packed);
+		const keys = ['xAxis', 'yAxis', 'series', 'margin', 'grid', 'slotProps'];
+		const props = () => walk(state.tree, 'MuiLineChart')[0].props;
+		let previous;
+		for (let sample = 0; sample < 2; sample++) {
+			const chart = await muicharts.makeChart(smallData, state.host);
+			try {
+				const initial = props();
+				assert.equal(initial.dataset, smallData);
+				if (previous) for (const key of keys) assert.notEqual(initial[key], previous[key], key);
+				await muicharts.updateChart(chart, fullData, state.host);
+				const updated = props();
+				assert.equal(updated.dataset, fullData);
+				for (const key of keys) assert.equal(updated[key], initial[key], key);
+				previous = initial;
+			}
+			finally { muicharts.destroyChart(chart); }
+		}
 	});
 
 	it('Financial Charts retains the full calendar domain, bypasses density trimming, and overlays native Chart contexts', async () => {
@@ -189,10 +211,11 @@ describe('framework benchmark adapters', () => {
 		await financialcharts.makeChart(data, state.host);
 		const props = walk(state.tree, 'ChartCanvas')[0].props;
 		assert.equal(props.plotFull, true);
+				assert.equal(props.maintainPointsPerPixelOnResize, false);
 		assert.equal(props.data, data);
 		assert.equal(props.width, 1920); assert.equal(props.height + 50, 600);
 		assert.deepEqual(props.xExtents.map(Number), [data[0].time, data[2].time]);
-		assert.equal(+props.xAccessor(data[1]), data[1].time);
+		assert.equal(props.xAccessor(data[1]), data[1].time);
 		assert.equal(state.scales.length, 1);
 		const charts = walk(state.tree, 'Chart').map(n => n.props);
 		assert.deepEqual(charts.map(p => p.id), [1, 2]);
@@ -260,9 +283,9 @@ describe('framework benchmark adapters', () => {
 			const version = id === 'financialcharts' ? '18.3.1' : '19.3.1';
 			assert.equal(deps.find(d => d.name === 'react').version, version);
 			assert.equal(deps.find(d => d.name === 'react-dom').version, version);
-			if (id === 'recharts') {
+			if (id === 'recharts' || id === 'financialcharts') {
 				const scale = deps.find(d => d.name === 'd3-scale');
-				assert.equal(scale.version, '4.0.2');
+				assert.equal(scale.version, '4.0.3');
 				assert.equal(scale.global, 'benchmarkD3Scale');
 			}
 			for (const dep of deps) { assert.equal(dep.type, 'module'); assert.ok(dep.global); assert.ok(!new URL(dep.url).searchParams.has('dev')); }
@@ -299,7 +322,7 @@ describe('framework benchmark adapters', () => {
 		const files = new Map([
 			['/', '<!doctype html><body></body>'], ['/vendor.mjs', bundle.code],
 			['/bench/data.json', JSON.stringify(packed)],
-			...['framework-runtime', id].map(name => [`/bench/${name}.mjs`, readFileSync(new URL(`../../bench/${name}.mjs`, import.meta.url), 'utf8')]),
+			...['framework-runtime', 'lifecycle-frameworks', 'hover', id].map(name => [`/bench/${name}.mjs`, readFileSync(new URL(`../../bench/${name}.mjs`, import.meta.url), 'utf8')]),
 		]);
 		files.set('/test.mjs', `
 			import * as namespaces from '/vendor.mjs';

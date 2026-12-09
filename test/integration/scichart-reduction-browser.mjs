@@ -17,7 +17,8 @@ import {killBenchmarkBrowser} from '../../scripts/bench-browser-process.mjs';
 const root = new URL('../../', import.meta.url);
 const cache = fileURLToPath(new URL('.cache/benchmarks/', root));
 const renderMs = 5000, totalMs = 120000;
-const vendorFiles = ['scichart-6.0.14-index.min.js', 'scichart-6.0.14-_wasm-scichart.wasm', 'scichart-6.0.14-_wasm-scichart-nosimd.wasm'];
+const vendorVersion = '6.0.19';
+const vendorFiles = ['index.min.js', '_wasm-scichart.wasm', '_wasm-scichart-nosimd.wasm'].map(name => `scichart-${vendorVersion}-${name}`);
 
 // These pure functions also run in the page. Coordinates are copied from the native
 // calculator, in physical pixels; no retained WASM objects cross a render boundary.
@@ -136,13 +137,13 @@ function analyze(input, output) {
 }
 
 // Installed once, without changing any SciChart prototypes or renderer internals.
-async function installDiagnostic() {
+async function installDiagnostic(wasmUrl, wasmNoSimdUrl) {
 	const adapter = await import('/bench/scichart.mjs');
 	const {accuracyCases} = await import('/demos/reduction-accuracy.js');
 	const packed = await (await fetch('/bench/data.json')).json();
 	const data = adapter.prepData(packed);
 	if (data.x.length !== 55550) throw new Error(`Expected full 55550-row benchmark, got ${data.x.length}`);
-	globalThis.benchmarkSciChartOptions = {wasmUrl: '/assets/scichart-6.0.14-_wasm-scichart.wasm', wasmNoSimdUrl: '/assets/scichart-6.0.14-_wasm-scichart-nosimd.wasm', timeoutMs: 5000};
+	globalThis.benchmarkSciChartOptions = {wasmUrl, wasmNoSimdUrl, timeoutMs: 5000};
 	const S = globalThis.SciChart;
 	const cases = new Map(accuracyCases.map(item => [item.id, item.data]));
 	for (const shift of [0, 1, 4, 16]) {
@@ -297,7 +298,7 @@ describe('SciChart reduction diagnostic analysis', () => {
 		let browser, client, server, profile, watchdog, stepTimer;
 		let phase = 'setup', log = '', runError;
 		const started = Date.now();
-		const report = {schema: 1, status: 'running', config: {vendor: 'SciChart 6.0.14',
+		const report = {schema: 1, status: 'running', config: {vendor: `SciChart ${vendorVersion}`,
 			renderMs, totalMs, benchmarkRows: 55550, benchmarkSeries: 3, widths: [580, 1920], dprs: [1, 2],
 			modes: ['Auto', 'MinMax', 'None'], license: 'public community startup; adapter licenseReady unchanged',
 			budgets: 'native resampling defaults; no precision/threshold overrides',
@@ -317,8 +318,9 @@ describe('SciChart reduction diagnostic analysis', () => {
 				report.provenance.push({path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex')});
 			}
 			const source = await readFile(join(cache, vendorFiles[0]), 'utf8');
-			const evidence = ['case n.EResamplingMode.Auto:return this.wasmContext.ResamplingMode.Auto',
-				'getCurrentRenderPassData(){return this.currentRenderPassData}', 'getStartAndCount(e,t){', 'a.SetXValues(i),a.SetYValues(r)'];
+			const evidence = ['.Auto:return this.wasmContext.ResamplingMode.Auto;',
+				'getCurrentRenderPassData(){return this.currentRenderPassData}', 'getStartAndCount(e,t){',
+				'o.SetXValues(i),o.SetYValues(r),o.SetXCoordinateCalculator(s),o.SetYCoordinateCalculator(a),this.nativeDrawingProvider.DrawLinesVec(o)'];
 			report.sourceEvidence = evidence.map(text => ({text, found: source.includes(text)}));
 			assert.ok(report.sourceEvidence.every(item => item.found), 'Pinned vendor source hooks changed');
 			const mime = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm'};
@@ -389,7 +391,7 @@ describe('SciChart reduction diagnostic analysis', () => {
 				phase = `DPR${dpr}/navigation`;
 				const loaded = client.wait('Page.loadEventFired'); loaded.catch(() => {});
 				await client.send('Page.navigate', {url: `http://127.0.0.1:${server.address().port}/?dpr=${dpr}`}); await loaded;
-				const setup = await step(`DPR${dpr}/import modules`, `globalThis.drawSlice = ${drawSlice}; globalThis.exactComparison = ${exactComparison}; globalThis.analyze = ${analyze}; (${installDiagnostic})()`);
+				const setup = await step(`DPR${dpr}/import modules`, `globalThis.drawSlice = ${drawSlice}; globalThis.exactComparison = ${exactComparison}; globalThis.analyze = ${analyze}; (${installDiagnostic})(...${JSON.stringify(vendorFiles.slice(1).map(name => '/assets/' + name))})`);
 				report.config.nativeModes = setup.enum;
 				const matrix = [{id: 'bench', width: 1920}, ...[580, 1920].flatMap(width => setup.caseIds.map(id => ({id, width})))];
 				for (const {id, width} of matrix) {
@@ -451,7 +453,7 @@ describe('SciChart reduction diagnostic analysis', () => {
 					t.adversarialMissingSpikesExactLocation, t.neighborEnvelopeDeficitBuckets, t.noneInputDifferent].every(n => n === 0) && t.maxEdgeCoverageGapPixels <= 1;
 			report.recommendation = {lossyForTestedBenchmark: supported ? false : null,
 				sampling: supported ? 'Auto (observed MinMax-equivalent)' : 'Auto; review incomplete or discrepant evidence',
-				scope: 'Pinned 6.0.14 workload and tested dimensions, using the existing min/max classification convention; not a promise that Auto always chooses MinMax.',
+				scope: `Pinned ${vendorVersion} workload and tested dimensions, using the existing min/max classification convention; not a promise that Auto always chooses MinMax.`,
 				caveats: 'Not point-for-point or raster equivalence. Exact final vertices and dense local oscillations can be omitted. One-pixel envelope tolerance allows bucket boundaries. Retained NaN runs do not prove visible gaps.'};
 			await writeFile(join(cache, 'scichart-reduction-report.json'), JSON.stringify(report) + '\n');
 			console.log('SciChart diagnostic:', JSON.stringify({status: report.status, elapsedMs: report.elapsedMs, ...report.totals}));

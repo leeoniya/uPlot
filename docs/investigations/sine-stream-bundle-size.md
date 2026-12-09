@@ -1,6 +1,7 @@
 # Sine-stream bundle sizes
 
-Measured on 2026-10-22 with Rolldown 1.2.15 and Node 26.12.0.
+**Historical baseline:** All sizes, percentages, and browser comparisons below describe the 2026-10-22 run at `ab2cfb58` with Rolldown 1.2.15 and Node 26.12.0.
+They do not describe the current demo versions. [Measure the current checkout](#measure-the-current-checkout) to generate a separate report.
 
 ## Summary
 
@@ -9,7 +10,7 @@ These bundles retain the features that each demo uses. They do not provide ident
 
 The original demo pages still load distribution files. This investigation builds separate bundles without replacing those script references.
 
-## Versions
+## Baseline versions
 
 The npm `latest` tags matched these direct library versions on the measurement date:
 
@@ -24,7 +25,7 @@ The npm `latest` tags matched these direct library versions on the measurement d
 The ECharts filename still contains `5`, but the page loads version 6.1.0.
 The uPlot results describe the local distribution files, not a fresh download of the npm release.
 
-The adapter bundle includes date-fns. The ESM build uses **date-fns 2.19.0** to match the adapter release, not the latest standalone date-fns release.
+The baseline adapter bundle included date-fns. The baseline ESM build used **date-fns 2.19.0** to match the adapter release.
 The adapter package specifies `2.19` as its build dependency. Its [release lockfile](https://github.com/chartjs/chartjs-adapter-date-fns/blob/v3.0.0/package-lock.json) resolves 2.19.0.
 The browser check confirmed that both pinned Chart.js CDN scripts match the installed distribution files byte for byte.
 
@@ -54,10 +55,10 @@ Its small size increase reflects the different output and minifier configuration
 | Chart.js and adapter total | 260,732 | 82,691 | 71,517 |
 | ECharts minified | 1,121,883 | 368,202 | 298,840 |
 | uPlot minified | 76,138 | 31,893 | 28,842 |
-| uPlot unminified, currently loaded by its demo | 185,025 | 47,474 | 41,312 |
+| uPlot unminified, loaded by the baseline demo | 185,025 | 47,474 | 41,312 |
 
 The Chart.js total adds the sizes of two separately compressed files.
-The uPlot library comparison uses its minified distribution, although the page currently loads the unminified file.
+The uPlot library comparison uses its minified distribution, although the baseline page loaded the unminified file.
 
 ## Complete demo JavaScript
 
@@ -75,7 +76,7 @@ HTML and CSS are not included.
 The uPlot stylesheet adds 2,556 bytes, or 968 bytes with gzip and 800 bytes with Brotli.
 The other demos use inline CSS or JavaScript-generated styles. Those costs are not separate stylesheet entries in this assessment.
 
-## Included features
+## Features in the baseline bundles
 
 ### D3
 
@@ -124,7 +125,7 @@ The bundle uses `echarts/core` and registers these components:
 - `DatasetComponent`
 - `CanvasRenderer`
 
-The current demo uses fixed grid margins:
+The baseline demo used fixed grid margins:
 
 ```js
 grid: {
@@ -140,11 +141,11 @@ grid: {
 This configuration removes the need for `LegacyGridContainLabel` and disables automatic plot-boundary adjustment.
 Normal axis layout and text measurement remain. Runtime configuration does not let the bundler remove every unused layout branch.
 
-The current demo also uses a 1920-pixel container and explicit area opacity of 1.
+The baseline demo also used a 1920-pixel container and explicit area opacity of 1.
 The fill colors still contain alpha, so this configuration does not eliminate alpha blending.
 
-The bundle retains the tooltip, legend, and packed `Float64Array` dataset.
-The demo still converts epoch seconds to epoch milliseconds during packing.
+The baseline bundle retained the tooltip, legend, and packed `Float64Array` dataset.
+The baseline demo converted epoch seconds to milliseconds during packing.
 Earlier input-format and tooltip experiments did not establish a compelling runtime improvement, so those experimental variants are not part of these sizes.
 
 ### uPlot
@@ -174,7 +175,7 @@ The measurements exclude HTTP headers, source-map payloads, and HTML.
 The [results file](sine-stream-bundle-size-results.json) records exact sizes, dependency versions, runtime versions, and SHA-256 hashes.
 It also records hashes of the demo inputs and the local uPlot ESM distribution.
 
-## Validation
+## Baseline validation
 
 All nine bundles built without warnings or unresolved imports.
 The Chart.js 4.6.1 browser check passed in Firefox 158.0.1.
@@ -189,23 +190,26 @@ It used **16 controlled animation-frame steps total** and covered idle frames, h
 Canvas pixels and legend text matched at all nine snapshots. X ticks remained at midnight/noon in the UTC test timezone.
 Mutation checks confirmed no idle legend writes and one reset per exit after hover values appeared.
 
-Earlier browser checks covered the current ECharts fixed-layout configuration and subset registration.
+Earlier browser checks covered the baseline ECharts fixed-layout configuration and subset registration.
 This assessment did not repeat those checks. uPlot received build checks only.
 No runtime performance benchmark accompanied this size assessment.
 
-## Reproduction
+## Measure the current checkout
 
-With the project development dependencies installed, run these commands from the repository root:
+The D3 page now uses 7.9.2. The Chart.js page loads three scripts: `chart.js@4.6.3`, `@date-fns/cdn@4.4.0`, and the unbundled `chartjs-adapter-date-fns@3.0.0`.
+The script measures those files separately and adds their sizes for the distribution total. The ESM builds import `date-fns` through the adapter.
+The ECharts 6.1.0 demo now passes named columns to its dataset instead of packing a typed array.
+
+From the repository root, install the locked project tools with `npm ci`. Then install the measurement dependencies and run the script:
 
 ```sh
-npm install --prefix .cache/sine-stream-size --save-exact --ignore-scripts --no-audit --no-fund d3@7.9.0 chart.js@4.6.1 chartjs-adapter-date-fns@3.0.0 date-fns@2.19.0 echarts@6.1.0
+npm install --prefix .cache/sine-stream-size --save-exact --ignore-scripts --no-audit --no-fund d3@7.9.2 chart.js@4.6.3 @date-fns/cdn@4.4.0 chartjs-adapter-date-fns@3.0.0 date-fns@4.4.0 echarts@6.1.0
 node docs/investigations/sine-stream-bundle-size.mjs
 ```
 
-The script requires Rolldown 1.2.15 from the project installation.
-It writes generated entries and bundles into `.cache/sine-stream-size/`.
-It updates `docs/investigations/sine-stream-bundle-size-results.json`.
-It does not rebuild uPlot or modify the demo pages.
+Read `.cache/sine-stream-size/results.json` for the new sizes and input hashes. The generated entries and bundles are in the same directory.
+The script checks the installed Rolldown version against the project lockfile. It uses the local `dist/` files without rebuilding uPlot.
+It does not change the demo pages or the tracked baseline JSON.
 
 The isolated installation preserves the root dependency files.
 Its package lock preserves resolved dependencies locally. A fresh installation can resolve different transitive versions later.
@@ -213,3 +217,6 @@ The recorded dependency versions and input hashes identify this measurement with
 
 If a dependency URL or required version changes, update the script before the next measurement.
 The script rejects unexpected versions and script references rather than silently comparing different inputs.
+
+To repeat the historical procedure, use a separate checkout of `ab2cfb58` with Node 26.12.0.
+Use that revision’s project lockfile, script, and installation instructions. Compare the input hashes and resolved dependencies against the tracked baseline before comparing sizes.

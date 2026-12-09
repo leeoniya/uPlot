@@ -51,7 +51,7 @@ export function chartOptions(raw) {
 		sx: {pointerEvents: 'none'},
 		slotProps: {
 			tooltip: {trigger: 'none'},
-			// MUI 9.16.0 paints fills D–A, then upper-edge strokes A–D.
+			// MUI 9.19.0 paints fills D–A, then upper-edge strokes A–D.
 			// Keep its round joins and SVG-default butt caps, including at zeros.
 			line: {style: {strokeWidth, strokeOpacity: 1, strokeDasharray: 'none', opacity: 1, transition: 'none'}},
 			// Remove MUI's default brightness(120%) filter to keep the shared colors.

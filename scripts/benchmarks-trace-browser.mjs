@@ -821,7 +821,7 @@ function reportMetadata(raf = false) {
 			'Google Charts requests frozen release 52 outside sample timers. Its mutable loader and remote runtime packages require network access and are not fully pinned or locally cached.',
 			'Lightweight Charts uses native line conflation with full input retention. Grouped closing values can hide peaks at wide zoom levels.',
 			'ECharts 6.1.0 minmax sampling retains every raw row but ends the visible time range three minutes early for this fixture at DPR 1.',
-			'The requested static amCharts logo uses a version-guarded private override. The logo and link remain; branding/license terms need review before publication.',
+			'amCharts retains its native logo and link. The delayed logo animation can overlap later measurements.',
 			'Data preparation is timed separately, outside chart markers. CDP chart-window totals exclude prep. Chart validation is outside both prep and chart timers. Hover value verification is diagnostic-only and never runs during captures or preflight.',
 			'Library loading, the shared page shell, preparation and teardown are outside sample markers. Chart-specific host setup and all chart options construction are inside initialization markers.',
 			'D3 title, legend and canvases, the Chart.js canvas/container, other chart hosts and library-created DOM are inside initialization. The full init trace window includes deferred rendering, not only constructor readiness.',

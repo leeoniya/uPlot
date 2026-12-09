@@ -154,11 +154,11 @@ describe('MUI X Charts native stacked-series configuration', () => {
 		const imports = importMap(html), rechartsImports = importMap(rechartsHtml);
 		for (const name of ['react', 'react-dom', 'react-dom/client']) assert.equal(imports[name], rechartsImports[name]);
 		const dependency = frameworkDependencies.muicharts.find(item => item.name === '@mui/x-charts');
-		assert.equal(dependency.version, '9.16.0');
+		assert.equal(dependency.version, '9.19.0');
 		assert.equal(imports['@mui/x-charts/LineChart'], `${dependency.url}&external=react,react-dom`);
 		assert.equal(imports['react/jsx-runtime'], 'https://esm.sh/react@19.3.1/jsx-runtime?target=es2022&deps=react@19.3.1,react-dom@19.3.1,react-is@19.3.1&external=react,react-dom');
 		const deps = new URL(imports['@mui/x-charts/LineChart']).searchParams.get('deps');
-		assert.equal(deps, 'react@19.3.1,react-dom@19.3.1,react-is@19.3.1,@mui/material@9.5.0,@mui/system@9.5.0,@emotion/react@11.14.0,@emotion/styled@11.14.1');
+		assert.equal(deps, 'react@19.3.1,react-dom@19.3.1,react-is@19.3.1,@mui/material@9.6.0,@mui/system@9.6.0,@emotion/react@11.14.0,@emotion/styled@11.14.1');
 		assert.ok(html.includes("import {mountDemo} from './stacked-series-compare.js';"));
 		assert.ok(html.includes("import {createDemo} from './stacked-series-muicharts.js';"));
 		assert.ok(html.includes("window.stackedDemo = await mountDemo(document.querySelector('#demo'), 'muicharts', async (host, data) => {"));

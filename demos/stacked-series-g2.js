@@ -28,7 +28,7 @@ export function chartOptions(raw) {
 		axis: {x: {title: false, grid: true}, y: {title: false, grid: true}},
 		legend: {color: {position: 'bottom', title: false}},
 		animate: false,
-		// Disable all default interactions in G2 5.4.8, including event forwarding.
+		// Disable all default interactions in G2 5.4.9, including event forwarding.
 		interaction: {event: false, tooltip: false, sliderFilter: false, legendFilter: false, scrollbarFilter: false},
 	};
 }

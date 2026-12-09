@@ -8,7 +8,7 @@ function buildChart(data, React, chart, {width, height}) {
 	const C = requireFramework('benchmarkFinancialCharts');
 	const {scaleTime} = requireFramework('benchmarkD3Scale');
 	const h = React.createElement;
-	const xAccessor = row => new Date(row.time);
+	const xAccessor = row => row.time;
 	return h(React.Fragment, null,
 		h('div', {style: {height: legendHeight, display: 'flex', justifyContent: 'space-evenly', alignItems: 'center'}},
 			...SERIES.map(({id, label, color}) => h('span', {key: id, style: {color}}, label))),

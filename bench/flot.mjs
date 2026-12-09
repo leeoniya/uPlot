@@ -77,7 +77,11 @@ export function makeLifecycleChart(data, host, wait) {
 
 function updateChart(chart, input, host, wait) {
 	return overlayReady(chart, () => {
-		chart.setData(chart.getData().map((series, i) => ({...series, data: input[i]})));
+		// setData deep-copies series options other than data. Do not feed it
+		// processed datapoints or the axis objects returned by getData().
+		chart.setData(chart.getData().map(({label, color, yaxis}, i) => ({
+			label, color, yaxis: yaxis?.n ?? yaxis, data: input[i],
+		})));
 		chart.setupGrid();
 		chart.draw();
 		chart.triggerRedrawOverlay();

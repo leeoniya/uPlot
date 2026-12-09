@@ -1,7 +1,5 @@
-// @amcharts/amcharts5 5.21.4; browser globals: am5, am5xy.
-// Minified standalone builds (the npm entry points require a bundler):
-// https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.21.4/index.js
-// https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.21.4/xy.js
+// amcharts/amcharts5-dist: use index.js and xy.js from the same release tag.
+// The npm entry points require a bundler.
 // Free linkware use requires the original LICENSE and unmodified branding.
 // https://www.amcharts.com/docs/v5/getting-started/root-element/
 
@@ -22,24 +20,18 @@ export function prepData(packed) {
 	return data;
 }
 
-export function staticBranding(root, version) {
-	const logo = root._logo;
-	if (!logo)
-		return;
-	// Requested private-API exception: review branding/license terms before publishing results.
-	// 5.21.4 hard-codes a delayed entrance animation, outside theme settings.
-	// Keep its final graphics, click handler, tooltip, and hover states intact.
-	if (version !== '5.21.4' || logo.children.length !== 2)
-		throw new Error('Review the static amCharts branding adapter for this library version.');
-	logo.children.each(glyph => {
-		const animate = glyph.animate;
-		glyph.animate = function(options) {
-			return animate.call(this, options.key === 'dx' || options.key === 'strokeOpacity'
-				? {...options, duration: 0} : options);
-		};
-		// The original delayed callback now reapplies this state without animation.
-		glyph.setAll({dx: 0, strokeOpacity: 1});
-	});
+async function waitForRender(root, change) {
+	let listener;
+	try {
+		await new Promise(resolve => {
+			listener = root.events.on('frameended', () => {
+				// Root clears animationTime after dispatching its last frameended event.
+				queueMicrotask(() => { if (root.animationTime === null) resolve(); });
+			});
+			change?.();
+		});
+	}
+	finally { listener?.dispose(); }
 }
 
 export function makeChart(data, host, wait, runtimeOptions) {
@@ -49,12 +41,12 @@ export function makeChart(data, host, wait, runtimeOptions) {
 export async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampling = false} = {}) {
 	const {am5, am5xy} = globalThis;
 	if (!am5 || !am5xy)
-		throw new Error('Load the amCharts 5.21.4 index.js and xy.js browser bundles before makeChart().');
+		throw new Error('Load the amCharts 5 index.js and xy.js browser bundles before makeChart().');
 
 	const root = am5.Root.new(host);
 	try {
 		root.autoResize = false;
-		staticBranding(root, am5.registry.version);
+
 		// The default theme has no series animations. Do not load Animated or call appear().
 		const chart = root.container.children.push(am5xy.XYChart.new(root, {
 			layout: root.verticalLayout,
@@ -112,19 +104,7 @@ export async function makeChartWithOptions(data, host, wait, runtimeOptions, {sa
 		const legend = chart.children.push(am5.Legend.new(root, {}));
 		legend.data.setAll(chart.series.values);
 
-		await new Promise(resolve => {
-			// In 5.21.4 animationTime becomes null when the render loop has no work.
-			// Check after frameended dispatch, not after an arbitrary debounce delay.
-			const listener = root.events.on('frameended', () => {
-				queueMicrotask(() => {
-					if (root.animationTime === null) {
-						listener.dispose();
-						resolve();
-					}
-				});
-			});
-			root.addDisposer(listener);
-		});
+		await waitForRender(root);
 
 		if (wait)
 			wait.textContent = 'Done!';
@@ -138,46 +118,14 @@ export async function makeChartWithOptions(data, host, wait, runtimeOptions, {sa
 
 export async function updateChart(root, input, host, wait) {
 	const chart = root.container.children.getIndex(0);
-	await new Promise((resolve, reject) => {
-		const listener = root.events.on('frameended', () => {
-			queueMicrotask(() => {
-				if (root.animationTime === null) {
-					listener.dispose();
-					resolve();
-				}
-			});
-		});
-		try {
-			chart.series.each(series => series.data.setAll(input));
-		}
-		catch (error) {
-			listener.dispose();
-			reject(error);
-		}
-	});
+	await waitForRender(root, () => chart.series.each(series => series.data.setAll(input)));
 	if (wait) wait.textContent = 'Done!';
 }
 
 export async function resizeChart(root, {width, height}, host, wait) {
-	let listener;
-	let active = true;
-	try {
-		await new Promise(resolve => {
-			listener = root.events.on('frameended', () => {
-				queueMicrotask(() => {
-					if (active && root.animationTime === null)
-						resolve();
-				});
-			});
-			// The harness sets host CSS before this call; Root measures that host.
-			root.resize();
-		});
-		if (wait) wait.textContent = 'Done!';
-	}
-	finally {
-		active = false;
-		listener?.dispose();
-	}
+	// The harness sets host CSS before this call; Root measures that host.
+	await waitForRender(root, () => root.resize());
+	if (wait) wait.textContent = 'Done!';
 }
 
 export function destroyChart(chart) {

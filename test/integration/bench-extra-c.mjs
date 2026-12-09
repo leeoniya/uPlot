@@ -50,12 +50,12 @@ function amchartsMock() {
 		container: {children: {push(value) { return value; }}},
 		events: events(),
 		animationTime: 1,
-		addDisposer() {},
+		get _logo() { assert.fail('The adapter must leave amCharts branding untouched'); },
 		dispose() { this.disposed = true; },
 	};
 	return {
 		root, created,
-		am5: {registry: {version: '5.21.4'}, Root: {new() { return root; }}, Legend: make('Legend'), color: value => value},
+		am5: {Root: {new() { return root; }}, Legend: make('Legend'), color: value => value},
 		am5xy: Object.fromEntries(['XYChart', 'DateAxis', 'ValueAxis', 'AxisRendererX', 'AxisRendererY', 'LineSeries'].map(type => [type, make(type)])),
 	};
 }
@@ -64,7 +64,7 @@ describe('additional benchmark adapters C', () => {
 	for (const [variant, module] of Object.entries(modules)) {
 		it(`${variant}: exports the shared contract and preserves all 55,550 × 3 values`, () => {
 			assert.deepEqual(Object.keys(module), variant === 'amcharts'
-				? ['destroyChart', 'makeChart', 'makeChartWithOptions', 'prepData', 'resizeChart', 'staticBranding', 'updateChart']
+				? ['destroyChart', 'makeChart', 'makeChartWithOptions', 'prepData', 'resizeChart', 'updateChart']
 				: ['destroyChart', 'makeChart', 'prepData', 'resizeChart', 'updateChart']);
 			const before = packed.slice();
 			const data = module.prepData(packed);
@@ -195,62 +195,6 @@ describe('additional benchmark adapters C', () => {
 			}
 		});
 	}
-
-	it('amCharts: shows static branding immediately and disables only its entrance animation', async () => {
-		const saved = {am5: globalThis.am5, am5xy: globalThis.am5xy};
-		const mock = amchartsMock();
-		const animations = [];
-		const glyphs = [-50, 50].map(dx => ({
-			settings: {dx, strokeOpacity: 0},
-			setAll(settings) { Object.assign(this.settings, settings); },
-			animate(options) { animations.push({glyph: this, options}); return options; },
-		}));
-		const click = () => {}, hover = {}, tooltip = {};
-		const logo = mock.root._logo = {click, hover, tooltip, children: {length: 2, each: fn => glyphs.forEach(fn)}};
-		mock.am5.registry.version = '5.21.4';
-		Object.assign(globalThis, {am5: mock.am5, am5xy: mock.am5xy});
-		try {
-			const pending = amcharts.makeChart([], host('amcharts'), {});
-			assert.equal(mock.root._logo, logo);
-			assert.deepEqual([logo.click, logo.hover, logo.tooltip], [click, hover, tooltip]);
-			for (const glyph of glyphs) {
-				assert.deepEqual(glyph.settings, {dx: 0, strokeOpacity: 1});
-				for (const key of ['dx', 'strokeOpacity']) {
-					const options = {key, to: key === 'dx' ? 0 : 1, duration: 1500};
-					assert.equal(glyph.animate(options).duration, 0);
-					assert.equal(options.duration, 1500, 'do not mutate vendor animation options');
-					assert.equal(animations.at(-1).glyph, glyph);
-				}
-				const hoverOptions = {key: 'stroke', to: 'blue', duration: 300};
-				assert.equal(glyph.animate(hoverOptions), hoverOptions);
-			}
-			mock.root.animationTime = null;
-			mock.root.events.emit('frameended');
-			assert.equal(await pending, mock.root);
-			amcharts.destroyChart(mock.root);
-			assert.equal(mock.root.disposed, true);
-		}
-		finally {
-			Object.assign(globalThis, saved);
-		}
-	});
-
-	it('amCharts: rejects an unreviewed branding layout or version and disposes the root', async () => {
-		const saved = {am5: globalThis.am5, am5xy: globalThis.am5xy};
-		try {
-			for (const [version, length] of [['5.22.0', 2], ['5.21.4', 3]]) {
-				const mock = amchartsMock();
-				mock.am5.registry.version = version;
-				mock.root._logo = {children: {length}};
-				Object.assign(globalThis, {am5: mock.am5, am5xy: mock.am5xy});
-				await assert.rejects(amcharts.makeChart([], host('amcharts')), /Review the static amCharts branding adapter/);
-				assert.equal(mock.root.disposed, true);
-			}
-		}
-		finally {
-			Object.assign(globalThis, saved);
-		}
-	});
 
 	it('Lightweight: prepares independent, complete series without mutating packed input', () => {
 		const data = lightweight.prepData(packed);

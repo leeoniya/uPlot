@@ -43,12 +43,11 @@ export function destroyChart(chart) {
 }
 
 export function validateChart(chart, input, {rows}) {
-	const {series, seriesX} = chart.w.globals;
+	const {series, seriesX, seriesNames} = chart.getState();
 	assertSeries(series, rows);
 	assertSeries(seriesX, rows);
-	if (chart.w.config.series.length !== SERIES.length) throw new Error('ApexCharts dashboard series mismatch.');
 	for (let s = 0; s < SERIES.length; s++) {
-		if (chart.w.config.series[s].name !== SERIES[s].label || series[s].some((y, i) =>
+		if (seriesNames[s] !== SERIES[s].label || series[s].some((y, i) =>
 			y !== input[s][i][1] || seriesX[s][i] !== input[s][i][0]))
 			throw new Error('ApexCharts dashboard data mismatch.');
 	}

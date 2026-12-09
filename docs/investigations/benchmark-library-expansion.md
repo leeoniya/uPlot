@@ -70,14 +70,14 @@ Average aggregation can attenuate or remove peaks. LTTB can omit one of two oppo
 
 ### SwiftPlot
 
-The `swiftplot` benchmark uses `plot()` and three `line()` marks from [SwiftPlot 0.13.0](https://www.npmjs.com/package/swiftplot/v/0.13.0).
+The `swiftplot` benchmark uses `plot()` and three `line()` marks from [SwiftPlot 0.13.1](https://www.npmjs.com/package/swiftplot/v/0.13.1).
 The adapter passes four full typed columns: `{x, cpu, ram, tcp}`.
 All three lines share `x`, which holds milliseconds since the Unix epoch.
 CPU and RAM use the percentage axis. TCP Out uses a separate axis in megabytes.
 The chart uses the native x tooltip.
 
-The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.13.0/dist/marks/line.js) reduces the data as it builds the path.
-It [groups samples by the nearest device-pixel column](https://cdn.jsdelivr.net/npm/swiftplot@0.13.0/dist/marks/common.js) and draws the minimum and maximum for each group.
+The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.13.1/dist/marks/line.js) reduces the data as it builds the path.
+It [groups samples by the nearest device-pixel column](https://cdn.jsdelivr.net/npm/swiftplot@0.13.1/dist/marks/common.js) and draws the minimum and maximum for each group.
 The `minmax` label describes this reduction. It does not mean that the line shows every change within a column.
 
 The [SwiftPlot large-data guide](https://swiftplot.dev/guides/large-data) explains why `plot()` takes typed columns directly.
@@ -86,11 +86,11 @@ The [two-axis example](https://swiftplot.dev/examples/two-y-axes) shows how sepa
 ### ApexCharts
 
 The base adapter disables `chart.dataReducer`. The sampled adapter enables scalar-line LTTB.
-ApexCharts 8.4.1 calls `Data.lttbDownsample()` directly for scalar-y lines and supplies no `name: 'minmax'` selection.
+ApexCharts 8.10.0 calls `Data.lttbDownsample()` directly for scalar-y lines and supplies no `name: 'minmax'` selection.
 Range and OHLC inputs use different aggregators, but those data shapes change the workload.
 No width-derived LTTB target guarantees preservation of opposite extrema.
 
-References: [Data.js](https://github.com/apexcharts/apexcharts.js/blob/v8.4.1/src/modules/Data.js) and [type declarations](https://github.com/apexcharts/apexcharts.js/blob/v8.4.1/types/apexcharts.d.ts).
+References: [Data.js](https://github.com/apexcharts/apexcharts.js/blob/v8.10.0/src/modules/Data.js) and [type declarations](https://github.com/apexcharts/apexcharts.js/blob/v8.10.0/types/apexcharts.d.ts).
 
 ### Grouping
 
@@ -182,6 +182,8 @@ Pinned JavaScript forwards `Auto` into WASM. Equal outputs do not identify every
 
 The [native-output diagnostic](../../test/integration/scichart-reduction-browser.mjs) compares `Auto`, explicit `MinMax`, and `None`.
 It covers the full fixture, opposite and adjacent spikes, nonuniform spacing, isolated peaks, plateaus, missing intervals, and endpoint spikes.
+With SciChart 6.0.19, all 42 cases at DPR 1 and 2 returned identical X, Y, and index vectors for `Auto` and `MinMax`.
+This comparison does not establish equivalence to `None`.
 Its cases use multiple widths and DPRs. Sparse and missing-value cases use matching distribution and NaN declarations.
 
 The diagnostic copies `getCurrentRenderPassData().pointSeries` X/Y/index vectors after settled rendering, before another render or disposal.
@@ -196,6 +198,7 @@ Source: [`lightningchart.mjs`](../../bench/lightningchart.mjs).
 
 The progressive schema uses Float64 storage, no automatic sorting, and native zoom-dependent grouping.
 Series capacity retains the full input. Grouping does not replace stored samples.
+Initialization uses `appendSamples()`. A nonempty update uses `setSamples({x, y})` on each existing series.
 Initialization awaits `renderframe` without pending asynchronous rendering.
 Cleanup disposes the owner, not only the chart, to release the shared engine.
 

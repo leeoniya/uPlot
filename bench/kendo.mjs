@@ -1,4 +1,4 @@
-// @progress/kendo-ui@2026.3.1015/umd/kendo.dataviz.min.js, with jQuery.
+// @progress/kendo-ui/umd/kendo.dataviz.min.js, with jQuery.
 // https://www.telerik.com/kendo-jquery-ui/documentation/api/javascript/dataviz/ui/chart
 // Use scatterLine: date-category aggregation would change irregular calendar spacing.
 function prepData(packed) {

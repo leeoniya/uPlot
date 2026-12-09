@@ -95,7 +95,7 @@ export async function createDemo(host, data = createStackedSeriesData(), Library
 		await new Promise((resolve, reject) => {
 			timer = setTimeout(() => reject(new Error('amCharts did not finish rendering')), 15000);
 			frameListener = plot.events.on('frameended', () => {
-				// In 5.21.4, the root clears animationTime after the final frame event.
+				// In 5.25.1, the root clears animationTime after the final frame event.
 				queueMicrotask(() => {
 					if (plot.animationTime === null)
 						resolve();

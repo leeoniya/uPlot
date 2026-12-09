@@ -18,6 +18,9 @@ function prepData(packed) {
 	return [cpu, ram, tcp];
 }
 
+const names = ['CPU', 'RAM', 'TCP Out'];
+const seriesData = input => input.map((data, i) => ({name: names[i], data}));
+
 function makeChart(data, host, wait, runtimeOptions) {
 	return makeChartWithOptions(data, host, wait, runtimeOptions);
 }
@@ -31,16 +34,12 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampling 
 			parentHeightOffset: 0,
 			animations: {enabled: false},
 			renderer: 'canvas',
-			// 8.4.1 only offers LTTB for scalar lines, which can omit bucket extrema.
+			// The native reducer uses LTTB for scalar lines, which can omit bucket extrema.
 			dataReducer: sampling ? {enabled: true, targetPoints: 1920, threshold: 3840} : {enabled: false},
 			zoom: {type: 'x', enabled: true},
 		},
 		colors: ['red', 'blue', 'green'],
-		series: [
-			{name: 'CPU', data: data[0]},
-			{name: 'RAM', data: data[1]},
-			{name: 'TCP Out', data: data[2]},
-		],
+		series: seriesData(data),
 		dataLabels: {enabled: false},
 		stroke: {curve: 'straight', width: 1},
 		markers: {size: 0},
@@ -80,8 +79,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampling 
 }
 
 async function updateChart(chart, input, host, wait) {
-	// Native 8.4.1 full updates retain the chart, but can replace its Canvas surface.
-	await chart.updateSeries(input.map((data, i) => ({name: ['CPU', 'RAM', 'TCP Out'][i], data})), false);
+	await chart.updateSeries(seriesData(input), false);
 	if (wait) wait.textContent = 'Done!';
 }
 
@@ -93,44 +91,45 @@ export async function resizeChart(chart, {width, height}, host, wait) {
 }
 
 export function getHoverPlan(chart, input, host) {
-	const {w} = chart;
-	if (w.config.chart.dataReducer?.enabled)
+	const {config, svgWidth, svgHeight, series, seriesX, seriesXvalues, seriesYvalues} = chart.getState();
+	if (config.chart.dataReducer?.enabled)
 		throw new Error('ApexCharts hover requires unsampled data.');
-	const g = w.globals;
+	// getState() exposes projected points but not the plot origin or active hover index.
+	const {w} = chart;
+	const {translateX, translateY} = w.globals;
 	const rect = w.dom.elWrap.getBoundingClientRect();
-	const sx = rect.width / g.svgWidth, sy = rect.height / g.svgHeight;
+	const sx = rect.width / svgWidth, sy = rect.height / svgHeight;
 	const length = input[0].length;
-	const x = (index, seriesIndex) => rect.left + (g.translateX + g.seriesXvalues[seriesIndex][index]) * sx;
+	const x = (index, seriesIndex) => rect.left + (translateX + seriesXvalues[seriesIndex][index]) * sx;
 	return {
 		targets: hoverTargets(length, (index, seriesIndex) => ({
 			x: x(index, seriesIndex),
-			y: rect.top + (g.translateY + g.seriesYvalues[seriesIndex][index]) * sy,
+			y: rect.top + (translateY + seriesYvalues[seriesIndex][index]) * sy,
 		})),
 		verify(target) {
-			// 8.4.1 writes these on w.interact; w.globals also exposes compatibility getters.
 			const {capturedSeriesIndex, capturedDataPointIndex: index} = w.interact;
-			const seriesIndex = target.seriesIndex, shared = w.config.tooltip.shared;
+			const seriesIndex = target.seriesIndex, shared = config.tooltip.shared;
 			if ((!shared && capturedSeriesIndex !== seriesIndex) || !nearHoverIndex(index, target, length - 1) || index >= length ||
 				!(Math.abs(x(index, seriesIndex) - target.x) <= 1))
 				return false;
-			const value = g.series[seriesIndex]?.[index];
+			const value = series[seriesIndex]?.[index];
 			const source = input[seriesIndex][index];
-			if (!Number.isFinite(value) || value !== source[1] || g.seriesX[seriesIndex]?.[index] !== source[0])
+			if (!Number.isFinite(value) || value !== source[1] || seriesX[seriesIndex]?.[index] !== source[0])
 				return false;
-			const tooltip = g.tooltip;
-			const items = tooltip?.ttItems;
-			if (shared && (!items || items.length !== 3 || !items.every((item, s) => {
-				const value = g.series[s]?.[index], source = input[s][index];
-				return source && value === source[1] && g.seriesX[s]?.[index] === source[0] &&
-					visibleText(item) && visibleText(item.querySelector('.apexcharts-tooltip-text-y-label')) === `${w.config.series[s].name}:` &&
-					visibleText(item.querySelector('.apexcharts-tooltip-text-y-value')) === w.config.tooltip.y.formatter(value, {seriesIndex: s});
+			const tooltip = host.querySelector('.apexcharts-tooltip');
+			const items = Array.from(tooltip?.querySelectorAll('.apexcharts-tooltip-series-group') ?? []);
+			if (shared && (items.length !== 3 || !items.every((item, s) => {
+				const value = series[s]?.[index], source = input[s][index];
+				return source && value === source[1] && seriesX[s]?.[index] === source[0] &&
+					visibleText(item) && visibleText(item.querySelector('.apexcharts-tooltip-text-y-label')) === `${config.series[s].name}:` &&
+					visibleText(item.querySelector('.apexcharts-tooltip-text-y-value')) === config.tooltip.y.formatter(value, {seriesIndex: s});
 			}))) return false;
-			const item = items?.[items.length === 1 ? 0 : seriesIndex];
+			const item = items[items.length === 1 ? 0 : seriesIndex];
 			const text = visibleText(item);
 			const label = visibleText(item?.querySelector('.apexcharts-tooltip-text-y-label'));
 			const displayed = visibleText(item?.querySelector('.apexcharts-tooltip-text-y-value'));
-			const formatted = w.config.tooltip.y.formatter(value, {seriesIndex});
-			return visibleText(tooltip?.getElTooltip()) && text && label === `${w.config.series[seriesIndex].name}:` &&
+			const formatted = config.tooltip.y.formatter(value, {seriesIndex});
+			return visibleText(tooltip) && text && label === `${config.series[seriesIndex].name}:` &&
 				displayed === formatted && {index, seriesIndex, value, text};
 		},
 	};

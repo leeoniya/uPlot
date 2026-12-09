@@ -244,11 +244,13 @@ describe('unsampled DevExtreme and Recharts native hover', () => {
 		assert.equal(props('Tooltip').content, undefined);
 		const plan = recharts.getHoverPlan(f.chart, rows, f.host), target = plan.targets[0];
 		f.select(target); assert.ok(plan.verify(target));
-		f.recommit(); assert.equal(plan.verify(target), null, 'old scale snapshot');
+		f.recommit(); assert.ok(plan.verify(target), 'equivalent native scales');
+		globalThis.benchmarkRecharts.useXAxisScale = () => time => xPixel(time) + 10;
+		f.recommit(); assert.equal(plan.verify(target), null, 'old target no longer projects to the same point');
 		const fresh = recharts.getHoverPlan(f.chart, rows, f.host);
-		assert.ok(fresh.verify(target));
+		assert.ok(fresh.verify(fresh.targets[0]));
 		recharts.destroyChart(f.chart);
-		assert.equal(fresh.verify(target), null);
+		assert.equal(fresh.verify(fresh.targets[0]), null);
 		assert.throws(() => recharts.getHoverPlan(f.chart, rows, f.host), /not ready/);
 		const source = readFileSync(new URL('../../bench/recharts.mjs', import.meta.url), 'utf8');
 		assert.doesNotMatch(source, /useState|useActiveTooltip|useIsTooltipActive/);

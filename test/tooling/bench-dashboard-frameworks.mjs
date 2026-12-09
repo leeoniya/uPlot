@@ -166,6 +166,25 @@ describe('dashboard React adapters', () => {
 		if (saved[i]) Object.defineProperty(globalThis, key, saved[i]); else delete globalThis[key];
 	}));
 
+	it('muicharts: each tile retains its own options across dataset replacement', async () => {
+		const f = fixture(), hosts = [f.host(), f.host()];
+		const small = muicharts.prepData(dashboardData(2)[0]);
+		const full = muicharts.prepData(dashboardData()[0]);
+		const charts = await Promise.all(hosts.map(host => muicharts.makeChart(small, host)));
+		const props = chart => committedReactProps(chart, globalThis.benchmarkMuiCharts.LineChart)[0];
+		const keys = ['xAxis', 'yAxis', 'series', 'slotProps'];
+		try {
+			const [first, second] = charts.map(props);
+			for (const key of keys) assert.notEqual(first[key], second[key], key);
+			await muicharts.updateChart(charts[0], full, hosts[0]);
+			const updated = props(charts[0]);
+			assert.equal(updated.dataset, full);
+			for (const key of keys) assert.equal(updated[key], first[key], key);
+			assert.equal(props(charts[1]).dataset, small);
+		}
+		finally { charts.forEach(muicharts.destroyChart); }
+	});
+
 	for (const [id, adapter] of Object.entries(adapters)) {
 		it(`${id}: batches 20 independent roots at final size, retaining each root through full data replacement`, async () => {
 			const f = fixture(), hosts = Array.from({length: CHARTS}, () => f.host());
@@ -240,7 +259,10 @@ describe('dashboard React adapters', () => {
 		it(`${id}: does not accept missing native series even if data and geometry survive`, async () => {
 			const f = fixture(), chart = await adapter.makeChart(adapter.prepData(dashboardData(2)[0]), f.host());
 			const input = nativeData(id, chart);
-			if (id === 'muicharts') committedReactProps(chart, globalThis.benchmarkMuiCharts.LineChart)[0].series.pop();
+			if (id === 'muicharts') {
+				const props = committedReactProps(chart, globalThis.benchmarkMuiCharts.LineChart)[0];
+				props.series = props.series.slice(0, -1);
+			}
 			else {
 				const type = id === 'recharts' ? globalThis.benchmarkRecharts.Line : id === 'financialcharts' ?
 					globalThis.benchmarkFinancialCharts.LineSeries : globalThis.benchmarkVisxShape.LinePath;

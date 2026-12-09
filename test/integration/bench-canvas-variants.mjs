@@ -256,10 +256,10 @@ describe('Canvas benchmark variants', function() {
 		}
 	});
 
-	const paths = ['d3-7.9.0-dist-d3.min.js', 'd3fc-15.2.13-build-d3fc.min.js']
+	const paths = ['d3-7.9.2-dist-d3.min.js', 'd3fc-15.2.13-build-d3fc.min.js']
 		.map(name => new URL(`../../.cache/benchmarks/${name}`, import.meta.url));
 	describe('d3fc with cached vendors (offline, no browser)', {
-		skip: !paths.every(existsSync) && 'd3fc Canvas vendor tests need cached D3 7.9.0 and d3fc 15.2.13; no downloads are attempted.',
+		skip: !paths.every(existsSync) && 'd3fc Canvas vendor tests need cached D3 7.9.2 and d3fc 15.2.13; no downloads are attempted.',
 	}, function() {
 		let window, host, wait, vendor, chart, ctx, requests, originalGetContext;
 		beforeEach(() => {
@@ -401,7 +401,9 @@ describe('Canvas benchmark variants', function() {
 				assert.equal(draw.config.renderer, 'webgl');
 				assert.equal(draw.config.pixelRatio, 2);
 				assert.equal(draw.config.lineWidth, 0.5);
+				assert.equal(draw.config.equals, undefined);
 				const mapped = draw.config.scaleMapper(draw.config.xScale);
+				assert.equal(mapped.scale, draw.config.xScale);
 				assert.equal(mapped.scale(data.x[0]), 0);
 				assert.equal(mapped.scale(data.x.at(-1)), 1770);
 			}

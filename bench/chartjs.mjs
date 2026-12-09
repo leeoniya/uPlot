@@ -121,14 +121,13 @@ function makeChart(data, host, wait) {
 
 	var chart = new Chart(ctx, cfg);
 
-	wait.textContent = "Done!";
+	if (wait) wait.textContent = 'Done!';
 	return chart;
 }
 
 function updateChart(chart, input, host, wait) {
-	for (let i = 0; i < 3; i++)
-		// Assign through the decimation plugin's data setter, not its cached output.
-		chart.data.datasets[i].data = input[i];
+	// Assign through the decimation plugin's data setter, not its cached output.
+	chart.data.datasets.forEach((dataset, i) => { dataset.data = input[i]; });
 	chart.update('none');
 	if (wait) wait.textContent = 'Done!';
 }

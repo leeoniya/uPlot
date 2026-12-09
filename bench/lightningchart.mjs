@@ -1,4 +1,4 @@
-// @lightningchart/lcjs 9.0.0 (replaces @arction/lcjs); browser global: lcjs.
+// @lightningchart/lcjs (replaces @arction/lcjs); browser global: lcjs.
 // Minified production bundle: dist/lcjs.iife.es2019.js.
 // https://lightningchart.com/js-charts/docs/licenses/
 
@@ -10,7 +10,6 @@
 // Keep vendor license enforcement and branding intact. No publication-policy gate.
 
 const owners = new WeakMap();
-const updates = new WeakMap();
 
 export function prepData(packed) {
 	const fields = packed[0];
@@ -35,10 +34,10 @@ export async function makeChart(data, host, wait) {
 
 	const options = globalThis.benchmarkLightningChartOptions;
 	if (typeof options?.license !== 'string' || !options.license.trim())
-		throw new Error('LightningChart 9.0.0 requires a user-supplied license in globalThis.benchmarkLightningChartOptions.license.');
+		throw new Error('LightningChart requires a user-supplied license in globalThis.benchmarkLightningChartOptions.license.');
 
 	if (!globalThis.lcjs)
-		throw new Error('Load @lightningchart/lcjs 9.0.0 dist/lcjs.iife.es2019.js before makeChart().');
+		throw new Error('Load @lightningchart/lcjs/dist/lcjs.iife.es2019.js before makeChart().');
 
 	const timeoutMs = options.timeoutMs ?? 30000;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
@@ -49,9 +48,7 @@ export async function makeChart(data, host, wait) {
 	let chart;
 	try {
 		chart = lc.ChartXY({container: host, theme: disableThemeEffects(Themes.light)});
-		owners.set(chart, lc);
-		const series = [];
-		updates.set(chart, {series, timeoutMs});
+		owners.set(chart, {lc, timeoutMs});
 		chart.setAnimationsEnabled(false);
 		const xAxis = chart.getDefaultAxisX()
 			.setTickStrategy(AxisTickStrategies.DateTime)
@@ -86,7 +83,7 @@ export async function makeChart(data, host, wait) {
 			})
 				.setName(name)
 				.setStrokeStyle(new SolidLine({thickness: 1, fillStyle: new SolidFill({color})}));
-			series.push(line);
+
 			// Do not use a zero retention limit or append synthetic samples for empty init.
 			if (data.x.length)
 				line.setMaxSampleCount(data.x.length).appendSamples({x: data.x, y: values});
@@ -135,12 +132,13 @@ function renderReady(chart, timeoutMs, update = () => {}) {
 }
 
 export async function updateChart(chart, input, host, wait) {
-	const {series, timeoutMs} = updates.get(chart);
+	const {timeoutMs} = owners.get(chart);
 	await renderReady(chart, timeoutMs, () => {
-		series.forEach((line, i) => {
-			line.clear();
+		chart.getSeries().forEach((line, i) => {
 			if (input.x.length)
-				line.setMaxSampleCount(input.x.length).appendSamples({x: input.x, y: input[['cpu', 'ram', 'tcp'][i]]});
+				line.setMaxSampleCount(input.x.length).setSamples({x: input.x, y: input[['cpu', 'ram', 'tcp'][i]]});
+			else
+				line.clear();
 		});
 	});
 	if (wait) wait.textContent = 'Done!';
@@ -148,7 +146,7 @@ export async function updateChart(chart, input, host, wait) {
 }
 
 export async function resizeChart(chart, size, host, wait) {
-	const {timeoutMs} = updates.get(chart);
+	const {timeoutMs} = owners.get(chart);
 	// A user-managed container needs an explicit layout after its CSS changes.
 	await renderReady(chart, timeoutMs, () => chart.engine.layout());
 	if (wait) wait.textContent = 'Done!';
@@ -156,11 +154,10 @@ export async function resizeChart(chart, size, host, wait) {
 }
 
 export function destroyChart(chart) {
-	updates.delete(chart);
-	const lc = owners.get(chart);
-	if (lc) {
+	const owner = owners.get(chart);
+	if (owner) {
 		owners.delete(chart);
 		// Chart disposal alone does not release the shared rendering engine.
-		lc.dispose();
+		owner.lc.dispose();
 	}
 }

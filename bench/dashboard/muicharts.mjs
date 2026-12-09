@@ -2,10 +2,11 @@ import {WIDTH, HEIGHT, SERIES, prepRows} from './common.mjs';
 import {requireFramework, destroyReact, waitForLines, calendarLabel, committedReactProps} from '../framework-runtime.mjs';
 import {mountLifecycleReact, updateReact as updateChart} from '../lifecycle-frameworks.mjs';
 
-function buildChart(data, React, chart, {width, height}) {
-	const {LineChart} = requireFramework('benchmarkMuiCharts');
-	return React.createElement(LineChart, {
-		width, height, dataset: data, skipAnimation: true,
+const ready = chart => waitForLines(chart, '.dashboard-line', undefined, SERIES.length);
+
+export function makeChart(initialData, host, wait) {
+	const options = {
+		skipAnimation: true,
 		xAxis: [{id: 'time', dataKey: 'time', scaleType: 'time', valueFormatter: calendarLabel, tickNumber: 4, height: 35}],
 		yAxis: [{id: 'value', position: 'left', scaleType: 'linear'}],
 		series: SERIES.map(({id, label, color}) => ({
@@ -15,12 +16,13 @@ function buildChart(data, React, chart, {width, height}) {
 			legend: {direction: 'horizontal', position: {vertical: 'top', horizontal: 'center'}},
 			line: {className: 'dashboard-line', style: {strokeWidth: 1}},
 		},
-	});
-}
+	};
 
-const ready = chart => waitForLines(chart, '.dashboard-line', undefined, SERIES.length);
-export function makeChart(data, host, wait) {
-	return mountLifecycleReact(data, host, buildChart, ready, wait, {width: WIDTH, height: HEIGHT});
+	function buildChart(data, React, chart, {width, height}) {
+		const {LineChart} = requireFramework('benchmarkMuiCharts');
+		return React.createElement(LineChart, {...options, width, height, dataset: data});
+	}
+	return mountLifecycleReact(initialData, host, buildChart, ready, wait, {width: WIDTH, height: HEIGHT});
 }
 
 export function validateChart(chart, input, {rows}) {

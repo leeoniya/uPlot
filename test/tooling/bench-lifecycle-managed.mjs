@@ -79,21 +79,22 @@ function vendor(id) {
 		globalThis.ej = {charts: {Chart: class {
 			constructor(options) {
 				constructed(options);
-				return Object.assign(chart, {series: options.series, loaded: options.loaded, appendTo() {}, dataBind: native});
+				return Object.assign(chart, {
+					dataSource: options.dataSource, series: options.series, loaded: options.loaded, appendTo() {}, dataBind: native,
+				});
 			}
 		}}};
-		state.data = () => chart.series[0].dataSource;
+		state.data = () => chart.dataSource;
 	}
 	else if (id === 'amcharts') {
 		const list = () => ({values: [], push(value) { this.values.push(value); return value; },
 			getIndex(i) { return this.values[i]; }, each(fn) { this.values.forEach(fn); }});
 		chart.container = {children: list()};
 		chart.events = {on(name, callback) { on(name, callback); return {dispose() { off(name, callback); }}; }};
-		chart.addDisposer = () => {};
 		const entity = {new(root, options) { return {options}; }};
 		const xy = {xAxes: list(), yAxes: list(), series: list(), children: list()};
 		globalThis.am5 = {
-			Root: {new() { constructed({}); return chart; }}, registry: {version: '5.21.4'}, color: value => value,
+			Root: {new() { constructed({}); return chart; }}, color: value => value,
 			Legend: {new() { return {data: {setAll() {}}}; }},
 		};
 		globalThis.am5xy = {

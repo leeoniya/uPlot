@@ -64,12 +64,12 @@ export async function createDemo(host, data, Library = globalThis.Bokeh) {
 			const y1 = {expr: new Library.Stack({fields: layer.fields.slice(0, -1)})};
 			const y2 = {expr: new Library.Stack({fields: layer.fields})};
 			const area = model.varea({source, x: {field: 'x'}, y1, y2, ...layer.area});
-			// Bokeh 3.10.1 VArea has fill/hatch visuals only. Use the same native Stack for its upper-edge line.
+			// Bokeh 3.10.2 VArea has fill/hatch visuals only. Use the same native Stack for its upper-edge line.
 			const line = model.line({source, x: {field: 'x'}, y: y2, ...layer.line});
 			items.push(new Library.LegendItem({label: {value: layer.area.name}, renderers: [area, line]}));
 		}
 		model.add_layout(new Library.Legend({items, orientation: 'horizontal', ncols: 4, location: 'center'}), 'below');
-		// In 3.10.1 show() resolves after the document becomes idle, not just after view creation.
+		// show() resolves after the document becomes idle, not just after view creation.
 		plot = await Library.Plotting.show(model, root);
 	}
 	catch (error) {

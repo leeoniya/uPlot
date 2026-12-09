@@ -1,4 +1,4 @@
-// @syncfusion/ej2-charts@35.1.41/dist/global/ej2-charts.min.js and its global dependencies.
+// @syncfusion/ej2-charts/dist/global/ej2-charts.min.js and its global dependencies.
 // https://ej2.syncfusion.com/javascript/documentation/api/chart/ (enableCanvas, loaded)
 // LineSeries uses native pixel-tolerance reduction; do not pre-decimate the input.
 function prepData(packed) {
@@ -26,11 +26,11 @@ async function makeChart(data, host, wait) {
 			width: '1920', height: '600',
 			title: 'Server Events',
 			enableCanvas: true,
+			dataSource: data,
 			primaryXAxis: {valueType: 'DateTime', rangePadding: 'None'},
 			primaryYAxis: {labelFormat: '{value}%'},
 			axes: [{name: 'tcp', opposedPosition: true, labelFormat: '{value} MB'}],
 			series: ['cpu', 'ram', 'tcp'].map((yName, i) => ({
-				dataSource: data,
 				xName: 'time', yName,
 				yAxisName: i === 2 ? 'tcp' : null,
 				name: ['CPU', 'RAM', 'TCP Out'][i],
@@ -56,14 +56,12 @@ async function makeChart(data, host, wait) {
 	}
 }
 
-async function updateChart(chart, input, host, wait) {
-	// Native Canvas data binding retains the Chart but recreates its drawing surface.
+async function bindAndWait(chart, change, wait) {
 	const loaded = chart.loaded;
 	try {
 		await new Promise(resolve => {
 			chart.loaded = resolve;
-			for (const series of chart.series)
-				series.dataSource = input;
+			change();
 			chart.dataBind();
 		});
 		if (wait) wait.textContent = 'Done!';
@@ -73,18 +71,15 @@ async function updateChart(chart, input, host, wait) {
 	}
 }
 
-async function resizeChart(chart, {width, height}, host, wait) {
-	const loaded = chart.loaded;
-	try {
-		await new Promise(resolve => {
-			chart.loaded = resolve;
-			chart.width = String(width);
-			chart.height = String(height);
-			chart.dataBind();
-		});
-		if (wait) wait.textContent = 'Done!';
-	}
-	finally { chart.loaded = loaded; }
+function updateChart(chart, input, host, wait) {
+	return bindAndWait(chart, () => { chart.dataSource = input; }, wait);
+}
+
+function resizeChart(chart, {width, height}, host, wait) {
+	return bindAndWait(chart, () => {
+		chart.width = String(width);
+		chart.height = String(height);
+	}, wait);
 }
 
 function destroyChart(chart) {

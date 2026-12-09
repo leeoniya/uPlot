@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {Window} from 'happy-dom';
 
 const packed = Object.freeze(JSON.parse(readFileSync(new URL('../../bench/data.json', import.meta.url))));
-const vendor = new URL('../../.cache/benchmarks/d3-7.9.0-dist-d3.min.js', import.meta.url);
+const vendor = new URL('../../.cache/benchmarks/d3-7.9.2-dist-d3.min.js', import.meta.url);
 const ratio = 1.5;
 const round = value => (Math.round(value * ratio) + 0.5) / ratio;
 
@@ -70,7 +70,7 @@ function checkAxes(host, d3, data) {
 const d3 = await loadD3();
 
 describe('D3 SVG and Canvas benchmarks (real D3, offline)', {
-	skip: !d3 && 'D3 SVG tests need cached D3 7.9.0 or an installed d3 package.',
+	skip: !d3 && 'D3 SVG tests need cached D3 7.9.2 or an installed d3 package.',
 }, function() {
 	const originals = new Map();
 	let canvas, minmax, svg, svgMinmax, data, window, host, wait, chart, frames, nextFrame, originalGetContext;

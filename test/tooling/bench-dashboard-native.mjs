@@ -103,8 +103,9 @@ function install(id) {
 		getValue(i, s) { return this.data[i][s]; }
 	};
 	if (type === 'agcharts') globalThis.agCharts = {AgCharts: {create(options) {
-		const chart = {chart: {series: options.series.map(s => ({properties: s}))}, data: options.data,
-			getOptions() { return {...options, data: this.data}; },
+		const chart = {chart: {series: options.series.map(({xKey, yKey}) => ({
+			getNodeData: () => chart.data.map(row => ({xValue: row[xKey], yValue: row[yKey]})),
+		}))}, data: options.data,
 			waitForUpdate() { return new Promise((resolve, reject) => { r.flush = () => r.fail ? reject(new Error('render failed')) : resolve(); }); },
 			updateDelta({data}) { this.data = data; return this.waitForUpdate(); },
 		};
@@ -122,25 +123,36 @@ function install(id) {
 		constructor(container, options) {
 			const r = this.r = record(this, container, options);
 			Object.assign(this, emitter()); this.bind = this.on; this.unbind = this.off;
-			this.options = options; this._plotArea = {series: options.series.map(s => ({...s}))};
+			this.options = options; this.renderPoints();
 			this.element = {empty() { container.emptied = true; }};
 			r.flush = () => options.render({sender: this});
 		}
+		renderPoints() {
+			this.nativeSeries = this.options.series.map(s => {
+				const points = s.data.map(([x, y]) => ({value: {x, y}}));
+				return {points: () => points};
+			});
+		}
+		findPaneByIndex(i) { assert.equal(i, 0); return {series: () => this.nativeSeries}; }
 		redraw() {
-			this._plotArea.series = this.options.series.map(s => ({...s}));
+			this.renderPoints();
 			this.r.flush = () => this.emit('render');
 		}
 	}}}};
 	if (type === 'syncfusion') globalThis.ej = {charts: {Chart: class {
 		constructor(options) {
-			this.options = options; this.series = options.series.map(s => ({...s})); this.loaded = options.loaded;
+			this.options = options; this.dataSource = options.dataSource; this.series = options.series; this.loaded = options.loaded;
 		}
 		appendTo(container) {
 			this.element = container; this.r = record(this, container, this.options);
 			this.dataBind();
 		}
 		dataBind() {
-			this.visibleSeries = this.series.map(s => ({...s})); this.r.flush = () => this.loaded();
+			this.visibleSeries = this.series.map(s => ({
+				...s,
+				points: this.dataSource.map(row => ({xValue: +row[s.xName], yValue: row[s.yName]})),
+			}));
+			this.r.flush = () => this.loaded();
 		}
 	}}};
 	if (type === 'devextreme') globalThis.DevExpress = {viz: {dxChart: class {
@@ -167,7 +179,7 @@ function nativeSeries(id, chart) {
 		case 'flot': case 'canvasjs': return chart.data;
 		case 'dygraphs': return chart.layout_.setNames;
 		case 'agcharts': return chart.chart.series;
-		case 'kendo': return chart._plotArea.series;
+		case 'kendo': return chart.nativeSeries;
 		case 'syncfusion': return chart.visibleSeries;
 	}
 }
@@ -177,8 +189,8 @@ function replaceSource(id, chart, input) {
 		case 'uplot': case 'echarts': case 'dygraphs': case 'agcharts': case 'devextreme': chart.data = input; break;
 		case 'flot': chart.data.forEach((s, i) => { s.data = input[i]; }); break;
 		case 'canvasjs': chart.data.forEach((s, i) => { s.dataPoints = input[i]; }); break;
-		case 'kendo': chart._plotArea.series.forEach((s, i) => { s.data = input[i]; }); break;
-		case 'syncfusion': chart.visibleSeries.forEach(s => { s.dataSource = input; }); break;
+		case 'kendo': chart.nativeSeries.forEach((s, i) => { s.points = () => input[i].map(([x, y]) => ({value: {x, y}})); }); break;
+		case 'syncfusion': chart.dataSource = input; chart.dataBind(); break;
 	}
 }
 
@@ -230,7 +242,9 @@ function checkOptions(id, r) {
 		case 'syncfusion':
 			assert.equal(o.enableCanvas, true); assert.equal(o.axes, undefined); assert.deepEqual(o.legendSettings, {position: 'Top'});
 			assert.equal(o.primaryXAxis.valueType, 'DateTime'); assert.deepEqual(o.tooltip, {enable: true});
-			assert.ok(o.series.every(s => !s.animation.enable && !s.marker.visible && s.type === 'Line')); break;
+			assert.deepEqual(o.series.map(s => s.yName), SERIES.map(s => s.id));
+			assert.ok(o.series.every(s => s.dataSource === undefined && s.xName === 'time' &&
+				!s.animation.enable && !s.marker.visible && s.type === 'Line')); break;
 		case 'devextreme':
 			assert.equal(o.animation.enabled, false); assert.equal(o.commonSeriesSettings.point.visible, false);
 			assert.equal(o.valueAxis, undefined, 'use the native single value axis');
@@ -425,6 +439,17 @@ describe('dashboard native adapters', () => {
 			noListeners(id, chart); adapter.destroyChart(chart);
 		});
 	}
+
+	it('Syncfusion rejects stale rendered points even when the chart data source is correct', async () => {
+		const records = install('syncfusion'), input = syncfusion.prepData(dashboardData(2)[0]);
+		const creation = syncfusion.makeChart(input, host()); records[0].flush();
+		const chart = await creation;
+		assert.equal(chart.dataSource, input);
+		const last = chart.visibleSeries.at(-1);
+		last.points = chart.visibleSeries[0].points;
+		assert.throws(() => syncfusion.validateChart(chart, input, {rows: 2}), /source data mismatch/);
+		syncfusion.destroyChart(chart);
+	});
 
 	it('CanvasJS destroys a chart whose synchronous initial render fails', () => {
 		const records = install('canvasjs'), Chart = CanvasJS.Chart;

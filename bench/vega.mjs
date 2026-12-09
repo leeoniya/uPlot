@@ -21,7 +21,8 @@ async function makeChart(data, host, wait) {
 		const spec = {
 			width: 1920,
 			height: 600,
-			autosize: {type: 'fit', contains: 'padding'},
+			// Refit when replacement data changes the width of the axis labels.
+			autosize: {type: 'fit', contains: 'padding', resize: true},
 			padding: 10,
 			title: {text: 'Server Events'},
 			// Vega adds tuple IDs. Copy inside timed initialization, not in hidden setup.

@@ -2,7 +2,7 @@
 <html>
 	<head>
 		<meta charset="utf-8">
-		<title>Sine Stream (Chart.js v4.6.1)</title>
+		<title>Sine Stream (Chart.js v4.6.3)</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 
 		<style>
@@ -13,8 +13,9 @@
 			}
 		</style>
 
-		<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
-		<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0"></script>
+		<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/@date-fns/cdn@4.4.0/cdn.min.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.min.js"></script>
 	</head>
 	<body>
 		<div class="chart-container">
@@ -121,12 +122,7 @@
 			}
 
 			function toObjs(xs, ys) {
-				let out = Array(xs.length);
-
-				for (let i = 0; i < xs.length; i++)
-					out[i] = {x: xs[i] * 1e3, y: ys[i]};
-
-				return out;
+				return ys.map((y, i) => ({x: xs[i] * 1000, y}));
 			}
 
 			let ctx = document.getElementById('chart1').getContext('2d');
@@ -250,7 +246,7 @@
 				});
 				chart.options.scales.x.min = xs[0] * 1e3;
 				chart.options.scales.x.max = xs[length - 1] * 1e3;
-				chart.update();
+				chart.update('none');
 				requestAnimationFrame(update);
 			}
 

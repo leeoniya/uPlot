@@ -88,44 +88,26 @@
 				return data.slice(1).concat(randomWalk(howMany, last, min, max));
 			}
 
-			let xs = Array.from({length}, (v, i) => now + i * 60 * 5);
-			let sin = Array.from({length}, (v, i) => Math.sin(i / 16) * 5);
-			let _1 = randomWalk(600, -4, -6, 1);
-			let _2 = randomWalk(600, -2, -6, 1);
-			let _3 = randomWalk(600,  0, -2, 2);
-			let _4 = randomWalk(600,  2, -1, 6);
-			let _5 = randomWalk(600,  4, -1, 6);
-
-			let data = [xs, sin, _1, _2, _3, _4, _5];
-
-			let packed = new Float64Array(7 * length);
-
-			function packData() {
-				for (let i = 0; i < length; i++) {
-					let o = i * 7;
-
-					packed[o + 0] = xs[i] * 1e3;
-					packed[o + 1] = sin[i];
-					packed[o + 2] = _1[i];
-					packed[o + 3] = _2[i];
-					packed[o + 4] = _3[i];
-					packed[o + 5] = _4[i];
-					packed[o + 6] = _5[i];
-				}
-
-				return packed;
-			}
+			let source = {
+				date: Array.from({length}, (_, i) => (now + i * 300) * 1000),
+				value1: Array.from({length}, (_, i) => Math.sin(i / 16) * 5),
+				value2: randomWalk(length, -4, -6, 1),
+				value3: randomWalk(length, -2, -6, 1),
+				value4: randomWalk(length,  0, -2, 2),
+				value5: randomWalk(length,  2, -1, 6),
+				value6: randomWalk(length,  4, -1, 6),
+			};
 
 			function getData(shift) {
-				return [
-					xs = xs.slice(1).concat(now + shift * 60 * 5),
-					sin = sin.slice(1).concat(Math.sin(shift / 16) * 5),
-					_1 = addRandData(_1, 1, -6, -1),
-					_2 = addRandData(_2, 1, -6, -1),
-					_3 = addRandData(_3, 1, -2,  2),
-					_4 = addRandData(_4, 1, -1,  6),
-					_5 = addRandData(_5, 1, -1,  6),
-				];
+				return {
+					date: source.date.slice(1).concat((now + shift * 300) * 1000),
+					value1: source.value1.slice(1).concat(Math.sin(shift / 16) * 5),
+					value2: addRandData(source.value2, 1, -6, -1),
+					value3: addRandData(source.value3, 1, -6, -1),
+					value4: addRandData(source.value4, 1, -2,  2),
+					value5: addRandData(source.value5, 1, -1,  6),
+					value6: addRandData(source.value6, 1, -1,  6),
+				};
 			}
 
 			let dom = document.getElementById("chart");
@@ -138,7 +120,7 @@
 			let opts = {
 				animation: false,
 				dataset: {
-					source: packData(),
+					source,
 					dimensions: ["date", "value1", "value2", "value3", "value4", "value5", "value6"]
 				},
 				tooltip: {
@@ -277,12 +259,8 @@
 
 			function update() {
 				shift += 1;
-				data = getData(shift);
-				myChart.setOption({
-					dataset: {
-						source: packData(),
-					},
-				});
+				source = getData(shift);
+				myChart.setOption({dataset: {source}});
 				requestAnimationFrame(update);
 			}
 

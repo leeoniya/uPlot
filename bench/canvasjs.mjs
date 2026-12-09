@@ -1,4 +1,4 @@
-// @canvasjs/charts@3.17.8/canvasjs.min.js exposes CanvasJS; retain its credits.
+// @canvasjs/charts/canvasjs.min.js exposes CanvasJS; retain its credits.
 import {hoverTargets, nearHoverIndex, visibleText} from './hover.mjs';
 function prepData(packed) {
 	const fields = packed[0];

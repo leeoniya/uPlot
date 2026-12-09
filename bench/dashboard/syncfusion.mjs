@@ -13,10 +13,11 @@ export async function makeChart(input, host, wait) {
 		const ready = new Promise(resolve => { complete = resolve; });
 		chart = new ej.charts.Chart({
 			width: String(WIDTH), height: String(HEIGHT), enableCanvas: true,
+			dataSource: input,
 			primaryXAxis: {valueType: 'DateTime'},
 			tooltip: {enable: true},
 			series: SERIES.map(({id, label, color}) => ({
-				dataSource: input, xName: 'time', yName: id, name: label,
+				xName: 'time', yName: id, name: label,
 				type: 'Line', fill: color,
 				animation: {enable: false}, marker: {visible: false},
 			})),
@@ -33,8 +34,9 @@ export async function makeChart(input, host, wait) {
 
 export function validateChart(chart, input, {rows}) {
 	const series = chart.visibleSeries;
-	assertSeries(series.map(s => s.dataSource), rows);
-	if (series.some((s, n) => s.dataSource.some((row, i) => +row.time !== +input[i].time || row[SERIES[n].id] !== input[i][SERIES[n].id])))
+	assertSeries(series.map(s => s.points), rows);
+	if (series.some((s, n) => s.points.some((point, i) =>
+		point.xValue !== +input[i].time || point.yValue !== input[i][SERIES[n].id])))
 		throw new Error('Syncfusion dashboard source data mismatch.');
 	return true;
 }

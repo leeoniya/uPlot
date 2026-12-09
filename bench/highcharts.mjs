@@ -30,12 +30,16 @@ function makeChart(data, host, wait, runtimeOptions) {
 
 function makeChartWithOptions(data, host, wait, runtimeOptions, {boost = {}} = {}) {
 	return new Promise((resolve, reject) => {
-		const rendered = new Set();
+		let rendered = new Set();
 		let loaded = false;
 		let chart;
 
-		function complete() {
+		function complete(series) {
+			// The configured event also fires on redraws, which have their own wait.
+			if (!rendered) return;
+			if (series) rendered.add(series);
 			if (loaded && chart.series.every(series => !series.boosted || rendered.has(series))) {
+				rendered = null;
 				if (wait) wait.textContent = 'Done!';
 				resolve(chart);
 			}
@@ -79,8 +83,7 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {boost = {}} = {
 							// Boost processes hover points in chunks after drawing. Do not
 							// report completion at the earlier chart render event.
 							renderedCanvas() {
-								rendered.add(this);
-								complete();
+								complete(this);
 							},
 						},
 					},

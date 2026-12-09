@@ -4,7 +4,7 @@
 		<meta charset="utf-8">
 		<title>Sparse Heatmap — Perspective</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@perspective-dev/viewer@5.5.1/dist/css/themes.css">
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@perspective-dev/viewer@5.12.0/dist/css/themes.css">
 		<link rel="stylesheet" href="./heatmap-cells-compare.css">
 		<style>
 			perspective-viewer { display: block; width: 100%; height: 100%; --psp-charts--heatmap-gap--px: 0; }
@@ -12,7 +12,7 @@
 	</head>
 	<body>
 		<main id="demo">
-			<h1>Sparse heatmap · Perspective 5.5.1</h1>
+			<h1>Sparse heatmap · Perspective 5.12.0</h1>
 			<p>A native WebGL heatmap using the same synthetic dataset (~250k generated cells) as the <a href="heatmap-cells.html">uPlot</a>,
 			<a href="heatmap-cells-echarts.html">ECharts</a>, and <a href="heatmap-cells-echarts-gl.html">ECharts GL</a> demos.</p>
 			<p>Perspective pivots the precomputed counts by time and bucket. Its uniform numeric bands use time centers and
@@ -47,9 +47,11 @@
 			import { createDemo } from './heatmap-cells-perspective.js';
 			import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 			try {
-				await import('https://cdn.jsdelivr.net/npm/@perspective-dev/viewer@5.5.1/dist/cdn/perspective-viewer.js');
-				await import('https://cdn.jsdelivr.net/npm/@perspective-dev/viewer-charts@5.5.1/dist/cdn/perspective-viewer-charts.js');
-				const { default: perspective } = await import('https://cdn.jsdelivr.net/npm/@perspective-dev/client@5.5.1/dist/cdn/perspective.js');
+				const [{ default: perspective }] = await Promise.all([
+					import('https://cdn.jsdelivr.net/npm/@perspective-dev/client@5.12.0/dist/cdn/perspective.js'),
+					import('https://cdn.jsdelivr.net/npm/@perspective-dev/viewer@5.12.0/dist/cdn/perspective-viewer.js'),
+					import('https://cdn.jsdelivr.net/npm/@perspective-dev/viewer-charts@5.12.0/dist/cdn/perspective-viewer-charts.js'),
+				]);
 				await createDemo(document.querySelector('#demo'), generateHeatmapCells({ xGapProbability: 0.02 }), perspective);
 			}
 			catch (error) {

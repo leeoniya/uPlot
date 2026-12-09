@@ -171,8 +171,17 @@ function lightningMock() {
 					setCursorMode(mode) { this.cursorMode = mode; return this; },
 					addLineSeries(options) {
 						const line = {options, setName(name) { this.name = name; return this; }, setStrokeStyle() { return this; }, setMaxSampleCount(n) { this.max = n; return this; },
-							appendSamples(data) { this.x = Array.from(data.x); this.y = Array.from(data.y); if (control.auto) queueMicrotask(() => chart.engine.emit('renderframe', {asyncRenderingPending: false})); return this; },
-							clear() { this.x = []; this.y = []; }, getSampleCount() { return this.x.length; }, readBack() { return {xValues: this.x, yValues: this.y}; },
+							appendSamples(data) {
+								assert.equal(this.x, undefined, 'appendSamples is only for initialization');
+								return this.setSamples(data);
+							},
+							setSamples({x, y}) {
+								assert.equal(this.max, x.length);
+								this.x = Array.from(x); this.y = Array.from(y);
+								if (control.auto) queueMicrotask(() => chart.engine.emit('renderframe', {asyncRenderingPending: false}));
+								return this;
+							},
+							getSampleCount() { return this.x.length; }, readBack() { return {xValues: this.x, yValues: this.y}; },
 						}; chart.series.push(line); return line;
 					},
 				}); return chart;

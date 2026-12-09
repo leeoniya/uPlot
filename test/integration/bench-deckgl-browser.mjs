@@ -1,8 +1,7 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {constants} from 'node:fs';
-import {access, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {execFileSync, spawn} from 'node:child_process';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -229,7 +228,7 @@ async function chartSample(rows, ratio) {
 	it('checks native readiness, full paths, axes, fences and teardown at DPR 1 and 2 within 5s per sample', {timeout: 55000}, async function(t) {
 		let browser, client, server, profile, totalTimer, sampleTimer;
 		let phase = 'loading cache', log = '';
-		const report = {package: 'deck.gl', version: '9.4.0', status: 'running', sampleMs, samples: [], exceptions: []};
+		const report = {package: 'deck.gl', version: '9.4.2', status: 'running', sampleMs, samples: [], exceptions: []};
 		let rejectFailure;
 		const failure = new Promise((_, reject) => { rejectFailure = reject; });
 		failure.catch(() => {});
@@ -244,13 +243,15 @@ async function chartSample(rows, ratio) {
 		const run = async () => {
 			const binary = await cachedChromeBinary();
 			assert.ok(binary, 'No cached Chrome executable. Run npm run bench -- --install-only or set CHROME_BIN; this test never installs a browser.');
-			await access(binary, constants.X_OK);
+			const versionOutput = execFileSync(binary, ['--version'], {encoding: 'utf8', timeout: 5000});
+			const version = versionOutput.match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0];
+			assert.ok(version, `No Chrome version in ${versionOutput.trim()}`);
 			const {files, dependencies} = loadBenchDemoSources(root, 'deckgl');
 			assert.deepEqual(dependencies.map(({name, version, cacheName}) => [name, version, cacheName]), [
-				['d3', '7.9.0', 'd3-7.9.0-dist-d3.min.js'], ['deck.gl', '9.4.0', 'deck.gl-9.4.0-dist.min.js'],
+				['d3', '7.9.2', 'd3-7.9.2-dist-d3.min.js'], ['deck.gl', report.version, 'deck.gl-9.4.2-dist.min.js'],
 			]);
 			const assets = new Map([['/', '<!doctype html><meta charset="utf-8"><title>deck.gl hardware smoke</title><style>body{margin:0;background:white}</style>'],
-				['/bench/deckgl.mjs', files.get('/bench/deckgl.mjs')]]);
+				['/bench/deckgl.mjs', files.get('/bench/deckgl.mjs')], ['/bench/hover.mjs', files.get('/bench/hover.mjs')]]);
 			for (const dependency of dependencies) assets.set(dependency.route, await readFile(join(cache, dependency.cacheName)));
 			for (const path of ['bench/data.json', 'scripts/bench-webgl.mjs']) assets.set('/' + path, await readFile(new URL(path, root)));
 			const packed = JSON.parse(assets.get('/bench/data.json'));
@@ -295,7 +296,7 @@ async function chartSample(rows, ratio) {
 			await client.send('Page.enable');
 			await client.send('Runtime.enable');
 			report.browser = (await client.send('Browser.getVersion')).product;
-			assert.ok(report.browser.endsWith('/' + version), 'Wrong cached Chrome version');
+			assert.equal(report.browser.split('/')[1], version, 'CDP must report the selected Chrome executable version');
 			const loaded = client.wait('Page.loadEventFired');
 			loaded.catch(() => {});
 			await client.send('Page.navigate', {url: `http://127.0.0.1:${server.address().port}/`});

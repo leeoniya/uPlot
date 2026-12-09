@@ -1,6 +1,6 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
-import { comparisonFrames, comparisonRoot as rootFor } from '../helpers/heatmap-comparison-fixtures.mjs';
+import { comparisonFrames, comparisonPage, comparisonRoot as rootFor } from '../helpers/heatmap-comparison-fixtures.mjs';
 import '../../scripts/instrument.mjs';
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 import { readCells, gridShape, gridCells, cellLookup, colorPosition, colorBoundary, palette, paletteRGB, cellText, setupControls } from '../../demos/heatmap-cells-compare.js';
@@ -211,11 +211,9 @@ describe('native-library heatmap comparisons', () => {
 		const r = rasterOptions(o);
 		assert.equal(r.x, o.xCenters);
 		assert.equal(r.y, o.yCenters);
-		assert.equal(r.fill, o.countValues);
+		assert.equal(r.fill, o.counts);
 		assert.ok(Array.isArray(r.x));
 		assert.ok(r.y instanceof Float64Array);
-		assert.ok(r.fill instanceof Float64Array);
-		assert.deepEqual(Array.from(r.fill), o.counts);
 		assert.equal(r.interpolate, 'none');
 		assert.equal(r.imageRendering, 'pixelated');
 		assert.equal(r.clip, true);
@@ -671,6 +669,13 @@ describe('native-library heatmap comparisons', () => {
 			hover();
 		}
 		finally { HTMLCanvasElement.prototype.getContext = getContext; demo?.destroy(); root.remove(); }
+	});
+
+	it('loads matching upstream Bokeh core, WebGL, and plotting API bundles', () => {
+		const page = comparisonPage('bokeh');
+		const [, version] = page.querySelector('h1').textContent.match(/BokehJS (\d+\.\d+\.\d+)$/);
+		assert.deepEqual(Array.from(page.querySelectorAll('script[src]'), el => el.getAttribute('src')),
+			['bokeh', 'bokeh-gl', 'bokeh-api'].map(name => `https://cdn.bokeh.org/bokeh/release/${name}-${version}.min.js`));
 	});
 
 	it('uses native Bokeh quads, original count hover, and source updates', async () => {

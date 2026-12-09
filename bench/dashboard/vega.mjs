@@ -7,7 +7,7 @@ export async function makeChart(input, host, wait) {
 	let view;
 	try {
 		const spec = {
-			width: WIDTH, height: HEIGHT, autosize: {type: 'fit', contains: 'padding'},
+			width: WIDTH, height: HEIGHT, autosize: {type: 'fit', contains: 'padding', resize: true},
 			// Vega owns tuple IDs; do not mutate reusable prepared rows.
 			data: [{name: 'table', values: input.map(row => ({...row}))}],
 			scales: [

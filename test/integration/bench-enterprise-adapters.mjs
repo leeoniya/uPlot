@@ -215,9 +215,10 @@ describe('enterprise benchmark adapters', () => {
 		assert.equal(o.axes[0].labelFormat, '{value} MB');
 		assert.equal(o.axes[0].opposedPosition, true);
 		[o.primaryXAxis, o.primaryYAxis, ...o.axes].forEach(autoDomain);
+		assert.equal(o.dataSource, data);
 		assert.equal(o.series.length, 3);
 		o.series.forEach((s, i) => {
-			assert.equal(s.dataSource, data);
+			assert.equal(s.dataSource, undefined);
 			assert.equal(s.type, 'Line');
 			assert.equal(s.xName, 'time');
 			assert.equal(s.yName, ['cpu', 'ram', 'tcp'][i]);

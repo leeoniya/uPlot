@@ -73,8 +73,8 @@ export function family({renderer = 'canvas', useMinMax = false, fc: useFC = fals
 						const c = d3.color(color);
 						const stroke = fc.webglStrokeColor().value([c.r / 255, c.g / 255, c.b / 255, 1]);
 						line = fc.seriesWebglLine().pixelRatio(pixelRatio()).lineWidth(1 / pixelRatio())
-							.scaleMapper(scale => ({scale: scale.copy(), webglScale: fc.webglScaleLinear().domain(scale.range())}))
-							.equals((a, b) => a === b).decorate(program => stroke(program));
+							.scaleMapper(scale => ({scale, webglScale: fc.webglScaleLinear().domain(scale.range())}))
+							.decorate(program => stroke(program));
 					}
 					line.context(chart.context).xScale(chart.x).yScale(chart.y).mainValue(v => v);
 				}

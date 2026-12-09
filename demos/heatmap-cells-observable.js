@@ -2,21 +2,17 @@ import { readCells, gridShape, cellLookup, palette, colorBoundary, cellText, set
 
 export function prepareData(frames) {
 	const cells = readCells(frames);
-	// Source-derived detail, not a documented performance tip: Plot 0.6.17 src/options.js coerceDate reuses existing Dates (but still maps the array).
-	const xCenters = Array.from(cells.times, time => new Date(time - cells.xSize / 2));
-	// Source-derived detail, not a documented performance tip: Plot 0.6.17 src/options.js coerceNumbers skips conversion for numeric typed arrays.
+	// The UTC and log scales use arithmetic time centers and geometric bucket centers.
+	const xCenters = Array.from(cells.times, t => new Date(t - cells.xSize / 2));
 	const yCenters = Float64Array.from(cells.y0, (lo, i) => Math.sqrt(lo * cells.y1[i]));
-	// Source-derived detail, not a documented performance tip: the same coerceNumbers fast path avoids copying the count channel on each rebuild.
-	const countValues = Float64Array.from(cells.counts);
-	return { ...cells, ...gridShape(cells), xCenters, yCenters, countValues };
+	return { ...cells, ...gridShape(cells), xCenters, yCenters };
 }
 
 export function rasterOptions(cells) {
-	// Documented user optimization: channel arrays improve efficiency (https://observablehq.com/plot/features/marks#mark-options); reuse them across rebuilds.
 	return {
 		x: cells.xCenters,
 		y: cells.yCenters,
-		fill: cells.countValues,
+		fill: cells.counts,
 		x1: cells.minX, x2: cells.maxX, y1: cells.minY, y2: cells.maxY,
 		width: cells.nx, height: cells.ny,
 		// One raster pixel per original grid position, not per screen pixel.

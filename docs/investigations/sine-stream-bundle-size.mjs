@@ -19,16 +19,17 @@ const sizes = data => ({
 	sha256: hash(data),
 });
 const expected = {
-	d3: '7.9.0',
-	'chart.js': '4.6.1',
+	d3: '7.9.2',
+	'chart.js': '4.6.3',
 	'chartjs-adapter-date-fns': '3.0.0',
-	'date-fns': '2.19.0',
+	'@date-fns/cdn': '4.4.0',
+	'date-fns': '4.4.0',
 	echarts: '6.1.0',
 };
 for (const [name, version] of Object.entries(expected))
 	assert.equal(json(`.cache/sine-stream-size/node_modules/${name}/package.json`).version, version, name);
 const rolldownVersion = json('node_modules/rolldown/package.json').version;
-assert.equal(rolldownVersion, '1.2.15');
+assert.equal(rolldownVersion, json('package-lock.json').packages['node_modules/rolldown'].version, 'Use the project-locked Rolldown');
 const lock = json('.cache/sine-stream-size/package-lock.json');
 const results = {
 	measuredAt: new Date().toISOString(),
@@ -51,26 +52,30 @@ function demo(path, expectedURLs) {
 	results.inputs[path] = {sha256: hash(data), scripts: urls};
 	return scripts.filter(m => !/\bsrc\s*=/.test(m[1])).map(m => m[2]).join('\n');
 }
-const d3JS = demo('bench/D3-sine-stream.html', ['https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js']);
-const chartJS = demo('bench/Chart.js4-sine-stream.html', [
-	'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js',
-	'https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0',
-]);
-const echartsJS = demo('bench/ECharts5-sine-stream.html', ['https://fastly.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js']);
+function asset(pkg, file, host = 'cdn.jsdelivr.net') {
+	return {path: `.cache/sine-stream-size/node_modules/${pkg}/${file}`, url: `https://${host}/npm/${pkg}@${expected[pkg]}/${file}`};
+}
+const assets = {
+	d3: asset('d3', 'dist/d3.min.js'),
+	chartjs: asset('chart.js', 'dist/chart.umd.min.js'),
+	dateFns: asset('@date-fns/cdn', 'cdn.min.js'),
+	chartjsAdapter: asset('chartjs-adapter-date-fns', 'dist/chartjs-adapter-date-fns.min.js'),
+	echarts: asset('echarts', 'dist/echarts.min.js', 'fastly.jsdelivr.net'),
+	uplotMinified: {path: 'dist/uPlot.iife.min.js'},
+	uplotLoadedUnminified: {path: 'dist/uPlot.iife.js'},
+	uplotCSS: {path: 'dist/uPlot.min.css'},
+};
+const chartFiles = ['chartjs', 'dateFns', 'chartjsAdapter'];
+const d3JS = demo('bench/D3-sine-stream.html', [assets.d3.url]);
+const chartJS = demo('bench/Chart.js4-sine-stream.html', chartFiles.map(name => assets[name].url));
+const echartsJS = demo('bench/ECharts5-sine-stream.html', [assets.echarts.url]);
 const uplotJS = demo('demos/sine-stream.html', ['../dist/uPlot.iife.js']);
 assert.match(echartsJS, /containLabel:\s*false/);
 assert.match(echartsJS, /outerBoundsMode:\s*"none"/);
-for (const [name, path] of Object.entries({
-	d3: '.cache/sine-stream-size/node_modules/d3/dist/d3.min.js',
-	chartjs: '.cache/sine-stream-size/node_modules/chart.js/dist/chart.umd.min.js',
-	chartjsAdapter: '.cache/sine-stream-size/node_modules/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js',
-	echarts: '.cache/sine-stream-size/node_modules/echarts/dist/echarts.min.js',
-	uplotMinified: 'dist/uPlot.iife.min.js',
-	uplotLoadedUnminified: 'dist/uPlot.iife.js',
-	uplotCSS: 'dist/uPlot.min.css',
-})) results.distributions[name] = {path, ...sizes(read(path))};
+for (const [name, {path}] of Object.entries(assets))
+	results.distributions[name] = {path, ...sizes(read(path))};
 results.distributions.chartjsTotal = Object.fromEntries(['bytes', 'gzip9', 'brotli11'].map(key => [key,
-	results.distributions.chartjs[key] + results.distributions.chartjsAdapter[key],
+	chartFiles.reduce((total, name) => total + results.distributions[name][key], 0),
 ]));
 results.inputs['dist/uPlot.esm.js'] = {sha256: hash(read('dist/uPlot.esm.js'))};
 
@@ -128,6 +133,8 @@ for (const [name, source, format] of entries) {
 		await bundle.close();
 	}
 }
-writeFileSync(resolve(root, 'docs/investigations/sine-stream-bundle-size-results.json'), JSON.stringify(results, null, 2) + '\n');
+const report = resolve(dir, 'results.json');
+writeFileSync(report, JSON.stringify(results, null, 2) + '\n');
+console.log(`Wrote ${relative(root, report)}`);
 console.table(Object.entries(results.distributions).map(([name, {bytes, gzip9, brotli11}]) => ({name, bytes, gzip9, brotli11})));
 console.table(Object.entries(results.builds).map(([name, {bytes, gzip9, brotli11}]) => ({name, bytes, gzip9, brotli11})));

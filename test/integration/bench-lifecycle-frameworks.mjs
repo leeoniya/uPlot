@@ -9,24 +9,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {CDP} from '../../scripts/profile-manual.mjs';
+import {loadBenchDemoSources} from '../../scripts/bench-demo-sources.mjs';
 import {cachedChromeBinary} from '../../scripts/chrome-headless-shell.mjs';
 import {frameworkDependencies} from '../../bench/framework-runtime.mjs';
 
 const root = new URL('../../', import.meta.url);
 const cache = new URL('.cache/benchmarks/', root);
 const ids = ['d3', 'd3-svg', 'd3fc', 'd3fc-canvas', 'bokeh', 'bokeh-canvas', 'visx', 'financialcharts', 'muicharts', 'recharts', 'vega', 'g2', 'billboard'];
-const scripts = {
-	d3: ['d3-7.9.0-dist-d3.min.js'],
-	d3fc: ['d3-7.9.0-dist-d3.min.js', 'd3fc-15.2.13-build-d3fc.min.js'],
-	bokeh: ['bokeh-bokehjs-3.10.1-build-js-bokeh.min.js', 'bokeh-bokehjs-3.10.1-build-js-bokeh-gl.min.js', 'bokeh-bokehjs-3.10.1-build-js-bokeh-api.min.js'],
-	vega: ['vega-6.4.0-build-vega.min.js'],
-	g2: ['antv-g2-5.4.8-dist-g2.min.js'],
-	billboard: ['billboard.js-4.1.3-dist-billboard.pkgd.min.js'],
-};
-scripts['d3-svg'] = scripts.d3;
-scripts['d3fc-canvas'] = scripts.d3fc;
-scripts['bokeh-canvas'] = scripts.bokeh;
-
 // Run explicitly: BENCH_LIFECYCLE_FRAMEWORKS=1 node --test --test-isolation=none test/integration/bench-lifecycle-frameworks.mjs
 // Reads existing pinned bundles only. No downloads, bundles, screenshots or reports.
 // Chrome's temporary profile goes to tmpfs on the benchmark machine, not the vendor cache.
@@ -48,6 +37,11 @@ async function exercise(id) {
 	function elements(root = host) {
 		return [...root.querySelectorAll('*')].flatMap(node => [node, ...(node.shadowRoot ? elements(node.shadowRoot) : [])]);
 	}
+	function g2Rows(views) {
+		const marks = views.flatMap(view => [...view.markState.keys()]);
+		check(marks.length === 3 && marks.every(mark => mark.type === 'line'), 'expected three native G2 lines');
+		return marks.map(mark => mark.data.length);
+	}
 	function signature(chart) {
 		const all = elements();
 		const result = {
@@ -67,8 +61,9 @@ async function exercise(id) {
 			result.rows = chart.data('table').length;
 		}
 		if (id === 'g2') {
-			result.rows = chart.options().data.length;
-			result.ranges = chart.getView().children.map(view => Object.fromEntries(Object.entries(view.scale).map(([key, scale]) => [key, scale.getOptions().domain])));
+			const {views} = chart.getContext();
+			result.rows = g2Rows(views);
+			result.ranges = views.map(view => Object.fromEntries(Object.entries(view.scale).map(([key, scale]) => [key, scale.getOptions().domain])));
 		}
 		if (id === 'billboard') {
 			result.rows = chart.data().map(series => series.values.length);
@@ -120,13 +115,13 @@ async function exercise(id) {
 		const root = chart.root, instance = chart.instance, model = chart.model;
 		const series = chart.series?.slice();
 		const gl = chart.getWebGLContexts?.();
-		const surfaces = elements().filter(node => ['canvas', 'svg'].includes(node.localName) && Number(node.getAttribute('width')) > 100);
+		const surfaces = elements().filter(node => ['canvas', 'svg'].includes(node.localName) && node.getBoundingClientRect().width > 100);
 		const paths = id === 'd3-svg' ? [...host.querySelectorAll('.series path')] : [];
 		check(surfaces.length > 0, 'initial chart has no surface');
 		if (id.startsWith('bokeh')) check(chart.model.renderers.filter(r => r.data_source).every(r => r.data_source.data.x.length === 2), 'two-row Bokeh source');
 		if (id === 'financialcharts') check(chart.instance.state.plotData.length === 2, 'two-row financial data');
 		if (id === 'vega') check(chart.data('table').length === 2, 'two-row Vega data');
-		if (id === 'g2') check(chart.options().data.length === 2, 'two-row G2 data');
+		if (id === 'g2') check(g2Rows(chart.getContext().views).every(rows => rows === 2), 'two-row G2 lines');
 		if (id === 'billboard') check(chart.data().length === 3 && chart.data().every(s => s.values.length === 2), 'two-row Billboard series');
 		for (const [index, data] of [data1, data2].entries()) {
 			wait.textContent = 'Updating';
@@ -154,21 +149,7 @@ async function exercise(id) {
 	before(async () => {
 		const binary = await cachedChromeBinary();
 		assert.ok(binary, 'No cached Chrome executable. Run npm run bench -- --install-only or set CHROME_BIN; this test never installs a browser.');
-		for (const name of [...ids, 'framework-runtime', 'lifecycle-frameworks', 'lifecycle-data'])
-			assets.set(`/bench/${name}.mjs`, readFileSync(new URL(`bench/${name}.mjs`, root)));
-		for (const name of new Set(Object.values(scripts).flat())) assets.set('/vendor/' + name, readFileSync(new URL(name, cache)));
-		const moduleCache = new URL('modules/', cache);
-		const metadata = readdirSync(moduleCache).filter(name => name.startsWith('modules-') && name.endsWith('.json'));
-		for (const [id, dependencies] of Object.entries(frameworkDependencies)) {
-			const file = metadata.find(name => JSON.stringify(JSON.parse(readFileSync(new URL(name, moduleCache))).dependencies) === JSON.stringify(dependencies));
-			assert.ok(file, `Cached pinned ${id} bundle required; no downloads or rebuilds.`);
-			const meta = JSON.parse(readFileSync(new URL(file, moduleCache)));
-			const code = readFileSync(new URL(file.slice(0, -5), moduleCache));
-			assert.equal(createHash('sha256').update(code).digest('hex'), meta.sha256);
-			assets.set(`/vendor/${id}.mjs`, code);
-		}
 		assets.set('/packed.json', readFileSync(new URL('bench/data.json', root)));
-		for (const id of ids) assets.set('/' + id, '<!doctype html><body>' + (scripts[id] || []).map(name => `<script src="/vendor/${name}"></script>`).join(''));
 		server = createServer((req, res) => {
 			if (!assets.has(req.url)) { res.writeHead(404).end(); return; }
 			res.setHeader('Content-Type', req.url.endsWith('.json') ? 'application/json' : /\.m?js$/.test(req.url) ? 'text/javascript' : 'text/html');
@@ -176,7 +157,8 @@ async function exercise(id) {
 		});
 		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 		profile = await mkdtemp(join(tmpdir(), 'bench-lifecycle-frameworks-'));
-		browser = spawn(binary, ['--no-sandbox', '--headless', '--no-first-run', '--disable-background-networking',
+		// Use one Canvas2D raster backend for fresh and repeatedly read canvases; keep WebGL enabled.
+		browser = spawn(binary, ['--no-sandbox', '--headless', '--no-first-run', '--disable-background-networking', '--disable-accelerated-2d-canvas',
 			'--disable-component-update', '--disable-sync', '--disable-extensions', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
 			'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0', '--user-data-dir=' + profile,
 			'--window-size=1920,900', 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
@@ -208,6 +190,21 @@ async function exercise(id) {
 		if (profile) await rm(profile, {recursive: true, force: true});
 	}, {timeout: 90000});
 	for (const id of ids) it(`${id}: two-row init -> full -> fresh full, native identity, direct-render parity`, {timeout: 90000}, async () => {
+		const {files, dependencies} = loadBenchDemoSources(root, id);
+		for (const [route, code] of files) assets.set(route, code);
+		const scripts = dependencies.filter(dep => !dep.type);
+		for (const {route, cacheName} of scripts) assets.set(route, readFileSync(new URL(cacheName, cache)));
+		assets.set('/' + id, '<!doctype html><body>' + scripts.map(({route}) => `<script src="${route}"></script>`).join(''));
+		if (frameworkDependencies[id]) {
+			const moduleCache = new URL('modules/', cache);
+			const metadata = readdirSync(moduleCache).filter(name => name.startsWith('modules-') && name.endsWith('.json'));
+			const file = metadata.find(name => JSON.stringify(JSON.parse(readFileSync(new URL(name, moduleCache))).dependencies) === JSON.stringify(frameworkDependencies[id]));
+			assert.ok(file, `Cached pinned ${id} bundle required; no downloads or rebuilds.`);
+			const meta = JSON.parse(readFileSync(new URL(file, moduleCache)));
+			const code = readFileSync(new URL(file.slice(0, -5), moduleCache));
+			assert.equal(createHash('sha256').update(code).digest('hex'), meta.sha256);
+			assets.set(`/vendor/${id}.mjs`, code);
+		}
 		errors.length = 0;
 		const loaded = client.wait('Page.loadEventFired');
 		await client.send('Page.navigate', {url: `http://127.0.0.1:${server.address().port}/${id}`});

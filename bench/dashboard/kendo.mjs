@@ -28,9 +28,10 @@ export async function makeChart(input, host, wait) {
 }
 
 export function validateChart(chart, input, {rows}) {
-	const series = chart._plotArea.series;
-	assertSeries(series.map(s => s.data), rows);
-	if (series.some((s, n) => s.data.some((point, i) => +point[0] !== +input[n][i][0] || point[1] !== input[n][i][1])))
+	const series = chart.findPaneByIndex(0).series().map(s => s.points());
+	assertSeries(series, rows);
+	if (series.some((points, s) => points.some(({value}, i) =>
+		+value.x !== +input[s][i][0] || value.y !== input[s][i][1])))
 		throw new Error('Kendo dashboard source data mismatch.');
 	return true;
 }

@@ -10,14 +10,14 @@ export const demoDependencies = {
 		{name: 'uplot', version: '1.6.32', path: 'dist/uPlot.min.css', type: 'style'},
 	],
 	swiftplot: [
-		{name: 'swiftplot', version: '0.13.0', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
-			url: 'https://esm.sh/swiftplot@0.13.0?bundle&target=es2022&exports=legend,line,plot,time,tooltip'},
+		{name: 'swiftplot', version: '0.13.1', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
+			url: 'https://esm.sh/swiftplot@0.13.1?bundle&target=es2022&exports=legend,line,plot,time,tooltip'},
 	],
 	d3: [
-		{name: 'd3', version: '7.9.0', path: 'dist/d3.min.js'},
+		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
 	],
 	chartjs: [
-		{name: 'chart.js', version: '4.6.1', path: 'dist/chart.umd.min.js'},
+		{name: 'chart.js', version: '4.6.3', path: 'dist/chart.umd.min.js'},
 		{name: '@date-fns/cdn', version: '4.4.0', path: 'cdn.min.js'},
 		{name: 'chartjs-adapter-date-fns', version: '3.0.0', path: 'dist/chartjs-adapter-date-fns.min.js'},
 	],
@@ -35,81 +35,81 @@ export const demoDependencies = {
 		{path: 'fmtDate.js'},
 	],
 	apexcharts: [
-		{name: 'apexcharts', version: '8.4.1', path: 'dist/apexcharts.min.js'},
-		{name: 'apexcharts', version: '8.4.1', path: 'dist/features/renderer-canvas.js'},
+		{name: 'apexcharts', version: '8.10.0', path: 'dist/apexcharts.min.js'},
+		{name: 'apexcharts', version: '8.10.0', path: 'dist/features/renderer-canvas.js'},
 	],
 	highcharts: [
 		{name: 'highcharts', version: '13.1.1', path: 'highcharts.js'},
 		{name: 'highcharts', version: '13.1.1', path: 'modules/boost.js'},
 	],
 	lightweight: [
-		{name: 'lightweight-charts', version: '5.2.1', path: 'dist/lightweight-charts.standalone.production.js'},
+		{name: 'lightweight-charts', version: '5.4.0', path: 'dist/lightweight-charts.standalone.production.js'},
 	],
 	plotly: [
-		{name: 'plotly.js-dist-min', version: '4.1.2', path: 'plotly.min.js'},
+		{name: 'plotly.js-dist-min', version: '4.3.1', path: 'plotly.min.js'},
 	],
 	canvasjs: [
-		{name: '@canvasjs/charts', version: '3.17.8', path: 'canvasjs.min.js'},
+		{name: '@canvasjs/charts', version: '3.18.2', path: 'canvasjs.min.js'},
 	],
 	zingchart: [
 		{name: 'zingchart', version: '2.9.16-1', path: 'zingchart.min.js'},
 	],
 	amcharts: [
-		{name: 'amcharts5-dist', version: '5.21.4', path: 'index.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.21.4/index.js'},
-		{name: 'amcharts5-dist', version: '5.21.4', path: 'xy.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.21.4/xy.js'},
+		{name: 'amcharts5-dist', version: '5.25.1', path: 'index.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.1/index.js'},
+		{name: 'amcharts5-dist', version: '5.25.1', path: 'xy.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.1/xy.js'},
 	],
 	bokeh: [
-		{name: '@bokeh/bokehjs', version: '3.10.1', path: 'build/js/bokeh.min.js'},
-		{name: '@bokeh/bokehjs', version: '3.10.1', path: 'build/js/bokeh-gl.min.js'},
-		{name: '@bokeh/bokehjs', version: '3.10.1', path: 'build/js/bokeh-api.min.js'},
+		{name: '@bokeh/bokehjs', version: '3.10.2', path: 'build/js/bokeh.min.js'},
+		{name: '@bokeh/bokehjs', version: '3.10.2', path: 'build/js/bokeh-gl.min.js'},
+		{name: '@bokeh/bokehjs', version: '3.10.2', path: 'build/js/bokeh-api.min.js'},
 	],
 	d3fc: [
-		{name: 'd3', version: '7.9.0', path: 'dist/d3.min.js'},
+		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
 		{name: 'd3fc', version: '15.2.13', path: 'build/d3fc.min.js'},
 	],
 	deckgl: [
-		{name: 'd3', version: '7.9.0', path: 'dist/d3.min.js'},
-		{name: 'deck.gl', version: '9.4.0', path: 'dist.min.js'},
+		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
+		{name: 'deck.gl', version: '9.4.2', path: 'dist.min.js'},
 	],
 	agcharts: [
-		{name: 'ag-charts-community', version: '14.2.0', path: 'dist/umd/ag-charts-community.min.js'},
+		{name: 'ag-charts-community', version: '15.0.0', path: 'dist/umd/ag-charts-community.min.js'},
 	],
 	vega: [
 		{name: 'vega', version: '6.4.0', path: 'build/vega.min.js'},
 	],
 	scichart: [
-		{name: 'scichart', version: '6.0.14', path: 'index.min.js'},
-		{name: 'scichart', version: '6.0.14', path: '_wasm/scichart.wasm', type: 'wasm', option: 'wasmBinary'},
-		{name: 'scichart', version: '6.0.14', path: '_wasm/scichart-nosimd.wasm', type: 'wasm', option: 'wasmNoSimdBinary'},
+		{name: 'scichart', version: '6.0.19', path: 'index.min.js'},
+		{name: 'scichart', version: '6.0.19', path: '_wasm/scichart.wasm', type: 'wasm', option: 'wasmBinary'},
+		{name: 'scichart', version: '6.0.19', path: '_wasm/scichart-nosimd.wasm', type: 'wasm', option: 'wasmNoSimdBinary'},
 	],
 	lightningchart: [
-		{name: '@lightningchart/lcjs', version: '9.0.0', path: 'dist/lcjs.iife.es2019.js'},
+		{name: '@lightningchart/lcjs', version: '9.1.1', path: 'dist/lcjs.iife.es2019.js'},
 	],
 
 	billboard: [
-		{name: 'billboard.js', version: '4.1.3', path: 'dist/billboard.pkgd.min.js'},
-		{name: 'billboard.js', version: '4.1.3', path: 'dist/billboard.min.css', type: 'style'},
+		{name: 'billboard.js', version: '4.1.5', path: 'dist/billboard.pkgd.min.js'},
+		{name: 'billboard.js', version: '4.1.5', path: 'dist/billboard.min.css', type: 'style'},
 	],
 	g2: [
-		{name: '@antv/g2', version: '5.4.8', path: 'dist/g2.min.js'},
+		{name: '@antv/g2', version: '5.4.9', path: 'dist/g2.min.js'},
 	],
 	syncfusion: [
-		['base', '35.1.37'], ['data', '35.1.37'], ['svg-base', '35.1.37'],
-		['buttons', '35.1.41'], ['popups', '35.1.39'], ['lists', '35.1.37'],
-		['splitbuttons', '35.1.37'], ['inputs', '35.1.41'], ['calendars', '35.1.41'],
-		['file-utils', '35.1.37'], ['compression', '35.1.37'], ['pdf-export', '35.1.37'],
-		['notifications', '35.1.37'], ['navigations', '35.1.40'], ['excel-export', '35.1.37'],
-		['charts', '35.1.41'],
+		['base', '35.2.15'], ['data', '35.2.12'], ['svg-base', '35.2.12'],
+		['buttons', '35.2.12'], ['popups', '35.2.17'], ['lists', '35.2.12'],
+		['splitbuttons', '35.2.12'], ['inputs', '35.2.17'], ['calendars', '35.2.17'],
+		['file-utils', '35.2.12'], ['compression', '35.2.12'], ['pdf-export', '35.2.12'],
+		['notifications', '35.2.17'], ['navigations', '35.2.15'], ['excel-export', '35.2.12'],
+		['charts', '35.2.15'],
 	].map(([module, version]) => ({name: `@syncfusion/ej2-${module}`, version, path: `dist/global/ej2-${module}.min.js`})),
 	devextreme: [
-		{name: 'devextreme', version: '26.1.6', path: 'js/dx.viz.js', url: 'https://cdn3.devexpress.com/jslib/26.1.6/js/dx.viz.js'},
+		{name: 'devextreme', version: '26.1.7', path: 'js/dx.viz.js', url: 'https://cdn3.devexpress.com/jslib/26.1.7/js/dx.viz.js'},
 	],
 	jscharting: [
 		{name: 'jscharting', version: '3.4.0', path: 'dist/jscharting.js'},
 	],
 	kendo: [
-		{name: 'jquery', version: '4.0.0', path: 'dist/jquery.min.js'},
-		{name: '@progress/kendo-ui', version: '2026.3.1015', path: 'umd/kendo.dataviz.min.js'},
+		{name: 'jquery', version: '4.1.0', path: 'dist/jquery.min.js'},
+		{name: '@progress/kendo-ui', version: '2026.4.1111', path: 'umd/kendo.dataviz.min.js'},
 	],
 	anychart: [
 		{name: 'anychart', version: '9.0.0', path: 'dist/js/anychart-core.min.js'},
@@ -141,8 +141,8 @@ demoDependencies['bokeh-canvas'] = demoDependencies.bokeh;
 demoDependencies['d3fc-canvas'] = demoDependencies.d3fc;
 demoDependencies['g2-webgl'] = [
 	...demoDependencies.g2,
-	{name: '@antv/g-lite', version: '2.7.2', path: 'dist/index.umd.min.js'},
-	{name: '@antv/g-webgl', version: '2.1.3', path: 'dist/index.umd.min.js'},
+	{name: '@antv/g-lite', version: '2.7.3', path: 'dist/index.umd.min.js'},
+	{name: '@antv/g-webgl', version: '2.1.4', path: 'dist/index.umd.min.js'},
 ];
 
 for (const id of ['apexcharts', 'amcharts', 'devextreme', 'anychart', 'fusiontime'])

@@ -4,7 +4,7 @@ import {pixelRatio} from './custom-common.mjs';
 export const LEFT = 40, TOP = 4, PLOT_WIDTH = WIDTH - LEFT - 12, PLOT_HEIGHT = 162;
 
 export function frame(chart) {
-	if (!globalThis.d3) throw new Error('Dashboard requires d3@7.9.0.');
+	if (!globalThis.d3) throw new Error('Load D3 before dashboard initialization.');
 	chart.x = d3.scaleTime().range([0, PLOT_WIDTH]);
 	chart.y = d3.scaleLinear().range([PLOT_HEIGHT, 0]);
 	chart.svg = d3.select(chart.plot).append('svg').attr('width', WIDTH).attr('height', 192)

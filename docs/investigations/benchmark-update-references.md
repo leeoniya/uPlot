@@ -8,6 +8,12 @@ Separate preparation calls produce distinct small and full inputs, without synth
 The reference findings remain relevant to future full-to-full update experiments.
 The [current protocol](../../scripts/benchmarks.md#lifecycle-phases) documents the small-to-full workload and its allocation costs.
 
+The tables below refer to the versions and source hashes from the original audit. Three update paths have since changed:
+
+- d3fc uses its default WebGL attribute invalidation. Its `scaleMapper` no longer copies scales on each draw.
+- Syncfusion replaces the chart's shared `dataSource` and calls `dataBind()` once.
+- LightningChart replaces nonempty series data with `setSamples({x, y})`. It does not append to the previous frame.
+
 ## Scope and conclusion
 
 This static audit examines the retained-chart update APIs in the current benchmark adapters and their cached vendor implementations.
