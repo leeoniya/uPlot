@@ -70,14 +70,14 @@ Average aggregation can attenuate or remove peaks. LTTB can omit one of two oppo
 
 ### SwiftPlot
 
-The `swiftplot` benchmark uses `plot()` and three `line()` marks from [SwiftPlot 0.11.0](https://www.npmjs.com/package/swiftplot/v/0.11.0).
+The `swiftplot` benchmark uses `plot()` and three `line()` marks from [SwiftPlot 0.13.0](https://www.npmjs.com/package/swiftplot/v/0.13.0).
 The adapter passes four full typed columns: `{x, cpu, ram, tcp}`.
 All three lines share `x`, which holds milliseconds since the Unix epoch.
 CPU and RAM use the percentage axis. TCP Out uses a separate axis in megabytes.
 The chart uses the native x tooltip.
 
-The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.11.0/dist/marks/line.js) reduces the data as it builds the path.
-It [groups samples by the nearest device-pixel column](https://cdn.jsdelivr.net/npm/swiftplot@0.11.0/dist/marks/common.js) and draws the minimum and maximum for each group.
+The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.13.0/dist/marks/line.js) reduces the data as it builds the path.
+It [groups samples by the nearest device-pixel column](https://cdn.jsdelivr.net/npm/swiftplot@0.13.0/dist/marks/common.js) and draws the minimum and maximum for each group.
 The `minmax` label describes this reduction. It does not mean that the line shows every change within a column.
 
 The [SwiftPlot large-data guide](https://swiftplot.dev/guides/large-data) explains why `plot()` takes typed columns directly.

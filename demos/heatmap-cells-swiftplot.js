@@ -11,7 +11,7 @@ function colorScale(min, max, mode) {
 	return { domain: [min, max], stops: palette, table };
 }
 
-export function createDemo(root, frames, { plot, heatmap, time, log, brush, zoom, dark }) {
+export function createDemo(root, frames, { plot, heatmap, time, log, brush, zoom, onHover, dark }) {
 	const cells = readCells(frames);
 	const { nx, ny, values, xEdges, yEdges } = gridCells(cells);
 	const { minX, maxX, minY, maxY, minCount, maxCount } = cells;
@@ -31,20 +31,20 @@ export function createDemo(root, frames, { plot, heatmap, time, log, brush, zoom
 	const y = log({ label: 'Latency (s)', domain: 'data', format });
 	// A heatmap divides its extent uniformly in mark space, not in axis-label units.
 	let options = { values, columns: nx, x, y: y.col([minY, maxY]), color: colorScale(minCount, maxCount, mode.value) };
+	function showHover(hover) {
+		// The native hit identifies the highest-count cell if several share a pixel.
+		const i = hover?.hit?.row;
+		if (i === lastRow) return;
+		lastRow = i;
+		if (i == null) readout.data = hint;
+		else {
+			const col = i % nx, row = Math.floor(i / nx);
+			readout.data = cellText(xEdges[col], xEdges[col + 1], yEdges[row], yEdges[row + 1], values[i]);
+		}
+	}
 	const chart = plot(host, {
 		x: time({ label: 'Time (UTC)', domain: x }), y, grid: false, theme: dark,
-		marks: [heatmap(options)], use: [brush({ axes: 'xy', zoom: true }), zoom({ axes: 'xy' })],
-		onHover(hover) {
-			// The native hit identifies the highest-count cell if several share a pixel.
-			const i = hover?.hit?.row;
-			if (i === lastRow) return;
-			lastRow = i;
-			if (i == null) readout.data = hint;
-			else {
-				const col = i % nx, row = Math.floor(i / nx);
-				readout.data = cellText(xEdges[col], xEdges[col + 1], yEdges[row], yEdges[row + 1], values[i]);
-			}
-		},
+		marks: [heatmap(options)], use: [brush({ axes: 'xy', zoom: true }), zoom({ axes: 'xy' }), onHover(showHover)],
 	});
 	const update = patch => {
 		options = { ...options, ...patch };

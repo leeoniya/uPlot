@@ -42,8 +42,14 @@ function mountSwiftPlot(t, input) {
 	const options = {};
 	const chart = { update: t.mock.fn(patch => Object.assign(options, patch)), destroy: t.mock.fn() };
 	const feature = () => () => {};
+	let reportHover;
 	const swiftplot = {
-		plot(host, initial) { Object.assign(options, initial); return chart; },
+		plot(host, initial) {
+			Object.assign(options, initial);
+			for (const install of initial.use) install();
+			return chart;
+		},
+		onHover: cb => () => { reportHover = cb; },
 		heatmap: options => ({ type: 'heatmap', options }),
 		log({ base = 10, domain = 'nice' } = {}) {
 			const col = edges => Array.from(edges, v => Math.log(v) / Math.log(base));
@@ -57,7 +63,7 @@ function mountSwiftPlot(t, input) {
 		finally { root.remove(); }
 	});
 	demo = createSwiftPlot(root, input, swiftplot);
-	return { root, demo, chart, options, mark: () => options.marks.find(m => m.type === 'heatmap').options };
+	return { root, demo, chart, options, reportHover, mark: () => options.marks.find(m => m.type === 'heatmap').options };
 }
 
 describe('native-library heatmap comparisons', () => {
@@ -288,7 +294,7 @@ describe('native-library heatmap comparisons', () => {
 		times[2] += 60000; // Four columns and three rows distinguish the two strides.
 		for (let i = 0; i < times.length; i++) { times[i] += start; y0[i] *= 2; y1[i] *= 2; }
 		const grid = gridCells(readCells(input));
-		const { root, options, mark } = mountSwiftPlot(t, input);
+		const { root, options, reportHover, mark } = mountSwiftPlot(t, input);
 		const { values, columns, x, y } = mark();
 		assert.ok(values instanceof Float64Array);
 		assert.deepEqual(values, grid.values);
@@ -300,15 +306,15 @@ describe('native-library heatmap comparisons', () => {
 
 		const hint = root.querySelector('#hover').textContent, checkReadout = trackReadout(root);
 		assert.ok(hint.trim());
-		options.onHover({ hit: { row: 0 } });
+		reportHover({ hit: { row: 0 } });
 		checkReadout(cellText(start, start + 60000, 2, 4, 3.5));
-		options.onHover({ hit: { row: 8 } }); // Row 2, column 0; source index 1.
+		reportHover({ hit: { row: 8 } }); // Row 2, column 0; source index 1.
 		checkReadout(cellText(start, start + 60000, 8, 16, 29.75));
-		options.onHover(null);
+		reportHover(null);
 		checkReadout(hint);
-		options.onHover({ hit: { row: 11 } });
+		reportHover({ hit: { row: 11 } });
 		checkReadout(cellText(start + 180000, start + 240000, 8, 16, 17.25));
-		options.onHover({ hit: null });
+		reportHover({ hit: null });
 		checkReadout(hint);
 	});
 

@@ -8,7 +8,7 @@
 	</head>
 	<body>
 		<main id="demo">
-			<h1>Sparse heatmap · SwiftPlot 0.11.0</h1>
+			<h1>Sparse heatmap · SwiftPlot 0.13.0</h1>
 			<p>This demo uses the same synthetic cells and colors as the <a href="heatmap-cells-index.html">other heatmap comparisons</a>.</p>
 			<p>SwiftPlot draws one typed grid on Canvas 2D. Missing cells stay transparent.
 			When several cells share a pixel, its color and hover text show the highest count.</p>
@@ -39,7 +39,7 @@
 			import { createDemo } from './heatmap-cells-swiftplot.js';
 			import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 			try {
-				const swiftplot = await import('https://esm.sh/swiftplot@0.11.0?bundle&target=es2022&exports=brush,dark,heatmap,log,plot,time,zoom');
+				const swiftplot = await import('https://esm.sh/swiftplot@0.13.0?bundle&target=es2022&exports=brush,dark,heatmap,log,onHover,plot,time,zoom');
 				createDemo(document.querySelector('#demo'), generateHeatmapCells({ xGapProbability: 0.02 }), swiftplot);
 			}
 			catch (error) {
