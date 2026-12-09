@@ -2512,17 +2512,34 @@ function points(opts) {
 }
 
 // src/paths/linear.js
-function _drawAcc(lineTo) {
-	return (stroke, accX, minY, maxY, inY, outY) => {
-		if (minY != maxY) {
-			if (inY != minY && outY != minY) lineTo(stroke, accX, minY);
-			if (inY != maxY && outY != maxY) lineTo(stroke, accX, maxY);
-			lineTo(stroke, accX, outY);
+function drawBucket(stroke, x, dataY, i, end, dir, pixelForY, lineTo, last) {
+	let minY, maxY, inY, outY;
+	let hasGap = false;
+	for (; i != end; i += dir) {
+		let y = dataY[i];
+		if (y != null) {
+			if (inY == null) inY = minY = maxY = y;
+			else if (y < minY) minY = y;
+			else if (y > maxY) maxY = y;
+			outY = y;
+		} else if (y === null) hasGap = true;
+	}
+	if (inY != null) {
+		inY = pixelForY(inY);
+		lineTo(stroke, x, inY);
+		if (!last || minY != maxY) {
+			minY = pixelForY(minY);
+			maxY = pixelForY(maxY);
+			if (minY != maxY) {
+				outY = pixelForY(outY);
+				if (inY != minY && outY != minY) lineTo(stroke, x, minY);
+				if (inY != maxY && outY != maxY) lineTo(stroke, x, maxY);
+				lineTo(stroke, x, outY);
+			}
 		}
-	};
+	}
+	return hasGap;
 }
-const drawAccH = _drawAcc(lineToH);
-const drawAccV = _drawAcc(lineToV);
 function linear(opts) {
 	return (u, seriesIdx, idx0, idx1) => {
 		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
@@ -2544,39 +2561,20 @@ function linear(opts) {
 			const stroke = _paths.stroke;
 			let hasGap = false;
 			if (idx1 - idx0 >= xDim * 4) {
-				let drawAcc = scaleX.ori == 0 ? drawAccH : drawAccV;
-				let xForPixel = (pos) => u.posToVal(pos, scaleX.key, true);
-				let minY = null, maxY = null, inY, outY;
-				let accX = pixelForX(dataX[dir == 1 ? idx0 : idx1]);
-				let nextAccXVal = xForPixel(accX + dir);
-				for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
-					let xVal = dataX[i];
-					let x = (dir == 1 ? xVal < nextAccXVal : xVal > nextAccXVal) ? accX : pixelForX(xVal);
-					let yVal = dataY[i];
-					if (x == accX) {
-						if (yVal != null) {
-							outY = yVal;
-							if (minY == null) {
-								lineTo(stroke, x, pixelForY(outY));
-								inY = minY = maxY = outY;
-							} else if (outY < minY) minY = outY;
-							else if (outY > maxY) maxY = outY;
-						} else if (yVal === null) hasGap = true;
-					} else {
-						if (minY != null) drawAcc(stroke, accX, pixelForY(minY), pixelForY(maxY), pixelForY(inY), pixelForY(outY));
-						if (yVal != null) {
-							outY = yVal;
-							lineTo(stroke, x, pixelForY(outY));
-							minY = maxY = inY = outY;
-						} else {
-							minY = maxY = null;
-							if (yVal === null) hasGap = true;
-						}
-						accX = x;
-						nextAccXVal = xForPixel(accX + dir);
+				let i = dir == 1 ? idx0 : idx1;
+				let end = (dir == 1 ? idx1 : idx0) + dir;
+				let x = pixelForX(dataX[i]);
+				while (i != end) {
+					let start = i, accX = x;
+					let limit = u.posToVal(accX + dir, scaleX.key, true);
+					while ((i += dir) != end) {
+						let val = dataX[i];
+						if (dir == 1 ? val < limit : val > limit) continue;
+						x = pixelForX(val);
+						if (x != accX) break;
 					}
+					if (drawBucket(stroke, accX, dataY, start, i, dir, pixelForY, lineTo, i == end)) hasGap = true;
 				}
-				if (minY != null && minY != maxY) drawAcc(stroke, accX, pixelForY(minY), pixelForY(maxY), pixelForY(inY), pixelForY(outY));
 			} else for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
 				let yVal = dataY[i];
 				if (yVal === null) hasGap = true;
