@@ -652,7 +652,7 @@ describe('band-local drawing', () => {
 	});
 
 	it('reuses groups across redraws, resize, focus, and unchanged visibility', async () => {
-		const f = makeProbedPlot({ bands: [band(1, 3), band(4, 5)] });
+		const f = makeProbedPlot({ bands: [band(1, 3), band(4, 5)], focus: { promote: true } });
 		const expected = [...group([1, 2, 3]), ...group([4, 5])];
 		try {
 			await Promise.resolve();
@@ -681,7 +681,7 @@ describe('band-local drawing', () => {
 
 	for (const alpha of [0.3, 1]) {
 		it(`paints ordinary focus changes and clearing without rebuilding paths, alpha=${alpha}`, async () => {
-			const f = makePlot({ count: 3, focus: { alpha } });
+			const f = makePlot({ count: 3, focus: { alpha, promote: true } });
 			try {
 				await Promise.resolve();
 				for (const [si, order] of [[1, [2, 3, 1]], [2, [1, 3, 2]], [null, [1, 2, 3]]]) {
@@ -699,7 +699,7 @@ describe('band-local drawing', () => {
 	}
 
 	it('stably promotes multiple ordinary series on cached redraw and ignores hidden focus', async () => {
-		const f = makePlot({ count: 4, hidden: [2], focus: { alpha: 1 } });
+		const f = makePlot({ count: 4, hidden: [2], focus: { alpha: 1, promote: true } });
 		try {
 			await Promise.resolve();
 			for (const [focused, order] of [
@@ -729,7 +729,7 @@ describe('band-local drawing', () => {
 		['a stack member', { stack: { groups: [{ series: [1, 2, 3], dir: 1 }, { series: [4, 5], dir: 1 }] } }, [2], [...stackGroup([4, 5]), ...ordinary(6), ...ordinary(7), ...stackGroup([1, 2, 3])]],
 	]) {
 		it(`promotes whole groups for ${name} without rebuilding caches`, async () => {
-			const f = makeProbedPlot({ count: 7, focus: { alpha: 1 }, ...options });
+			const f = makeProbedPlot({ count: 7, focus: { alpha: 1, promote: true }, ...options });
 			try {
 				await Promise.resolve();
 				const initial = f.events.map(e => `${e.kind}${e.points ? 'P' : ''}${e.si}`);
@@ -1345,7 +1345,7 @@ describe('native stack stroke order', () => {
 	});
 
 	it('promotes a focused stack as a unit while retaining its stroke, point, and hook order', async () => {
-		const f = makeProbedPlot({ count: 6, focus: { alpha: 0.25 }, stack: { groups: [{ series: [3, 1, 2], dir: 1 }, { series: [4, 5], dir: 1 }] } });
+		const f = makeProbedPlot({ count: 6, focus: { alpha: 0.25, promote: true }, stack: { groups: [{ series: [3, 1, 2], dir: 1 }, { series: [4, 5], dir: 1 }] } });
 		const first = stackGroup([1, 2, 3], [2, 1, 3]), second = stackGroup([4, 5]);
 		try {
 			await Promise.resolve();

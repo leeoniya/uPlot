@@ -6,7 +6,7 @@ import uPlot from '../src/uPlot.js';
 const data = [[0, 1, 2], [10, 20, 30], [40, 50, 60], [70, 80, 90]];
 const frame = () => new Promise(requestAnimationFrame);
 
-async function plot(mode, alpha = 0.25) {
+async function plot(mode, alpha = 0.25, promote = false) {
 	const hooks = [];
 	const drawOrder = [];
 	const publications = [];
@@ -17,7 +17,7 @@ async function plot(mode, alpha = 0.25) {
 		mode, width: 200, height: 200, pxRatio: 1,
 		padding: [0, 0, 0, 0],
 		axes: [{ show: false }, { show: false }],
-		focus: { alpha },
+		focus: { alpha, promote },
 		cursor: { sync: { filters: { pub(type, self, i, opts) {
 			if (type == 'setSeries')
 				publications.push([i, opts.show]);
@@ -173,8 +173,19 @@ for (const mode of [1, 2]) {
 			finally { u.destroy(); }
 		});
 
-		it('redraws changed focus at full opacity, but not unchanged focus', async () => {
-			const f = await plot(mode, 1);
+		it('dims without changing paint order by default', async () => {
+			const f = await plot(mode);
+			try {
+				f.u.setSeries(1, { focus: true });
+				await frame();
+				assert.deepEqual(f.drawOrder, [1, 2, 3]);
+				assert.deepEqual(f.u.series.slice(1).map(s => s.alpha), [1, 0.25, 0.25]);
+			}
+			finally { f.u.destroy(); }
+		});
+
+		it('redraws changed focus at full opacity when promotion is enabled', async () => {
+			const f = await plot(mode, 1, true);
 			try {
 				for (const [si, order] of [[1, [2, 3, 1]], [2, [1, 3, 2]], [2, []], [null, [1, 2, 3]], [null, []]]) {
 					f.drawOrder.length = 0;

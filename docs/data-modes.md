@@ -180,6 +180,8 @@ By default, `cursor.points.one` is `false`: each visible Y series can show its o
 
 Marker selection preserves all per-series indices in `cursor.idxs`. If no series qualifies, the shared marker stays hidden. If the winner hides its marker, no other series takes its place.
 
+Focus preserves paint order by default. Set `focus.promote: true` to paint the focused series or its band group last. With `focus.alpha: 1` and promotion off, cursor focus changes still notify hooks without repainting the canvas.
+
 **Compatibility:** Earlier versions ignored `cursor.points.one: true` with focus disabled and showed per-series markers instead.
 
 ## Selection and zoom

@@ -183,6 +183,7 @@ describe('sparse heatmap frame updates', () => {
 		const facets = [[0, 1], [0, 1], [5, 8]], points = [[1.5], [1.5]];
 		const chart = await mount(t, instance, false, {
 			data: [null, facets, null],
+			focus: {promote: true},
 			scales: {x: {time: false, range: [0, 2]}, y: {range: [0, 2]}},
 			series: [{}, {}, {facets: [{scale: 'x'}, {scale: 'y'}], paths: () => null,
 				points: {show: true, shape: 2, size: 8, width: 0, fill: 'red', paths: uPlot.paths.points({batch: false})}}],

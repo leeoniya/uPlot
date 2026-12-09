@@ -1321,7 +1321,7 @@ export default function uPlot(opts, data, then) {
 	points.width  = fnOrSelf(points.width);
 	points.fill   = fnOrSelf(points.fill);
 
-	const focus = self.focus = assign({}, opts.focus || {alpha: 0.3}, cursor.focus);
+	const focus = self.focus = assign({alpha: 0.3, promote: false}, opts.focus, cursor.focus);
 
 	const cursorFocus = focus.prox >= 0;
 	const cursorOnePt = points.one;
@@ -2030,14 +2030,17 @@ export default function uPlot(opts, data, then) {
 				bandGroupsDirty = false;
 			}
 
-			// Promote whole band groups, preserving their fill/stroke/point order.
-			for (let pass = 0; pass < 2; pass++) {
+			// Promotion moves whole band groups without changing their internal paint order.
+			let passes = focus.promote ? 2 : 1;
+			for (let pass = 0; pass < passes; pass++) {
 				for (let i = 1; i < series.length; i++) {
 					let end = bandEnds[i] || i;
 					let focused = false;
 
-					for (let j = i; j <= end && !focused; j++)
-						focused = series[j].show && !!series[j]._focus;
+					if (passes == 2) {
+						for (let j = i; j <= end && !focused; j++)
+							focused = series[j].show && !!series[j]._focus;
+					}
 
 					if (focused == (pass == 1)) {
 						if (bandEnds[i] > 0) {
@@ -2980,8 +2983,9 @@ export default function uPlot(opts, data, then) {
 		shouldRefreshStats = showStats;
 		showStats && commit();
 
-		if (opts.focus != null)
-			setFocus(i);
+		// Cursor moves reselect inline; explicit setters defer selection to the commit.
+		if (opts.focus != null && setFocus(i) && shouldSelectLegend)
+			commit();
 
 		if (opts.show != null) {
 			if (i == null) {
@@ -3059,7 +3063,8 @@ export default function uPlot(opts, data, then) {
 			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
 			shouldRenderLegend = showLegend || showTooltip;
 			shouldRenderStats = showStats;
-			commit();
+			if (focus.alpha != 1 || focus.promote)
+				commit();
 			return true;
 		}
 		return false;

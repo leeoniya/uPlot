@@ -5,6 +5,7 @@ import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import Flatbush from '../../demos/lib/flatbush.js';
 import { scatterPlugin } from '../../demos/lib/scatterPlugin.js';
+import { readText } from '../../demos/demoResources.js';
 
 const tick = () => Promise.resolve();
 const ops = log => log.flatMap(([name, ...entries]) => entries.map(args => ({name, args})));
@@ -18,10 +19,11 @@ const fixture = () => dataFor(
 	[[80, 20, 100, 'E']],
 );
 
-function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, levels = false, configure = () => {}} = {}) {
+async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, levels = false, weightHeight = false, configure = () => {}} = {}) {
 	const indexes = [], titles = [];
 	let scatter = null;
 	let levelPlot = null;
+	let weightHeightPlot = null;
 
 	class TrackedFlatbush extends Flatbush {
 		constructor(numItems, ...args) {
@@ -82,6 +84,12 @@ function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, level
 			opts.scales.x.range = opts.scales.y.range = [0, 500];
 			return levelPlot = new uPlot(opts, demoData, target);
 		}
+		if (opts.title == 'Weight vs. Height') {
+			if (!weightHeight)
+				return {};
+			Object.assign(opts, {width: 640, height: 400, pxRatio});
+			return weightHeightPlot = new uPlot(opts, demoData, target);
+		}
 		assert.equal(opts.title, 'Bubble Plot');
 		Object.assign(opts, {width: 400, height: 300, pxRatio, pxAlign: 0, padding: [12, 18, 24, 30]});
 		opts.axes.forEach(axis => { axis.show = false; });
@@ -101,10 +109,12 @@ function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, level
 	const script = html.match(/<script\b[^>]*type="module"[^>]*>([^]*?)<\/script>/)?.[1];
 	assert.ok(script, 'scatter demo has an inline module');
 	const source = script.replace(/^\s*import\s+[^\n]+;\s*$/gm, '').replace(/let points\s*=\s*10000\s*;/, 'let points = 4;');
-	const {u, shapeToggle} = new Function('uPlot', 'scatterPlugin', source + '\nreturn {u: u2, shapeToggle};')(DemoPlot, trackedPlugin);
-	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level']);
+	const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
+	const run = new AsyncFunction('uPlot', 'scatterPlugin', 'readText', source + '\nreturn {u: u2, shapeToggle, host};');
+	const {u, shapeToggle, host} = await run(DemoPlot, trackedPlugin, weightHeight ? readText : () => '');
+	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level', 'Weight vs. Height']);
 	return {
-		u, scatter, levelPlot, shapeToggle, indexes,
+		u, scatter, levelPlot, weightHeightPlot, shapeToggle, indexes,
 		latest(count) {
 			const index = indexes.at(-1);
 			assert.ok(index, 'draw creates an index');
@@ -112,7 +122,7 @@ function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, level
 			assert.equal(index.bounds.length, count);
 			return index;
 		},
-		destroy() { try { u.destroy(); } finally { scatter?.destroy(); levelPlot?.destroy(); shapeToggle.parentElement.remove(); } },
+		destroy() { try { u.destroy(); } finally { scatter?.destroy(); levelPlot?.destroy(); weightHeightPlot?.destroy(); host.remove(); shapeToggle.parentElement.remove(); } },
 	};
 }
 
@@ -372,7 +382,7 @@ describe('scatter demo bubbles', () => {
 	let demo;
 	afterEach(() => { demo?.destroy(); demo = null; });
 	async function plot(...args) {
-		demo = createDemo(...args);
+		demo = await createDemo(...args);
 		await tick();
 		return demo.u;
 	}
@@ -458,6 +468,46 @@ describe('scatter demo bubbles', () => {
 		assert.equal(demo.latest(4), index);
 		assert.equal(index.finishes, 1);
 		assert.ok(index.searches.length >= 4);
+	});
+
+	it('loads the CSV into separate male and female height/weight columns', async () => {
+		await plot(undefined, {weightHeight: true});
+		const u = demo.weightHeightPlot;
+		assert.deepEqual(u.series.slice(1).map(s => s.label), ['Male', 'Female']);
+		for (const [heights, weights] of u.data.slice(1)) {
+			assert.equal(heights.length, 5000);
+			assert.equal(weights.length, 5000);
+			assert.ok(heights.every(Number.isFinite) && weights.every(Number.isFinite));
+		}
+		assert.deepEqual(u.data[1].map(col => col[0]), [73.847017017515, 241.893563180437]);
+		assert.deepEqual(u.data[2].map(col => col[0]), [58.9107320370127, 102.088326367840]);
+	});
+
+	it('shows only the hovered weight-height record in the native tooltip, including after resize', async t => {
+		t.mock.getter(document.documentElement, 'clientWidth', () => 1024);
+		t.mock.getter(document.documentElement, 'clientHeight', () => 768);
+		await plot(undefined, {weightHeight: true});
+		const u = demo.weightHeightPlot;
+		t.mock.method(u.over, 'getBoundingClientRect', () => new DOMRect(0, 0, u.bbox.width, u.bbox.height));
+		u.syncRect();
+		const tooltip = u.over.querySelector('.u-tooltip');
+
+		for (const [si, label, height, weight] of [[1, 'Male', '73.8', '241.9'], [2, 'Female', '58.9', '102.1']]) {
+			u.setCursor(center(u, si));
+			await tick();
+			assert.deepEqual(u.tooltip.order, [si]);
+			assert.equal(tooltip.style.display, '');
+			assert.equal(tooltip.querySelector('tbody .u-label').textContent, label);
+			assert.deepEqual([...tooltip.querySelectorAll('.u-value')].map(el => el.textContent), [height, weight]);
+			if (si == 1) {
+				u.setSize({width: 800, height: 480});
+				await tick();
+			}
+		}
+		u.setCursor({left: 1, top: 1});
+		await tick();
+		assert.deepEqual(u.tooltip.order, []);
+		assert.equal(tooltip.style.display, 'none');
 	});
 
 	it('colors 300 points from the third level facet in a single series', async () => {
@@ -776,7 +826,10 @@ describe('scatter demo bubbles', () => {
 				[[50, -50, 100, 'A']],
 				[[50, 50, 100, 'B']],
 				[[20, 20, 100, 'C']],
-			), {configure: opts => { opts.cursor = {focus: {alpha, prox: -1}}; }});
+			), {configure: opts => {
+							opts.focus = {alpha, promote: true};
+							opts.cursor = {focus: {prox: -1}};
+						}});
 			const first = demo.latest(3);
 			u.setCursor(center(u, 1));
 			selected(u, 2);
@@ -807,7 +860,8 @@ describe('scatter demo bubbles', () => {
 			[[null, 20, 100, 'missing'], [20, 20, 100, 'C'], [20, null, 100, 'missing tail']],
 			[[80, 80, 100, 'D']],
 		), {nodeSize: 2, configure: opts => {
-			opts.cursor = {focus: {alpha: 1, prox: -1}};
+			opts.focus = {alpha: 1, promote: true};
+			opts.cursor = {focus: {prox: -1}};
 			opts.series[1].points = {show: false};
 			opts.series[2].points = {filter: () => indices};
 		}});

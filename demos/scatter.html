@@ -6,12 +6,28 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
+		<style>
+			#weight-height {
+				box-sizing: border-box;
+				/* Leave room below the handle so shrinking the last chart doesn't scroll the page. */
+				margin-block: 16px 100vh;
+				width: min(1920px, 100%);
+				height: 650px;
+				min-width: min(320px, 100%);
+				min-height: 240px;
+				max-width: 100%;
+				resize: both;
+				overflow: hidden;
+				border: 1px solid #ccc;
+			}
+		</style>
 	</head>
 	<body>
 
 		<script type="module">
 			import uPlot from "../dist/uPlot.esm.js";
 			import { scatterPlugin } from './lib/scatterPlugin.js';
+			import { readText } from './demoResources.js';
 
 			function randInt(min, max) {
 				return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -283,6 +299,67 @@
 				u3.series[1].points.shape = shapeToggle.checked ? 2 : 1;
 				u3.redraw(true);
 			};
+
+			const csv = await readText('data/weight_height.csv');
+			const groups = {Male: [[], []], Female: [[], []]};
+
+			for (const row of csv.trim().split(/\r?\n/).slice(1)) {
+				const [gender, height, weight] = row.split(',');
+				const [heights, weights] = groups[gender.replaceAll('"', '')];
+				heights.push(Number(height));
+				weights.push(Number(weight));
+			}
+
+			const host = document.body.appendChild(document.createElement('div'));
+			host.id = 'weight-height';
+
+			let titleLegendHeight;
+			const observer = new ResizeObserver(([{contentRect}]) => {
+				const width = Math.floor(contentRect.width);
+				const height = Math.floor(contentRect.height) - titleLegendHeight;
+				if (width > 0 && height > 0)
+					weightHeight.setSize({width, height});
+			});
+
+			function weightHeightValues(u, seriesIdx, dataIdx) {
+				const columns = u.data?.[seriesIdx];
+				return {
+					'Height (in)': columns?.[0][dataIdx]?.toFixed(1) ?? '--',
+					'Weight (lb)': columns?.[1][dataIdx]?.toFixed(1) ?? '--',
+				};
+			}
+
+			const weightHeight = new uPlot({
+				title: 'Weight vs. Height',
+				mode: 2,
+				width: host.clientWidth,
+				height: host.clientHeight,
+				hooks: {
+					ready: [u => {
+						titleLegendHeight = u.root.querySelector('.u-title').offsetHeight + u.root.querySelector('.u-legend').offsetHeight;
+						observer.observe(host);
+					}],
+					destroy: [() => observer.disconnect()],
+				},
+				legend: {live: false},
+				tooltip: {
+					show: true,
+					transpose: true,
+					valueSrc: 'values',
+					filter: (u, si) => u.series[si].show && u.tooltip.idxs[si] != null,
+				},
+				plugins: [scatterPlugin({hover: true, points: {size: 5, width: 0}})],
+				scales: {
+					x: {time: false, range: guardedRange},
+					y: {range: guardedRange},
+				},
+				axes: [{label: 'Height (in)'}, {label: 'Weight (lb)'}],
+				series: [
+					null,
+					{label: 'Male',   stroke: '#0072b2', fill: 'rgba(0,114,178,0.35)', values: weightHeightValues},
+					{label: 'Female', stroke: '#d55e00', fill: 'rgba(213,94,0,0.35)', values: weightHeightValues},
+				],
+			}, [null, groups.Male, groups.Female], host);
 		</script>
 	</body>
 </html>

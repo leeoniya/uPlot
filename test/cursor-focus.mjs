@@ -15,6 +15,47 @@ function state(u) {
 }
 
 describe('cursor focus commit', () => {
+	it('updates faceted scatter hover without repainting at full opacity', async () => {
+		let hit = null, draws = 0, builds = 0;
+		const focusChanges = [], legendIdxs = [], order = [];
+		const series = () => ({
+			facets: [{ scale: 'x' }, { scale: 'y' }],
+			paths: () => { builds++; return null; },
+			points: { show: false },
+		});
+		const u = new uPlot({
+			mode: 2, width: 200, height: 200, axes: [],
+			legend: { show: false }, focus: { alpha: 1 },
+			cursor: { focus: { prox: 30 }, dataIdx: (u, si) => si === hit ? 0 : null },
+			scales: { x: { time: false, range: [0, 2] }, y: { range: [0, 10] } },
+			series: [{}, series(), series()],
+			hooks: {
+				drawClear: [() => draws++],
+				drawSeries: [(u, si) => order.push(si)],
+				setSeries: [(u, si) => focusChanges.push(si)],
+				setLegend: [u => legendIdxs.push(u.cursor.idxs.slice(1))],
+			},
+		}, [null, [[1], [4]], [[1], [4]]], document.body);
+		try {
+			await Promise.resolve();
+			focusChanges.length = legendIdxs.length = 0;
+			draws = builds = 0;
+			for (hit of [1, 2, null, 1]) {
+				u.setCursor({ left: u.valToPos(1, 'x'), top: u.valToPos(4, 'y') });
+				await Promise.resolve();
+			}
+			assert.deepEqual(focusChanges, [1, 2, null, 1]);
+			assert.deepEqual(legendIdxs, [[0, null], [null, 0], [null, null], [0, null]]);
+			assert.equal(draws, 0);
+			assert.equal(builds, 0);
+			order.length = 0;
+			u.redraw(false);
+			await Promise.resolve();
+			assert.deepEqual(order, [1, 2], 'an unrelated draw also keeps the original order');
+		}
+		finally { u.destroy(); }
+	});
+
 	// Pre-existing on master (4aa4c1d8); deferred to the scheduler follow-up.
 	it.skip('paints changed cursor-derived focus in the same data commit', async () => {
 		const paints = [];
