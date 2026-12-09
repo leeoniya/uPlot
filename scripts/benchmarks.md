@@ -182,10 +182,11 @@ The standalone `bench/d3-minmax.html` demo and `bun run bench --variant d3-minma
 The SVG equivalent is `bench/d3-svg-minmax.html`, also available through `bun run bench --variant d3-svg-minmax`.
 Both variants use the same reducer, without intermediate sampled arrays. SVG allocates its output path strings.
 
-The reducer scans each series once during rendering and keeps only the current pixel column's first, minimum, maximum, and last values.
-It projects X for each sample and projects Y only for emitted vertices. Null gaps restart the path, including gaps within one column.
+The reducer uses sorted timestamps to find each device-pixel column. It checks blocks of eight timestamps, then checks individual timestamps at the column boundary.
+It scans every Y value and keeps the first, minimum, maximum, and last values of each run within the column.
+Gaps restart the path, even within a column. The reducer projects Y only for vertices it emits.
 Full-resolution data remains available for cursor lookup and automatic axis ranges.
-Reduction costs belong to chart initialization and updates, not data preparation. This reduction preserves column extrema, not necessarily identical rasterized pixels.
+Reduction costs belong to chart initialization, updates, and resize, not data preparation. This reduction preserves column extrema, not necessarily identical rasterized pixels.
 
 ApexCharts 8.10.0 does not support `dataReducer.name: 'minmax'`.
 Its scalar-line path calls LTTB directly, regardless of a supplied reducer name.

@@ -97,49 +97,44 @@ function flushMinMax(ctx, x, first, min, max, last, scale) {
 	}
 }
 
-// Sorted X values share a device-pixel column. Keep raw Y extrema until emission,
-// with no sampled arrays or per-point objects. Gaps flush and restart the path.
-function drawMinMax(ctx, xs, values, xScale, yScale) {
-	let column, first, min, max, last;
-	let active = false;
-	let segmentLength = 0;
-
-	for (let i = 0; i < values.length; i++) {
-		const value = values[i];
-		if (value == null) {
-			if (active)
-				flushMinMax(ctx, column, first, min, max, last, yScale);
-			if (segmentLength === 1)
-				ctx.closePath();
-			active = false;
+// Reduce each contiguous run in the column. segmentLength spans columns until a gap.
+function drawColumn(ctx, values, i, end, column, yScale, segmentLength) {
+	while (i < end) {
+		const start = i;
+		const first = values[i++];
+		if (first == null) {
+			if (segmentLength === 1) ctx.closePath();
 			segmentLength = 0;
 			continue;
 		}
 
-		const x = pxRound(xScale(xs[i]));
-		if (!active || x !== column) {
-			if (active)
-				flushMinMax(ctx, column, first, min, max, last, yScale);
-			if (segmentLength === 0)
-				ctx.moveTo(x, pxRound(yScale(value)));
-			else
-				ctx.lineTo(x, pxRound(yScale(value)));
-			column = x;
-			first = min = max = value;
-			active = true;
+		if (segmentLength === 0) ctx.moveTo(column, pxRound(yScale(first)));
+		else ctx.lineTo(column, pxRound(yScale(first)));
+		let min = first, max = first, last = first;
+		while (i < end && values[i] != null) {
+			last = values[i++];
+			if (last < min) min = last;
+			if (last > max) max = last;
 		}
-		else {
-			if (value < min) min = value;
-			if (value > max) max = value;
-		}
-		last = value;
-		segmentLength++;
-	}
-
-	if (active)
 		flushMinMax(ctx, column, first, min, max, last, yScale);
-	if (segmentLength === 1)
-		ctx.closePath();
+		segmentLength += i - start;
+	}
+	return segmentLength;
+}
+
+function drawMinMax(ctx, xs, values, xScale, yScale) {
+	let segmentLength = 0;
+	const n = values.length;
+	for (let i = 0; i < n;) {
+		const column = pxRound(xScale(xs[i]));
+		let end = i + 1;
+		// Sorted timestamps: if the far end is in this column, the whole block is.
+		while (end + 7 < n && pxRound(xScale(xs[end + 7])) === column) end += 8;
+		while (end < n && pxRound(xScale(xs[end])) === column) end++;
+		segmentLength = drawColumn(ctx, values, i, end, column, yScale, segmentLength);
+		i = end;
+	}
+	if (segmentLength === 1) ctx.closePath();
 }
 
 function canvasRenderer(host, line, series, ticks, drawSeries, size) {

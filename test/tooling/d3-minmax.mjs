@@ -81,6 +81,23 @@ for (const ratio of [1, 1.5, 2]) describe(`D3 streaming min/max at DPR ${ratio}`
 		}
 	});
 
+	it('preserves path commands across block boundaries and gaps inside a block', () => {
+		const xs = [...Array(9).fill(0), ...Array(8).fill(2), ...Array(7).fill(4)];
+		const ys = [5, 12, -8, 6, null, 2, undefined, 4, 3, ...Array(8).fill(3), null, 9, 9, 9, 9, null, 7];
+		const ops = [];
+		draw({
+			moveTo: (x, y) => ops.push(['M', x, y]),
+			lineTo: (x, y) => ops.push(['L', x, y]),
+			closePath: () => ops.push(['Z']),
+		}, xs, ys, x => x, y => y);
+		const expected = [
+			['M', 0, 5], ['L', 0, -8], ['L', 0, 12], ['L', 0, 6],
+			['M', 0, 2], ['Z'], ['M', 0, 4], ['L', 0, 3], ['L', 2, 3],
+			['M', 4, 9], ['M', 4, 7], ['Z'],
+		];
+		assert.deepEqual(ops, expected.map(([op, ...coords]) => [op, ...coords.map(round)]));
+	});
+
 	it('uses device-pixel boundaries, including fractional DPR and half-pixel ties', () => {
 		const xs = [-0.0001, 0, 0.0001, 0.4999, 0.5, 0.5001, 0.9999, 1, 1.0001, 4]
 			.map(pixel => (pixel / ratio - 55) / 0.01);
@@ -92,10 +109,11 @@ for (const ratio of [1, 1.5, 2]) describe(`D3 streaming min/max at DPR ${ratio}`
 		const values = xs.map((_, i) => i % 997 === 0 ? 100 : i % 991 === 0 ? -100 : Math.sin(i));
 		compare(xs, values);
 		const actual = recorder();
-		let conversions = 0;
-		draw(actual, xs, values, xScale, y => { conversions++; return yScale(y); });
+		let xConversions = 0, yConversions = 0;
+		draw(actual, xs, values, x => { xConversions++; return xScale(x); }, y => { yConversions++; return yScale(y); });
 		const vertices = actual.segments.flat().length;
-		assert.equal(conversions, vertices);
+		assert.ok(xConversions < xs.length / 2, 'dense columns do not need a projection for every X');
+		assert.equal(yConversions, vertices);
 		assert.ok(vertices < values.length / 20);
 	});
 });
