@@ -605,28 +605,77 @@ describe('lifecycle timing columns', () => {
 });
 
 describe('benchmark execution order', () => {
-	it('runs master and release first, then variants by ascending reference update time without library grouping', async () => {
-		const updateMs = {
-			uplot: 9.4, 'd3-minmax': 15.4, 'd3-svg-minmax': 26.6, d3: 26.6, 'd3-svg': 170.3,
-			scichart: 17.4, chartjs: 19.9, echarts: 23.6, 'apexcharts-sampled': 32.6, apexcharts: 61.2,
-			d3fc: 38.4, 'd3fc-canvas': 80.2, chartgpu: 41.6, flot: 42.3, financialcharts: 65.4,
-			deckgl: 73.1, agcharts: 74.5, bokeh: 100.3, 'bokeh-canvas': 106.7, visx: 126.3,
-			dygraphs: 160.4, 'anychart-sampled': 172.6, anychart: 1122.7, plotly: 198.8, 'plotly-svg': 306.1,
-			canvasjs: 261.0, 'fusiontime-sampled': 300.2, fusiontime: 4760.2,
-			'devextreme-sampled': 309.6, devextreme: 6429.1, highcharts: 344.7, 'highcharts-svg': 1124.3,
-			muicharts: 398.3, vega: 602.7, lightweight: 605.7, billboard: 845.6, g2: 914.3,
-			recharts: 1057.3, zingchart: 1114.2, syncfusion: 1317.7, 'amcharts-sampled': 1670.0,
-			amcharts: 1952.5, kendo: 4122.9,
+	it('runs all single-chart defaults by ascending reference init + update + resize, independent of hover', async () => {
+		// Reference report order; milliseconds of init, update, resize, and hover when measured.
+		const referenceMs = {
+			uplot: [5.4, 7.7, 10.7, 41.2],
+			'uplot-release': [5.2, 9, 13, 40.8],
+			'd3-minmax': [23, 9.2, 10.5, 45.3],
+			'd3-svg-minmax': [4.6, 23.2, 15.3, 55],
+			d3: [23.5, 24, 27.9, 45.8],
+			'd3-svg': [4.4, 164.5, 124, 135.6],
+			'webgl-plot': [37.2, 13.9, 14.7],
+			chartgpu: [43.6, 15.8, 9.3],
+			scichart: [222, 16.1, 34.5],
+			chartjs: [11.2, 17.1, 21.3, 66.8],
+			swiftplot: [5.2, 26.6, 9.7, 43.2],
+			vertexa: [14.8, 29.4, 9.3],
+			'apexcharts-sampled': [14.1, 30.9, 26.9],
+			apexcharts: [14.2, 121.3, 70.5, 92.7],
+			timechart: [55, 36.7, 16],
+			d3fc: [43.4, 36.8, 39.8, 42.7],
+			'd3fc-canvas': [5.9, 74.6, 70.2, 41],
+			flot: [25.6, 48.1, 29.3],
+			financialcharts: [13, 54.2, 68.1],
+			deckgl: [80.6, 55.7, 51, 72.5],
+			echarts: [18, 56.6, 27.4],
+			'echarts-gl': [90.2, 313.6, 178.2],
+			plotly: [117.7, 123.1, 34.2, 173.8],
+			'plotly-svg': [20.2, 274.4, 47.1, 173.7],
+			bokeh: [54.6, 130.8, 43.8, 1072.6],
+			'bokeh-canvas': [46.3, 142.2, 52.2, 1149.4],
+			agcharts: [36.6, 170.5, 78.5],
+			'anychart-sampled': [43.2, 171.8, 29.5],
+			anychart: [45.1, 1085, 701.1, 176],
+			visx: [8.1, 180.6, 201.3],
+			'fusiontime-sampled': [33.3, 221.3, 23.9],
+			fusiontime: [38.3, 4793.5, 3989.9],
+			vchart: [23.7, 223.2, 28.6],
+			dygraphs: [6.3, 240.4, 102.5, 59.7],
+			unovis: [9.3, 243, 366.9],
+			canvasjs: [33.5, 264.8, 183, 117.2],
+			'observable-plot': [7, 317.6, 260.4],
+			highcharts: [15.9, 327.8, 244.4],
+			'highcharts-svg': [16.1, 1280.2, 469.7, 877.9],
+			'devextreme-sampled': [35.8, 372.8, 122.7],
+			devextreme: [26.1, 4823.9, 1046, 194.4],
+			'amcharts-sampled': [139.6, 372.9, 60.8],
+			amcharts: [111.6, 891.3, 895],
+			muicharts: [13.6, 373.5, 145.5],
+			chartist: [8.9, 386.7, 446.5],
+			elastic: [17.2, 420.9, 323.9],
+			syncfusion: [15, 436.2, 52.4],
+			victory: [9.1, 451.3, 481.4],
+			lightweight: [16.5, 548.6, 29.7, 89.6],
+			vega: [14, 567.6, 127.2],
+			recharts: [32.2, 680.1, 1033.1, 360.3],
+			billboard: [11.8, 895.7, 237.2, 90.6],
+			'nivo-canvas': [4.9, 947.8, 1187],
+			nivo: [14, 1630.6, 2215.6],
+			zingchart: [56, 975.6, 963.8],
+			g2: [46.7, 1277.2, 1476.5],
+			graph2d: [33, 2662.8, 33.7],
+			c3: [24.2, 2997.9, 1169.2],
+			kendo: [19.5, 4185.4, 4561.7],
 		};
-		// SwiftPlot was not in the reference run. Test its membership, not an inferred rank.
-		assert.deepEqual(benchmarkVariants.slice(0, 2), ['uplot', 'uplot-release']);
-		assert.ok(benchmarkVariants.includes('swiftplot'));
-		assert.deepEqual(benchmarkVariants.filter(id => Object.hasOwn(updateMs, id)),
-			Object.keys(updateMs).sort((a, b) => updateMs[a] - updateMs[b]));
+		const total = ([init, update, resize]) => init + update + resize;
+		const expected = Object.keys(referenceMs).sort((a, b) => total(referenceMs[a]) - total(referenceMs[b]));
+		assert.equal(expected.length, 59);
+		assert.deepEqual(benchmarkVariants, expected);
 		const h = harness();
 		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
-		assert.deepEqual(h.requests.map(request => request.variant), benchmarkVariants);
-		assert.deepEqual(report.protocol.variants, benchmarkVariants);
+		assert.deepEqual(h.requests.map(request => request.variant), expected);
+		assert.deepEqual(report.protocol.variants, expected);
 	});
 });
 
@@ -1267,8 +1316,8 @@ describe('benchmark suite modes and workers', () => {
 			assert.deepEqual(partial.skipped, skipped);
 			if (request.variant === variants[0])
 				assert.deepEqual(partial.adjustedAnalysis.groups, []);
-			if (request.variant === 'chartjs') {
-				assert.deepEqual(h.tables[0].map(row => row.variant), ['uplot']);
+			if (request.variant === variants[1]) {
+				assert.deepEqual(h.tables[0].map(row => row.variant), [variants[0]]);
 				assert.deepEqual(frame.rows, h.frames.at(-2).rows);
 			}
 			return worker(request);
@@ -1328,13 +1377,13 @@ describe('benchmark suite modes and workers', () => {
 			const report = await runBenchmarkSuite({...measurements, vulkan: false}, h.dependencies);
 			const ids = frame => frame.rows.map(row => row.variant);
 			const completed = id => h.frames.find(frame => frame.status.startsWith(`Completed ${id} (`));
-			assert.deepEqual(ids(completed('d3')).slice(0, 5), ['chartjs', 'echarts', 'uplot', 'uplot-release', 'd3-minmax']);
-			assert.deepEqual(ids(completed('d3-svg')).slice(0, 6), ['bokeh-canvas', 'bokeh', 'd3-svg', 'd3-minmax', 'd3-svg-minmax', 'd3']);
+			assert.deepEqual(ids(completed('d3')).slice(0, 5), ['apexcharts-sampled', 'chartjs', 'uplot', 'uplot-release', 'swiftplot']);
 			assert.deepEqual(ids(completed('bokeh-canvas')).slice(0, 6), ['bokeh-canvas', 'bokeh', 'apexcharts-sampled', 'apexcharts', 'chartjs', 'flot']);
+			assert.deepEqual(ids(completed('d3-svg')).slice(0, 6), ['bokeh-canvas', 'bokeh', 'd3-svg', 'd3-minmax', 'd3-svg-minmax', 'd3']);
 			const rows = h.frames.at(-1).rows;
 			assert.deepEqual(rows.slice(0, 15).map(row => row.variant), [
 				'bokeh-canvas', 'bokeh', 'd3-svg', 'd3-minmax', 'd3-svg-minmax', 'd3', 'apexcharts-sampled', 'apexcharts',
-				'chartjs', 'flot', 'amcharts-sampled', 'amcharts', 'echarts', 'uplot', 'uplot-release',
+				'chartjs', 'flot', 'amcharts-sampled', 'amcharts', 'echarts', 'echarts-gl', 'uplot',
 			]);
 			assert.equal(rows.at(-1).variant, 'dygraphs');
 			assert.equal(rows[rows.findIndex(row => row.variant === 'plotly') + 1].variant, 'plotly-svg');
@@ -1512,24 +1561,25 @@ describe('benchmark suite modes and workers', () => {
 	}
 
 	it('keeps completed rows and warnings in the next worker start and final display', async () => {
-			const h = harness();
-			const worker = h.dependencies.runWorker;
-			h.dependencies.runWorker = async request => {
-				if (request.variant === 'chartjs') {
-					const completed = h.frames.at(-2), starting = h.frames.at(-1);
-					assert.deepEqual(starting.rows, completed.rows);
-					assert.deepEqual(starting.warnings, completed.warnings);
-					assert.deepEqual(starting.warnings, ['uplot (DPR 1): gpu ms (2/3 valid, 1 missing).']);
-				}
-				const raw = await worker(request);
-				if (request.variant === 'uplot')
-					raw.analysis.groups[0].metrics.gpuMainTaskMs = {min: 2, mean: 4, count: 2, missing: 1};
-				return raw;
-			};
-			await runBenchmarkSuite({}, h.dependencies);
-			assert.deepEqual(h.frames.at(-1).warnings, h.frames.at(-2).warnings);
-			assert.equal(h.frames.at(-1).final, true);
-		});
+		const [first, next] = variants;
+		const h = harness();
+		const worker = h.dependencies.runWorker;
+		h.dependencies.runWorker = async request => {
+			const raw = await worker(request);
+			if (request.variant === first)
+				raw.analysis.groups[0].metrics.gpuMainTaskMs = {min: 2, mean: 4, count: 2, missing: 1};
+			return raw;
+		};
+		await runBenchmarkSuite({}, h.dependencies);
+		const [, completed, starting] = h.frames;
+		assert.equal(starting.status, `Starting ${next} (2/${variants.length})...`);
+		assert.deepEqual(completed.rows.map(row => row.variant), [first]);
+		assert.deepEqual(starting.rows, completed.rows);
+		assert.deepEqual(starting.warnings, [`${first} (DPR 1): gpu ms (2/3 valid, 1 missing).`]);
+		assert.deepEqual(starting.warnings, completed.warnings);
+		assert.deepEqual(h.frames.at(-1).warnings, completed.warnings);
+		assert.equal(h.frames.at(-1).final, true);
+	});
 
 	it('removes stale selected files without loading or deleting a prior idle report', async () => {
 		writeFileSync(join(directory, suiteReportName('combined')), JSON.stringify(savedReport([browser('idle'), browser('d3')])));

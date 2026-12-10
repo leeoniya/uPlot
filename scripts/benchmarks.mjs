@@ -110,9 +110,9 @@ There is no JS-heap benchmark or heap-usage sampling.
 Use bun run bench:dash or --dashboard for 20 five-series charts at 1920x1080, with no resize or hover.
 Use --dashboard --help for that workload. The lifecycle details below describe the single-chart benchmark.
 
-Default chart variants (${benchmarkVariants.length}): ${benchmarkVariants.join(', ')}.
+Default chart variants (${benchmarkVariants.length}), fastest first by reference init + update + resize: ${benchmarkVariants.join(', ')}.
 No mode runs idle automatically. Explicit --variant idle runs a diagnostic, not a memory subtraction offset.
-uplot uses the local IIFE build. uplot-release uses pinned uPlot ${demoDependencies['uplot-release'][0].version} IIFE/CSS from jsDelivr and runs immediately after it.
+uplot uses the local IIFE build. uplot-release uses pinned uPlot ${demoDependencies['uplot-release'][0].version} IIFE/CSS from jsDelivr.
 The release keeps its native behavior, including path caching when cache.paths:false is unsupported.
 LightningChart runs when LIGHTNINGCHART_LICENSE supplies a runtime key.
 JSCharting is demo-only: version 3.4.0 retains destroyed charts across repeated samples.

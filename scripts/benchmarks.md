@@ -661,7 +661,10 @@ To select only Chart.js, use:
 npm run bench -- --variant chartjs
 ```
 
-`benchmarkVariants` in `bench/demo-dependencies.mjs` controls execution order.
+`benchmarkVariants` in `bench/demo-dependencies.mjs` fixes the single-chart execution order across runs.
+Variants run from lowest to highest `init ms + update ms + resize ms` in the reference run.
+The sum excludes preparation and hover for all variants. The results table still shows `hover10 ms` for variants that support hover.
+This puts lighter variants before sustained heavy workloads, regardless of library grouping. The dashboard uses a separate order.
 `benchmarkRestrictions` excludes G2 WebGL, Google Charts, and JSCharting without disabling their standalone demos.
 Explicit benchmark selection also rejects these variants and reports the reason.
 `chartgpu` is also selectable. `lightningchart` requires a runtime key.

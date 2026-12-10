@@ -136,17 +136,7 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 		`);
 	});
 
-	it('keeps default runnable variants ordered and excludes restricted adapters and idle', () => {
-		assert.deepEqual(benchmarkVariants, [
-			'uplot', 'uplot-release', 'd3-minmax', 'swiftplot', 'scichart', 'chartjs', 'echarts', 'd3-svg-minmax', 'd3',
-			'apexcharts-sampled', 'd3fc', 'chartgpu', 'flot', 'apexcharts', 'financialcharts', 'deckgl', 'agcharts',
-			'd3fc-canvas', 'bokeh', 'bokeh-canvas', 'visx', 'dygraphs', 'd3-svg', 'anychart-sampled', 'plotly',
-			'canvasjs', 'fusiontime-sampled', 'plotly-svg', 'devextreme-sampled', 'highcharts', 'muicharts', 'vega',
-			'lightweight', 'billboard', 'g2', 'recharts', 'zingchart', 'anychart', 'highcharts-svg', 'syncfusion',
-			'amcharts-sampled', 'amcharts', 'kendo', 'fusiontime', 'devextreme',
-			'nivo', 'nivo-canvas', 'observable-plot', 'vertexa', 'timechart', 'unovis', 'victory', 'c3',
-			'chartist', 'vchart', 'graph2d', 'elastic', 'webgl-plot', 'echarts-gl',
-		]);
+	it('registers each default runnable variant and excludes restricted adapters and idle', () => {
 		assert.equal(benchmarkVariants.length, 59);
 		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release|gl))+$/, ''))).size, 44);
 		assert.equal(Object.keys(demoDependencies).length, 67);
@@ -178,7 +168,7 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 			{name: 'deck.gl', version: '9.4.2', path: 'dist.min.js'},
 		]);
 		assert.deepEqual(demoDependencies.deckgl[0], demoDependencies.d3[0]);
-		assert.equal(benchmarkVariants[benchmarkVariants.indexOf('financialcharts') + 1], 'deckgl');
+		assert.ok(benchmarkVariants.includes('deckgl'));
 		assert.doesNotThrow(() => assertDemoAvailable('deckgl'));
 		assert.doesNotThrow(() => assertBenchmarkAvailable('deckgl'));
 	});
