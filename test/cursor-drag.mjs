@@ -163,6 +163,37 @@ describe('mouse-driven drag selection', () => {
 		finally { f.destroy(); }
 	});
 
+	for (const [name, min, max, snapped, binEdges] of [
+		['one bin', 0.125, 0.375, [0, 1], [-0.5, 0.5]],
+		['several bins', 0.75, 3.25, [1, 3], [0.5, 3.5]],
+	]) {
+		for (const custom of [false, true]) {
+			it(`${custom ? 'custom' : 'default'} ordinal drag zooms to ${name}`, async () => {
+				const requests = [];
+				const drag = { x: true, y: false };
+				if (custom) {
+					drag.setRange = (self, key, lo, hi) => {
+						requests.push([key, lo, hi]);
+						return binEdges;
+					};
+				}
+				const f = await plot(drag, 1, false, undefined, undefined, { x: { distr: 2, dir: -1 } });
+				try {
+					const start = f.u.valToPos(min, 'x');
+					const end = f.u.valToPos(max, 'x');
+					f.mouse('mousedown', start, 50);
+					f.mouse('mousemove', end, 50);
+					f.mouse('mouseup', end, 50, document);
+					await Promise.resolve();
+					if (custom)
+						assert.deepEqual(requests, [['x', min, max]]);
+					assert.deepEqual(ranges(f.u).x, custom ? binEdges : snapped);
+				}
+				finally { f.destroy(); }
+			});
+		}
+	}
+
 	it('refines only drag-generated ranges and commits an XY drag in one draw', async () => {
 		const requests = [];
 		let callbackSelf;
@@ -289,6 +320,21 @@ describe('mouse-driven drag selection', () => {
 			assert.equal(f.u.select.show, true);
 			assertSelection(f.u, expected);
 			assert.deepEqual(f.selections, [expected]);
+		}
+		finally { f.destroy(); }
+	});
+
+	it('ignores equal or reversed bounds returned by an ordinal drag callback', async () => {
+		let result;
+		const f = await plot({ x: true, y: false, setRange: () => result }, 1, false, undefined, undefined, {
+			x: { distr: 2 },
+		});
+		try {
+			for (const invalid of [[2, 2], [3, 1]]) {
+				result = invalid;
+				await dragMiddle(f);
+				assert.deepEqual(ranges(f.u).x, [0, 4]);
+			}
 		}
 		finally { f.destroy(); }
 	});

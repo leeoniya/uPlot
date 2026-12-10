@@ -1,5 +1,5 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { abs, assign, clamp, closestIdx, fnOrSelf, max, retNull } from './utils.js';
+import { abs, assign, ceil, clamp, closestIdx, fnOrSelf, max, min, retNull } from './utils.js';
 import { asinhAxisSplits, logAxisSplits, numAxisSplits, ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
@@ -241,7 +241,7 @@ export function axesCalc(self, ori, fullDim, data0, timeAxisSplits) {
 			return;
 
 		let scale = self.scales[axis.scale];
-		let {min, max} = scale;
+		let {min: splitMin, max: splitMax} = scale;
 
 		let [_incr, _space] = getIncrSpace(self, i, fullDim, timeAxisSplits);
 
@@ -251,12 +251,17 @@ export function axesCalc(self, ori, fullDim, data0, timeAxisSplits) {
 			return;
 		}
 
-		// if we're using index positions, force first tick to match passed index
+		// A padded ordinal viewport can start between categories or outside the data.
+		if (scale.distr == 2 && axis.splits == numAxisSplits && data0 != null) {
+			splitMin = max(0, ceil(splitMin));
+			splitMax = min(splitMax, data0.length - 1);
+		}
+
 		let rangedY = scale._rawY != null && scale.axis == i;
 		let forceMin = scale.distr == 2 || rangedY;
 
-		let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] :
-			axis.splits(self, i, min, max, _incr, _space, forceMin);
+		let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [splitMin, splitMax] :
+			axis.splits(self, i, splitMin, splitMax, _incr, _space, forceMin);
 
 		if (scale.distr == 2)
 			[splits, _incr] = ordinalTicks(splits, data0);

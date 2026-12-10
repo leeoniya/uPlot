@@ -2,6 +2,11 @@ import { plotStep } from './renderDemo.js';
 import { loadFixture } from './demoResources.js';
 import { stats } from './lib/stats.js';
 
+// Column centers are integers; snap each edge outward to the nearest half-index.
+function columnRange(u, min, max) {
+	return min == null || max == null ? [null, null] : [Math.floor(min + 0.5) - 0.5, Math.ceil(max - 0.5) + 0.5];
+}
+
 // column-highlights the hovered x index
 function columnHighlightPlugin({ className, style = {backgroundColor: "rgba(51,204,255,0.3)"} } = {}) {
 	let underEl, overEl, highlightEl, currIdx;
@@ -31,13 +36,15 @@ function columnHighlightPlugin({ className, style = {backgroundColor: "rgba(51,2
 		overEl.addEventListener("mouseleave", () => {highlightEl.style.display = "none";});
 	}
 
-	function update(u) {
-		if (currIdx !== u.cursor.idx) {
+	function update(u, force = false) {
+		if (force || currIdx !== u.cursor.idx) {
 			currIdx = u.cursor.idx;
 
-			const dx    = u.scales.x.max - u.scales.x.min;
-			const width = (u.bbox.width / dx) / devicePixelRatio;
-			const left  = u.valToPos(currIdx, "x") - width / 2;
+			if (currIdx == null)
+				return;
+
+			const left  = u.valToPos(currIdx - 0.5, "x");
+			const width = u.valToPos(currIdx + 0.5, "x") - left;
 
 			highlightEl.style.transform = "translateX(" + Math.round(left) + "px)";
 			highlightEl.style.width = Math.round(width) + "px";
@@ -56,6 +63,7 @@ function columnHighlightPlugin({ className, style = {backgroundColor: "rgba(51,2
 		hooks: {
 			init: init,
 			setCursor: update,
+			draw: u => update(u, true),
 		}
 	};
 }
@@ -69,7 +77,12 @@ function boxesPlugin({ gap = 2, shadowColor = "#000000", bearishColor = "#e54245
 
 		u.ctx.translate(offset, offset);
 
-		for (let i = u.scales.x.min; i <= u.scales.x.max; i++) {
+		const x = u.scales.x;
+		const first = Math.max(0, Math.ceil(x.min));
+		const last = Math.min(u.data[0].length - 1, Math.floor(x.max));
+		const columnWidth = u.bbox.width / (x.max - x.min);
+
+		for (let i = first; i <= last; i++) {
 			let med          = u.data[1][i];
 			let q1           = u.data[2][i];
 			let q3           = u.data[3][i];
@@ -107,7 +120,6 @@ function boxesPlugin({ gap = 2, shadowColor = "#000000", bearishColor = "#e54245
 			}
 
 			// body rect
-			let columnWidth  = u.bbox.width / (u.scales.x.max - u.scales.x.min);
 			let bodyWidth    = Math.round(bodyWidthFactor * (columnWidth - gap));
 			let bodyHeight   = Math.max(closeAsY, openAsY) - Math.min(closeAsY, openAsY);
 			let bodyX        = timeAsX - (bodyWidth / 2);
@@ -284,6 +296,9 @@ async function makeChart(chartName) {
 		title: chartName,
 		legend: {show: false},
 		tooltip: {show: true, markers: {show: false}},
+		cursor: {
+			drag: {setRange: (u, key, min, max) => key == "x" ? columnRange(u, min, max) : [min, max]},
+		},
 		plugins: [
 			columnHighlightPlugin(),
 			boxesPlugin()
@@ -294,6 +309,7 @@ async function makeChart(chartName) {
 				space: 10,
 				size: 100,
 				grid: {show: false},
+
 				values: (self, vals) => vals.map(v => libs[v]),
 			},
 		],
@@ -301,6 +317,7 @@ async function makeChart(chartName) {
 			x: {
 				distr: 2,
 				time: false,
+				range: columnRange,
 			}
 		},
 		series: [

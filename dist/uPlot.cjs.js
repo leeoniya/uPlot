@@ -3076,16 +3076,20 @@ function axesCalc(self, ori, fullDim, data0, timeAxisSplits) {
 	self.axes.forEach((axis, i) => {
 		if (!axis._show || axis.side % 2 != ori) return;
 		let scale = self.scales[axis.scale];
-		let { min, max } = scale;
+		let { min: splitMin, max: splitMax } = scale;
 		let [_incr, _space] = getIncrSpace(self, i, fullDim, timeAxisSplits);
 		if (_space == 0) {
 			axis._splits = axis._values = [];
 			axis._rotate = 0;
 			return;
 		}
+		if (scale.distr == 2 && axis.splits == numAxisSplits && data0 != null) {
+			splitMin = max(0, ceil(splitMin));
+			splitMax = min(splitMax, data0.length - 1);
+		}
 		let rangedY = scale._rawY != null && scale.axis == i;
 		let forceMin = scale.distr == 2 || rangedY;
-		let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [min, max] : axis.splits(self, i, min, max, _incr, _space, forceMin);
+		let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [splitMin, splitMax] : axis.splits(self, i, splitMin, splitMax, _incr, _space, forceMin);
 		if (scale.distr == 2) [splits, _incr] = ordinalTicks(splits, data0);
 		let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);
 		axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
@@ -4798,14 +4802,8 @@ function uPlot(opts, data, then) {
 		commit();
 	};
 	function setRange(key, min, max) {
-		let sc = scales[key];
-		if (sc.from == null) {
-			if (isFullyExplicit(min, max) && (min > max || min == max && dataLen > 1)) return;
-			if (key == xScaleKey && sc.distr == 2 && dataLen > 0) {
-				if (min != null) min = closestIdx(min, data[0]);
-				if (max != null) max = closestIdx(max, data[0]);
-				if (min != null && min == max) max++;
-			}
+		if (scales[key].from == null) {
+			if (isFullyExplicit(min, max) && min >= max) return;
 			pendScales[key] = {
 				min,
 				max
@@ -5434,8 +5432,14 @@ function uPlot(opts, data, then) {
 		if (min > max) [min, max] = [max, min];
 		if (isFn(drag.setRange)) {
 			let range = drag.setRange(self, key, min, max);
-			if (range != null) setRange(key, range[0], range[1]);
-		} else setRange(key, min, max);
+			if (range == null) return;
+			[min, max] = range;
+		} else if (key == xScaleKey && xScaleDistr == 2 && dataLen > 0) {
+			min = closestIdx(min, data[0]);
+			max = closestIdx(max, data[0]);
+			if (min == max) max++;
+		}
+		setRange(key, min, max);
 	}
 	function mouseUp(e, src, _l, _t, _w, _h, _i) {
 		stopGlobalMouseMove();

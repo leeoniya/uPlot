@@ -83,10 +83,17 @@ declare class uPlot {
 	/** Sets the chart data and redraws. Missing series and columns get empty arrays. (default resetScales = true) */
 	setData(data?: uPlot.DataInput | null, resetScales?: boolean): void;
 
-	/** sets scale bounds & redraws. null bounds request auto-ranging */
+	/**
+	 * Sets the scale bounds and redraws. Two explicit bounds bypass scale.range().
+	 * Ordinal X bounds are index coordinates. Valid explicit bounds stay exact even for fractional values.
+	 * uPlot calculates each null bound under the scale.scan and scale.range policy and keeps any explicit bound.
+	 */
 	setRange(scaleKey: string, min: number | null, max: number | null): void;
 
-	/** sets scale bounds & redraws. null bounds request auto-ranging */
+	/**
+	 * Accepts the bounds for setRange() as an object. It keeps valid explicit ordinal X index coordinates without snapping.
+	 * Each null bound requests calculation under the same scan and range policy.
+	 */
 	setScale(scaleKey: string, limits: { min: number | null; max: number | null }): void;
 
 	/** sets the cursor position (relative to plotting area) */
@@ -649,7 +656,11 @@ declare namespace uPlot {
 		export type DragSetRange = boolean | ((self: uPlot, scaleKey: string, min: number, max: number) => [min: number, max: number] | null);
 
 		export interface Drag {
-			/** applies drag bounds; a callback can adjust them or return null to cancel that scale */
+			/**
+			 * With true (the default), drag zoom snaps ordinal X bounds to integer indices.
+			 * A callback receives ordered bounds, in continuous index coordinates for ordinal X.
+			 * A valid numeric pair sets the final bounds without further snapping. A null result cancels the change for that scale only.
+			 */
 			setRange?: DragSetRange; // true
 			/** @deprecated Use setRange. */
 			setScale?: boolean; // null

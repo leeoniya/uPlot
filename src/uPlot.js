@@ -2846,7 +2846,7 @@ export default function uPlot(opts, data, then) {
 		shouldLayout = shouldLayout || recalcAxes || false;
 
 		if (rebuildPaths !== false) {
-			// Preserve real pending requests and active tick-aware ranging. Ordinal bounds are already index values.
+			// Preserve real pending requests and active tick-aware ranging.
 			let ranged = scaleX._rawY != null;
 			pendScales[xScaleKey] ??= { min: ranged ? null : scaleX.min, max: ranged ? null : scaleX.max, redraw: true };
 			shouldSetScales = true;
@@ -2860,18 +2860,8 @@ export default function uPlot(opts, data, then) {
 		let sc = scales[key];
 
 		if (sc.from == null) {
-			if (isFullyExplicit(min, max) && (min > max || min == max && dataLen > 1))
+			if (isFullyExplicit(min, max) && min >= max)
 				return;
-
-			if (key == xScaleKey && sc.distr == 2 && dataLen > 0) {
-				if (min != null)
-					min = closestIdx(min, data[0]);
-				if (max != null)
-					max = closestIdx(max, data[0]);
-
-				if (min != null && min == max)
-					max++;
-			}
 
 		//	log("setRange()", arguments);
 
@@ -3846,11 +3836,19 @@ export default function uPlot(opts, data, then) {
 		if (isFn(drag.setRange)) {
 			let range = drag.setRange(self, key, min, max);
 
-			if (range != null)
-				setRange(key, range[0], range[1]);
+			if (range == null)
+				return;
+
+			[min, max] = range;
 		}
-		else
-			setRange(key, min, max);
+		else if (key == xScaleKey && xScaleDistr == 2 && dataLen > 0) {
+			min = closestIdx(min, data[0]);
+			max = closestIdx(max, data[0]);
+			if (min == max)
+				max++;
+		}
+
+		setRange(key, min, max);
 	}
 
 	function mouseUp(e, src, _l, _t, _w, _h, _i) {

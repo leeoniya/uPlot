@@ -66,7 +66,7 @@ These rules describe bound requests, not new support for partial X `scale.range`
 | Null or undefined | Concrete | The minimum comes from `scale.range()`. The maximum stays exact. |
 | Null or undefined | Null or undefined | Both bounds come from `scale.range()`. |
 
-For a partial range, `scale.range()` receives the scanned data minimum and maximum. The implementation then restores the explicit side.
+If one bound is `null`, `scale.range()` receives both extrema from `scale.scan`. uPlot uses the result only for the null bound.
 
 If the calculated side crosses the explicit side, uPlot rejects the update. The previous valid range remains active.
 
@@ -94,8 +94,11 @@ The following operations use explicit X bounds:
 
 Explicit X bounds bypass `scale.range()`. This rule matches the Y-scale rule.
 
-`cursor.drag.setRange` controls built-in drag zoom. Its callback receives `(self, scaleKey, min, max)`, with ordered candidate bounds for each changed independent scale.
-It can return an adjusted `[min, max]` tuple or `null` to cancel that scale change. Programmatic, automatic, redraw, and double-click operations do not call it.
+With `cursor.drag.setRange: true` (the default), drag zoom snaps ordinal X bounds to integer indices.
+A callback receives `(self, scaleKey, min, max)` with ordered bounds for each changed independent scale.
+On ordinal X, `min` and `max` are continuous index coordinates.
+A valid numeric `[min, max]` pair sets the final bounds without further snapping. A `null` result cancels the change for that scale only.
+Programmatic, automatic, redraw, and double-click operations do not call the callback.
 
 ## Scanning behavior
 
@@ -166,7 +169,9 @@ Fully concrete bounds still bypass `scale.range()` with empty data. Partial boun
 
 ## Ordinal and faceted data
 
-Ordinal X conversion applies only to concrete bounds. A null bound does not pass through `closestIdx()`.
+On ordinal X (`distr: 2`), `u.setRange()` and `u.setScale()` accept index coordinates, not X data values.
+Neither method snaps valid explicit bounds to integer indices or clamps them to the data indices.
+For example, `u.setScale('x', {min: -0.5, max: null})` keeps `-0.5` and calculates only the maximum under the scan and range policy.
 
 The partial-bound rules also apply in mode 2. Each faceted scale scans its data and preserves its explicit side.
 
@@ -210,7 +215,7 @@ The main implementation is in `src/uPlot.js`.
 - `setScale()` is the object-form wrapper around `setRange()`.
 - `scanScaleInternal()` performs pure or cache-aware scanning and returns one scale aggregate.
 - `scanCached()` handles cached independent scans. `scanCachedX()` handles full-domain aligned X scans.
-- `setDragScale()` applies `cursor.drag.setRange` before it calls `setRange()`.
+- `setDragRange()` applies `cursor.drag.setRange` before it calls `setRange()`.
 - Custom scanners return an aggregate and own their participating extrema caches.
 
 The public TypeScript contract is in `dist/uPlot.d.ts`.

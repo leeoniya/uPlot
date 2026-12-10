@@ -189,23 +189,52 @@ describe('scale range policy', () => {
 			}
 		});
 
-		it('converts only concrete ordinal bounds', async () => {
+		for (const [method, xs, min, max] of [
+			['setRange', [10], -0.5, 0.5],
+			['setScale', [10, 30, 90], -0.25, 2.75],
+		]) {
+			it(`${method} preserves fractional ordinal bounds outside the data`, async () => {
+				const u = makePlot({ data: [xs, xs], scales: { x: { distr: 2 } } });
+				try {
+					await nextCommit();
+					if (method == 'setRange')
+						u.setRange('x', min, max);
+					else
+						u.setScale('x', { min, max });
+					await nextCommit();
+					assert.deepStrictEqual([u.scales.x.min, u.scales.x.max], [min, max]);
+					assert.deepStrictEqual(u.axes[0]._splits, xs.map((_, i) => i));
+					assert.deepStrictEqual(u.axes[0]._values, xs.map(String));
+
+					u.setRange('x', max + 1, max + 2);
+					u.setRange('x', 0, 0);
+					await nextCommit();
+					assert.deepStrictEqual([u.scales.x.min, u.scales.x.max], [max + 1, max + 2]);
+					assert.deepStrictEqual(u.axes[0]._splits, []);
+				}
+				finally {
+					u.destroy();
+				}
+			});
+		}
+
+		it('uses the automatic ordinal bound only on the null side', async () => {
 			const calls = [];
 			const u = makePlot({ scales: { x: { distr: 2, range: paddedRange(calls) } } });
 			try {
 				await nextCommit();
 				calls.length = 0;
 
-				u.setScale('x', { min: 1, max: null });
+				u.setRange('x', 0.75, null);
 				await nextCommit();
 				assert.deepStrictEqual(calls, [[0, 2]]);
-				assert.deepStrictEqual([u.scales.x.min, u.scales.x.max], [1, 3]);
+				assert.deepStrictEqual([u.scales.x.min, u.scales.x.max], [0.75, 3]);
 
 				calls.length = 0;
-				u.setScale('x', { min: null, max: 1 });
+				u.setScale('x', { min: null, max: 1.25 });
 				await nextCommit();
 				assert.deepStrictEqual(calls, [[0, 2]]);
-				assert.deepStrictEqual([u.scales.x.min, u.scales.x.max], [-1, 1]);
+				assert.deepStrictEqual([u.scales.x.min, u.scales.x.max], [-1, 1.25]);
 			}
 			finally {
 				u.destroy();

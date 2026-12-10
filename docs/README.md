@@ -399,8 +399,14 @@ let opts = {
 }
 ```
 
-`u.setRange(scaleKey, min, max)` sets concrete bounds and bypasses `scale.range()`.
-`u.setScale()` accepts object bounds. Null bounds request scale calculation.
+`u.setRange(scaleKey, min, max)` and `u.setScale(scaleKey, {min, max})` use the same bounds.
+Two explicit bounds bypass `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
+If only one bound is `null`, the explicit bound stays exact.
+
+On ordinal X (`distr: 2`), explicit bounds are index coordinates, not X data values.
+Both methods keep valid fractional bounds even outside the data indices.
+For example, `u.setRange('x', -0.5, 2.5)` leaves half an index of space on each side of three data points.
+
 Explicit zooms have no absolute minimum span. On a linear scale, `[1e-20, 3e-20]` is a valid window.
 A nonlinear scale still needs endpoints that remain distinct after its transform.
 A zoom can display data without axis ticks if no grid value falls within the window.
@@ -408,8 +414,10 @@ A zoom can display data without axis ticks if no grid value falls within the win
 For built-in regular grids, increment selection uses at least one CSS pixel of spacing. This bounds tick generation without restricting the zoom.
 The default time grid stops at one millisecond. Custom sub-millisecond increments use numeric timestamps because `Date` cannot distinguish them for labels.
 
-A `cursor.drag.setRange` callback can adjust the bounds from built-in drag zoom.
-It receives ordered `min` and `max` bounds. Return an adjusted `[min, max]` tuple, or return `null` to cancel the scale change.
+With `cursor.drag.setRange: true` (the default), drag zoom snaps ordinal X bounds to integer indices.
+A `cursor.drag.setRange` callback receives ordered bounds before any snapping.
+On ordinal X, the callback receives continuous index coordinates.
+A valid numeric `[min, max]` pair sets the final bounds without further snapping. A `null` result cancels the change for that scale only.
 Other scale operations do not call this callback.
 
 ```js
