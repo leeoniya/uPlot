@@ -95,7 +95,7 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 					color = series.width > 0 ? markers.stroke(self, index) : markers.fill(self, index);
 			}
 			const label = series.label;
-			state = { label: label instanceof HTMLElement ? (interactive ? label : label.cloneNode(true)) : textValue(label), border, background, color };
+			state = { label: label?.nodeType === 1 ? (interactive ? label : label.cloneNode(true)) : textValue(label), border, background, color };
 			rowMeta.set(series, state);
 		}
 		return state;
@@ -145,7 +145,7 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 				if (focus)
 					off(mouseenter, header, focus);
 				// Keep the supplied label, not its discarded row and value cells.
-				if (state.label instanceof HTMLElement && state.label.parentNode === label)
+				if (label && state.label.parentNode === label)
 					label.removeChild(state.label);
 			},
 		};

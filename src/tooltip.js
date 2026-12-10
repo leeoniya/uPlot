@@ -1,6 +1,6 @@
 export function createTooltip(self, options, cachedRect) {
 	const {gap} = options;
-	let node, observer;
+	let node, observer, win;
 	let width = 0, height = 0;
 
 	function update(rect = cachedRect()) {
@@ -13,8 +13,9 @@ export function createTooltip(self, options, cachedRect) {
 		const {left, top} = self.cursor;
 		const x = rect.left + left;
 		const y = rect.top + top;
-		const viewportWidth = document.documentElement.clientWidth;
-		const viewportHeight = document.documentElement.clientHeight;
+		const viewport = win.document.documentElement;
+		const viewportWidth = viewport.clientWidth;
+		const viewportHeight = viewport.clientHeight;
 		const visible = self.tooltip.order.length > 0 && self.tooltip.idxs.some(idx => idx != null)
 			&& left >= 0 && top >= 0 && left <= rect.width && top <= rect.height
 			&& x >= 0 && y >= 0 && x <= viewportWidth && y <= viewportHeight;
@@ -34,9 +35,10 @@ export function createTooltip(self, options, cachedRect) {
 	return {
 		mount(self, el) {
 			node = el;
-			window.addEventListener('scroll', syncRect, true);
-			window.addEventListener('resize', syncRect);
-			observer = new ResizeObserver(([entry]) => {
+			win = el.ownerDocument.defaultView ?? window;
+			win.addEventListener('scroll', syncRect, true);
+			win.addEventListener('resize', syncRect);
+			observer = new win.ResizeObserver(([entry]) => {
 				const {inlineSize, blockSize} = entry.borderBoxSize[0];
 				// Hidden tables report zero; retain their last visible size.
 				if (inlineSize > 0 && blockSize > 0) {
@@ -52,8 +54,8 @@ export function createTooltip(self, options, cachedRect) {
 		update,
 		destroy() {
 			observer?.disconnect();
-			window.removeEventListener('scroll', syncRect, true);
-			window.removeEventListener('resize', syncRect);
+			win?.removeEventListener('scroll', syncRect, true);
+			win?.removeEventListener('resize', syncRect);
 			node = observer = null;
 		},
 	};

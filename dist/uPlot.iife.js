@@ -1784,7 +1784,7 @@ var uPlot = (function() {
 				}
 				const label = series.label;
 				state = {
-					label: label instanceof HTMLElement ? interactive ? label : label.cloneNode(true) : textValue(label),
+					label: label?.nodeType === 1 ? interactive ? label : label.cloneNode(true) : textValue(label),
 					border,
 					background,
 					color
@@ -1826,7 +1826,7 @@ var uPlot = (function() {
 				destroy() {
 					if (click) off("click", header, click);
 					if (focus) off(mouseenter, header, focus);
-					if (state.label instanceof HTMLElement && state.label.parentNode === label) label.removeChild(state.label);
+					if (label && state.label.parentNode === label) label.removeChild(state.label);
 				}
 			};
 		}
@@ -1914,7 +1914,7 @@ var uPlot = (function() {
 	}
 	function createTooltip(self, options, cachedRect) {
 		const { gap } = options;
-		let node, observer;
+		let node, observer, win;
 		let width = 0, height = 0;
 		function update(rect = cachedRect()) {
 			if (node == null) return;
@@ -1922,8 +1922,9 @@ var uPlot = (function() {
 			const { left, top } = self.cursor;
 			const x = rect.left + left;
 			const y = rect.top + top;
-			const viewportWidth = document.documentElement.clientWidth;
-			const viewportHeight = document.documentElement.clientHeight;
+			const viewport = win.document.documentElement;
+			const viewportWidth = viewport.clientWidth;
+			const viewportHeight = viewport.clientHeight;
 			const visible = self.tooltip.order.length > 0 && self.tooltip.idxs.some((idx) => idx != null) && left >= 0 && top >= 0 && left <= rect.width && top <= rect.height && x >= 0 && y >= 0 && x <= viewportWidth && y <= viewportHeight;
 			node.style.display = visible ? "" : "none";
 			if (visible) {
@@ -1936,9 +1937,10 @@ var uPlot = (function() {
 		return {
 			mount(self, el) {
 				node = el;
-				window.addEventListener("scroll", syncRect, true);
-				window.addEventListener("resize", syncRect);
-				observer = new ResizeObserver(([entry]) => {
+				win = el.ownerDocument.defaultView ?? window;
+				win.addEventListener("scroll", syncRect, true);
+				win.addEventListener("resize", syncRect);
+				observer = new win.ResizeObserver(([entry]) => {
 					const { inlineSize, blockSize } = entry.borderBoxSize[0];
 					if (inlineSize > 0 && blockSize > 0) {
 						width = inlineSize;
@@ -1953,8 +1955,8 @@ var uPlot = (function() {
 			update,
 			destroy() {
 				observer?.disconnect();
-				window.removeEventListener("scroll", syncRect, true);
-				window.removeEventListener("resize", syncRect);
+				win?.removeEventListener("scroll", syncRect, true);
+				win?.removeEventListener("resize", syncRect);
 				node = observer = null;
 			}
 		};
@@ -3194,10 +3196,11 @@ var uPlot = (function() {
 		(opts.plugins || []).forEach((p) => {
 			if (p.opts) opts = p.opts(self, opts) || opts;
 		});
+		let plotDoc = doc, plotWin = win;
 		let pxRatio$1 = self.pxRatio = opts.pxRatio ?? pxRatio;
 		const mode = self.mode = opts.mode ?? 1;
 		function setPxRatio(_pxRatio) {
-			_pxRatio ??= pxRatio;
+			_pxRatio ??= plotWin.devicePixelRatio;
 			if (_pxRatio != self.pxRatio) {
 				self.pxRatio = _pxRatio;
 				shouldSetCanvas = shouldLayout = true;
@@ -3513,7 +3516,7 @@ var uPlot = (function() {
 		let globalMouseMove = false;
 		function stopGlobalMouseMove() {
 			if (globalMouseMove) {
-				offMouse(mousemove, doc);
+				offMouse(mousemove, plotDoc);
 				globalMouseMove = false;
 			}
 		}
@@ -5358,8 +5361,8 @@ var uPlot = (function() {
 			dragX = dragY = drag._x = drag._y = false;
 			cacheMouse(e, src, _l, _t, _w, _h, _i, true, false);
 			if (e != null) {
-				if ((drag.x || drag.y) && !globalMouseMove) globalMouseMove = onMouse(mousemove, doc, mouseMove, false);
-				onMouse(mouseup, doc, mouseUp, false);
+				if ((drag.x || drag.y) && !globalMouseMove) globalMouseMove = onMouse(mousemove, plotDoc, mouseMove, false);
+				onMouse(mouseup, plotDoc, mouseUp, false);
 				pubSync(mousedown, self, mouseLeft0, mouseTop0, plotWidCss, plotHgtCss, null);
 			}
 			let { left, top, width, height } = select;
@@ -5405,7 +5408,7 @@ var uPlot = (function() {
 				updateCursor(src, true, e != null);
 			}
 			if (e != null) {
-				offMouse(mouseup, doc, mouseUp);
+				offMouse(mouseup, plotDoc, mouseUp);
 				pubSync(mouseup, self, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, null);
 			}
 			if (hideCursor && !cursor._lock) {
@@ -5461,7 +5464,14 @@ var uPlot = (function() {
 		function onDppxChange() {
 			setPxRatio();
 		}
-		on(dppxchange, win, onDppxChange);
+		const invalidateRect = () => syncRect(true);
+		function onPlotWindow(onOff) {
+			if (plotWin == win) onOff(dppxchange, win, onDppxChange);
+			else if (showCursor) {
+				onOff(resize, plotWin, invalidateRect);
+				onOff(scroll, plotWin, invalidateRect, true);
+			}
+		}
 		const events = {};
 		events.mousedown = mouseDown;
 		events.mousemove = mouseMove;
@@ -5485,7 +5495,6 @@ var uPlot = (function() {
 			});
 			onMouse(mouseleave, over, mouseLeave);
 			onMouse(dblclick, over, dblClick);
-			cursorPlots.add(self);
 			self.syncRect = syncRect;
 		}
 		const hooks = self.hooks = opts.hooks || {};
@@ -5535,9 +5544,9 @@ var uPlot = (function() {
 			sync.unsub(self);
 			cursorPlots.delete(self);
 			stopGlobalMouseMove();
-			offMouse(null, doc);
+			offMouse(null, plotDoc);
 			if (mouseOwner == self.uid) mouseOwner = null;
-			off(dppxchange, win, onDppxChange);
+			onPlotWindow(off);
 			onCanvas(off);
 			root.remove();
 			legendView?.destroy();
@@ -5549,6 +5558,11 @@ var uPlot = (function() {
 		}
 		self.destroy = destroy;
 		function _init() {
+			if (destroyed) return;
+			plotDoc = root.ownerDocument;
+			plotWin = plotDoc.defaultView ?? win;
+			if (showCursor && plotWin == win) cursorPlots.add(self);
+			onPlotWindow(on);
 			onCanvas(on);
 			fire("init", opts, data);
 			setData(data || opts.data, false);

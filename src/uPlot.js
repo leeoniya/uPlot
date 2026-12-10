@@ -454,11 +454,12 @@ export default function uPlot(opts, data, then) {
 			opts = p.opts(self, opts) || opts;
 	});
 
+	let plotDoc = doc, plotWin = win;
 	let pxRatio = self.pxRatio = opts.pxRatio ?? pxRatioGlobal;
 	const mode = self.mode = opts.mode ?? 1;
 
 	function setPxRatio(_pxRatio) {
-		_pxRatio ??= pxRatioGlobal;
+		_pxRatio ??= plotWin.devicePixelRatio;
 
 		if (_pxRatio != self.pxRatio) {
 			self.pxRatio = _pxRatio;
@@ -947,7 +948,7 @@ export default function uPlot(opts, data, then) {
 
 	function stopGlobalMouseMove() {
 		if (globalMouseMove) {
-			offMouse(mousemove, doc);
+			offMouse(mousemove, plotDoc);
 			globalMouseMove = false;
 		}
 	}
@@ -3814,8 +3815,8 @@ export default function uPlot(opts, data, then) {
 
 		if (e != null) {
 			if ((drag.x || drag.y) && !globalMouseMove)
-				globalMouseMove = onMouse(mousemove, doc, mouseMove, false);
-			onMouse(mouseup, doc, mouseUp, false);
+				globalMouseMove = onMouse(mousemove, plotDoc, mouseMove, false);
+			onMouse(mouseup, plotDoc, mouseUp, false);
 			pubSync(mousedown, self, mouseLeft0, mouseTop0, plotWidCss, plotHgtCss, null);
 		}
 
@@ -3922,7 +3923,7 @@ export default function uPlot(opts, data, then) {
 		}
 
 		if (e != null) {
-			offMouse(mouseup, doc, mouseUp);
+			offMouse(mouseup, plotDoc, mouseUp);
 			pubSync(mouseup, self, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, null);
 		}
 
@@ -4014,7 +4015,16 @@ export default function uPlot(opts, data, then) {
 		setPxRatio();
 	}
 
-	on(dppxchange, win, onDppxChange);
+	const invalidateRect = () => syncRect(true);
+
+	function onPlotWindow(onOff) {
+		if (plotWin == win)
+			onOff(dppxchange, win, onDppxChange);
+		else if (showCursor) {
+			onOff(resize, plotWin, invalidateRect);
+			onOff(scroll, plotWin, invalidateRect, true);
+		}
+	}
 
 	// internal pub/sub
 	const events = {};
@@ -4050,8 +4060,6 @@ export default function uPlot(opts, data, then) {
 		onMouse(mouseleave, over, mouseLeave);
 
 		onMouse(dblclick, over, dblClick);
-
-		cursorPlots.add(self);
 
 		self.syncRect = syncRect;
 	}
@@ -4118,10 +4126,10 @@ export default function uPlot(opts, data, then) {
 		sync.unsub(self);
 		cursorPlots.delete(self);
 		stopGlobalMouseMove();
-		offMouse(null, doc);
+		offMouse(null, plotDoc);
 		if (mouseOwner == self.uid)
 			mouseOwner = null;
-		off(dppxchange, win, onDppxChange);
+		onPlotWindow(off);
 		onCanvas(off);
 		root.remove();
 		FEAT_LEGEND && legendView?.destroy();
@@ -4135,6 +4143,15 @@ export default function uPlot(opts, data, then) {
 	self.destroy = destroy;
 
 	function _init() {
+		if (destroyed)
+			return;
+
+		// Callback mounts choose the document by attaching the root before init().
+		plotDoc = root.ownerDocument;
+		plotWin = plotDoc.defaultView ?? win;
+		if (showCursor && plotWin == win)
+			cursorPlots.add(self);
+		onPlotWindow(on);
 		onCanvas(on);
 		fire("init", opts, data);
 
