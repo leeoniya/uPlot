@@ -10,8 +10,8 @@ export const demoDependencies = {
 		{name: 'uplot', version: '1.6.32', path: 'dist/uPlot.min.css', type: 'style'},
 	],
 	swiftplot: [
-		{name: 'swiftplot', version: '0.13.1', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
-			url: 'https://esm.sh/swiftplot@0.13.1?bundle&target=es2022&exports=legend,line,plot,time,tooltip'},
+		{name: 'swiftplot', version: '0.13.2', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
+			url: 'https://esm.sh/swiftplot@0.13.2?bundle&target=es2022&exports=legend,line,plot,time,tooltip'},
 	],
 	d3: [
 		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},

@@ -343,7 +343,7 @@ describe('benchmark demo asset loader', () => {
 
 	it('loads the pinned SwiftPlot module without a chart wrapper or framework', () => {
 		const {dependencies} = loadBenchDemoSources(root, 'swiftplot');
-		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.13.1', 'module']]);
+		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.13.2', 'module']]);
 		assert.equal(dependencies[0].url, `https://esm.sh/swiftplot@${dependencies[0].version}?bundle&target=es2022&exports=legend,line,plot,time,tooltip`);
 		assert.deepEqual(loadBenchDemoSources(root, 'swiftplot', {dashboard: true}).dependencies, dependencies);
 	});
