@@ -3204,10 +3204,10 @@ var uPlot = (function() {
 		self.valToPosH = getHPos;
 		self.valToPosV = getVPos;
 		let ready = false;
-		const can = placeTag("canvas");
-		const ctx = self.ctx = can.getContext("2d", opts.ctxAttrs);
+		let can = placeTag("canvas");
+		let ctx = self.ctx = can.getContext("2d", opts.ctxAttrs);
 		const domRoot = opts.dom?.uplot !== false;
-		const root = self.root = domRoot ? placeTag("div") : can;
+		let root = self.root = domRoot ? placeTag("div") : can;
 		if (opts.id != null) root.id = opts.id;
 		addClass(root, UPLOT);
 		addClass(root, opts.class);
@@ -3216,7 +3216,7 @@ var uPlot = (function() {
 			title.textContent = opts.title;
 		}
 		const hasLegend = opts.legend?.show ?? legendOpts.show;
-		const wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
+		let wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
 		if (domRoot && wrap == root) addClass(wrap, WRAP);
 		const under = self.under = domRoot && opts.dom?.under !== false ? placeDiv(UNDER, wrap) : null;
 		if (domRoot) wrap.appendChild(can);
@@ -4561,10 +4561,32 @@ var uPlot = (function() {
 			let reset = !ready || can.width != width || can.height != height;
 			if (!ready || can.width != width) can.width = width;
 			if (!ready || can.height != height) can.height = height;
-			if (reset) {
-				ctxStroke = ctxFill = ctxWidth = ctxJoin = ctxCap = ctxFont = ctxAlign = ctxBaseline = ctxDash = null;
-				ctxAlpha = 1;
-			}
+			if (reset) resetCtxCache();
+		}
+		function resetCtxCache() {
+			ctxStroke = ctxFill = ctxWidth = ctxJoin = ctxCap = ctxFont = ctxAlign = ctxBaseline = ctxDash = null;
+			ctxAlpha = 1;
+		}
+		function onCtxRestored() {
+			resetCtxCache();
+			commit();
+		}
+		function onCanvas(onOff) {
+			onOff("contextlost", can, commit);
+			onOff("contextrestored", can, onCtxRestored);
+		}
+		function replaceLostCanvas() {
+			let can2 = can.cloneNode(false);
+			let ctx2 = can2.getContext("2d", opts.ctxAttrs);
+			if (ctx2 == null || ctx2.isContextLost?.()) return false;
+			onCanvas(off);
+			can.replaceWith(can2);
+			if (!domRoot) self.root = root = wrap = can2;
+			can = can2;
+			self.ctx = ctx = ctx2;
+			onCanvas(on);
+			resetCtxCache();
+			return true;
 		}
 		function setPlotRect(el) {
 			if (el != null) {
@@ -4646,7 +4668,7 @@ var uPlot = (function() {
 				shouldSetLegend = true;
 			}
 			if (shouldRefreshStats) refreshStats();
-			let didDraw = fullWidCss > 0 && fullHgtCss > 0;
+			let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
 			if (didDraw) {
 				ctx.clearRect(0, 0, can.width, can.height);
 				fire("drawClear");
@@ -5512,6 +5534,7 @@ var uPlot = (function() {
 			offMouse(null, doc);
 			if (mouseOwner == self.uid) mouseOwner = null;
 			off(dppxchange, win, onDppxChange);
+			onCanvas(off);
 			root.remove();
 			legendView?.destroy();
 			tooltipPosition?.destroy();
@@ -5522,6 +5545,7 @@ var uPlot = (function() {
 		}
 		self.destroy = destroy;
 		function _init() {
+			onCanvas(on);
 			fire("init", opts, data);
 			setData(data || opts.data, false);
 			if (pendScales[xScaleKey]) setScale(xScaleKey, pendScales[xScaleKey]);

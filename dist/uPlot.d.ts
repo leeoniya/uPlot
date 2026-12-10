@@ -9,7 +9,7 @@ declare class uPlot {
 	/** unique instance id */
 	readonly uid: string;
 
-	/** chart root */
+	/** chart root. With dom.uplot: false, context loss can replace this canvas. */
 	readonly root: HTMLElement;
 
 	/** status */
@@ -24,7 +24,8 @@ declare class uPlot {
 	/** requested devicePixelRatio */
 	readonly pxRatio: number;
 
-	/** context of canvas used for plotting area + axes. callbacks must preserve its state */
+	/** current context for plotting area + axes. Context recovery can replace it.
+	 * Read it in each draw callback and preserve its state. */
 	readonly ctx: CanvasRenderingContext2D;
 
 	/** coords of plotting area in canvas pixels (relative to full canvas w/axes) */

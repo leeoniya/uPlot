@@ -474,11 +474,11 @@ export default function uPlot(opts, data, then) {
 
 	let ready = false;
 
-	const can = placeTag("canvas");
-	const ctx = self.ctx = can.getContext("2d", opts.ctxAttrs);
+	let can = placeTag("canvas");
+	let ctx = self.ctx = can.getContext("2d", opts.ctxAttrs);
 
 	const domRoot = opts.dom?.uplot !== false;
-	const root = self.root = domRoot ? placeTag("div") : can;
+	let root = self.root = domRoot ? placeTag("div") : can;
 
 	if (opts.id != null)
 		root.id = opts.id;
@@ -492,7 +492,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	const hasLegend = FEAT_LEGEND && (opts.legend?.show ?? legendOpts.show);
-	const wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
+	let wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
 
 	if (domRoot && wrap == root)
 		addClass(wrap, WRAP);
@@ -2604,10 +2604,43 @@ export default function uPlot(opts, data, then) {
 		if (!ready || can.height != height)
 			can.height = height;
 
-		if (reset) {
-			ctxStroke = ctxFill = ctxWidth = ctxJoin = ctxCap = ctxFont = ctxAlign = ctxBaseline = ctxDash = null;
-			ctxAlpha = 1;
-		}
+		if (reset)
+			resetCtxCache();
+	}
+
+	function resetCtxCache() {
+		ctxStroke = ctxFill = ctxWidth = ctxJoin = ctxCap = ctxFont = ctxAlign = ctxBaseline = ctxDash = null;
+		ctxAlpha = 1;
+	}
+
+	function onCtxRestored() {
+		// A restored context has default styles even when its dimensions did not change.
+		resetCtxCache();
+		commit();
+	}
+
+	function onCanvas(onOff) {
+		onOff("contextlost", can, commit);
+		onOff("contextrestored", can, onCtxRestored);
+	}
+
+	function replaceLostCanvas() {
+		let can2 = can.cloneNode(false);
+		let ctx2 = can2.getContext("2d", opts.ctxAttrs);
+
+		// Keep the original eligible for native restoration if the replacement also fails.
+		if (ctx2 == null || ctx2.isContextLost?.())
+			return false;
+
+		onCanvas(off);
+		can.replaceWith(can2);
+		if (!domRoot)
+			self.root = root = wrap = can2;
+		can = can2;
+		self.ctx = ctx = ctx2;
+		onCanvas(on);
+		resetCtxCache();
+		return true;
 	}
 
 	function setPlotRect(el) {
@@ -2722,7 +2755,7 @@ export default function uPlot(opts, data, then) {
 		if (shouldRefreshStats)
 			refreshStats();
 
-		let didDraw = fullWidCss > 0 && fullHgtCss > 0;
+		let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
 		if (didDraw) {
 			ctx.clearRect(0, 0, can.width, can.height);
 			fire("drawClear");
@@ -4091,6 +4124,7 @@ export default function uPlot(opts, data, then) {
 		if (mouseOwner == self.uid)
 			mouseOwner = null;
 		off(dppxchange, win, onDppxChange);
+		onCanvas(off);
 		root.remove();
 		FEAT_LEGEND && legendView?.destroy();
 		tooltipPosition?.destroy();
@@ -4103,6 +4137,7 @@ export default function uPlot(opts, data, then) {
 	self.destroy = destroy;
 
 	function _init() {
+		onCanvas(on);
 		fire("init", opts, data);
 
 		setData(data || opts.data, false);
