@@ -2,7 +2,7 @@
 // The CLI bundles a variant's complete list together to preserve React identity.
 const reactVersion = '19.3.1';
 const reactPins = version => `react@${version},react-dom@${version},react-is@${version}`;
-function moduleDependency(name, version, global, deps, subpath = '') {
+export function moduleDependency(name, version, global, deps, subpath = '') {
 	return {name, version, type: 'module', global, path: `${subpath || 'index'}.mjs`,
 		url: `https://esm.sh/${name}@${version}${subpath ? '/' + subpath : ''}?${name === 'react' || name === 'react-dom' ? '' : 'bundle&'}target=es2022${deps ? '&deps=' + deps : ''}`};
 }
@@ -16,6 +16,10 @@ function reactDependencies(version = reactVersion) {
 const muiPins = reactPins(reactVersion) + ',@mui/material@9.6.0,@mui/system@9.6.0,@emotion/react@11.14.0,@emotion/styled@11.14.1';
 const d3Scale = moduleDependency('d3-scale', '4.0.3', 'benchmarkD3Scale');
 export const frameworkDependencies = {
+	elastic: [...reactDependencies('18.3.1'), moduleDependency('@elastic/charts', '74.0.0', 'benchmarkElastic', reactPins('18.3.1') + ',moment@2.30.1,moment-timezone@0.5.48,d3-array@2.12.1'),
+		{name: '@elastic/charts', version: '74.0.0', type: 'style', path: 'dist/theme_light.css'}],
+	victory: [...reactDependencies(), moduleDependency('victory', '38.1.1', 'benchmarkVictory', reactPins(reactVersion))],
+	nivo: [...reactDependencies(), moduleDependency('@nivo/line', '0.99.0', 'benchmarkNivo', reactPins(reactVersion) + ',d3-time@3.1.1')],
 	recharts: [...reactDependencies(),
 		moduleDependency('recharts', '3.11.3', 'benchmarkRecharts', reactPins(reactVersion)),
 		d3Scale,

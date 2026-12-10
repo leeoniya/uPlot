@@ -1,4 +1,4 @@
-import {frameworkDependencies} from './framework-runtime.mjs';
+import {frameworkDependencies, moduleDependency} from './framework-runtime.mjs';
 
 export const demoDependencies = {
 	uplot: [
@@ -131,6 +131,33 @@ export const demoDependencies = {
 	idle: [],
 };
 
+// These adapters run the single-chart workload only.
+Object.assign(demoDependencies, {
+	'nivo-canvas': frameworkDependencies.nivo,
+	'observable-plot': [...demoDependencies.d3, {name: '@observablehq/plot', version: '0.6.19', path: 'dist/plot.umd.min.js'}],
+	vertexa: [...demoDependencies.d3, {path: 'vendor/vertexa-0.2.0.min.js'}],
+	timechart: [...demoDependencies.d3, {name: 'timechart', version: '1.0.0-beta.10', path: 'dist/timechart.min.js'}],
+	unovis: [
+		moduleDependency('@unovis/ts', '1.8.1', 'benchmarkUnovisLine', null, 'components/line'),
+		moduleDependency('@unovis/ts', '1.8.1', 'benchmarkUnovisAxis', null, 'components/axis'),
+		moduleDependency('@unovis/ts', '1.8.1', 'benchmarkUnovisContainer', null, 'containers/xy-container'),
+		moduleDependency('d3-scale', '4.0.3', 'benchmarkD3Scale'),
+	],
+	'webgl-plot': [...demoDependencies.d3, {name: 'webgl-plot', version: '1.1.2', path: 'dist/webglplot.umd.js'}],
+	chartist: [moduleDependency('chartist', '2.4.0', 'benchmarkChartist'),
+		{name: 'chartist', version: '2.4.0', path: 'dist/index.min.css', type: 'style'}],
+	vchart: [{name: '@visactor/vchart', version: '2.2.2', path: 'build/index.min.js'}],
+	graph2d: [
+		{name: 'vis-timeline', version: '8.6.0', path: 'standalone/umd/vis-timeline-graph2d.min.js'},
+		{name: 'vis-timeline', version: '8.6.0', path: 'styles/vis-timeline-graph2d.min.css', type: 'style'},
+	],
+	c3: [
+		{name: 'd3', version: '5.16.0', path: 'dist/d3.min.js'},
+		{name: 'c3', version: '0.7.20', path: 'c3.min.js'},
+		{name: 'c3', version: '0.7.20', path: 'c3.min.css', type: 'style'},
+	],
+});
+
 // Keep vendor loading identical within each renderer comparison.
 demoDependencies['d3-svg'] = demoDependencies.d3;
 demoDependencies['d3-minmax'] = demoDependencies.d3;
@@ -150,6 +177,19 @@ for (const id of ['apexcharts', 'amcharts', 'devextreme', 'anychart', 'fusiontim
 
 // Explicit local imports let the CLI serve shared adapters without source parsing.
 export const demoModuleDependencies = {
+	'webgl-plot': ['server-events'],
+	'elastic': ['server-events', 'lifecycle-frameworks'],
+	'graph2d': ['server-events'],
+	'vchart': ['server-events'],
+	'chartist': ['server-events'],
+	'c3': ['server-events'],
+	'victory': ['server-events', 'lifecycle-frameworks'],
+	'unovis': ['server-events'],
+	'timechart': ['server-events'],
+	'vertexa': ['server-events'],
+	'observable-plot': ['server-events'],
+	'nivo-canvas': ['nivo', 'lifecycle-frameworks', 'server-events'],
+	'nivo': ['lifecycle-frameworks', 'server-events'],
 	'uplot-release': ['uplot'],
 	recharts: ['lifecycle-frameworks'],
 	muicharts: ['lifecycle-frameworks'],
@@ -172,6 +212,7 @@ export const demoModuleDependencies = {
 
 // Presentation identity is independent of shared adapter/module dependencies.
 const benchmarkLibraries = {
+	'nivo-canvas': 'nivo',
 	'd3-svg': 'd3',
 	'd3-minmax': 'd3',
 	'd3-svg-minmax': 'd3',
@@ -205,7 +246,7 @@ export const benchmarkRestrictions = {
 
 // Ascending update time from the reference run, without library grouping, to run fast variants before sustained heavy workloads.
 // The pinned uPlot release runs immediately after master. The remaining order is independent of table grouping and new timings.
-export const benchmarkVariants = [
+export const dashboardVariants = [
 	'uplot',
 	'uplot-release',
 	'd3-minmax',
@@ -253,9 +294,39 @@ export const benchmarkVariants = [
 	'devextreme',
 ];
 
+export const benchmarkVariants = [
+	...dashboardVariants,
+	'nivo',
+	'nivo-canvas',
+	'observable-plot',
+	'vertexa',
+	'timechart',
+	'unovis',
+	'victory',
+	'c3',
+	'chartist',
+	'vchart',
+	'graph2d',
+	'elastic',
+	'webgl-plot',
+];
+
 // Primary series renderer, not axes or support probes. Null contexts require runtime evidence.
 // "none" means no configured sampling; it does not exclude undocumented vendor optimizations.
 export const benchmarkMetadata = {
+	'webgl-plot': {sampling: 'none', context: 'webgl2', lossy: false},
+	'elastic': {sampling: 'none', context: '2d', lossy: false},
+	graph2d: {sampling: 'native sampling', context: 'svg', lossy: true},
+	vchart: {sampling: 'LTTB', context: '2d', lossy: true},
+	'chartist': {sampling: 'none', context: 'svg', lossy: false},
+	'c3': {sampling: 'none', context: 'svg', lossy: false},
+	'victory': {sampling: 'none', context: 'svg', lossy: false},
+	'unovis': {sampling: 'none', context: 'svg', lossy: false},
+	'timechart': {sampling: 'none', context: 'webgl2', lossy: false, yAxis: 'shared'},
+	'vertexa': {sampling: 'none', context: 'webgpu', lossy: false},
+	'observable-plot': {sampling: 'none', context: 'svg', lossy: false, yAxis: 'shared', update: 'rebuild', resize: 'rebuild'},
+	'nivo-canvas': {sampling: 'none', context: '2d', lossy: false, yAxis: 'shared'},
+	'nivo': {sampling: 'none', context: 'svg', lossy: false, yAxis: 'shared'},
 	uplot: {sampling: 'minmax', context: '2d', lossy: false},
 	'uplot-release': {sampling: 'minmax', context: '2d', lossy: false},
 	swiftplot: {sampling: 'minmax', context: '2d', lossy: false},
@@ -324,8 +395,10 @@ export function assertDemoAvailable(variant, lightningOptions) {
 		throw new Error(`lightningchart: ${demoRestrictions.lightningchart}`);
 }
 
-export function assertBenchmarkAvailable(variant, lightningOptions) {
+export function assertBenchmarkAvailable(variant, lightningOptions, dashboard = false) {
 	assertDemoAvailable(variant, lightningOptions);
 	if (Object.hasOwn(benchmarkRestrictions, variant))
 		throw new Error(`${variant}: ${benchmarkRestrictions[variant]}`);
+	if (dashboard && benchmarkVariants.includes(variant) && !dashboardVariants.includes(variant))
+		throw new Error(`No dashboard benchmark for ${variant}.`);
 }

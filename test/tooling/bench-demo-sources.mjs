@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { benchmarkMode, resolveBenchmarkVulkan, variantReportName, traceReportName, benchmarkVariantMetadata } from '../../scripts/benchmarks-suite.mjs';
 import { checkModuleSyntax, demos } from '../helpers/bench-demo-evaluator.mjs';
 import { loadBenchDemoSources } from '../../scripts/bench-demo-sources.mjs';
-import { demoDependencies, demoModuleDependencies, benchmarkVariants, benchmarkMetadata, benchmarkRestrictions, assertBenchmarkAvailable } from '../../bench/demo-dependencies.mjs';
+import { demoDependencies, demoModuleDependencies, dashboardVariants, benchmarkMetadata, benchmarkRestrictions, assertBenchmarkAvailable } from '../../bench/demo-dependencies.mjs';
 
 const root = new URL('../../', import.meta.url);
 const variants = Object.keys(demoDependencies).filter(id => id !== 'idle');
@@ -51,8 +51,8 @@ function localRoutes(variants, type) {
 function withAssets(check, {dist = true} = {}) {
 	const dir = mkdtempSync(join(tmpdir(), 'uplot-bench-demo-sources-'));
 	try {
-		mkdirSync(join(dir, 'bench'));
-		for (const route of [...shared, ...new Set(variants.flatMap(id => [id, ...(demoModuleDependencies[id] ?? [])]).map(id => `/bench/${id}.mjs`)), '/bench/fmtDate.js'])
+		mkdirSync(join(dir, 'bench/vendor'), {recursive: true});
+		for (const route of [...shared, ...new Set(variants.flatMap(id => [id, ...(demoModuleDependencies[id] ?? [])]).map(id => `/bench/${id}.mjs`)), '/bench/fmtDate.js', '/bench/vendor/vertexa-0.2.0.min.js'])
 			copyFileSync(new URL(route.slice(1), root), join(dir, route.slice(1)));
 		if (dist) {
 			mkdirSync(join(dir, 'dist'));
@@ -98,7 +98,7 @@ describe('benchmark demo asset loader', () => {
 		assert.match(readFileSync(new URL('bench/dashboard/index.html', root), 'utf8'), /href="\.\.\/"/);
 	});
 
-	for (const variant of ['idle', ...benchmarkVariants, 'lightningchart']) {
+	for (const variant of ['idle', ...dashboardVariants, 'lightningchart']) {
 		it(`${variant}: serves the dashboard module graph without single-chart layout styles`, () => {
 			const result = loadBenchDemoSources(root, variant, {dashboard: true});
 			const native = loadBenchDemoSources(root, variant).dependencies;
@@ -391,7 +391,7 @@ describe('benchmark demo asset loader', () => {
 		for (const dep of dependencies) {
 			assert.equal(dep.route, '/bench/vendor/' + dep.cacheName);
 			if (dep.type === 'module')
-				assert.match(dep.cacheName, /^[\w.-]+\.mjs-(?:chartgpu|swiftplot|recharts|muicharts|financialcharts|visx)$/);
+				assert.ok(variants.some(id => dep.cacheName.endsWith(`.mjs-${id}`) && demoDependencies[id].some(d => d.url === dep.url)));
 			else {
 				const extension = dep.type === 'wasm' ? 'wasm' : dep.type === 'style' ? 'css' : 'js';
 				assert.match(dep.cacheName, new RegExp('^[\\w.-]+\\.' + extension + '$'));
@@ -414,7 +414,7 @@ describe('benchmark demo asset loader', () => {
 		assert.equal(deckgl.files.has('/bench/d3.mjs'), false);
 		assert.equal(deckgl.files.has('/bench/d3fc.mjs'), false);
 		const all = loadBenchDemoSources(root).dependencies;
-		assert.deepEqual(all.filter(dep => dep.name === 'd3'), d3);
+		assert.deepEqual(all.filter(dep => dep.name === 'd3'), [...d3, loadBenchDemoSources(root, 'c3').dependencies[0]]);
 		assert.ok(all.findIndex(dep => dep.name === 'd3') < all.findIndex(dep => dep.name === 'd3fc'));
 		assert.ok(all.findIndex(dep => dep.name === 'd3') < all.findIndex(dep => dep.name === 'deck.gl'));
 	});
@@ -439,8 +439,8 @@ describe('benchmark demo asset loader', () => {
 			});
 		}
 		const react = all.filter(dep => dep.global === 'benchmarkReact');
-		assert.equal(react.length, 4, 'shared package URLs must not merge variant bundles');
-		assert.equal(new Set(react.map(dep => dep.route)).size, 4);
+		assert.equal(react.length, 8, 'shared package URLs must not merge variant bundles');
+		assert.equal(new Set(react.map(dep => dep.route)).size, react.length);
 	});
 
 	it('preserves both SciChart binary types and runtime option names without treating them as scripts or styles', () => {

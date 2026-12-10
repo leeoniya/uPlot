@@ -25,7 +25,7 @@ const extraHtml = {
 		financialcharts: 'financialcharts.html', visx: 'visx.html',
 };
 const allDemos = [...demos, ...Object.keys(demoDependencies)
-	.filter(id => id !== 'idle' && !demos.some(([old]) => old === id)).map(id => [id, extraHtml[id]])];
+	.filter(id => id !== 'idle' && !demos.some(([old]) => old === id)).map(id => [id, extraHtml[id] ?? `${id}.html`])];
 
 function inBrowserStub(source) {
 	execFileSync(process.execPath, ['--input-type=module', '-e', `
@@ -144,10 +144,12 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 			'canvasjs', 'fusiontime-sampled', 'plotly-svg', 'devextreme-sampled', 'highcharts', 'muicharts', 'vega',
 			'lightweight', 'billboard', 'g2', 'recharts', 'zingchart', 'anychart', 'highcharts-svg', 'syncfusion',
 			'amcharts-sampled', 'amcharts', 'kendo', 'fusiontime', 'devextreme',
+			'nivo', 'nivo-canvas', 'observable-plot', 'vertexa', 'timechart', 'unovis', 'victory', 'c3',
+			'chartist', 'vchart', 'graph2d', 'elastic', 'webgl-plot',
 		]);
-		assert.equal(benchmarkVariants.length, 45);
-		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release))+$/, ''))).size, 32);
-		assert.equal(Object.keys(demoDependencies).length, 50);
+		assert.equal(benchmarkVariants.length, 58);
+		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release))+$/, ''))).size, 44);
+		assert.equal(Object.keys(demoDependencies).length, 63);
 		assert.deepEqual(Object.keys(demoRestrictions), ['lightningchart']);
 		assert.deepEqual(Object.keys(benchmarkRestrictions), ['g2-webgl', 'googlecharts', 'jscharting']);
 

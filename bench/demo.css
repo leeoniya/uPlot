@@ -1,3 +1,11 @@
+[data-bench-demo="observable-plot"] figure { margin: 0; }
+[data-bench-demo="observable-plot"] figure > h2 { margin: 0; }
+
+[data-bench-demo="chartist"] .ct-line { stroke-width: 1px; }
+[data-bench-demo="chartist"] .ct-series-a .ct-line { stroke: red; }
+[data-bench-demo="chartist"] .ct-series-b .ct-line { stroke: blue; }
+[data-bench-demo="chartist"] .ct-series-c .ct-line { stroke: green; }
+
 body[data-bench-demo|="uplot"],
 body[data-bench-demo|="d3"] {
 	margin: 0;

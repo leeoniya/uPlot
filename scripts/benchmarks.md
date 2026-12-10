@@ -9,7 +9,7 @@ Unless a section explicitly describes the dashboard, chart configuration and lif
 The HTML demos and benchmark import the same `bench/<variant>.mjs` modules.
 The [dependency manifest](../bench/demo-dependencies.mjs) defines the variants, dependency pins, execution order, metadata, and restrictions.
 
-The default suite contains 45 chart variants. These include local uPlot, the pinned `uplot-release`, and `swiftplot`.
+The default single-chart suite contains 58 chart variants. The [candidate inventory](../docs/investigations/benchmark-candidates.md) lists the 13 additions, dependency pins, and exclusions.
 A runtime license key adds the optional LightningChart variant.
 No mode runs `idle` automatically. `--variant NAME` selects only that variant.
 Explicit `--variant idle` runs a diagnostic. No timing or memory result subtracts idle measurements.
@@ -52,8 +52,9 @@ This bundle also includes other Flot plugins.
 The local Dygraphs date formatter remains demo code, not a third-party library bundle.
 Dependency cache filenames include the package path so source and distribution files cannot share a cache entry.
 Each runnable chart receives 55,550 rows and three data series: 166,650 input points, at 1920 × 600 CSS pixels.
-The runnable demos share a left percentage axis for CPU and RAM, with TCP Out on a right MB axis.
-Both y-axis ranges are automatic. No fixed y-axis bounds force the percentage series to use 0–100.
+CPU and RAM share the left percentage axis. TCP Out uses the right MB axis where the library supports independent scales.
+Nivo, Observable Plot, and TimeChart use one numeric axis and label the third series `TCP Out (MB × 0.48)`.
+The multiplier applies only to its plotted values. No fixed y-axis bounds force the percentage series to use 0–100.
 DPR defaults to 1.
 
 ## Pinned dependencies and chart configuration
@@ -582,10 +583,10 @@ For the full default suite with Bun, run:
 bun run bench
 ```
 
-ChartGPU is part of the default suite. On Linux, runs that include ChartGPU automatically request Vulkan.
+On Linux, the default suite requests Vulkan. Focused runs of ChartGPU, Vertexa, TimeChart, and webgl-plot also request Vulkan.
 The harness adds `--enable-gpu` and `--enable-features=Vulkan` to every selected worker.
 Vulkan reports and traces use separate filenames from default-backend results.
-Other platforms and single-variant runs without ChartGPU retain Chrome's default backend unless explicitly overridden.
+Other runs retain Chrome's default backend unless the command overrides it.
 ChartGPU still requires hardware WebGPU. Automatic Vulkan selection cannot supply missing GPU access or driver support.
 
 To run only ChartGPU, use:
@@ -616,11 +617,11 @@ npm run bench -- --variant fusiontime-sampled --vulkan
 ```
 
 For a comparison with Chrome's default backend, omit `--vulkan` from both commands in a pair.
-Focused runs without ChartGPU do not automatically select Vulkan. Reports from different requested backends are not equivalent comparisons.
+These sampled pairs do not automatically select Vulkan. Reports from different requested backends are not equivalent comparisons.
 
 ## Library scope and progress
 
-The default suite runs the 45 chart variants in `benchmarkVariants` from `bench/demo-dependencies.mjs`.
+The default suite runs the 58 chart variants in `benchmarkVariants` from `bench/demo-dependencies.mjs`.
 No mode adds an automatic idle run.
 
 LightningChart follows these libraries when `LIGHTNINGCHART_LICENSE` supplies a runtime key.
@@ -721,7 +722,7 @@ The sample limit includes preparation, GPU completion, and cleanup. The test doe
 
 ### Lifecycle phases
 
-The benchmark measures three operations on one retained chart, plus hover for supported variants:
+The benchmark measures three operations, plus hover for supported variants. Observable Plot rebuilds its figure during update and resize. Other variants retain the chart.
 
 1. `small-init`: Create the chart-specific host and the chart with two points per series, from the first and last fixture rows.
 2. `data-update`: Replace that input with the full dataset: 55,550 rows and 166,650 total series points.
@@ -739,7 +740,7 @@ JSON parsing and small-fixture selection occur outside the preparation and chart
 The `prep ms` column measures full-data conversion. Small-data preparation remains in the initialization phase's JSON record.
 Adapters copy data where necessary to protect caller input from library mutation.
 
-A session retains the chart, framework root, and available graphics resources across operations.
+A session retains the chart, framework root, and available graphics resources across operations, except for the Observable Plot rebuild.
 Memory-enabled sessions force GC after the settled data update, before resize. No forced GC occurs between initialization and data update.
 The update includes buffer growth, geometry allocation, and work that the library defers until it receives substantial data.
 This protocol measures small-to-full population, not steady-state full-to-full replacement or direct populated startup.

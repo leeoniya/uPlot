@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {access, readFile, readdir} from 'node:fs/promises';
 import {checkModuleSyntax} from '../helpers/bench-demo-evaluator.mjs';
 import {createDashboardDemo, runDashboardDemo} from '../../bench/dashboard/demo.mjs';
-import {benchmarkVariants, demoDependencies} from '../../bench/demo-dependencies.mjs';
+import {dashboardVariants, demoDependencies} from '../../bench/demo-dependencies.mjs';
 
 const deferred = () => Promise.withResolvers();
 const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -91,8 +91,8 @@ function assertFailureUI(h, pattern) {
 
 describe('dashboard manual demo', () => {
 	it('has adapters for all baseline variants plus LightningChart', async () => {
-		assert.ok(benchmarkVariants.includes('swiftplot'));
-		for (const variant of [...benchmarkVariants, 'lightningchart']) {
+		assert.ok(dashboardVariants.includes('swiftplot'));
+		for (const variant of [...dashboardVariants, 'lightningchart']) {
 			await access(new URL(`../../bench/dashboard/${variant}.mjs`, import.meta.url));
 			assert.ok(Object.hasOwn(demoDependencies, variant));
 		}
@@ -101,7 +101,7 @@ describe('dashboard manual demo', () => {
 	// Each adapter launches a separate Node process for its module syntax check.
 	it('provides a matched HTML entry and index link for every dashboard adapter', {timeout: 10000}, async () => {
 		const directory = new URL('../../bench/dashboard/', import.meta.url);
-		const variants = [...benchmarkVariants, 'lightningchart'];
+		const variants = [...dashboardVariants, 'lightningchart'];
 		const index = await readFile(new URL('index.html', directory), 'utf8');
 		assert.deepEqual((await readdir(directory)).filter(name => name.endsWith('.html')).sort(),
 			['index.html', ...variants.map(id => `${id}.html`)].sort());

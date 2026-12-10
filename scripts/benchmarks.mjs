@@ -17,7 +17,7 @@ import { summarizeBenchmarkRaf } from './analyze-benchmarks-raf.mjs';
 import { loadBenchDemoSources } from './bench-demo-sources.mjs';
 import { bundleModuleDependencies } from './bench-module-bundle.mjs';
 import { benchmarkMode, resolveBenchmarkVulkan, variantReportName, traceReportName, benchmarkVariantMetadata, runBenchmarkSuite, summarizeSavedBenchmarks } from './benchmarks-suite.mjs';
-import { demoDependencies, benchmarkVariants, assertBenchmarkAvailable } from '../bench/demo-dependencies.mjs';
+import { demoDependencies, benchmarkVariants, dashboardVariants, assertBenchmarkAvailable } from '../bench/demo-dependencies.mjs';
 
 const root = new URL('../', import.meta.url);
 const cache = fileURLToPath(new URL('.cache/benchmarks/', root));
@@ -71,7 +71,7 @@ There is no JS-heap sampling or GPU device-memory measurement.
 No measurement flags means trace + memory. --trace and --memory can be combined. --raf requires a separate pass.
 --variant NAME selects only that variant. No mode runs idle automatically.
 Use --variant idle for an explicit diagnostic, not a memory subtraction offset.
-Default chart variants (${benchmarkVariants.length}): ${benchmarkVariants.join(', ')}.
+Default dashboard variants (${dashboardVariants.length}): ${dashboardVariants.join(', ')}.
 LIGHTNINGCHART_LICENSE adds licensed LightningChart. LIGHTNINGCHART_LICENSE_INFORMATION accepts vendor metadata as JSON.
 SCICHART_LICENSE optionally supplies a SciChart runtime key. Existing benchmark restrictions still apply.
 Each variant uses a fresh browser and shared cached vendor assets.
@@ -117,11 +117,12 @@ The release keeps its native behavior, including path caching when cache.paths:f
 LightningChart runs when LIGHTNINGCHART_LICENSE supplies a runtime key.
 JSCharting is demo-only: version 3.4.0 retains destroyed charts across repeated samples.
 ChartGPU runs in the default suite and requires hardware WebGPU.
-On Linux, runs that include ChartGPU automatically request Vulkan for every selected worker.
-Other explicit variants and other platforms keep Chrome's default backend unless overridden.
+On Linux, the default suite and explicit chartgpu, vertexa, timechart, and webgl-plot runs automatically request Vulkan for every selected worker.
+Other runs keep Chrome's default backend unless overridden.
 Each variant gets a fresh browser with only its own library and demo dependencies.
 Each library has 3 warmup sessions and 7 measured sessions. There is no inter-library cooling pause.
-A session creates a two-point chart, updates it with the full dataset, then resizes the retained chart to 1200x400.
+A session creates a two-point chart, updates it with the full dataset, then resizes it to 1200x400.
+Observable Plot rebuilds the figure during update and resize. The other adapters retain the chart.
 Supported variants then hover ten distinct datapoints, cycling through the three series.
 Single-chart reports require phase: chart-population, initProtocol: settled-work-v1, resizeProtocol: retained-resize-v1, and hoverProtocol: hover-ten-v3.
 The hover snapshot requires hover.count: 10 and hover.intervalMs: 50.
@@ -203,7 +204,7 @@ The update includes full-size allocation costs; it is not a steady-state full-to
 HTML demos still construct directly with the full dataset.
 Trace chart windows include settling and deferred rendering, but exclude prep, forced GC, and teardown.
 After settling, trace/memory runs check WebGL2 fences or call WebGL1 finish. This tracked work counts toward trace init ms.
-ChartGPU also checks its actual WebGPU device queues after settling. Its initial queue wait remains inside init in every mode.
+ChartGPU and Vertexa also check their WebGPU device queues after settling. Their initial queue wait remains inside init in every mode.
 GPU thread work is host-thread wall time, not hardware GPU execution time. Completion checks add overhead.
 Trace totals include allowlisted background V8/CppGC work, with per-thread overlap removal. Unpark/wait scopes are not added.
 JSON records backgroundGcMs and gcAddedThreadWorkMs. Trace reports require accountingProtocol: thread-work-gc-v2.
@@ -281,7 +282,7 @@ const lightningOptions = (!values.variant || values.variant === 'lightningchart'
 } : undefined;
 const sciChartOptions = process.env.SCICHART_LICENSE ? {runtimeLicenseKey: process.env.SCICHART_LICENSE} : undefined;
 if (values.variant)
-	assertBenchmarkAvailable(values.variant, lightningOptions);
+	assertBenchmarkAvailable(values.variant, lightningOptions, values.dashboard);
 if (measurements.memory && platform() !== 'linux')
 	throw new Error('Process memory measurement requires Linux /proc.');
 if (!values.worker && !values['install-only']) {
@@ -423,7 +424,7 @@ try {
 		dpr, dependencies, variant: values.variant,
 		benchmark: benchmarkVariantMetadata(values.variant, {dashboard: values.dashboard}),
 		requestedBackend: vulkan ? 'vulkan' : 'default',
-		sourceSha256: Object.fromEntries([...files].filter(([path]) => !path.startsWith('/bench/vendor/'))
+		sourceSha256: Object.fromEntries([...files].filter(([path]) => !path.startsWith('/bench/vendor/') || localScripts.includes(path))
 			.map(([path, source]) => [path, createHash('sha256').update(source).digest('hex')])),
 		browserLog,
 	};

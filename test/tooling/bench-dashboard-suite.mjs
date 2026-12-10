@@ -16,7 +16,7 @@ import {hoverVariants} from '../../bench/hover.mjs';
 import {summarizeAdjustedProcessMemory, summarizeProcessMemory} from '../../scripts/analyze-benchmarks-process-memory.mjs';
 import {summarizeBenchmarkTraceSamples} from '../../scripts/analyze-benchmarks-trace.mjs';
 import {summarizeBenchmarkRaf} from '../../scripts/analyze-benchmarks-raf.mjs';
-import {benchmarkVariants, benchmarkMetadata, demoDependencies, assertBenchmarkAvailable} from '../../bench/demo-dependencies.mjs';
+import {dashboardVariants, benchmarkMetadata, demoDependencies, assertBenchmarkAvailable} from '../../bench/demo-dependencies.mjs';
 
 const root = new URL('../../', import.meta.url);
 const operations = ['small-init', 'data-update'];
@@ -310,10 +310,10 @@ describe('dashboard benchmark suite', () => {
 			const h = harness();
 			const report = await runBenchmarkSuite({raf: true, dashboard: true,
 				...(licensed ? {lightningOptions: {license: 'test-key'}} : {})}, h.dependencies);
-			assert.deepEqual(h.requests.map(request => request.variant), [...benchmarkVariants, ...(licensed ? ['lightningchart'] : [])]);
+			assert.deepEqual(h.requests.map(request => request.variant), [...dashboardVariants, ...(licensed ? ['lightningchart'] : [])]);
 			assert.ok(h.requests.every(request => request.args.includes('--dashboard') && request.args.includes('--vulkan')));
 			assert.deepEqual(report.workload, dashboardWorkload);
-			assert.equal(report.progress.total, benchmarkVariants.length + (licensed ? 1 : 0));
+			assert.equal(report.progress.total, dashboardVariants.length + (licensed ? 1 : 0));
 			assert.equal(report.failures.length, 0);
 		}
 	});

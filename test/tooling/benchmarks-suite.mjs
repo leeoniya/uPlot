@@ -621,7 +621,7 @@ describe('benchmark execution order', () => {
 		// SwiftPlot was not in the reference run. Test its membership, not an inferred rank.
 		assert.deepEqual(benchmarkVariants.slice(0, 2), ['uplot', 'uplot-release']);
 		assert.ok(benchmarkVariants.includes('swiftplot'));
-		assert.deepEqual(benchmarkVariants.filter(id => id !== 'uplot-release' && id !== 'swiftplot'),
+		assert.deepEqual(benchmarkVariants.filter(id => Object.hasOwn(updateMs, id)),
 			Object.keys(updateMs).sort((a, b) => updateMs[a] - updateMs[b]));
 		const h = harness();
 		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
@@ -750,13 +750,13 @@ describe('benchmark library grouping', () => {
 });
 
 describe('benchmark metadata snapshots', () => {
-	it('covers all 50 demo IDs and 45 default variants without idle', () => {
-		assert.equal(Object.keys(benchmarkMetadata).length, 50);
+	it('covers all 63 demo IDs and 58 default variants without idle', () => {
+		assert.equal(Object.keys(benchmarkMetadata).length, 63);
 		assert.deepEqual(Object.keys(benchmarkMetadata).sort(), Object.keys(demoDependencies).sort());
-		assert.equal(variants.length, 45);
+		assert.equal(variants.length, 58);
 		assert.equal(new Set(variants).size, variants.length);
 		assert.equal(variants.includes('idle'), false);
-		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 33);
+		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 45);
 		assert.equal(benchmarkLibraryName('swiftplot'), 'swiftplot');
 		assert.deepEqual(Object.keys(demoDependencies).slice(0, 2), ['uplot', 'uplot-release']);
 		assert.equal(benchmarkLibraryName('uplot'), 'uplot');
@@ -768,7 +768,7 @@ describe('benchmark metadata snapshots', () => {
 		assert.equal(benchmarkLibraryName('d3-svg-minmax'), 'd3');
 		assert.deepEqual(benchmarkMetadata['d3-svg-minmax'], {sampling: 'minmax', context: 'svg', lossy: false});
 		for (const [id, metadata] of Object.entries(benchmarkMetadata)) {
-			assert.deepEqual(Object.keys(metadata).sort(), ['context', 'lossy', 'sampling'], id);
+			assert.deepEqual(Object.keys(metadata).sort(), ['context', 'lossy', ...(id === 'observable-plot' ? ['resize'] : []), 'sampling', ...(id === 'observable-plot' ? ['update'] : []), ...(['nivo', 'nivo-canvas', 'observable-plot', 'timechart'].includes(id) ? ['yAxis'] : [])], id);
 						assert.ok([true, false, null].includes(metadata.lossy), id);
 			assert.equal(typeof metadata.sampling, 'string', id);
 			assert.ok(metadata.sampling.length, id);
@@ -783,7 +783,7 @@ describe('benchmark metadata snapshots', () => {
 
 	it('classifies configured lossy reducers, exempting verified minmax and tested SciChart Auto but not unverified grouping', () => {
 		const lossy = new Set(['apexcharts-sampled', 'amcharts-sampled', 'devextreme-sampled', 'anychart-sampled',
-			'fusiontime-sampled', 'fusiontime', 'plotly-svg', 'lightweight', 'highcharts', 'syncfusion']);
+			'fusiontime-sampled', 'fusiontime', 'plotly-svg', 'lightweight', 'highcharts', 'syncfusion', 'vchart', 'graph2d']);
 		const unknown = new Set(['lightningchart']);
 		for (const [id, metadata] of Object.entries(benchmarkMetadata))
 			assert.equal(metadata.lossy, unknown.has(id) ? null : lossy.has(id), id);
@@ -956,7 +956,7 @@ describe('benchmark backend selection', () => {
 		it(`resolves automatic selection and explicit overrides on ${platform}`, () => {
 			assert.equal(resolveBenchmarkVulkan({}, platform), platform === 'linux');
 			for (const variant of [undefined, null, ...variants]) {
-				const automatic = platform === 'linux' && (variant == null || variant === 'chartgpu');
+				const automatic = platform === 'linux' && (variant == null || ['chartgpu', 'timechart', 'webgl-plot', 'vertexa'].includes(variant));
 				assert.equal(resolveBenchmarkVulkan({variant}, platform), automatic);
 				assert.equal(resolveBenchmarkVulkan({variant, vulkan: undefined}, platform), automatic);
 				assert.equal(resolveBenchmarkVulkan({variant, vulkan: false}, platform), false);
@@ -1055,7 +1055,7 @@ describe('benchmark suite modes and workers', () => {
 	for (const measurements of [combined, {trace: true}, {memory: true}, {raf: true}]) {
 		it(`continues after a library timeout and preserves dash rows in ${benchmarkMode(measurements)} summaries`, async () => {
 			const mode = benchmarkMode(measurements);
-			const [timedOut, nextVariant] = variants.slice(-4);
+			const timedOut = 'amcharts', nextVariant = variants[variants.indexOf(timedOut) + 1];
 			const timedOutVariants = [timedOut, variants.at(-1)];
 			const h = harness();
 			const worker = h.dependencies.runWorker;
@@ -1099,8 +1099,7 @@ describe('benchmark suite modes and workers', () => {
 				assert.equal(existsSync(join(directory, variantReportName(mode, id))), false);
 			}
 			assert.deepEqual(rows.map(row => row.variant), groupedVariants(variants));
-			for (const id of timedOutVariants)
-				assert.equal(rows[rows.findIndex(row => row.variant === id) - 1].variant, id + '-sampled');
+			assert.equal(rows[rows.findIndex(row => row.variant === timedOut) - 1].variant, timedOut + '-sampled');
 			assert.deepEqual(offline(report).tables[0], rows.map(renderedRow));
 			assert.deepEqual(saved(mode), report);
 		});

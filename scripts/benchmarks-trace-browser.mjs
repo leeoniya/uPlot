@@ -204,11 +204,11 @@ function validateInput({variant, input, operation}, packedInput) {
 		if (!['x', 'cpu', 'ram', 'tcp'].every(key => input[key].length === ROWS && input[key].every(Number.isFinite)))
 			throw new Error(`Expected four ${variant} columns of ${ROWS.toLocaleString("en-US")} finite values.`);
 	}
-	else if (['agcharts', 'vega', 'g2', 'g2-webgl', 'recharts', 'muicharts', 'financialcharts', 'visx'].includes(variant)) {
+	else if (['agcharts', 'vega', 'g2', 'g2-webgl', 'observable-plot', 'unovis', 'vchart', 'elastic', 'recharts', 'muicharts', 'financialcharts', 'visx'].includes(variant)) {
 		if (input.length !== ROWS || !input.every(row => ['time', 'cpu', 'ram', 'tcp'].every(key => Number.isFinite(row[key]))))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite ${variant} records.`);
 	}
-	else if (variant === 'billboard') {
+	else if (variant === 'billboard' || variant === 'c3') {
 		if (input.length !== 4 || !input.every((column, index) => column.length === ROWS + 1 &&
 			column[0] === ['time', 'cpu', 'ram', 'tcp'][index] && column.slice(1).every(Number.isFinite)))
 			throw new Error(`Expected four named Billboard columns with ${ROWS.toLocaleString("en-US")} finite values.`);
@@ -232,6 +232,8 @@ function validateInput({variant, input, operation}, packedInput) {
 		if (input.length !== ROWS || !input.every(row => row.length === 4 && Number.isFinite(row[0]) && Number.isFinite(row[1]) && Number.isFinite(row[2]) && Number.isFinite(row[3])))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} ${variant} rows with numeric milliseconds and three finite values.`);
 	}
+	else if (sources[variant]?.validateInput)
+		sources[variant].validateInput(input, ROWS);
 	else if (variant !== 'idle')
 		throw new Error(`No prepared-input validation for ${variant}.`);
 }
@@ -601,18 +603,19 @@ globalThis.benchmarkLifecycle = {
 				await settle();
 			}
 			const webgl = !rafMode ? await globalThis.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true}) : undefined;
-			const webgpu = !rafMode && state.variant === 'chartgpu'
+			const gpuChart = state.variant === 'chartgpu' || state.variant === 'vertexa';
+			const webgpu = !rafMode && gpuChart
 				? await globalThis.benchmarkWebGPU?.complete(state.chart?.getWebGPUDevices?.() ?? []) : undefined;
 			const end = performance.mark(prefix + 'end');
 			checkPage();
 			const initial = state.operation === 'small-init';
 			const effectiveDpr = validateChart(state);
 			if (!rafMode && (webgl?.status === 'incomplete' ||
-				!initial && ['highcharts', 'plotly', 'bokeh', 'd3fc', 'deckgl', 'g2-webgl', 'scichart', 'lightningchart'].includes(state.variant) && webgl?.status !== 'complete'))
+				!initial && ['highcharts', 'plotly', 'bokeh', 'd3fc', 'deckgl', 'g2-webgl', 'scichart', 'lightningchart', 'webgl-plot', 'timechart'].includes(state.variant) && webgl?.status !== 'complete'))
 				throw new Error(`${state.variant}: WebGL completion not verified: ${JSON.stringify(webgl)}`);
-			if (!rafMode && state.variant === 'chartgpu' && (webgpu?.status !== 'complete' || !webgpu.devices?.length ||
+			if (!rafMode && gpuChart && (webgpu?.status !== 'complete' || !webgpu.devices?.length ||
 				webgpu.devices.some(device => device.status !== 'complete')))
-				throw new Error(`chartgpu: WebGPU completion not verified: ${JSON.stringify(webgpu)}`);
+				throw new Error(`${state.variant}: WebGPU completion not verified: ${JSON.stringify(webgpu)}`);
 			state.phase = 'constructed';
 			const jsMs = jsEnd.startTime - start.startTime;
 			return {
