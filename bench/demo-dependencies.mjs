@@ -132,7 +132,15 @@ export const demoDependencies = {
 };
 
 // These adapters run the single-chart workload only.
+// Deck's UMD embeds its own luma classes. The WebGPU adapter must share the same ESM classes as PathLayer.
+const deckPins = ['@deck.gl/core', ...['core', 'engine', 'shadertools', 'gpgpu', 'webgl'].map(pkg => `@luma.gl/${pkg}`)].map(pkg => `${pkg}@9.4.2`).join(',');
 Object.assign(demoDependencies, {
+	'visx-canvas': frameworkDependencies.visx,
+	'victory-canvas': frameworkDependencies.victory,
+	'deckgl-webgpu': [...demoDependencies.d3, ...[['@deck.gl/core', 'benchmarkDeckCore'], ['@deck.gl/layers', 'benchmarkDeckLayers'], ['@luma.gl/webgpu', 'benchmarkDeckGPU']].map(([name, global]) => ({
+		name, version: '9.4.2', type: 'module', global, path: 'index.mjs', url: `https://esm.sh/${name}@9.4.2?target=es2022&deps=${deckPins}`,
+	}))],
+	'echarts-gl': [...demoDependencies.echarts, {name: 'echarts-gl', version: '2.1.0', path: 'dist/echarts-gl.min.js'}],
 	'nivo-canvas': frameworkDependencies.nivo,
 	'observable-plot': [...demoDependencies.d3, {name: '@observablehq/plot', version: '0.6.19', path: 'dist/plot.umd.min.js'}],
 	vertexa: [...demoDependencies.d3, {path: 'vendor/vertexa-0.2.0.min.js'}],
@@ -177,6 +185,10 @@ for (const id of ['apexcharts', 'amcharts', 'devextreme', 'anychart', 'fusiontim
 
 // Explicit local imports let the CLI serve shared adapters without source parsing.
 export const demoModuleDependencies = {
+	'visx-canvas': ['visx', 'server-events', 'lifecycle-frameworks'],
+	'victory-canvas': ['victory', 'server-events', 'lifecycle-frameworks'],
+	'deckgl-webgpu': ['deckgl'],
+	'echarts-gl': ['server-events'],
 	'webgl-plot': ['server-events'],
 	'elastic': ['server-events', 'lifecycle-frameworks'],
 	'graph2d': ['server-events'],
@@ -210,8 +222,17 @@ export const demoModuleDependencies = {
 	'g2-webgl': ['g2'],
 };
 
+// These comparisons run by explicit --variant selection, not in either default suite.
+export const optInRenderers = {
+	'deckgl-webgpu': 'deckgl',
+	'victory-canvas': 'victory',
+	'visx-canvas': 'visx',
+};
+
 // Presentation identity is independent of shared adapter/module dependencies.
 const benchmarkLibraries = {
+	...optInRenderers,
+	'echarts-gl': 'echarts',
 	'nivo-canvas': 'nivo',
 	'd3-svg': 'd3',
 	'd3-minmax': 'd3',
@@ -309,11 +330,16 @@ export const benchmarkVariants = [
 	'graph2d',
 	'elastic',
 	'webgl-plot',
+	'echarts-gl',
 ];
 
 // Primary series renderer, not axes or support probes. Null contexts require runtime evidence.
 // "none" means no configured sampling; it does not exclude undocumented vendor optimizations.
 export const benchmarkMetadata = {
+	'visx-canvas': {sampling: 'none', context: '2d', lossy: false},
+	'victory-canvas': {sampling: 'none', context: '2d', lossy: false},
+	'deckgl-webgpu': {sampling: 'none', context: 'webgpu', lossy: false},
+	'echarts-gl': {sampling: 'none', context: 'webgl', lossy: false, axisRanges: 'adapter-calculated', update: 'clear-and-redraw', resize: 'clear-and-redraw'},
 	'webgl-plot': {sampling: 'none', context: 'webgl2', lossy: false},
 	'elastic': {sampling: 'none', context: '2d', lossy: false},
 	graph2d: {sampling: 'native sampling', context: 'svg', lossy: true},
@@ -399,6 +425,6 @@ export function assertBenchmarkAvailable(variant, lightningOptions, dashboard = 
 	assertDemoAvailable(variant, lightningOptions);
 	if (Object.hasOwn(benchmarkRestrictions, variant))
 		throw new Error(`${variant}: ${benchmarkRestrictions[variant]}`);
-	if (dashboard && benchmarkVariants.includes(variant) && !dashboardVariants.includes(variant))
+	if (dashboard && !dashboardVariants.includes(variant) && variant !== 'lightningchart' && variant !== 'idle')
 		throw new Error(`No dashboard benchmark for ${variant}.`);
 }

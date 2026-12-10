@@ -9,7 +9,11 @@ Unless a section explicitly describes the dashboard, chart configuration and lif
 The HTML demos and benchmark import the same `bench/<variant>.mjs` modules.
 The [dependency manifest](../bench/demo-dependencies.mjs) defines the variants, dependency pins, execution order, metadata, and restrictions.
 
-The default single-chart suite contains 58 chart variants. The [candidate inventory](../docs/investigations/benchmark-candidates.md) lists the 13 additions, dependency pins, and exclusions.
+The default single-chart suite contains 59 chart variants, including `echarts-gl`. Its adapter calculates axis ranges for the GL polylines.
+The [candidate inventory](../docs/investigations/benchmark-candidates.md) lists the 13 additions, dependency pins, and exclusions.
+Three single-chart renderers require explicit selection: `deckgl-webgpu`, `victory-canvas`, and `visx-canvas`.
+For example, `bun run bench --variant deckgl-webgpu --raf` measures the deck.gl WebGPU backend.
+The [renderer comparison](../docs/investigations/benchmark-library-expansion.md#single-chart-renderer-comparisons) describes the backends and their limits. Victory Canvas requires `--dpr 1`.
 A runtime license key adds the optional LightningChart variant.
 No mode runs `idle` automatically. `--variant NAME` selects only that variant.
 Explicit `--variant idle` runs a diagnostic. No timing or memory result subtracts idle measurements.
@@ -583,7 +587,7 @@ For the full default suite with Bun, run:
 bun run bench
 ```
 
-On Linux, the default suite requests Vulkan. Focused runs of ChartGPU, Vertexa, TimeChart, and webgl-plot also request Vulkan.
+On Linux, the default suite requests Vulkan. Focused runs of `chartgpu`, `vertexa`, `timechart`, `webgl-plot`, `deckgl-webgpu`, and `echarts-gl` also request Vulkan.
 The harness adds `--enable-gpu` and `--enable-features=Vulkan` to every selected worker.
 Vulkan reports and traces use separate filenames from default-backend results.
 Other runs retain Chrome's default backend unless the command overrides it.
@@ -621,7 +625,7 @@ These sampled pairs do not automatically select Vulkan. Reports from different r
 
 ## Library scope and progress
 
-The default suite runs the 58 chart variants in `benchmarkVariants` from `bench/demo-dependencies.mjs`.
+The default suite runs the chart variants in `benchmarkVariants` from `bench/demo-dependencies.mjs`.
 No mode adds an automatic idle run.
 
 LightningChart follows these libraries when `LIGHTNINGCHART_LICENSE` supplies a runtime key.

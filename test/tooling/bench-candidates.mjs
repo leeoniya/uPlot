@@ -1,9 +1,10 @@
 import {it} from 'node:test';
 import assert from 'node:assert/strict';
-import {benchmarkMetadata, benchmarkVariants, dashboardVariants, assertBenchmarkAvailable} from '../../bench/demo-dependencies.mjs';
+import {benchmarkMetadata, benchmarkVariants, dashboardVariants, optInRenderers, benchmarkLibraryName, assertBenchmarkAvailable} from '../../bench/demo-dependencies.mjs';
 import {prepData as nivo} from '../../bench/nivo.mjs';
 import {prepData as timechart} from '../../bench/timechart.mjs';
 import * as plot from '../../bench/observable-plot.mjs';
+import * as echartsGL from '../../bench/echarts-gl.mjs';
 import {prepData as c3} from '../../bench/c3.mjs';
 import {prepData as vertexa} from '../../bench/vertexa.mjs';
 import {sharedLabels} from '../../bench/server-events.mjs';
@@ -46,9 +47,47 @@ it('charges Observable Plot replacement to update and resize, and keeps raw MB f
 	assert.equal(benchmarkMetadata['observable-plot'].update, 'rebuild');
 });
 
+it('includes only ECharts GL by default among the four single-chart renderer comparisons', () => {
+	for (const [id, context] of Object.entries({'echarts-gl': 'webgl', 'deckgl-webgpu': 'webgpu', 'victory-canvas': '2d', 'visx-canvas': '2d'})) {
+		assert.equal(Object.hasOwn(optInRenderers, id), id !== 'echarts-gl');
+				assert.equal(benchmarkLibraryName(id), id === 'echarts-gl' ? 'echarts' : optInRenderers[id]);
+		assert.equal(benchmarkMetadata[id].context, context);
+		assert.equal(benchmarkMetadata[id].sampling, 'none');
+		assert.equal(benchmarkVariants.includes(id), id === 'echarts-gl');
+				assert.ok(!dashboardVariants.includes(id));
+		assert.doesNotThrow(() => assertBenchmarkAvailable(id));
+		assert.throws(() => assertBenchmarkAvailable(id, undefined, true), /No dashboard benchmark/);
+	}
+});
+
+it('calculates separate ECharts GL ranges from each replacement without scaling MB or sampling the polylines', () => {
+	let spec;
+	const calls = [];
+	const chart = {native: {clear() { calls.push('clear'); }, setOption(option) { calls.push('set'); spec = option; },
+		resize(size) { calls.push(size); }}};
+	const data = echartsGL.prepData(packed);
+	echartsGL.updateChart(chart, data);
+	assert.deepEqual(spec.yAxis.map(a => [a.min, a.max]), [[0, 50], [0, 87.95]]);
+	assert.deepEqual([spec.xAxis.min, spec.xAxis.max], [600000000, 600180000]);
+	assert.deepEqual(spec.series.map(s => s.yAxisIndex), [0, 0, 1]);
+	for (const [i, s] of spec.series.entries()) {
+		assert.equal(s.type, 'linesGL');
+		assert.equal(s.polyline, true);
+		assert.equal(s.data[0].coords, data[i]);
+	}
+	const next = data.map((p, i) => [p[0], [600120000, [97, 61, 141][i]], p[1]]);
+	echartsGL.updateChart(chart, next);
+	assert.deepEqual(spec.yAxis.map(a => a.max), [97, 141]);
+		const size = {width: 1200, height: 400};
+		echartsGL.resizeChart(chart, size);
+		assert.deepEqual(calls, ['clear', 'set', 'clear', 'set', 'clear', size, 'set']);
+		assert.equal(spec.series[2].data[0].coords, next[2]);
+	assert.equal(benchmarkMetadata['echarts-gl'].axisRanges, 'adapter-calculated');
+});
+
 it('rejects single-chart-only adapters for explicit dashboard runs', () => {
 	const additions = benchmarkVariants.filter(id => !dashboardVariants.includes(id));
-	assert.equal(additions.length, 13);
+	assert.equal(additions.length, 14);
 	for (const id of additions) {
 		assert.doesNotThrow(() => assertBenchmarkAvailable(id));
 		assert.throws(() => assertBenchmarkAvailable(id, undefined, true), /No dashboard benchmark/);

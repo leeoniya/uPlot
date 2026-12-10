@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { demos } from '../helpers/bench-demo-evaluator.mjs';
-import { demoDependencies, benchmarkVariants, demoRestrictions, benchmarkRestrictions, dependencyUrl, assertDemoAvailable, assertBenchmarkAvailable } from '../../bench/demo-dependencies.mjs';
+import { demoDependencies, benchmarkVariants, optInRenderers, demoRestrictions, benchmarkRestrictions, dependencyUrl, assertDemoAvailable, assertBenchmarkAvailable } from '../../bench/demo-dependencies.mjs';
 
 const root = new URL('../../', import.meta.url);
 const extraHtml = {
@@ -145,17 +145,17 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 			'lightweight', 'billboard', 'g2', 'recharts', 'zingchart', 'anychart', 'highcharts-svg', 'syncfusion',
 			'amcharts-sampled', 'amcharts', 'kendo', 'fusiontime', 'devextreme',
 			'nivo', 'nivo-canvas', 'observable-plot', 'vertexa', 'timechart', 'unovis', 'victory', 'c3',
-			'chartist', 'vchart', 'graph2d', 'elastic', 'webgl-plot',
+			'chartist', 'vchart', 'graph2d', 'elastic', 'webgl-plot', 'echarts-gl',
 		]);
-		assert.equal(benchmarkVariants.length, 58);
-		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release))+$/, ''))).size, 44);
-		assert.equal(Object.keys(demoDependencies).length, 63);
+		assert.equal(benchmarkVariants.length, 59);
+		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release|gl))+$/, ''))).size, 44);
+		assert.equal(Object.keys(demoDependencies).length, 67);
 		assert.deepEqual(Object.keys(demoRestrictions), ['lightningchart']);
 		assert.deepEqual(Object.keys(benchmarkRestrictions), ['g2-webgl', 'googlecharts', 'jscharting']);
 
 		assert.equal(new Set(benchmarkVariants).size, benchmarkVariants.length);
 		assert.deepEqual(new Set(benchmarkVariants), new Set(Object.keys(demoDependencies)
-			.filter(id => id !== 'idle' && !Object.hasOwn(demoRestrictions, id) && !Object.hasOwn(benchmarkRestrictions, id))));
+			.filter(id => id !== 'idle' && !Object.hasOwn(optInRenderers, id) && !Object.hasOwn(demoRestrictions, id) && !Object.hasOwn(benchmarkRestrictions, id))));
 		for (const check of [assertDemoAvailable, assertBenchmarkAvailable]) {
 			for (const id of [...benchmarkVariants, 'idle'])
 				assert.doesNotThrow(() => check(id));

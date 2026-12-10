@@ -184,7 +184,7 @@ function validateInput({variant, input, operation}, packedInput) {
 		if (!(input instanceof Float64Array) || input.length !== ROWS * 4 || !input.every(Number.isFinite))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite ECharts rows in an interleaved Float64Array.`);
 	}
-	else if (['flot', 'apexcharts', 'apexcharts-sampled', 'zingchart', 'jscharting'].includes(variant)) {
+	else if (['flot', 'echarts-gl', 'apexcharts', 'apexcharts-sampled', 'zingchart', 'jscharting'].includes(variant)) {
 		if (input.length !== 3 || !input.every(values => values.length === ROWS && values.every(point => point.length === 2 && point.every(Number.isFinite))))
 			throw new Error(`Expected three Flot series of ${ROWS.toLocaleString("en-US")} finite [x, y] pairs.`);
 	}
@@ -200,11 +200,11 @@ function validateInput({variant, input, operation}, packedInput) {
 		if (input.length !== ROWS || !input.every(row => ['date', 'cpu', 'ram', 'tcp'].every(key => Number.isFinite(row[key]))))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite amCharts records.`);
 	}
-	else if (['lightningchart', 'scichart', 'bokeh', 'bokeh-canvas', 'd3fc', 'd3fc-canvas', 'deckgl'].includes(variant)) {
+	else if (['lightningchart', 'scichart', 'bokeh', 'bokeh-canvas', 'd3fc', 'd3fc-canvas', 'deckgl', 'deckgl-webgpu'].includes(variant)) {
 		if (!['x', 'cpu', 'ram', 'tcp'].every(key => input[key].length === ROWS && input[key].every(Number.isFinite)))
 			throw new Error(`Expected four ${variant} columns of ${ROWS.toLocaleString("en-US")} finite values.`);
 	}
-	else if (['agcharts', 'vega', 'g2', 'g2-webgl', 'observable-plot', 'unovis', 'vchart', 'elastic', 'recharts', 'muicharts', 'financialcharts', 'visx'].includes(variant)) {
+	else if (['agcharts', 'vega', 'g2', 'g2-webgl', 'observable-plot', 'unovis', 'vchart', 'elastic', 'recharts', 'muicharts', 'financialcharts', 'visx', 'visx-canvas'].includes(variant)) {
 		if (input.length !== ROWS || !input.every(row => ['time', 'cpu', 'ram', 'tcp'].every(key => Number.isFinite(row[key]))))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite ${variant} records.`);
 	}
@@ -306,13 +306,27 @@ function validateChart({variant, chart, host, input, operation}) {
 			!(Math.abs(canvas.width - width * dpr) <= 1 && Math.abs(canvas.height - (height - 24) * dpr) <= 1)))
 			throw new Error(`ChartGPU canvas backing size does not match DPR ${dpr}`);
 	}
-	if (variant === 'deckgl') {
+	if (variant === 'victory-canvas' && dpr !== 1)
+		throw new Error('Victory CanvasGroup 38.1.1 renders at DPR 1, not the requested device scale.');
+	if (variant === 'echarts-gl') {
+		const model = chart.native.getModel(), series = model.getSeries();
+		const extent = model.getComponent('xAxis').axis.scale.getExtent();
+		const [gl] = chart.getWebGLContexts();
+		if (series.length !== 3 || series.some((s, i) => s.subType !== 'linesGL' || s.getLineCoordsCount(0) !== ROWS || s.get('yAxisIndex') !== (i === 2 ? 1 : 0)) ||
+			extent[0] !== input[0][0][0] || extent[1] !== input[0].at(-1)[0] || !gl || gl.isContextLost() ||
+			series.some(s => chart.native.getViewOfSeriesModel(s)?.viewGL?.layer?.renderer?.gl !== gl) ||
+			chart.native.getWidth() !== width || chart.native.getHeight() !== height)
+			throw new Error('ECharts GL must draw three complete Cartesian polylines on the fixture time domain.');
+	}
+	if (variant === 'deckgl' || variant === 'deckgl-webgpu') {
 		if (chart.error || chart.destroyed !== false || !chart.element || !chart.svg?.node?.() ||
 			!chart.deck || chart.deck.isInitialized !== true || typeof chart.deck.finalize !== 'function' ||
-			!chart.context || chart.context.isContextLost?.() !== false)
+						variant === 'deckgl' && chart.context?.isContextLost?.() !== false)
 			throw new Error(`deck.gl chart is not healthy: ${chart.error?.message ?? chart.error ?? 'missing, destroyed or uninitialized chart'}`);
 		const contexts = chart.getWebGLContexts?.();
-		if (contexts?.length !== 1 || contexts[0] !== chart.context)
+		if (variant === 'deckgl-webgpu' && (chart.deck.device?.type !== 'webgpu' || !chart.deck.device.handle?.queue || chart.getWebGPUDevices?.()[0] !== chart.deck.device.handle || contexts?.length !== 0))
+					throw new Error('deck.gl must expose its WebGPU device without a GL fallback.');
+				if (variant === 'deckgl' && (contexts?.length !== 1 || contexts[0] !== chart.context))
 			throw new Error('deck.gl must expose its live WebGL context.');
 		const layers = chart.deck.props?.layers;
 		if (layers?.length !== 3 || !layers.every(layer => layer?.props?.positionFormat === 'XY' &&
@@ -397,7 +411,9 @@ function teardown({variant, chart, host}) {
 					if (failed || chart.error)
 						throw new Error(`ChartGPU failed before teardown: ${chart.error?.message ?? chart.error ?? 'destroyed or disposed chart'}`);
 				}
-				if (variant === 'deckgl') {
+				if (variant === 'deckgl' || variant === 'deckgl-webgpu') {
+					if (variant === 'deckgl-webgpu' && (chart.gpuDevice || chart.getWebGPUDevices?.().length !== 0))
+						throw new Error('deck.gl WebGPU device survived destruction.');
 					if (chart.destroyed !== true || chart.deck || chart.context || chart.canvas || chart.svg || chart.element?.isConnected ||
 						typeof chart.getWebGLContexts !== 'function' || chart.getWebGLContexts().length !== 0)
 						throw new Error('deck.gl resources or exposed contexts survived destruction.');
@@ -603,7 +619,7 @@ globalThis.benchmarkLifecycle = {
 				await settle();
 			}
 			const webgl = !rafMode ? await globalThis.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true}) : undefined;
-			const gpuChart = state.variant === 'chartgpu' || state.variant === 'vertexa';
+			const gpuChart = state.variant === 'chartgpu' || state.variant === 'vertexa' || state.variant === 'deckgl-webgpu';
 			const webgpu = !rafMode && gpuChart
 				? await globalThis.benchmarkWebGPU?.complete(state.chart?.getWebGPUDevices?.() ?? []) : undefined;
 			const end = performance.mark(prefix + 'end');
@@ -611,7 +627,7 @@ globalThis.benchmarkLifecycle = {
 			const initial = state.operation === 'small-init';
 			const effectiveDpr = validateChart(state);
 			if (!rafMode && (webgl?.status === 'incomplete' ||
-				!initial && ['highcharts', 'plotly', 'bokeh', 'd3fc', 'deckgl', 'g2-webgl', 'scichart', 'lightningchart', 'webgl-plot', 'timechart'].includes(state.variant) && webgl?.status !== 'complete'))
+				!initial && ['highcharts', 'plotly', 'bokeh', 'd3fc', 'deckgl', 'g2-webgl', 'scichart', 'lightningchart', 'webgl-plot', 'timechart', 'echarts-gl'].includes(state.variant) && webgl?.status !== 'complete'))
 				throw new Error(`${state.variant}: WebGL completion not verified: ${JSON.stringify(webgl)}`);
 			if (!rafMode && gpuChart && (webgpu?.status !== 'complete' || !webgpu.devices?.length ||
 				webgpu.devices.some(device => device.status !== 'complete')))
@@ -754,6 +770,10 @@ function reportMetadata(raf = false) {
 				bokeh: '{x, cpu, ram, tcp} Float64Array columns', d3fc: '{x, cpu, ram, tcp} Float64Array columns',
 				'bokeh-canvas': '{x, cpu, ram, tcp} Float64Array columns', 'd3fc-canvas': '{x, cpu, ram, tcp} Float64Array columns',
 				'g2-webgl': 'rows of {time, cpu, ram, tcp}',
+				'echarts-gl': 'three full Cartesian polylines; adapter-calculated time and y ranges inside chart work',
+				'deckgl-webgpu': '{x, cpu, ram, tcp} Float64Array columns; D3 scales/axes and full WebGPU PathLayer projection, no sampling',
+				'victory-canvas': 'three arrays of {x: Date, y} points; one native CanvasCurve per series',
+				'visx-canvas': 'rows of {time, cpu, ram, tcp}; three visx line generators on one canvas',
 				scichart: '{x, cpu, ram, tcp} Float64Array columns; native ingestion inside init',
 				chartgpu: '{x, cpu, ram, tcp} Float64Array columns; three full series, sampling disabled',
 				swiftplot: '{x, cpu, ram, tcp} typed columns; x in epoch milliseconds',

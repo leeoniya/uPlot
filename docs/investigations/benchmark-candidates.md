@@ -30,7 +30,7 @@ Observable Plot reports `update: 'rebuild'` and `resize: 'rebuild'`. Its **updat
 - **Stable TimeChart 0.5.2:** Its append-only update cannot insert the middle timestamps after the last timestamp. The beta supports removal from both ends.
 - **Unovis with one scaled y axis:** The documented two-container layout keeps TCP in MB. Both containers count toward each measurement.
 - **Vertexa from esm.sh or jsDelivr ESM:** Neither service could bundle the published `*.wgsl?raw` imports. The benchmark uses an unmodified local build instead.
-- **Victory Canvas:** The [upstream guide](https://github.com/FormidableLabs/victory/blob/main/website/docs/api/victory-canvas.mdx) describes the Canvas components as experimental and advises against production use. The benchmark uses the supported web SVG renderer.
+- **Victory Canvas in the default suite:** The [upstream guide](https://github.com/FormidableLabs/victory/blob/main/website/docs/api/victory-canvas.mdx) advises against production use. The default suite keeps SVG. The separate `victory-canvas` comparison requires explicit selection.
 - **Observable Plot with retained marks:** The [update guide](https://github.com/observablehq/plot/blob/main/docs/getting-started.md) describes plot replacement. The benchmark does not patch generated SVG or save an extra full-data plot.
 
 The existing exclusions for G2 WebGL, Google Charts, and JSCharting remain in the [manifest](../../bench/demo-dependencies.mjs). Their timeouts and cleanup problems do not depend on axis count. LightningChart still requires a runtime license.

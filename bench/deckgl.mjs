@@ -26,7 +26,11 @@ function prepData(packed) {
 	return data;
 }
 
-async function makeChart(data, host, wait) {
+function makeChart(data, host, wait) {
+	return makeDeckChart(data, host, wait, globalThis.deck);
+}
+
+async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 	const width = 1920;
 	const height = 600;
 	const margin = {left: 70, right: 80, top: 60, bottom: 40};
@@ -60,8 +64,8 @@ async function makeChart(data, host, wait) {
 			.style('position', 'absolute')
 			.style('left', `${margin.left}px`).style('top', `${margin.top}px`)
 			.style('width', `${plotWidth}px`).style('height', `${plotHeight}px`);
-		const gl = chart.context = canvas.node().getContext('webgl2', {antialias: true, depth: false});
-		if (!gl)
+		const gl = chart.context = webgpuAdapter ? null : canvas.node().getContext('webgl2', {antialias: true, depth: false});
+		if (!webgpuAdapter && !gl)
 			throw new Error('deck.gl benchmark requires WebGL2.');
 
 		const svg = chart.svg = d3.select(element).append('svg')
@@ -189,7 +193,7 @@ async function makeChart(data, host, wait) {
 				.style('width', `${plotWidth}px`).style('height', `${plotHeight}px`);
 			// Keep luma's external-context drawing-buffer bookkeeping in sync too.
 			chart.deck.device.getDefaultCanvasContext().setDrawingBufferSize(backingWidth, backingHeight);
-			gl.viewport(0, 0, backingWidth, backingHeight);
+			gl?.viewport(0, 0, backingWidth, backingHeight);
 			x.range([0, plotWidth]);
 			pct.range([plotHeight, 0]);
 			mb.range([plotHeight, 0]);
@@ -217,11 +221,19 @@ async function makeChart(data, host, wait) {
 				initialError ??= error;
 				reject(error);
 			};
-			canvas.on('webglcontextlost.benchmark', () => onError(new Error('deck.gl WebGL2 context was lost.')));
+			if (gl) canvas.on('webglcontextlost.benchmark', () => onError(new Error('deck.gl WebGL2 context was lost.')));
 			chart.deck = new deck.Deck({
 				canvas: canvas.node(), width: plotWidth, height: plotHeight,
 				// Public in 9.x, though deprecated: attaching gl prevents backend fallback.
-				gl, useDevicePixels: ratio,
+				...(webgpuAdapter ? {deviceProps: {type: 'webgpu', adapters: [webgpuAdapter]},
+					onDeviceInitialized(device) {
+						chart.gpuDevice = device;
+						if (device.type !== 'webgpu' || !device.handle?.queue)
+													return onError(new Error('deck.gl requires WebGPU without fallback.'));
+						chart.getWebGPUDevices = () => chart.gpuDevice ? [chart.gpuDevice.handle] : [];
+						chart.onGPUError = event => onError(event.error);
+												device.handle.addEventListener('uncapturederror', chart.onGPUError);
+					}} : {gl}), useDevicePixels: ratio,
 				views: new deck.OrthographicView({id: 'plot', flipY: true}),
 				viewState: {target: [plotWidth / 2, plotHeight / 2, 0], zoom: 0},
 				controller: false, layers,
@@ -229,11 +241,16 @@ async function makeChart(data, host, wait) {
 				onAfterRender({gl: renderedGL}) {
 					if (chart.destroyed || (ready && !pendingRenders.has(chart))) return;
 					try {
-						if (renderedGL !== gl || gl.isContextLost())
-							throw new Error('deck.gl did not render with the supplied WebGL2 context.');
-						gl.flush();
-						if (gl.getError() !== gl.NO_ERROR)
-							throw new Error('deck.gl WebGL2 initial draw failed.');
+						if (webgpuAdapter) {
+							if (!chart.gpuDevice || chart.deck.device !== chart.gpuDevice) throw new Error('deck.gl did not render on the WebGPU device.');
+						}
+						else {
+							if (renderedGL !== gl || gl.isContextLost())
+								throw new Error('deck.gl did not render with the supplied WebGL2 context.');
+							gl.flush();
+							if (gl.getError() !== gl.NO_ERROR)
+								throw new Error('deck.gl WebGL2 initial draw failed.');
+						}
 						if (ready) {
 							const pending = pendingRenders.get(chart);
 							// Deck receives CSS-size changes through its canvas observer. An
@@ -250,6 +267,7 @@ async function makeChart(data, host, wait) {
 			});
 		});
 		// Also catch an error reported in the same turn after the first render.
+		if (webgpuAdapter) await chart.gpuDevice.handle.queue.onSubmittedWorkDone();
 		if (initialError) throw initialError;
 		ready = true;
 		if (wait) wait.textContent = 'Done!';
@@ -304,7 +322,11 @@ function destroyChart(chart) {
 	const cleanup = fn => { try { fn(); } catch (error) { errors.push(error); } };
 	cleanup(() => chart.svg?.on('.benchmark', null));
 	cleanup(() => chart.canvas?.on('.benchmark', null));
+	if (chart.onGPUError) cleanup(() => chart.gpuDevice.handle.removeEventListener('uncapturederror', chart.onGPUError));
+	chart.onGPUError = null;
 	cleanup(() => chart.deck?.finalize());
+	cleanup(() => chart.gpuDevice?.destroy());
+	chart.gpuDevice = null;
 	cleanup(() => chart.context?.getExtension('WEBGL_lose_context')?.loseContext());
 	cleanup(() => chart.element.remove());
 	chart.deck = chart.context = chart.svg = chart.canvas = null;
@@ -312,5 +334,5 @@ function destroyChart(chart) {
 	if (errors.length) throw new AggregateError(errors, 'deck.gl cleanup failed.');
 }
 
-export {updateChart, resizeChart, getHoverPlan};
+export {makeDeckChart, updateChart, resizeChart, getHoverPlan};
 export {prepData, makeChart, destroyChart};

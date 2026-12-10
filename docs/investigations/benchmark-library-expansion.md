@@ -4,7 +4,7 @@ The [benchmark guide](../../scripts/benchmarks.md) defines commands, dependency 
 The [dependency manifest](../../bench/demo-dependencies.mjs) defines execution order, metadata, and benchmark restrictions.
 This document describes adapter constraints and the reasons for specific implementation choices.
 
-The single-chart adapters use automatic percentage and MB axes and retain the full input.
+The single-chart adapters retain the full input. Most use separate percentage and MB axes. The [candidate inventory](benchmark-candidates.md) lists the shared-axis exceptions.
 Input retention does not guarantee full processed output, identical interaction features, or visual fidelity.
 The [dashboard guide](../../bench/dashboard/README.md) describes its separate workload and graphics-resource limits.
 
@@ -18,6 +18,31 @@ Highcharts Boost changes data processing and interaction features as well as the
 Plotly SVG and WebGL also use different algorithms and feature sets.
 These pairs compare complete supported modes, not an isolated GPU-versus-CPU drawing operation.
 Canvas and SVG can cause GPU rasterization and compositing. Non-WebGL does not mean zero GPU-process work.
+
+### Single-chart renderer comparisons
+
+The comparison concerns the renderer that draws the three lines, not the axes, an export canvas, or a GPU support probe.
+The default single-chart suite includes `echarts-gl`. The other three comparisons require `--variant`. All four use separate percentage and MB axes. None supports the dashboard or measures hover.
+
+Each completed three warmups and seven rAF samples in Chrome Headless Shell 160.0.8195.19. The two GPU comparisons also completed seven memory samples.
+Separate image checks confirmed three line colors after resize on all four backends. These checks do not establish a performance ranking.
+
+| Library and current backend | Alternative | Decision for this fixture |
+| --- | --- | --- |
+| ECharts 6.1.0, Canvas 2D | `echarts-gl` | ECharts GL 2.1.0 draws three full Cartesian polylines. The adapter calculates axis ranges during initialization and update. It does not use min/max sampling. See the [range probe](#echarts-gl). |
+| deck.gl 9.4.2, WebGL2 | `deckgl-webgpu` | Both adapters use the same D3 projection, axes, and `PathLayer`. The [WebGPU backend](https://github.com/visgl/deck.gl/blob/v9.4.2/docs/developer-guide/webgpu.md) requires matching deck.gl and luma.gl modules. The adapter checks the actual device and waits for the initial queue submission to finish. Trace and memory runs also check queue completion after each draw. |
+| Victory 38.1.1, SVG | `victory-canvas` | Each `VictoryLine` uses a native `CanvasGroup` and `CanvasCurve`. The adapter starts a new path before each draw because the curve clears pixels but retains the previous path. Native canvases use DPR 1. The [guide](https://github.com/FormidableLabs/victory/blob/main/website/docs/api/victory-canvas.mdx) advises against production use. |
+| visx 4.0.0, SVG | `visx-canvas` | Both adapters share visx scales and SVG axes. The Canvas adapter calls the [visx `line()` factory](https://cdn.jsdelivr.net/npm/@visx/shape@4.0.0/esm/util/D3ShapeFactories.js) and draws all three paths on one DPR-scaled canvas. This is a composition, not a built-in renderer switch. |
+| AntV G2 5.4.9, Canvas 2D | WebGL or WebGPU | `g2-webgl` already has a demo. Full-data updates timed out. The [G2 guide](https://github.com/antvis/G2/blob/v5.4.9/site/docs/manual/extra-topics/plugin/renderer.en.md) documents Canvas, SVG, and WebGL. The lower-level [`@antv/g-webgpu`](https://www.npmjs.com/package/@antv/g-webgpu) package alone does not establish G2 line support or completion on this fixture. |
+| MUI X Charts 9.19.0, SVG | Premium WebGL | The [pinned guide](https://github.com/mui/mui-x/blob/v9.19.0/docs/data/charts/performance/performance.md) lists bars, scatter plots, and heatmaps. It does not list lines. A scatter plot does not meet this workload. |
+| Vega 6.4.0, Canvas 2D | WebGL plug-in | The [plug-in guide](https://cdn.jsdelivr.net/npm/vega-webgl-renderer@1.0.0-beta.2/README.md) targets Vega 3 beta. It does not establish compatibility with Vega 6. Keep the built-in Canvas renderer. |
+
+Several fast paths already run under the plain library ID. `plotly` uses WebGL, `highcharts` uses Boost, and `bokeh` and `d3fc` use WebGL.
+`nivo-canvas` and `d3` use Canvas 2D. So do `apexcharts`, `billboard`, `financialcharts`, `kendo`, `syncfusion`, and `zingchart`.
+`timechart`, `webgl-plot`, and `scichart` use WebGL2. `chartgpu` and `vertexa` use WebGPU.
+The [manifest](../../bench/demo-dependencies.mjs) distinguishes the series renderer from sampling and lists the other Canvas adapters.
+
+No documented Canvas or GPU **line** backend turned up for the pinned [Observable Plot](https://github.com/observablehq/plot/blob/v0.6.19/src/marks/line.js), [Unovis](https://cdn.jsdelivr.net/npm/@unovis/ts@1.8.1/components/line/index.js), [Recharts](https://cdn.jsdelivr.net/npm/recharts@3.11.3/es6/shape/Curve.js), [C3](https://cdn.jsdelivr.net/npm/c3@0.7.20/src/shape.line.ts), [Chartist](https://github.com/chartist-js/chartist/blob/v2.4.0/packages/chartist/src/layers/line.ts), or [Graph2d](https://github.com/visjs/vis-timeline/blob/v8.6.0/lib/timeline/component/graph2d_types/line.js) adapters. Their line implementations draw SVG paths. This finding does not rule out third-party plug-ins.
 
 ### D3 and deck.gl
 
@@ -58,6 +83,16 @@ It exports `linesGL`, `scatterGL`, and 3D chart types, but no ordinary `lineGL` 
 Its series stores path coordinates separately from its one-dimensional `value` list.
 That list does not expose the path coordinates as x/y dimensions for automatic axis ranges.
 A replacement for the benchmark's ordinary line adapter needs automatic ranges without hardcoded bounds, invisible helper series, or manual domain calculations.
+
+A Chrome Headless Shell 160 probe compared ECharts 6.1.0 `line` and ECharts GL 2.1.0 `linesGL` with `coordinateSystem: 'cartesian2d'`.
+Both charts started with the first and last rows. Both then received all 55,550 rows through `setOption()` with no explicit axis bounds.
+The ordinary series covered the fixture timestamps and produced y ranges of 0–50 and 0–100. The GL series missed the fixture dates and produced 0–1 on both y axes.
+One y axis does not fix the missing time extent. This was a range check, not a timing run.
+
+The `echarts-gl` comparison computes bounds from each input inside chart work. Reports mark these ranges as `axisRanges: 'adapter-calculated'`.
+An ordinary update changed the CPU-side geometry but left stale lines on screen. `notMerge: true` did not fix this.
+Update and resize now call `clear()` and redraw on the same ECharts instance. Reports label both operations `clear-and-redraw`.
+A Chrome screenshot check found all three line colors inside the resized plot, outside the axes and legend.
 
 References: [package metadata](https://cdn.jsdelivr.net/npm/echarts-gl@2.1.0/package.json), [chart exports](https://cdn.jsdelivr.net/npm/echarts-gl@2.1.0/lib/export/charts.js), and [LinesGLSeries](https://cdn.jsdelivr.net/npm/echarts-gl@2.1.0/lib/chart/linesGL/LinesGLSeries.js).
 

@@ -93,7 +93,7 @@ describe('framework benchmark adapters', () => {
 		it(`${id}: preserves all 55,550 rows and all three series`, () => {
 			assert.deepEqual(Object.keys(adapter), [
 				'destroyChart', ...(id === 'recharts' ? ['getHoverPlan'] : []), 'makeChart',
-				'makeLifecycleChart', 'prepData', 'resizeChart', 'updateChart',
+				'makeLifecycleChart', ...(id === 'visx' ? ['makeVisxCanvasChart'] : []), 'prepData', 'resizeChart', 'updateChart',
 			]);
 			const data = adapter.prepData(packed);
 			assert.equal(data.length, 55550);

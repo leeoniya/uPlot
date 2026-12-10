@@ -750,10 +750,10 @@ describe('benchmark library grouping', () => {
 });
 
 describe('benchmark metadata snapshots', () => {
-	it('covers all 63 demo IDs and 58 default variants without idle', () => {
-		assert.equal(Object.keys(benchmarkMetadata).length, 63);
+	it('covers all 67 demo IDs and 59 default variants without idle', () => {
+		assert.equal(Object.keys(benchmarkMetadata).length, 67);
 		assert.deepEqual(Object.keys(benchmarkMetadata).sort(), Object.keys(demoDependencies).sort());
-		assert.equal(variants.length, 58);
+		assert.equal(variants.length, 59);
 		assert.equal(new Set(variants).size, variants.length);
 		assert.equal(variants.includes('idle'), false);
 		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 45);
@@ -768,7 +768,7 @@ describe('benchmark metadata snapshots', () => {
 		assert.equal(benchmarkLibraryName('d3-svg-minmax'), 'd3');
 		assert.deepEqual(benchmarkMetadata['d3-svg-minmax'], {sampling: 'minmax', context: 'svg', lossy: false});
 		for (const [id, metadata] of Object.entries(benchmarkMetadata)) {
-			assert.deepEqual(Object.keys(metadata).sort(), ['context', 'lossy', ...(id === 'observable-plot' ? ['resize'] : []), 'sampling', ...(id === 'observable-plot' ? ['update'] : []), ...(['nivo', 'nivo-canvas', 'observable-plot', 'timechart'].includes(id) ? ['yAxis'] : [])], id);
+			assert.deepEqual(Object.keys(metadata).sort(), [...(id === 'echarts-gl' ? ['axisRanges'] : []), 'context', 'lossy', ...(['observable-plot', 'echarts-gl'].includes(id) ? ['resize'] : []), 'sampling', ...(['observable-plot', 'echarts-gl'].includes(id) ? ['update'] : []), ...(['nivo', 'nivo-canvas', 'observable-plot', 'timechart'].includes(id) ? ['yAxis'] : [])], id);
 						assert.ok([true, false, null].includes(metadata.lossy), id);
 			assert.equal(typeof metadata.sampling, 'string', id);
 			assert.ok(metadata.sampling.length, id);
@@ -955,8 +955,8 @@ describe('benchmark backend selection', () => {
 	for (const platform of ['linux', 'darwin', 'win32']) {
 		it(`resolves automatic selection and explicit overrides on ${platform}`, () => {
 			assert.equal(resolveBenchmarkVulkan({}, platform), platform === 'linux');
-			for (const variant of [undefined, null, ...variants]) {
-				const automatic = platform === 'linux' && (variant == null || ['chartgpu', 'timechart', 'webgl-plot', 'vertexa'].includes(variant));
+			for (const variant of [undefined, null, ...variants, 'deckgl-webgpu', 'visx-canvas', 'victory-canvas']) {
+				const automatic = platform === 'linux' && (variant == null || ['chartgpu', 'timechart', 'webgl-plot', 'vertexa', 'deckgl-webgpu', 'echarts-gl'].includes(variant));
 				assert.equal(resolveBenchmarkVulkan({variant}, platform), automatic);
 				assert.equal(resolveBenchmarkVulkan({variant, vulkan: undefined}, platform), automatic);
 				assert.equal(resolveBenchmarkVulkan({variant, vulkan: false}, platform), false);

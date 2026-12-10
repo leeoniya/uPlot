@@ -752,7 +752,7 @@ describe('shared browser sample lifecycle', () => {
 
 	it('validates rendered adapter charts and delegates teardown while always removing their hosts', () => {
 		const source = browserSource.slice(browserSource.indexOf('function hasChartSurface('), browserSource.indexOf('function environment('));
-		const oldVariants = ['uplot', 'uplot-release', 'd3', 'chartjs', 'echarts', 'flot', 'dygraphs', 'chartgpu', 'deckgl'];
+		const oldVariants = ['uplot', 'uplot-release', 'd3', 'chartjs', 'echarts', 'flot', 'dygraphs', 'chartgpu', 'deckgl', 'deckgl-webgpu', 'echarts-gl'];
 		for (const variant of demoVariants.filter(id => !oldVariants.includes(id))) {
 			for (const fail of [false, true]) {
 				const chart = variant === 'plotly-svg' ? {data: Array.from({length: 3}, () => ({type: 'scatter'}))}
@@ -776,7 +776,8 @@ describe('shared browser sample lifecycle', () => {
 					events.push('destroy');
 					if (fail) throw error;
 				}}};
-				const api = runInNewContext(source + '\n({validateChart, teardown});', {sources, dpr: 1.5, ROWS: 55550, WIDTH: 1920, HEIGHT: 600});
+				const dpr = variant === 'victory-canvas' ? 1 : 1.5;
+								const api = runInNewContext(source + '\n({validateChart, teardown});', {sources, dpr, ROWS: 55550, WIDTH: 1920, HEIGHT: 600});
 				const sample = {variant, chart, host};
 				if (variant === 'swiftplot') {
 					const input = sample.input = Object.fromEntries(['x', 'cpu', 'ram', 'tcp'].map(key => [key, new Float64Array(55550)]));
@@ -784,7 +785,7 @@ describe('shared browser sample lifecycle', () => {
 					chart.native = {canvas: {width: 2880, height: 864}, marks: () => marks};
 					assert.throws(() => api.validateChart({...sample, input: {...input, cpu: input.ram}}), /retain three lines/);
 				}
-				assert.equal(api.validateChart(sample), 1.5);
+				assert.equal(api.validateChart(sample), dpr);
 				assert.throws(() => api.validateChart({...sample, chart: null}), /did not return a rendered chart/);
 				assert.throws(() => api.validateChart({...sample, host: {querySelector: () => null, querySelectorAll: () => []}}), /did not return a rendered chart/);
 				if (fail) assert.throws(() => api.teardown(sample), actual => actual === error);
@@ -953,6 +954,29 @@ describe('shared browser sample lifecycle', () => {
 			for (const length of [0, 55549, 55551])
 				assert.throws(() => validate({variant: 'deckgl', input: {...input, [key]: new Float64Array(length)}}), /four deckgl columns/);
 		}
+	});
+
+	it('requires the actual WebGPU device for deck.gl and the fixture time domain for ECharts polylines', () => {
+		const source = browserSource.slice(browserSource.indexOf('function hasChartSurface('), browserSource.indexOf('function teardown('));
+		const validate = runInNewContext(source + '\nvalidateChart;', {sources: {}, WIDTH: 1920, HEIGHT: 600, dpr: 2});
+		const {sample, chart} = deckGLFixture();
+		const device = {type: 'webgpu', handle: {queue: {}}};
+		chart.deck.device = device;
+		chart.getWebGPUDevices = () => [device.handle];
+		chart.getWebGLContexts = () => [];
+		assert.equal(validate({...sample, variant: 'deckgl-webgpu'}), 2);
+		chart.deck.device = {type: 'webgl'};
+		assert.throws(() => validate({...sample, variant: 'deckgl-webgpu'}), /without a GL fallback/);
+		const extent = [1000, 9000];
+		const gl = {isContextLost: () => false};
+				const glChart = {getWebGLContexts: () => [gl], native: {getModel: () => ({getComponent: () => ({axis: {scale: {getExtent: () => extent}}}),
+			getSeries: () => [0, 0, 1].map(axis => ({subType: 'linesGL', getLineCoordsCount: () => 2, get: () => axis}))}),
+			getViewOfSeriesModel: () => ({viewGL: {layer: {renderer: {gl}}}}), getWidth: () => 1920, getHeight: () => 600}};
+		const glSample = {variant: 'echarts-gl', chart: glChart, operation: 'small-init', input: [[[1000, 1], [9000, 2]]]};
+		assert.equal(validate(glSample), 2);
+		extent[1] = 18000;
+		assert.throws(() => validate(glSample), /fixture time domain/);
+		assert.throws(() => validate({variant: 'victory-canvas'}), /renders at DPR 1/);
 	});
 
 	it('validates deck.gl native readiness, context exposure and three full XY paths', () => {

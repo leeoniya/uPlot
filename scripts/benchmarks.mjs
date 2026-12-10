@@ -117,7 +117,8 @@ The release keeps its native behavior, including path caching when cache.paths:f
 LightningChart runs when LIGHTNINGCHART_LICENSE supplies a runtime key.
 JSCharting is demo-only: version 3.4.0 retains destroyed charts across repeated samples.
 ChartGPU runs in the default suite and requires hardware WebGPU.
-On Linux, the default suite and explicit chartgpu, vertexa, timechart, and webgl-plot runs automatically request Vulkan for every selected worker.
+On Linux, the default suite and explicit chartgpu, vertexa, timechart, webgl-plot, deckgl-webgpu, and echarts-gl runs automatically request Vulkan for every selected worker.
+Opt-in renderer comparisons: deckgl-webgpu, victory-canvas (DPR 1), and visx-canvas.
 Other runs keep Chrome's default backend unless overridden.
 Each variant gets a fresh browser with only its own library and demo dependencies.
 Each library has 3 warmup sessions and 7 measured sessions. There is no inter-library cooling pause.
@@ -204,7 +205,7 @@ The update includes full-size allocation costs; it is not a steady-state full-to
 HTML demos still construct directly with the full dataset.
 Trace chart windows include settling and deferred rendering, but exclude prep, forced GC, and teardown.
 After settling, trace/memory runs check WebGL2 fences or call WebGL1 finish. This tracked work counts toward trace init ms.
-ChartGPU and Vertexa also check their WebGPU device queues after settling. Their initial queue wait remains inside init in every mode.
+ChartGPU, Vertexa, and deckgl-webgpu also check their WebGPU device queues after settling. Their initial queue wait remains inside init in every mode.
 GPU thread work is host-thread wall time, not hardware GPU execution time. Completion checks add overhead.
 Trace totals include allowlisted background V8/CppGC work, with per-thread overlap removal. Unpark/wait scopes are not added.
 JSON records backgroundGcMs and gcAddedThreadWorkMs. Trace reports require accountingProtocol: thread-work-gc-v2.

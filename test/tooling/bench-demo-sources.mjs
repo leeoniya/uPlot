@@ -439,7 +439,7 @@ describe('benchmark demo asset loader', () => {
 			});
 		}
 		const react = all.filter(dep => dep.global === 'benchmarkReact');
-		assert.equal(react.length, 8, 'shared package URLs must not merge variant bundles');
+		assert.equal(react.length, 10, 'shared package URLs must not merge variant bundles');
 		assert.equal(new Set(react.map(dep => dep.route)).size, react.length);
 	});
 

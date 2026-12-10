@@ -14,7 +14,15 @@ export function validateInput(series, count) {
 	if (series.length !== 3 || !series.every(s => s.length === count && s.every(p => Number.isFinite(+p.x) && Number.isFinite(p.y))))
 		throw new Error('Victory requires three complete time series.');
 }
-function build(data, React, chart, {width, height}) {
+function FreshCanvasCurve(props) {
+	const React = globalThis.benchmarkReact;
+	const {canvasRef} = benchmarkVictory.useCanvasContext();
+	// CanvasCurve 38.1.1 clears pixels but not the old path. Start a path before its passive draw effect.
+	React.useLayoutEffect(() => { canvasRef.current?.getContext('2d')?.beginPath(); });
+	return React.createElement(benchmarkVictory.CanvasCurve, props);
+}
+
+function build(data, React, chart, {width, height}, canvas = false) {
 	const h = React.createElement, {VictoryAxis, VictoryLine, VictoryLegend} = benchmarkVictory;
 	const common = {width, height: height - 40, padding: {top: 32, right: 72, bottom: 42, left: 62}, standalone: false, scale: {x: 'time', y: 'linear'}};
 	const max = series => series.reduce((v, p) => Math.max(v, p.y), 0);
@@ -25,9 +33,19 @@ function build(data, React, chart, {width, height}) {
 		h(VictoryAxis, {...common, domain: percent, tickCount: 10}),
 		h(VictoryAxis, {...common, dependentAxis: true, domain: percent, tickFormat: v => `${v}%`, style: {grid: {stroke: '#ddd'}}}),
 		h(VictoryAxis, {...common, dependentAxis: true, orientation: 'right', domain: mb, tickFormat: v => `${v} MB`}),
-		...data.map((points, i) => h(VictoryLine, {...common, key: i, groupComponent: h('g', {className: 'benchmark-line'}), data: points,
+		...data.map((points, i) => h(VictoryLine, {...common, key: i, data: points,
+					...(canvas ? {groupComponent: h(benchmarkVictory.CanvasGroup, {width, height: common.height}), dataComponent: h(FreshCanvasCurve)}
+						: {groupComponent: h('g', {className: 'benchmark-line'})}),
 			domain: i === 2 ? mb : percent, style: {data: {stroke: colors[i], strokeWidth: 1}}})),
 	));
+}
+export function makeCanvasChart(data, host, wait) {
+
+	return mountLifecycleReact(data, host, (...args) => build(...args, true), (chart, data, {width, height}) => {
+		const canvases = chart.element.querySelectorAll('foreignObject canvas');
+		if (canvases.length !== 3 || [...canvases].some(c => c.width !== width || c.height !== height - 40))
+			throw new Error('Expected three sized Victory CanvasGroup line canvases.');
+	}, wait);
 }
 export function makeChart(data, host, wait) {
 	return mountLifecycleReact(data, host, build, (chart, data, size, previous) => waitForLines(chart, 'g.benchmark-line path', previous), wait);

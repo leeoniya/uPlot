@@ -2,7 +2,7 @@ import {prepRows, requireFramework, destroyReact, waitForLines, calendarLabel} f
 
 import {mountLifecycleReact, updateReact as updateChart, resizeReact as resizeChart} from './lifecycle-frameworks.mjs';
 
-function buildChart(data, React, chart, {width, height}) {
+function buildChart(data, React, chart, {width, height}, CanvasSeries) {
 	const {LinePath} = requireFramework('benchmarkVisxShape');
 	const {AxisBottom, AxisLeft, AxisRight} = requireFramework('benchmarkVisxAxis');
 	const {scaleTime, scaleLinear} = requireFramework('benchmarkVisxScale');
@@ -29,15 +29,20 @@ function buildChart(data, React, chart, {width, height}) {
 			h(AxisBottom, {scale: x, top: hgt, numTicks: 12, tickFormat: calendarLabel}),
 			h(AxisLeft, {scale: percent, numTicks: 10, tickFormat: value => `${value}%`}),
 			h(AxisRight, {scale: mb, left: w, numTicks: 10, tickFormat: value => `${value} MB`}),
-			...['cpu', 'ram', 'tcp'].map((key, i) => h(LinePath, {
+			...(CanvasSeries ? [h(CanvasSeries, {data, x, percent, mb, width: w, height: hgt})] : ['cpu', 'ram', 'tcp'].map((key, i) => h(LinePath, {
 				key, className: 'benchmark-line', data, x: row => x(row.time),
 				y: row => (i === 2 ? mb : percent)(row[key]), stroke: ['red', 'blue', 'green'][i],
 				strokeWidth: 1, fill: 'none',
-			})),
+			}))),
 		));
 }
 
 const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, '.benchmark-line', previousPaths) : undefined;
+
+export function makeVisxCanvasChart(data, host, wait, CanvasSeries) {
+	// CanvasSeries draws in its React layout effect, inside the synchronous commit.
+	return mountLifecycleReact(data, host, (...args) => buildChart(...args, CanvasSeries), () => {}, wait);
+}
 
 function makeChart(data, host, wait) {
 	return mountLifecycleReact(data, host, buildChart, ready, wait);

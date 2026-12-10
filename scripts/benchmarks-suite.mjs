@@ -30,7 +30,7 @@ export function resolveBenchmarkVulkan({vulkan, 'no-vulkan': noVulkan = false, v
 	if (vulkan && noVulkan)
 		throw new Error('--vulkan and --no-vulkan cannot be combined.');
 	return noVulkan ? false : vulkan ?? (platform === 'linux' &&
-		(['chartgpu', 'vertexa', 'timechart', 'webgl-plot'].includes(variant) || (variant === null && benchmarkVariants.includes('chartgpu'))));
+		(['chartgpu', 'vertexa', 'timechart', 'webgl-plot', 'deckgl-webgpu', 'echarts-gl'].includes(variant) || (variant === null && benchmarkVariants.includes('chartgpu'))));
 }
 
 export function variantReportName(mode, variant, {vulkan = false, dashboard = false} = {}) {
@@ -363,10 +363,8 @@ export async function runBenchmarkSuite({trace, memory, raf, dpr = 1, gpu = fals
 	vulkan = resolveBenchmarkVulkan({vulkan, 'no-vulkan': noVulkan, variant}, dependencies.platform);
 	const requestedBackend = vulkan ? 'vulkan' : 'default';
 	gpu = gpu || vulkan;
-	if (dashboard && variant && ![...dashboardVariants, 'idle', 'lightningchart'].includes(variant))
-			throw new Error(`No dashboard benchmark for ${variant}.`);
-		const variants = variant === null ? [...(dashboard ? dashboardVariants : VARIANTS), ...(lightningOptions?.license?.trim() ? ['lightningchart'] : [])]
-			: [variant];
+	const variants = variant === null ? [...(dashboard ? dashboardVariants : VARIANTS), ...(lightningOptions?.license?.trim() ? ['lightningchart'] : [])]
+		: [variant];
 	const {outputDirectory = cache} = dependencies;
 	const display = dependencies.display ?? createBenchmarkDisplay({verbose});
 	const worker = dependencies.runWorker ?? (request => runWorker(request, dependencies));
