@@ -3,12 +3,9 @@ import { plotStep } from './renderDemo.js';
 import { barChartPlugin } from './lib/barChartPlugin.js';
 import { SPACE_BETWEEN } from './lib/distr.js';
 
-function makeChart(o, data) {
-	let ori = o.ori;
-	let stacked = o.stacked;
-	let series = o.series;
-
-	const opts = {
+function makeChart({ori, groupWidth = 0.9, ...opts}, data) {
+	return new uPlot({
+		...opts,
 		width:  ori == 0 ? 800 : 400,
 		height: ori == 0 ? 400 : 800,
 		scales: {
@@ -25,7 +22,6 @@ function makeChart(o, data) {
 				width: 0,
 			}
 		},
-		series,
 		plugins: [
 			barChartPlugin({
 				orientation: ori == 0 ? 'vertical' : 'horizontal',
@@ -33,22 +29,11 @@ function makeChart(o, data) {
 				distribution: SPACE_BETWEEN,
 				barDistribution: SPACE_BETWEEN,
 				bars: {
-					size: [0.9],
+					size: [groupWidth],
 				},
 			}),
 		],
-	};
-
-	if (stacked) {
-		opts.stack = {
-			groups: [{
-				series: series.slice(1).map((_, i) => i + 1),
-				dir: 0,
-			}],
-		};
-	}
-
-	return new uPlot(opts, data, document.body);
+	}, data, document.body);
 }
 
 function multiGroupMultiBar() {
@@ -79,16 +64,17 @@ function multiGroupMultiBar() {
 		},
 	];
 
+	const stack = {groups: [{series: [1, 2, 3], dir: 0}]};
 	const plots = [
-		makeChart({series, ori: 0, dir:  1}, data),
-		makeChart({series, ori: 0, dir: 1, stacked: true}, data),
+		makeChart({series, ori: 0}, data),
+		makeChart({series, ori: 0, stack}, data),
 	];
 
 	document.body.appendChild(document.createElement("div"));
 
 	plots.push(
-		makeChart({series, ori: 1, dir: -1}, data),
-		makeChart({series, ori: 1, dir: -1, stacked: true}, data),
+		makeChart({series, ori: 1}, data),
+		makeChart({series, ori: 1, stack}, data),
 	);
 
 	document.body.appendChild(document.createElement("div"));
@@ -111,9 +97,10 @@ function multiGroupOneBar() {
 		},
 	];
 
+	const stack = {groups: [{series: [1], dir: 0}]};
 	const plots = [
-		makeChart({series, ori: 0, dir:  1}, data),
-		makeChart({series, ori: 0, dir: 1, stacked: true}, data),
+		makeChart({series, ori: 0}, data),
+		makeChart({series, ori: 0, stack}, data),
 	];
 
 	document.body.appendChild(document.createElement("div"));
@@ -148,9 +135,10 @@ function oneGroupMultiBar() {
 		},
 	];
 
+	const stack = {groups: [{series: [1, 2, 3], dir: 0}]};
 	const plots = [
-		makeChart({series, ori: 0, dir:  1}, data),
-		makeChart({series, ori: 0, dir: 1, stacked: true}, data),
+		makeChart({series, ori: 0}, data),
+		makeChart({series, ori: 0, stack}, data),
 	];
 
 	document.body.appendChild(document.createElement("div"));
@@ -173,13 +161,42 @@ function oneGroupOneBar() {
 		},
 	];
 
+	const stack = {groups: [{series: [1], dir: 0}]};
 	const plots = [
-		makeChart({series, ori: 0, dir:  1}, data),
-		makeChart({series, ori: 0, dir: 1, stacked: true}, data),
+		makeChart({series, ori: 0}, data),
+		makeChart({series, ori: 0, stack}, data),
 	];
 
 	document.body.appendChild(document.createElement("div"));
 	return plots;
+}
+
+function monthlyCloudBill() {
+	const data = [
+		['Jan', 'Feb', 'Mar', 'Apr'],
+		[42, 44, 46, 48], [16, 17, 18, 19], [10, 10, 11, 11], // budget
+		[40, 45, 47, 46], [16, 17, 19, 19], [ 9, 10, 22, 12], // actual
+	];
+
+	return makeChart({
+		id: 'grouped-stacks',
+		title: 'Monthly cloud bill ($k) — budget left, actual right',
+		ori: 0,
+		groupWidth: 0.75,
+		series: [
+			{},
+			{label: 'Budget: compute', fill: '#8ABCE1', width: 0},
+			{label: 'Budget: storage', fill: '#9BD3BC', width: 0},
+			{label: 'Budget: network', fill: '#F8C18F', width: 0},
+			{label: 'Actual: compute', fill: '#3679A8', width: 0},
+			{label: 'Actual: storage', fill: '#287A5C', width: 0},
+			{label: 'Actual: network', fill: '#BE642A', width: 0},
+		],
+		stack: {groups: [
+			{series: [1, 2, 3], dir: 0}, // budget
+			{series: [4, 5, 6], dir: 0}, // actual
+		]},
+	}, data);
 }
 
 export default [{
@@ -188,5 +205,6 @@ export default [{
 		plotStep(multiGroupOneBar),
 		plotStep(oneGroupMultiBar),
 		plotStep(oneGroupOneBar),
+		plotStep(monthlyCloudBill),
 	],
 }];

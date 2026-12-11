@@ -108,6 +108,21 @@ describe('bar chart demos', () => {
 		});
 	}
 
+	it('draws separate budget and actual stacks in each month', async () => {
+		const [plot] = await render(barsGroupedStacked, 4);
+		assert.deepEqual(plot.axes[0]._values, ['Jan', 'Feb', 'Mar', 'Apr']);
+		assert.deepEqual(plot._data[3], [68, 71, 75, 78]);
+		assert.deepEqual(plot._data[6], [65, 72, 88, 77]);
+
+		const bars = [1, 2, 3, 4, 5, 6].map(si => rects(plot, si));
+		for (let month = 0; month < plot.data[0].length; month++) {
+			const slots = bars.map(rects => [rects[month][0], rects[month][2]]);
+			const [budget, actual] = [slots[0], slots[3]];
+			assert.deepEqual(slots, [budget, budget, budget, actual, actual, actual]);
+			assert.ok(budget[1] > 0 && actual[1] > 0 && budget[0] + budget[1] <= actual[0]);
+		}
+	});
+
 	for (const [index, orientation] of [[1, 'vertical'], [3, 'horizontal']]) {
 		it(`updates the native ${orientation} demo stack on hide, show, and data replacement`, async () => {
 			const rendered = await render(barsGroupedStacked);

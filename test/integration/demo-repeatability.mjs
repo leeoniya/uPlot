@@ -19,7 +19,7 @@ const demos = [
 	['months', months, 2],
 	['months-ru', monthsRu, 1],
 	['grid-over-series', gridOverSeries, 1],
-	['bars-grouped-stacked', barsGroupedStacked, 10],
+	['bars-grouped-stacked', barsGroupedStacked, 11],
 	['candlestick', candlestick, 4],
 	['annotations', annotations, 1],
 	['soft-minmax', softMinmax, 8],
