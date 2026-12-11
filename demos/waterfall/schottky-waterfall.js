@@ -402,6 +402,7 @@ class SchottkyWaterfall extends HTMLElement {
         {
           label: 'Waterfall',
           image: true,
+          columnCapacity: this.maxHistory,
           paths: () => null,
           points: { show: false },
           colormap: HOT_EXTENDED_COLORMAP,
@@ -542,33 +543,15 @@ class SchottkyWaterfall extends HTMLElement {
   updateWaterfallChart() {
     if (!this.waterfallChart || this.waterfallData.length === 0) return;
 
-    // Build 2D image data
-    // Rows = time (oldest to newest)
-    // Cols = frequency bins
-    const numTimes = this.waterfallData.length;
-    const numBins = this.waterfallData[0].length;
-
-    if (numBins === 0) return;
-
-    // Transpose: image plugin expects [row][col] = [y][x]
-    // We want Y=frequency, X=time, so we need to transpose
-    const transposed = new Array(numBins);
-    for (let bin = 0; bin < numBins; bin++) {
-      transposed[bin] = new Array(numTimes);
-      for (let t = 0; t < numTimes; t++) {
-        transposed[bin][t] = this.waterfallData[t][bin];
-      }
-    }
-
-    // X/Y contain the outer pixel edges. Only the image plugin reads the third facet.
-    const data = [null, [[0, numTimes], [0, numBins], transposed]];
+    const columns = this.waterfallData;
+    const data = [null, [[0, columns.length], [0, columns[0].length], columns]];
 
     this.waterfallChart.setData(data);
   }
 
   clear() {
     this.latestSpectrum = null;
-    this.waterfallData.length = 0;
+    this.waterfallData = []; // A new stream, even if clear and refill share a draw.
     this.firstColumn = 0;
     this.hold1 = null;
     this.hold2 = null;

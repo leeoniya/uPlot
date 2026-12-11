@@ -3,12 +3,16 @@
  *
  * The plugin operates exclusively on the uPlot mode=2 series data shape:
  *   u.data[seriesIdx] = [[minX, maxX], [minY, maxY], data2d]
- * where `data2d` is a plain 2D numeric array (rows of pixel values).
+ * where `data2d` is a 2D numeric array (rows by default).
  * The chart component is responsible for producing this shape; the plugin
  * performs no format parsing, field lookups, or image decoding.
  *
  * Series configuration properties (on the uPlot series config):
  *   - image: true               Marks the series as an image (required)
+ *   - columnCapacity: number    Positive integer window size for a scrolling image.
+ *                               Append immutable columns, oldest first, instead of rows.
+ *                               Replace the window array to start a new stream, or the
+ *                               colormap array to change the colors of retained columns.
  *   - colormap: string|Array    Colormap. May be:
  *                                 - a name (viridis, jet, hot, cold, reds,
  *                                   blues, greens, greys),
@@ -339,10 +343,67 @@ function fillColormappedPixels(imgData, data, colormap, minVal, maxVal) {
   }
 }
 
+// Keep two adjacent copies of a circular image. Even when the history wraps,
+// its visible columns form one rectangle, so zoom still uses a single blit.
+function columnWriter(ctx) {
+  let stream, next = 0, palette, lut, cmin, cmax, strip, pixels;
+
+  return (columns, first, capacity, colormap, min, max) => {
+    const height = columns[0].length;
+    const end = first + columns.length;
+    if (ctx.canvas.width !== 2 * capacity || ctx.canvas.height !== height) {
+      ctx.canvas.width = 2 * capacity;
+      ctx.canvas.height = height;
+      stream = null;
+    }
+    if (palette !== colormap) {
+      // Write RGBA bytes once; reading them as native words works on either endianness.
+      const bytes = new Uint8ClampedArray(colormap.length * 4);
+      colormap.forEach((color, i) => {
+        bytes.set(color, i * 4);
+        bytes[i * 4 + 3] = color[3] ?? 255;
+      });
+      lut = new Uint32Array(bytes.buffer);
+      palette = colormap;
+      stream = null;
+    }
+    if (stream !== columns || min !== cmin || max !== cmax || next > end) {
+      next = first;
+      stream = columns;
+      cmin = min;
+      cmax = max;
+    }
+
+    // A batch can replace more than a window between paints.
+    next = Math.max(next, first);
+    const range = max - min || 1;
+    while (next < end) {
+      const slot = next % capacity;
+      const count = Math.min(end - next, capacity - slot);
+      if (!strip || strip.width !== count || strip.height !== height) {
+        strip = ctx.createImageData(count, height);
+        pixels = new Uint32Array(strip.data.buffer);
+      }
+      for (let x = 0; x < count; x++) {
+        const column = columns[next - first + x];
+        for (let y = 0, i = x; y < height; y++, i += count) {
+          const frac = (column[y] - min) / range;
+          pixels[i] = lut[Math.max(0, Math.min(lut.length - 1, Math.floor(frac * lut.length)))];
+        }
+      }
+      ctx.putImageData(strip, slot, 0);
+      ctx.putImageData(strip, capacity + slot, 0);
+      next += count;
+    }
+    return first % capacity;
+  };
+}
+
 // A scrolling image supplies the absolute index of its oldest column once the window is full.
 function imagePlugin(getFirstColumn) {
   let offscreenCanvas = null;
   let offscreenCtx = null;
+  let writeColumns;
 
   function init(u) {
     offscreenCanvas = document.createElement('canvas');
@@ -357,20 +418,32 @@ function imagePlugin(getFirstColumn) {
     if (!seriesData) return;
 
     const [[minX, maxX], [minY, maxY], data2d] = seriesData;
-    if (!Array.isArray(data2d) || data2d.length === 0) return;
+    if (!Array.isArray(data2d) || data2d.length === 0) {
+      writeColumns = null;
+      return;
+    }
 
-    const height = data2d.length;
-    const width = data2d[0].length;
+    const capacity = seriesConfig.columnCapacity;
+    const height = capacity ? data2d[0].length : data2d.length;
+    const width = capacity ? data2d.length : data2d[0].length;
     const colormap = resolveColormap(seriesConfig.colormap);
     const [minVal, maxVal] = determineColorScale(data2d, seriesConfig.cmin, seriesConfig.cmax);
 
-    if (offscreenCanvas.width !== width || offscreenCanvas.height !== height) {
-      offscreenCanvas.width = width;
-      offscreenCanvas.height = height;
+    const firstColumn = getFirstColumn?.();
+    let srcX = 0;
+    if (capacity) {
+      writeColumns ??= columnWriter(offscreenCtx);
+      srcX = writeColumns(data2d, firstColumn ?? 0, capacity, colormap, minVal, maxVal);
+    } else {
+      writeColumns = null;
+      if (offscreenCanvas.width !== width || offscreenCanvas.height !== height) {
+        offscreenCanvas.width = width;
+        offscreenCanvas.height = height;
+      }
+      const imgData = offscreenCtx.createImageData(width, height);
+      fillColormappedPixels(imgData, data2d, colormap, minVal, maxVal);
+      offscreenCtx.putImageData(imgData, 0, 0);
     }
-    const imgData = offscreenCtx.createImageData(width, height);
-    fillColormappedPixels(imgData, data2d, colormap, minVal, maxVal);
-    offscreenCtx.putImageData(imgData, 0, 0);
 
     const xScaleKey = seriesConfig.xScale || 'x';
     const yScaleKey = seriesConfig.scale || 'y';
@@ -382,7 +455,6 @@ function imagePlugin(getFirstColumn) {
     let widthPx = Math.abs(x1Px - x0Px);
     const heightPx = Math.abs(y1Px - y0Px);
 
-    const firstColumn = getFirstColumn?.();
     if (firstColumn != null && !Number.isInteger(widthPx / width)) {
       // Keep each scrolling column's nearest-neighbor footprint fixed. Snap the
       // cumulative travel, not the per-frame step (which would accumulate drift).
@@ -397,7 +469,7 @@ function imagePlugin(getFirstColumn) {
     ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
     ctx.clip();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(offscreenCanvas, left, Math.min(y0Px, y1Px), widthPx, heightPx);
+    ctx.drawImage(offscreenCanvas, srcX, 0, width, height, left, Math.min(y0Px, y1Px), widthPx, heightPx);
     ctx.restore();
   }
 
