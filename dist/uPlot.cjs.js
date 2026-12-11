@@ -889,127 +889,6 @@ const ss = ":{ss}";
 const _ = null;
 function genTimeStuffs(ms) {
 	let s = ms * 1e3, m = s * 60, h = m * 60, d = h * 24, mo = d * 30, y = d * 365;
-	let timeIncrs = (ms == 1 ? genIncrs(10, 0, 3, allMults).filter(onlyWhole) : genIncrs(10, -3, 0, allMults)).concat([
-		s,
-		s * 5,
-		s * 10,
-		s * 15,
-		s * 30,
-		m,
-		m * 5,
-		m * 10,
-		m * 15,
-		m * 30,
-		h,
-		h * 2,
-		h * 3,
-		h * 4,
-		h * 6,
-		h * 8,
-		h * 12,
-		d,
-		d * 2,
-		d * 3,
-		d * 4,
-		d * 5,
-		d * 6,
-		d * 7,
-		d * 8,
-		d * 9,
-		d * 10,
-		d * 15,
-		mo,
-		mo * 2,
-		mo * 3,
-		mo * 4,
-		mo * 6,
-		y,
-		y * 2,
-		y * 5,
-		y * 10,
-		y * 25,
-		y * 50,
-		y * 100
-	]);
-	const _timeAxisStamps = [
-		[
-			y,
-			yyyy,
-			_,
-			_,
-			_,
-			_,
-			_,
-			_,
-			1
-		],
-		[
-			d * 28,
-			"{MMM}",
-			NLyyyy,
-			_,
-			_,
-			_,
-			_,
-			_,
-			1
-		],
-		[
-			d,
-			md,
-			NLyyyy,
-			_,
-			_,
-			_,
-			_,
-			_,
-			1
-		],
-		[
-			h,
-			"{h}" + aa,
-			NLmdyy,
-			_,
-			NLmd,
-			_,
-			_,
-			_,
-			1
-		],
-		[
-			m,
-			hmmaa,
-			NLmdyy,
-			_,
-			NLmd,
-			_,
-			_,
-			_,
-			1
-		],
-		[
-			s,
-			ss,
-			NLmdyy + " " + hmmaa,
-			_,
-			NLmd + " " + hmmaa,
-			_,
-			NLhmmaa,
-			_,
-			1
-		],
-		[
-			ms,
-			ss + ".{fff}",
-			NLmdyy + " " + hmmaa,
-			_,
-			NLmd + " " + hmmaa,
-			_,
-			NLhmmaa,
-			_,
-			1
-		]
-	];
 	function timeAxisSplits(tzDate) {
 		return (self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace) => {
 			if (foundIncr < ms) return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
@@ -1087,8 +966,127 @@ function genTimeStuffs(ms) {
 		};
 	}
 	return [
-		timeIncrs,
-		_timeAxisStamps,
+		(ms == 1 ? genIncrs(10, 0, 3, allMults).filter(onlyWhole) : genIncrs(10, -3, 0, allMults)).concat([
+			s,
+			s * 5,
+			s * 10,
+			s * 15,
+			s * 30,
+			m,
+			m * 5,
+			m * 10,
+			m * 15,
+			m * 30,
+			h,
+			h * 2,
+			h * 3,
+			h * 4,
+			h * 6,
+			h * 8,
+			h * 12,
+			d,
+			d * 2,
+			d * 3,
+			d * 4,
+			d * 5,
+			d * 6,
+			d * 7,
+			d * 8,
+			d * 9,
+			d * 10,
+			d * 15,
+			mo,
+			mo * 2,
+			mo * 3,
+			mo * 4,
+			mo * 6,
+			y,
+			y * 2,
+			y * 5,
+			y * 10,
+			y * 25,
+			y * 50,
+			y * 100
+		]),
+		[
+			[
+				y,
+				yyyy,
+				_,
+				_,
+				_,
+				_,
+				_,
+				_,
+				1
+			],
+			[
+				d * 28,
+				"{MMM}",
+				NLyyyy,
+				_,
+				_,
+				_,
+				_,
+				_,
+				1
+			],
+			[
+				d,
+				md,
+				NLyyyy,
+				_,
+				_,
+				_,
+				_,
+				_,
+				1
+			],
+			[
+				h,
+				"{h}" + aa,
+				NLmdyy,
+				_,
+				NLmd,
+				_,
+				_,
+				_,
+				1
+			],
+			[
+				m,
+				hmmaa,
+				NLmdyy,
+				_,
+				NLmd,
+				_,
+				_,
+				_,
+				1
+			],
+			[
+				s,
+				ss,
+				NLmdyy + " " + hmmaa,
+				_,
+				NLmd + " " + hmmaa,
+				_,
+				NLhmmaa,
+				_,
+				1
+			],
+			[
+				ms,
+				ss + ".{fff}",
+				NLmdyy + " " + hmmaa,
+				_,
+				NLmd + " " + hmmaa,
+				_,
+				NLhmmaa,
+				_,
+				1
+			]
+		],
 		timeAxisSplits
 	];
 }
