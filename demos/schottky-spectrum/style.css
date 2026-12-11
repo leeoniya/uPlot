@@ -1,0 +1,24 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.dashboard-content section {
+  max-width: 75ch;
+  margin-block: 1em;
+}
+
+.dashboard-content section p {
+  margin-block: 0.5em;
+}
+
+schottky-waterfall {
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+schottky-waterfall::part(u-p-selection-rect) {
+  background: rgba(255, 255, 255, 0.5) !important;
+  border-color: #fff !important;
+}

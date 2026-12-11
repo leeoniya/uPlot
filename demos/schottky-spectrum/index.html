@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Schottky spectrum</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="dashboard-container">
+    <main class="dashboard-content">
+        <schottky-waterfall src="spectra.json" history="1000" speed="1" width="1177" height="600">
+        </schottky-waterfall>
+        <p>Drag on the waterfall to zoom. Right-click to undo a zoom, or middle-click to reset.
+            On touchscreens, pinch to zoom, drag to pan, and double-tap to reset.</p>
+        <section>
+            <h2>About the recording</h2>
+            <p>The recording shows the Schottky spectrum of an antiproton beam in CERN’s Antiproton Decelerator (AD) on August 22, 2026.
+                Data courtesy of CERN.</p>
+            <p>The original rate was about 8 spectra per second (8 Hz). This demo replays one spectrum every 50 ms, roughly three times the original rate.</p>
+            <p>michi42 shared the <a href="https://michi.web.cern.ch/tmp/uPlot/waterfall/">original waterfall demo</a>
+                in <a href="https://github.com/leeoniya/uPlot/issues/1141">uPlot issue #1141</a> and
+                <a href="https://github.com/leeoniya/uPlot/issues/1141#issuecomment-7617174228">gave permission to adapt it</a>.</p>
+        </section>
+        <section>
+            <h2>Other uPlot displays at CERN</h2>
+            <p>The <a href="https://webfd.app.cern.ch/">live display</a> shows current accelerator data. During machine shutdowns, little live data is available.
+                The <a href="https://webfd-replay.app.cern.ch/">replay display</a> shows data from earlier accelerator runs.</p>
+            <p>michi42 describes these displays as works in progress. Some use mostly AI-generated code with little review.</p>
+        </section>
+    </main>
+</div>
+<script type="module" src="schottky-waterfall.js"></script>
+</body>
+</html>
