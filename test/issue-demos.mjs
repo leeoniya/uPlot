@@ -5,6 +5,8 @@ import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
 const demoDir = new URL('../demos/issues/', import.meta.url);
+const sliderDemo = 'issue-1063-scrollbar-set-scale.html';
+const facetDemo = 'issue-1107-mode2-set-scale.html';
 
 async function settle() {
 	await Promise.resolve();
@@ -30,7 +32,10 @@ async function loadDemo(filename) {
 
 	try {
 		const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-		new Function('uPlot', 'document', script)(Plot, fixture);
+		new Function('uPlot', 'document', script)(Plot, {
+			body: fixture,
+			querySelector: selector => fixture.querySelector(selector),
+		});
 		await settle();
 		await new Promise(requestAnimationFrame);
 	}
@@ -93,11 +98,25 @@ async function loadDemo(filename) {
 	};
 }
 
+// Sample a horizontal segment in the drawn trace, not the position predicted by the scale.
+function assertTraceAt(u, xFraction, yFraction) {
+	const { left, top, width, height } = u.bbox;
+	const x = left + width * xFraction, y = top + height * yFraction;
+	const stroke = u.series[1]._paths.stroke;
+	const draw = u.ctx.log.slice(u.ctx.log.findLastIndex(([op]) => op === 'clearRect'));
+	assert.ok(draw.some(([op, ...calls]) => op === 'stroke' && calls.some(([path]) => path === stroke)));
+	const points = stroke.log.filter(([op]) => op === 'moveTo' || op === 'lineTo').flatMap(([, ...pts]) => pts);
+	assert.ok(points.some(([x1, y1], i) => i > 0 && points[i - 1][0] <= x && x <= x1 &&
+		Math.abs(points[i - 1][1] - y) <= 1 && Math.abs(y1 - y) <= 1), `expected trace at (${x}, ${y})`);
+}
+
 describe('standalone issue demos', () => {
-	it('keeps displayed snippets valid and indented with two spaces', () => {
+	it('keeps example snippets valid and indented with two spaces', () => {
 		for (const filename of readdirSync(demoDir).filter(name => name.endsWith('.html'))) {
 			const html = readFileSync(new URL(filename, demoDir), 'utf8');
-			const snippets = [...html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)];
+			// The two minimal CDN repros use the runnable script itself as the example.
+			const pattern = filename === sliderDemo || filename === facetDemo ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
+			const snippets = [...html.matchAll(pattern)];
 			assert.ok(snippets.length > 0, filename);
 
 			for (const [, snippet] of snippets) {
@@ -107,6 +126,36 @@ describe('standalone issue demos', () => {
 					assert.equal(line.match(/^ */)[0].length % 2, 0, filename);
 			}
 		}
+	});
+
+	it('#1063 keeps the slider window and reveals the rise after setScale then redraw', async t => {
+		const f = await loadDemo(sliderDemo);
+		t.after(() => f.destroy());
+		assert.deepEqual(ranges(f.u).x, [0, 999]);
+		assertTraceAt(f.u, 0.95, 2 / 3);
+
+		const slider = f.fixture.querySelector('input[type=range]');
+		slider.value = '100';
+		slider.dispatchEvent(new Event('input', { bubbles: true }));
+		await settle();
+		assert.deepEqual(ranges(f.u).x, [100, 1099]);
+		assertTraceAt(f.u, 0.95, 1 / 3);
+	});
+
+	it('#1107 moves the mode-2 trace when the button changes its custom Y scale', async t => {
+		const f = await loadDemo(facetDemo);
+		t.after(() => f.destroy());
+		const { u } = f;
+		const { volts } = u.scales;
+		assert.deepEqual([volts.min, volts.max], [0, 10]);
+		const bbox = { ...u.bbox };
+		assertTraceAt(u, 0.5, 0.5);
+
+		f.fixture.querySelector('#zoom').click();
+		await settle();
+		assert.deepEqual([volts.min, volts.max], [0, 20]);
+		assert.deepEqual(u.bbox, bbox, 'a layout change must not mask stale paths');
+		assertTraceAt(u, 0.5, 0.75);
 	});
 
 	it('#823 keeps full-domain bounds and live status through drag and legend toggles', async () => {

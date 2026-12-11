@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>uPlot #1107: setScale on a custom Y facet</title>
+
+<!-- 1.6.32 (bug): leave only one CSS/JS pair active, then reload. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+
+<!-- master (fixed):
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leeoniya/uPlot@master/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/gh/leeoniya/uPlot@master/dist/uPlot.iife.min.js"></script>
+-->
+
+<body>
+<button id="zoom">Set custom Y range to 0–20</button>
+<p>The blue line is at 5. After the click it should move from halfway up to a quarter of the way up.</p>
+<script>
+const u = new uPlot({
+  mode: 2, width: 480, height: 260,
+  legend: { show: false },
+  scales: { x: { time: false }, volts: { min: 0, max: 10 } },
+  axes: [{}, { scale: 'volts', size: 48 }],
+  series: [{}, {
+    facets: [{ scale: 'x' }, { scale: 'volts' }],
+    stroke: 'blue', width: 3, points: { show: false },
+  }],
+}, [null, [[0, 1], [5, 5]]], document.body);
+
+document.querySelector('#zoom').onclick = () => u.setScale('volts', { min: 0, max: 20 });
+</script>

@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>uPlot #1063: scrollbar setScale() followed by redraw()</title>
+
+<!-- 1.6.32 (bug): keep only one CSS/JS pair active, then reload. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+
+<!-- master (fixed):
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leeoniya/uPlot@master/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/gh/leeoniya/uPlot@master/dist/uPlot.iife.min.js"></script>
+-->
+
+<body>
+<label>Window start <input type="range" min="0" max="100" step="100" value="0"></label>
+<p>Move the slider right. The X range should change to 100–1099, revealing the rise at x = 1000.</p>
+<script>
+
+const u = new uPlot({
+  width: 500, height: 240,
+  legend: {show: false},
+  scales: {x: {time: false, auto: false, min: 0, max: 999}, y: {auto: false, min: 0, max: 3}},
+  series: [{}, {stroke: 'blue', width: 3, points: {show: false}}],
+}, [[0, 999, 1000, 1099], [1, 1, 2, 2]], document.body);
+
+document.querySelector('input').oninput = e => {
+  const min = e.target.valueAsNumber;
+  u.setScale('x', {min, max: min + 999});
+  u.redraw();
+};
+</script>
