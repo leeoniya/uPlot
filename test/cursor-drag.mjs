@@ -403,6 +403,28 @@ describe('mouse-driven drag selection', () => {
 		finally { f.destroy(); }
 	});
 
+	it('#882 keeps the ranger selection on a single click in either synced chart', async t => {
+		const ranger = await plot({ x: true, setScale: false }, 1, false, undefined, 'issue-882');
+		t.after(() => ranger.destroy());
+		const detail = await plot({ x: true }, 1, false, undefined, 'issue-882');
+		t.after(() => detail.destroy());
+
+		await dragMiddle(ranger);
+		const expected = selection(ranger.u);
+		assert.ok(expected.width > 0);
+		assert.deepEqual(ranges(detail.u).x, [25, 75], 'the detail received the drag');
+		for (const chart of [ranger, detail]) {
+			chart.mouse('mousedown', 10, 100);
+			chart.mouse('mouseup', 10, 100, document);
+			await Promise.resolve();
+			assertSelection(ranger.u, expected, `single click in the ${chart === ranger ? 'ranger' : 'detail'} must preserve the selection`);
+		}
+		detail.mouse('dblclick', 10, 100);
+		await Promise.resolve();
+		assertSelection(ranger.u, emptySelection, 'double-click resets the ranger');
+		assert.deepEqual(ranges(detail.u).x, [0, 100]);
+	});
+
 	it('supports deprecated drag.setScale as a boolean alias', async () => {
 		for (const enabled of [true, false]) {
 			const f = await plot({ x: true, y: false, setScale: enabled });

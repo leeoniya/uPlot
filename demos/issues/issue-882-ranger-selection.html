@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>uPlot #882: keep the ranger selection on a single click</title>
+
+<!-- 1.6.31 (bug): keep only one CSS/JS pair active, then reload. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/uPlot.iife.min.js"></script>
+
+<!-- 1.6.32 (fixed):
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+-->
+
+<!-- master (fixed):
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/leeoniya/uPlot@master/dist/uPlot.min.css">
+<script src="https://cdn.jsdelivr.net/gh/leeoniya/uPlot@master/dist/uPlot.iife.min.js"></script>
+-->
+
+<body>
+<p>Drag across the middle of the ranger. Single-click outside the shaded range, but inside the chart.
+The shading should stay. Repeat with a single click in the detail chart. Double-click to reset.</p>
+<script>
+function plot(title, setScale) {
+  return new uPlot({
+    title, width: 480, height: 150,
+    cursor: {sync: {key: 'ranger'}, drag: {x: true, setScale}},
+    legend: {show: false},
+    scales: {x: {time: false}},
+    series: [{}, {stroke: 'blue'}],
+  }, [[0, 1, 2, 3, 4], [1, 3, 2, 4, 2]], document.body);
+}
+plot('Ranger', false);
+plot('Detail', true);
+</script>
