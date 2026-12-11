@@ -5,6 +5,7 @@ import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
 const demoDir = new URL('../demos/issues/', import.meta.url);
+const resetDemo = 'issue-924-programmatic-reset.html';
 const sliderDemo = 'issue-1063-scrollbar-set-scale.html';
 const facetDemo = 'issue-1107-mode2-set-scale.html';
 
@@ -114,8 +115,8 @@ describe('standalone issue demos', () => {
 	it('keeps example snippets valid and indented with two spaces', () => {
 		for (const filename of readdirSync(demoDir).filter(name => name.endsWith('.html'))) {
 			const html = readFileSync(new URL(filename, demoDir), 'utf8');
-			// The two minimal CDN repros use the runnable script itself as the example.
-			const pattern = filename === sliderDemo || filename === facetDemo ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
+			// The minimal CDN repros use the runnable script itself as the example.
+			const pattern = [resetDemo, sliderDemo, facetDemo].includes(filename) ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
 			const snippets = [...html.matchAll(pattern)];
 			assert.ok(snippets.length > 0, filename);
 
@@ -126,6 +127,24 @@ describe('standalone issue demos', () => {
 					assert.equal(line.match(/^ */)[0].length % 2, 0, filename);
 			}
 		}
+	});
+
+	it('#924 resets X and an explicitly zoomed automatic Y scale from the reset button', async t => {
+		const f = await loadDemo(resetDemo);
+		t.after(() => f.destroy());
+		const { x, volts } = f.u.scales;
+		const bounds = () => [[x.min, x.max], [volts.min, volts.max]];
+		const initial = bounds();
+		assert.deepEqual(initial[0], [0, 2]);
+
+		f.fixture.querySelector('#zoom').click();
+		await settle();
+		assert.deepEqual(bounds(), [[1, 2], [2.5, 4]]);
+		assert.notDeepEqual(initial[1], [2.5, 4]);
+
+		f.fixture.querySelector('#reset').click();
+		await settle();
+		assert.deepEqual(bounds(), initial);
 	});
 
 	it('#1063 keeps the slider window and reveals the rise after setScale then redraw', async t => {
