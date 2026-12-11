@@ -120,9 +120,14 @@ function instrument() {
 	insert('left++;', 'left++, work.windowMoves++;');
 	insert('for (let i = start + 1; i < end; i++) {', 'for (let i = start + 1; i < end; i++) { work.interpolated++;');
 	insert('residuals[i] = abs(ys[i] - fitted[i]);', 'work.residuals++; residuals[i] = abs(ys[i] - fitted[i]);');
-	const scope = vm.createContext({work});
-	vm.runInContext(instrumented, scope);
+	// Bind once rather than looking up a VM global on every counted loop iteration.
+	const scope = vm.createContext({counters: work});
+	vm.runInContext('const work = counters;\n' + instrumented, scope);
 	return {work, loess: scope.loess, createLoess: scope.createLoess, selectMedian: scope.selectMedian, selectAnchors: scope.selectAnchors, sortRange: scope.sortRange};
+}
+
+function resetWork(work) {
+	for (const key in work) work[key] = 0;
 }
 
 // Spies stay inside this VM, so test fixtures and assertion allocations do not count.
@@ -232,9 +237,9 @@ describe('standalone LOESS smoothing', () => {
 	});
 
 	it('reproduces lines on irregular x with gaps, timestamp offsets, and interpolation', () => {
-		for (const length of [7, 101, 1801]) {
+		for (const length of [7, 101, 901]) {
 			const relative = irregular(length);
-			const data = Array.from(relative, (t, i) => i % 13 < 2 || i > 600 && i < 800 ? null : 12.25 - t / 32);
+			const data = Array.from(relative, (t, i) => i % 13 < 2 || i > 300 && i < 400 ? null : 12.25 - t / 32);
 			for (const offset of [0, 1.7e12]) {
 				const x = relative.map(t => offset + t);
 				for (const span of [0.001, 0.2, 1]) {
@@ -376,9 +381,10 @@ describe('standalone LOESS smoothing', () => {
 	});
 
 	it('keeps accelerated fits close to exact fits on irregular smooth data and outliers', () => {
-		const x = irregular(2401);
+		// More than twice the default budget remains finite, even with the gaps.
+		const x = irregular(1201);
 		for (const outliers of [false, true]) {
-			const data = Array.from(x, (t, i) => i % 29 === 0 ? null : Math.sin(t / 250) + 0.2 * Math.cos(t / 80) + 0.02 * Math.cos(i * 2) + (outliers && i % 239 === 0 ? 4 : 0));
+			const data = Array.from(x, (t, i) => i % 29 === 0 ? null : Math.sin(t / 125) + 0.2 * Math.cos(t / 40) + 0.02 * Math.cos(i * 2) + (outliers && i % 119 === 0 ? 4 : 0));
 			for (const span of [0.05, 0.3, 1]) {
 				for (const robustnessIters of [0, 2]) {
 					const actual = smooth(data, {x, span, robustnessIters});
@@ -661,9 +667,10 @@ describe('standalone LOESS smoothing', () => {
 		const regular = Array.from({length}, (_, i) => 1e12 + i / 4);
 		const extreme = Array.from({length}, (_, i) => (i / (length - 1)) ** 2 * Number.MAX_VALUE - Number.MAX_VALUE / 2);
 		extreme[length - 1] = Number.MAX_VALUE;
+		const {selectAnchors, work} = instrument();
 		for (const x of [regular, irregular(length), Array.from({length}, (_, i) => i + Math.floor(i / 3) * 1e6), extreme]) {
 			for (const limit of [2, 3, 4, 7, 16, 31, 512, length]) {
-				const {selectAnchors, work} = instrument();
+				resetWork(work);
 				const actual = anchorList(selectAnchors, x, limit);
 				assert.ok(actual.length >= 2 && actual.length <= limit);
 				assert.equal(actual[0], 0);
@@ -706,13 +713,14 @@ describe('standalone LOESS smoothing', () => {
 	});
 
 	it('bounds default local-fit work linearly when n doubles, including span = 1', () => {
+		const {loess, work} = instrument();
 		for (const span of [0.05, 1]) {
 			for (const robustnessIters of [0, 2]) {
 				let previous = 0;
-				for (const length of [2048, 4096]) {
+				for (const length of [768, 1536]) {
 					const x = irregular(length);
 					const data = Array.from(x, (t, i) => Math.sin(t / 100) + 0.1 * Math.cos(i * 2));
-					const {loess, work} = instrument();
+					resetWork(work);
 					loess(data, {x, span, robustnessIters});
 					const count = Math.ceil(span * length);
 					assert.equal(work.passes, robustnessIters + 1);
@@ -734,10 +742,11 @@ describe('standalone LOESS smoothing', () => {
 	});
 
 	it('uses finite-sample budgets and exposes the quadratic cost of requested exact fits', () => {
-		const data = Array.from({length: 1201}, (_, i) => i % 5 === 0 ? null : Math.sin(i / 90));
+		const data = Array.from({length: 801}, (_, i) => i % 5 === 0 ? null : Math.sin(i / 90));
 		const finiteCount = data.filter(Number.isFinite).length;
+		const {loess, work} = instrument();
 		for (const maxFits of [2, 31, 512, finiteCount, Number.MAX_SAFE_INTEGER]) {
-			const {loess, work} = instrument();
+			resetWork(work);
 			loess(data, {span: 1, maxFits, robustnessIters: 0});
 			assert.ok(work.fits <= Math.min(finiteCount, maxFits));
 			if (maxFits >= finiteCount) assert.equal(work.fits, finiteCount);
@@ -746,8 +755,8 @@ describe('standalone LOESS smoothing', () => {
 			assert.equal(work.interpolated, finiteCount - work.fits);
 		}
 		let previous = 0;
-		for (const length of [512, 1024]) {
-			const {loess, work} = instrument();
+		for (const length of [384, 768]) {
+			resetWork(work);
 			loess(Array.from({length}, (_, i) => Math.sin(i)), {span: 1, maxFits: length, robustnessIters: 0});
 			assert.equal(work.local, length * length);
 			assert.equal(work.support, work.local);
@@ -940,14 +949,14 @@ describe('reusable LOESS fitter', () => {
 	it('allocates no arrays, numeric buffers, views, or result objects on warmed refits', () => {
 		const {scope, allocations} = allocationProbe();
 		const fit = scope.createLoess();
-		const x = irregular(4097);
+		const x = irregular(1537);
 		const data = Float64Array.from(x, (t, i) => Math.sin(t / 50) + (i % 53 === 0 ? 5 : 0));
 		const options = {x, span: 0.05, robustnessIters: 2, maxFits: 512};
 		const output = fit(data, options);
 		const selection = vm.runInContext('new Float64Array(4097)', scope);
 		const before = {...allocations};
 		for (let iteration = 0; iteration < 12; iteration++) {
-			const length = [4097, 0, 31, 1025][iteration % 4];
+			const length = [x.length, 0, 31, 769][iteration % 4];
 			const coordinates = Float64Array.from({length}, (_, i) => iteration % 2 ? i : i * i + i);
 			const values = Float64Array.from(coordinates, (t, i) => iteration % 3 === 0 ? 4 : i % 7 === 0 ? NaN : Math.sin(t / 100));
 			options.x = coordinates;

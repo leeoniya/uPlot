@@ -5,6 +5,16 @@ import groups from '../demos/decimation.js';
 import { libraryCases, echartsOptions, chartjsOptions } from '../demos/decimation-libs.js';
 import { accuracyCases, referenceOptions } from '../demos/reduction-accuracy.js';
 
+function checkExtrema(u, extrema, label) {
+	const series = u.series[1];
+	const lines = series._paths.stroke.log.filter(cmd => cmd[0] === 'lineTo');
+	for (const value of extrema) {
+		const y = series.pxRound(u.valToPos(value, 'y', true));
+		assert.ok(lines.some(cmd => cmd.some((point, i) => i > 0 && point[1] === y)), `${label}, extrema ${value}`);
+	}
+	return lines.reduce((count, cmd) => count + cmd.length - 1, 0);
+}
+
 describe('decimation examples', () => {
 	it('provides sorted finite fixtures with the intended spike spacing', () => {
 		for (const {id, data: [xs, ys]} of libraryCases) {
@@ -74,15 +84,12 @@ describe('decimation examples', () => {
 			const chart = new uPlot(referenceOptions(data), data, document.body);
 			try {
 				const finite = data[1].filter(Number.isFinite);
+				const extrema = [Math.min(...finite), Math.max(...finite)];
 				for (const ratio of [1, 2, 3]) {
 					chart.setPxRatio(ratio);
 					await Promise.resolve();
-					const series = chart.series[1];
-					const ys = series._paths.stroke.log.filter(cmd => cmd[0] === 'lineTo')
-						.flatMap(cmd => cmd.slice(1).map(point => point[1]));
-					for (const value of [Math.min(...finite), Math.max(...finite)])
-						assert.ok(ys.includes(series.pxRound(chart.valToPos(value, 'y', true))), `${id}, DPR ${ratio}, extrema ${value}`);
-					assert.ok(ys.length < data[0].length, `${id}: path is reduced`);
+					const count = checkExtrema(chart, extrema, `${id}, DPR ${ratio}`);
+					assert.ok(count < data[0].length, `${id}: path is reduced`);
 				}
 			}
 			finally { chart.destroy(); }
@@ -104,12 +111,7 @@ describe('decimation examples', () => {
 					for (const ratio of [1, 2, 3]) {
 						u.setPxRatio(ratio);
 						await Promise.resolve();
-						const series = u.series[1];
-						const ys = series._paths.stroke.log
-							.filter(cmd => cmd[0] === 'lineTo')
-							.flatMap(cmd => cmd.slice(1).map(point => point[1]));
-						for (const value of [-100, 100])
-							assert.ok(ys.includes(series.pxRound(u.valToPos(value, 'y', true))), `${group.id}, DPR ${ratio}`);
+						checkExtrema(u, [-100, 100], `${group.id}, DPR ${ratio}`);
 						assert.ok(u.data[0].length - 1 >= u.bbox.width * 4);
 					}
 				}

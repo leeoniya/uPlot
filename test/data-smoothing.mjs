@@ -716,8 +716,11 @@ describe('data smoothing demo controls', () => {
 async function smokeRender(t, realQuantiles = false) {
 	await import('../scripts/instrument.mjs');
 	const {default: uPlot} = await import('../src/uPlot.js');
-	const data = JSON.parse(readFileSync(new URL('./data/taxi-trips.json', demoUrl), 'utf8'));
-	assert.equal(data.length, 3600);
+	const trips = JSON.parse(readFileSync(new URL('./data/taxi-trips.json', demoUrl), 'utf8'));
+	assert.equal(trips.length, 3600);
+	// The smoke test needs all eight charts and enough samples for every smoother,
+	// not every trip. The opt-in real quantile fit still uses the whole dataset.
+	const data = realQuantiles ? trips : trips.filter((_, i) => i % 6 === 0);
 	const demo = await loadDemo(t, {data, window: globalThis.window, Plot: uPlot, realQuantiles});
 	await Promise.resolve();
 	for (const {plot, data} of demo.charts) {

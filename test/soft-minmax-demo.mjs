@@ -37,7 +37,7 @@ describe('soft minmax demo', () => {
 	let previousUPlot, bodyChildren, root, plots, cleanup, zeroData;
 	const input = id => root.querySelector(`#${id}`);
 
-	beforeEach(async () => {
+	beforeEach(() => {
 		previousUPlot = globalThis.uPlot;
 		globalThis.uPlot = uPlot;
 		bodyChildren = new Set(document.body.children);
@@ -48,10 +48,12 @@ describe('soft minmax demo', () => {
 		assert.ok(controls, 'the page contains the controls section');
 		root.innerHTML = controls[0];
 		document.body.appendChild(root);
-		plots = (await renderDemo(groups)).flat();
-		await new Promise(requestAnimationFrame);
-		zeroData = plots[5].data;
 	});
+
+	async function mountPlots(selected = groups.slice(0, 1)) {
+		plots = (await renderDemo(selected)).flat();
+		zeroData = plots[5].data;
+	}
 
 	afterEach(() => {
 		cleanup?.();
@@ -81,7 +83,8 @@ describe('soft minmax demo', () => {
 		assertZeroUnchanged();
 	}
 
-	it('starts below the zero-affinity threshold on shared data with an independent flat-zero plot', () => {
+	it('starts below the zero-affinity threshold on shared data with an independent flat-zero plot', async () => {
+		await mountPlots(groups);
 		assert.equal(plots.length, 8);
 				assert.deepEqual(bounds(plots[4]), [-20, 20]);
 		assertSharedData(12);
@@ -93,6 +96,7 @@ describe('soft minmax demo', () => {
 	});
 
 	it('compares flat thresholds on shared tiny random data independently of the slider', async () => {
+		await mountPlots(groups);
 		const [flat, detailed] = plots.slice(6);
 		const data = flat.data;
 		assert.equal(detailed.data, data);
@@ -138,6 +142,7 @@ describe('soft minmax demo', () => {
 	});
 
 	it('replaces the shared dataset for arbitrary finite values without mutating previous data', async () => {
+		await mountPlots();
 		for (const value of [12.1, -123.456, 123.456, 0.125, 12]) {
 			const previous = plots[0].data;
 			const saved = structuredClone(previous);
@@ -151,6 +156,7 @@ describe('soft minmax demo', () => {
 	});
 
 	it('applies soft anchors, hard clipping, and raw-span zero affinity in both slider directions', async () => {
+		await mountPlots();
 		cleanup = bindControls(plots, root);
 		assert.equal(typeof cleanup, 'function');
 		const slider = input('data-value');
@@ -183,6 +189,7 @@ describe('soft minmax demo', () => {
 	});
 
 	it('moves both combined bounds from soft anchors through padded ticks to hard clipping', async () => {
+		await mountPlots();
 		const steps = [
 			[12, [-20, 20]],
 			[20, [-20, 20]],
@@ -211,6 +218,7 @@ describe('soft minmax demo', () => {
 	});
 
 	it('refreshes range readouts on draws without a slider event', async () => {
+		await mountPlots();
 		plots[0].setScale('y', { min: -20, max: 20 });
 		await Promise.resolve();
 		assert.deepEqual(bounds(plots[0]), [-20, 20]);
@@ -219,6 +227,7 @@ describe('soft minmax demo', () => {
 	});
 
 	it('binds to document by default and removes the input listener on cleanup', async () => {
+		await mountPlots(groups);
 		cleanup = bindControls(plots);
 		assert.equal(typeof cleanup, 'function');
 		const slider = input('data-value');

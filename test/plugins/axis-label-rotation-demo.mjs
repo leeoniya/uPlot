@@ -22,6 +22,12 @@ controlsTemplate.innerHTML = Array.from(template.content.querySelectorAll('input
 
 describe('random label rotation demo', () => {
 	const measureHook = Symbol.for('uplot.test.axisMeasure');
+
+	const formTests = new Set();
+	function formIt(title, run) {
+		formTests.add(title);
+		it(title, run);
+	}
 	const markupTests = new Set();
 	function markupIt(title, run) {
 		markupTests.add(title);
@@ -118,12 +124,18 @@ describe('random label rotation demo', () => {
 				return this.ctx;
 			}
 		};
+		demo = u = null;
+		if (!formTests.has(t.name))
+			await mountSeededDemo();
+	});
+
+	async function mountSeededDemo() {
 		await withSeededRandom(() => {
 			demo = createDemo(root);
-				u = demo.plot;
+			u = demo.plot;
 		});
 		await Promise.resolve();
-	});
+	}
 
 	afterEach(() => {
 		try {
@@ -288,10 +300,12 @@ describe('random label rotation demo', () => {
 		const origin = horizontal ? u.bbox.top : u.bbox.left;
 		const span = horizontal ? u.bbox.height : u.bbox.width;
 		const slots = stacking() == 'grouped' ? u.series.length - 1 : 1;
+		const barWidth = input('bar-width').valueAsNumber / 100;
+		const barDistribution = Number(input('bar-distribution').value);
 		const bars = u.series.slice(1).map((_, i) => rects(i + 1));
 		distr(u.data[0].length, input('group-width').valueAsNumber / 100, Number(input('distribution').value), null, (i, off, width) => {
 			for (let si = 0; si < bars.length; si++) {
-				distr(slots, input('bar-width').valueAsNumber / 100, Number(input('bar-distribution').value), slots == 1 ? 0 : si, (_, barOff, barSize) => {
+				distr(slots, barWidth, barDistribution, slots == 1 ? 0 : si, (_, barOff, barSize) => {
 					const expectedPos = origin + (off + barOff * width) * span;
 					assert.ok(Math.abs(bars[si][i][pos] - expectedPos) <= 1, `series ${si + 1}, group ${i}: distributed position`);
 					assert.ok(Math.abs(bars[si][i][size] - barSize * width * span) <= 1, `series ${si + 1}, group ${i}: bar width`);
@@ -303,7 +317,8 @@ describe('random label rotation demo', () => {
 
 	// Geometry lives in series._paths; these helpers need only the next canvas frame.
 	function clearDrawLog() {
-		u.ctx.log.length = 0;
+		if (u)
+			u.ctx.log.length = 0;
 	}
 
 	function randomize() {
@@ -589,8 +604,7 @@ describe('random label rotation demo', () => {
 		assert.equal(tooltipObserver().disconnectCount, 0);
 	});
 
-	it('caches the root-mounted legend height once per chart and preserves total height across rebuilds', async t => {
-		demo.destroy();
+	formIt('caches the root-mounted legend height once per chart and preserves total height across rebuilds', async t => {
 		t.mock.getter(input('plot'), 'clientWidth', () => 936);
 		t.mock.getter(input('plot'), 'clientHeight', () => 412);
 		let legendHeight = 28;
@@ -603,11 +617,7 @@ describe('random label rotation demo', () => {
 			reads.push(this);
 			return legendHeight;
 		});
-		await withSeededRandom(() => {
-			demo = createDemo(root);
-			u = demo.plot;
-		});
-		await Promise.resolve();
+		await mountSeededDemo();
 		await assertLegendMount();
 		assert.deepEqual([u.width, u.height], [936, 384], 'initial chart height excludes the legend');
 		assert.equal(reads.length, 1);
@@ -690,7 +700,7 @@ describe('random label rotation demo', () => {
 		assert.ok(observers.every(observer => observer.disconnectCount == 1 && observer.target == null));
 	});
 
-	it('clamps initial chart height when the root-mounted legend fills or exceeds the container', async t => {
+	formIt('clamps initial chart height when the root-mounted legend fills or exceeds the container', async t => {
 		t.mock.getter(input('plot'), 'clientWidth', () => 936);
 		t.mock.getter(input('plot'), 'clientHeight', () => 32);
 		let legendHeight;
@@ -702,14 +712,10 @@ describe('random label rotation demo', () => {
 			return legendHeight;
 		});
 		for (const height of [32, 48]) {
-			demo.destroy();
+			demo?.destroy();
 			legendHeight = height;
 			const count = reads.length;
-			await withSeededRandom(() => {
-				demo = createDemo(root);
-				u = demo.plot;
-			});
-			await Promise.resolve();
+			await mountSeededDemo();
 			assert.deepEqual([u.width, u.height], [936, 1]);
 			assert.equal(reads.length, count + 1);
 			assert.equal(reads.at(-1), u.root.querySelector('table.u-legend'));
@@ -822,8 +828,7 @@ describe('random label rotation demo', () => {
 		}
 	});
 
-	it('requests a data-reset rebuild at the current dimensions on each Series input', async () => {
-		demo.destroy();
+	formIt('requests a data-reset rebuild at the current dimensions on each Series input', async () => {
 		const plot = { width: 913, height: 417 };
 		const calls = [];
 		const controls = createBarControls(root, {
@@ -1001,11 +1006,11 @@ describe('random label rotation demo', () => {
 		assertTotals([u.data[0], ...u.data.slice(3)]);
 	});
 
-	it('reads an initial form count and ignores series queries outside the single-digit 1–5 contract', async () => {
+	formIt('reads an initial form count and ignores series queries outside the single-digit 1–5 contract', async () => {
 		const originalUrl = window.location.href;
 		try {
 			for (const series of [null, '', '0', '6', '01', '1.0', '-1', '3x', ' 3']) {
-				demo.destroy();
+				demo?.destroy();
 				const url = new URL('http://localhost/demos/axis-label-rotation.html?seed=initial-count');
 				if (series != null)
 					url.searchParams.set('series', series);
@@ -1221,36 +1226,37 @@ describe('random label rotation demo', () => {
 
 	it('uses individual label positions instead of reserving the longest label at both edges', async () => {
 		const reducedSides = new Set();
-		await withSeededRandom(async () => {
-			for (let sample = 0; sample < 32; sample++) {
-				randomize();
+		// Exercise both edges, their neighbors, and the center without searching random seeds.
+		for (let longest = 0; longest < 5; longest++) {
+			const labels = ['A', 'BB', 'CCC', 'DD', 'E'];
+			labels[longest] = 'The longest category label';
+			u.setData([labels, [1, 2, 3, 4, 5], [5, 4, 3, 2, 1]]);
+			await Promise.resolve();
+			const measured = measurements.x.length;
+			for (const width of [400, 1200]) {
+				u.setSize({ width, height: 500 });
 				await Promise.resolve();
-				const measured = measurements.x.length;
-				for (const width of [400, 1200]) {
-					u.setSize({ width, height: 500 });
-					await Promise.resolve();
-					for (const degrees of [-10, 9]) {
-						await rotate(degrees);
-						assertPadding();
-						const { left, right } = labelExtents();
-						const axisWidth = u.axes[1]._size;
-						const minWidth = Math.max(0, width - axisWidth - Math.max(8, Math.ceil(8 + left - axisWidth)) - Math.max(8, Math.ceil(8 + right)));
-						const edgeSpace = minWidth * -u.scales.x.min / (u.scales.x.max - u.scales.x.min);
-						for (const [side, extent, space] of [[3, left, axisWidth], [1, right, 0]]) {
-							const previousPad = Math.max(8, Math.ceil(8 + extent - space - edgeSpace));
-							assert.ok(u._padding[side] <= previousPad);
-							if (previousPad - u._padding[side] >= 10)
-								reducedSides.add(side);
-						}
-						const before = u._padding.slice();
-						u.redraw(false, true);
-						await Promise.resolve();
-						assert.deepEqual(u._padding, before);
+				for (const degrees of [-10, 9]) {
+					await rotate(degrees);
+					assertPadding();
+					const { left, right } = labelExtents();
+					const axisWidth = u.axes[1]._size;
+					const minWidth = Math.max(0, width - axisWidth - Math.max(8, Math.ceil(8 + left - axisWidth)) - Math.max(8, Math.ceil(8 + right)));
+					const edgeSpace = minWidth * -u.scales.x.min / (u.scales.x.max - u.scales.x.min);
+					for (const [side, extent, space] of [[3, left, axisWidth], [1, right, 0]]) {
+						const previousPad = Math.max(8, Math.ceil(8 + extent - space - edgeSpace));
+						assert.ok(u._padding[side] <= previousPad);
+						if (previousPad - u._padding[side] >= 10)
+							reducedSides.add(side);
 					}
+					const before = u._padding.slice();
+					u.redraw(false, true);
+					await Promise.resolve();
+					assert.deepEqual(u._padding, before);
 				}
-				assert.equal(measurements.x.length, measured, 'rotation and resize reuse individual widths');
 			}
-		});
+			assert.equal(measurements.x.length, measured, 'rotation and resize reuse individual widths');
+		}
 		assert.deepEqual([...reducedSides].sort(), [1, 3]);
 	});
 
@@ -1517,14 +1523,9 @@ describe('random label rotation demo', () => {
 		}
 	});
 
-	it('reads initially checked show values without a change event', async () => {
-		demo.destroy();
+	formIt('reads initially checked show values without a change event', async () => {
 		input('show-values').checked = true;
-		await withSeededRandom(() => {
-			demo = createDemo(root);
-			u = demo.plot;
-		});
-		await Promise.resolve();
+		await mountSeededDemo();
 		u.setData([['A', 'B', 'C'], [13, 13, 13], [26, 26, 26]]);
 		await Promise.resolve();
 		assert.equal(input('show-values').checked, true);
@@ -1704,14 +1705,9 @@ describe('random label rotation demo', () => {
 		}
 	});
 
-	it('reads an initial group hover selection without a change event', async () => {
-		demo.destroy();
+	formIt('reads an initial group hover selection without a change event', async () => {
 		input('hover-group').checked = true;
-		await withSeededRandom(() => {
-			demo = createDemo(root);
-			u = demo.plot;
-		});
-		await Promise.resolve();
+		await mountSeededDemo();
 		u.setData([['A', 'B', 'C'], [13, 13, 13], [26, 26, 26]]);
 		await Promise.resolve();
 		assert.equal(input('hover-group').checked, true);
@@ -1909,11 +1905,14 @@ describe('random label rotation demo', () => {
 			}
 		}
 
-		for (const horizontal of [false, true, false]) {
+		// Cover all six directed transitions in each orientation, including switches after returning to vertical.
+		const forward = ['value', 'percent', 'grouped'];
+		const reverse = ['percent', 'value', 'grouped'];
+		for (const [horizontal, modes] of [[false, forward], [true, [...forward, ...reverse]], [false, reverse]]) {
 			if (input('horizontal').checked != horizontal)
 				await toggle('horizontal', horizontal);
 			assertMode('grouped', horizontal);
-			for (const mode of ['value', 'percent', 'grouped', 'percent', 'value', 'grouped']) {
+			for (const mode of modes) {
 				const previous = u;
 				const dimensions = [u.width, u.height];
 				let destroyed = 0;
@@ -1930,14 +1929,9 @@ describe('random label rotation demo', () => {
 	});
 
 	for (const [id, mode] of stackingInputs) {
-		it(`reads initially checked ${mode} stacking without a change event and preserves it on orientation rebuild`, async () => {
-			demo.destroy();
+		formIt(`reads initially checked ${mode} stacking without a change event and preserves it on orientation rebuild`, async () => {
 			input(id).checked = true;
-			await withSeededRandom(() => {
-				demo = createDemo(root);
-				u = demo.plot;
-			});
-			await Promise.resolve();
+			await mountSeededDemo();
 			const data = [['A', 'B', 'C'], [2, 2, 2], [6, 6, 6]];
 			u.setData(data);
 			await Promise.resolve();
@@ -2147,15 +2141,10 @@ describe('random label rotation demo', () => {
 	});
 
 	for (const [id, mode] of stackingInputs) {
-		it(`reads an initially checked totals preference in ${mode} mode`, async () => {
-			demo.destroy();
+		formIt(`reads an initially checked totals preference in ${mode} mode`, async () => {
 			input('show-totals').checked = true;
 			input(id).checked = true;
-			await withSeededRandom(() => {
-				demo = createDemo(root);
-				u = demo.plot;
-			});
-			await Promise.resolve();
+			await mountSeededDemo();
 			assert.equal(input('show-totals').disabled, mode != 'grouped');
 			assert.equal(u.data.length, mode == 'grouped' ? 5 : 3);
 			const raw = mode == 'grouped' ? [u.data[0], ...u.data.slice(3)] : u.data;

@@ -105,18 +105,23 @@ Average aggregation can attenuate or remove peaks. LTTB can omit one of two oppo
 
 ### SwiftPlot
 
-The `swiftplot` benchmark uses `plot()` and three `line()` marks from [SwiftPlot 0.13.2](https://www.npmjs.com/package/swiftplot/v/0.13.2).
-The adapter passes four full typed columns: `{x, cpu, ram, tcp}`.
-All three lines share `x`, which holds milliseconds since the Unix epoch.
-CPU and RAM use the percentage axis. TCP Out uses a separate axis in megabytes.
-The chart uses the native x tooltip.
+The [single-chart adapter](../../bench/swiftplot.mjs) uses `plot()` and three `line()` marks from the [SwiftPlot 0.14.0 core API](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/index.d.ts).
+All three lines share the full `Float64Array` of timestamps in epoch milliseconds. CPU and RAM use the percentage axis. TCP Out uses `y2` in megabytes.
+The [dashboard adapter](../../bench/dashboard/swiftplot.mjs) passes five full lines and checks their source columns through `api.marks()` after updates.
 
-The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.13.2/dist/marks/line.js) reduces the data as it builds the path.
-It [groups samples by the nearest device-pixel column](https://cdn.jsdelivr.net/npm/swiftplot@0.13.2/dist/marks/common.js) and draws the minimum and maximum for each group.
-The `minmax` label describes this reduction. It does not mean that the line shows every change within a column.
+The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/marks/line.js) and its [`columns()` reducer](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/marks/common.js) use the same algorithm as 0.13.2.
+For each run of finite projected y values, `columns()` groups consecutive samples by the nearest device-pixel column.
+The linear path uses the first sample’s projected x for the first y, last y, and both extrema in each group.
+The `minmax` label describes the drawn path, not a reduction of the input columns. It does not guarantee the order or exact timestamps of peaks within a column.
+The [automatic numeric scale](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/scale.js) changed separately: it can now omit crowded tick labels without removing their grid lines.
 
-The [SwiftPlot large-data guide](https://swiftplot.dev/guides/large-data) explains why `plot()` takes typed columns directly.
-The [two-axis example](https://swiftplot.dev/examples/two-y-axes) shows how separate axes display values with different units.
+**Hover changed in 0.14.0.** The [0.13.2 x tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.13.2/dist/features/tooltip.js) also drew a crosshair and focused the series under the pointer.
+In 0.14.0, [`tooltip()`](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/features/tooltip.js) shows only the box. The single-chart adapter’s `snap` callback selects the nearest source timestamp, not a vertex from the reduced path.
+To preserve the previous hover workload, use [`hover(options)`](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/features/hover.js) with the same options. It combines `tooltip()`, `crosshair()`, and `hoverFocus()`.
+
+The [sine stream](../../bench/SwiftPlot-sine-stream.html) still uses `area({x, y})` for the fill to zero and `line()` for the stroke. Each frame supplies fresh typed-array views to `update()` without copying the buffers.
+The [heatmap demo](../../demos/heatmap-cells-swiftplot.js) uses `onHover()`, not the tooltip. Its [Canvas 2D renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/marks/heatmap.js) still skips nonfinite cells and selects the highest finite value per raster pixel.
+The color lookup and `hit.row` both use that cell. A pixel with no finite cell stays transparent and returns no hit.
 
 ### ApexCharts
 

@@ -187,6 +187,7 @@ function numericYTicks(u, edges, labels) {
 }
 
 describe('heatmap cells demo', () => {
+
 	beforeEach(t => installRasterCanvas(t));
 	const firstTime = 1780392720000;
 	const lastTime = firstTime + 30 * 60000;
@@ -494,7 +495,7 @@ describe('heatmap cells demo', () => {
 		const empty = new Set([0, 1, 20, samples.length - 1]);
 		numericXY[0] = cellSample(dense, (_, i) => samples[i] > 0 || empty.has(i));
 		const [x0, x1, ys, , counts] = numericXY[2].data.values;
-		const root = geometryRoot(360);
+		const root = geometryRoot(360, 240);
 		const scale = root.querySelector('#y-scale');
 		// Start directly on the first XY source. Only the final switch needs a time axis.
 		const [duration] = demoFrames();
@@ -718,7 +719,8 @@ describe('heatmap cells demo', () => {
 	}
 
 	it('matches parity Log₂ exemplar hits to the painted squares at fractional DPR', async () => {
-		const root = geometryRoot(1864), demo = createDemo(root, {parity: parityExemplarFrame()});
+		// Keep the horizontal separation of the seeded events without a page-height bitmap.
+		const root = geometryRoot(1864, 240), demo = createDemo(root, {parity: parityExemplarFrame()});
 		try {
 			root.querySelector('#exemplars').click();
 			await settleLayout();
@@ -731,13 +733,14 @@ describe('heatmap cells demo', () => {
 				const [xs, ys] = u.data[2], canvas = u.ctx.canvas, radius = 3.5 * dpr;
 				const sx = canvas.width / u.width, sy = canvas.height / u.height;
 				const style = u.over.style, left = parseFloat(style.left), top = parseFloat(style.top);
+				const right = left + parseFloat(style.width);
 				const centers = xs.map((x, i) => [u.valToPos(x, 'x', true), u.valToPos(ys[i], 'y', true)]);
 				assert.equal(centers.length, 40);
 				for (const [cx, cy] of centers) {
 					assert.deepEqual([...pixel(u, cx, cy)], [255, 0, 255, 255]);
 					for (const [dx, dy] of [[0, 0], [-3, -3], [3, 3], [4, 0], [0, -4]]) {
 						const x = Math.round(cx / sx + dx), y = Math.round(cy / sy + dy);
-						if (x >= left + parseFloat(style.width)) continue; // The last square crosses the plot edge.
+						if (x >= right) continue; // The last square crosses the plot edge.
 						let expected = null, nearest = Infinity;
 						for (let i = 0; i < centers.length; i++) {
 							const ax = x * sx - centers[i][0], ay = y * sy - centers[i][1], d = ax * ax + ay * ay;
@@ -756,7 +759,7 @@ describe('heatmap cells demo', () => {
 	});
 
 	it('switches between a parity cell and two exemplars without focus, drawing or rebuilding the hover index', async t => {
-		const root = geometryRoot(1864), demo = createDemo(root, {parity: parityExemplarFrame()});
+		const root = geometryRoot(1864, 240), demo = createDemo(root, {parity: parityExemplarFrame()});
 		try {
 			root.querySelector('#exemplars').click();
 			const u = demo.plot, readout = root.querySelector('#hover');
@@ -1333,7 +1336,7 @@ describe('heatmap cells demo', () => {
 			const step = time.config.interval;
 			const le = name === 'classic' || name === 'otel-classic';
 			const labels = le ? ['-Inf', ...rows.map(f => f.labels.le)] : [...rows.map(f => f.labels.ge), '+Inf'];
-			const root = geometryRoot(260), scale = root.querySelector('#y-scale'), status = root.querySelector('#status');
+			const root = geometryRoot(260, 400), scale = root.querySelector('#y-scale'), status = root.querySelector('#status');
 			const demo = createDemo(root, [sample]);
 			try {
 				await settleLayout();
@@ -1961,7 +1964,7 @@ describe('heatmap cells demo', () => {
 				{ name: 'yMin' },
 			] }, data: { values: [[1, 2, 3, 4], [2, 4, 2, 8], [60000, 60000, 120000, 120000], [1, 2, 1, 4]] } },
 		];
-		const root = createDemoRoot();
+		const root = geometryRoot(320, 240);
 		let demo;
 		try {
 			demo = createDemo(root, frames);
@@ -2143,7 +2146,7 @@ describe('heatmap cells demo', () => {
 
 	it('refreshes duration hover labels and axis bounds after frame and dataset changes', async () => {
 		const low = 2 ** -10, high = 2 ** -9, middle = (low + high) / 2;
-		const root = geometryRoot();
+		const root = geometryRoot(220, 240);
 		const select = root.querySelector('#y-scale');
 		let demo;
 		try {
@@ -2215,7 +2218,7 @@ describe('heatmap cells demo', () => {
 	});
 
 	it('uses tick-aware linear bounds through resize, signed data, zoom, and reset', async () => {
-		const root = geometryRoot();
+		const root = geometryRoot(180);
 		let demo;
 		try {
 			demo = createDemo(root, [oneColumn([4, 8], [8, 16])]);
@@ -2334,7 +2337,7 @@ describe('heatmap cells demo', () => {
 				root.querySelector('#set-data').click();
 				await Promise.resolve();
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, options.columns * options.interval]);
-				assert.ok(bitmap(u).every((v, i) => v === fullPaint[i]), 'reset restores the original pixels');
+				assert.deepEqual(bitmap(u), fullPaint, 'reset restores the original pixels');
 				const i = full[0].indexOf(2 * options.interval);
 				hoverText(root, u, 1.5 * options.interval, (full[1][i] + full[2][i]) / 2);
 				assert.equal(u.cursor.idxs[1], null, 'reapplying data does not fill the gap');
@@ -2378,7 +2381,7 @@ describe('heatmap cells demo', () => {
 			assert.equal(u.cursor.idxs[1], i);
 			root.querySelector('#set-data').click();
 			await Promise.resolve();
-			assert.ok(bitmap(u).every((v, i) => v === drawn[i]), 'reapplying data preserves all pixels');
+			assert.deepEqual(bitmap(u), drawn, 'reapplying data preserves all pixels');
 			for (const span of [86400000, 86399000, 3600000, 60000, 1000]) {
 				u.setScale('x', { min: start, max: start + span });
 				await Promise.resolve();

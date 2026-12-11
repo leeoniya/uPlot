@@ -4,6 +4,8 @@ export function installRasterCanvas(t, transfers) {
 	const proto = HTMLCanvasElement.prototype;
 	const sampler = new OffscreenCanvas(1, 1).getContext('2d');
 	const contexts = new WeakMap();
+	// Happy DOM's (width, height) overload allocates a boxed Array before the RGBA buffer.
+	const createImageData = (w, h) => new ImageData(new Uint8ClampedArray(w * h * 4), w, h);
 	const words = image => new Uint32Array(image.data.buffer, image.data.byteOffset, image.width * image.height);
 
 	function wrap(canvas, base) {
@@ -42,7 +44,7 @@ export function installRasterCanvas(t, transfers) {
 				}
 			},
 			clip() { clip = pathRect; },
-			createImageData: (w, h) => new ImageData(w, h),
+			createImageData,
 			clearRect(x, y, w, h) { fill(x, y, w, h, 0); },
 			fillRect(x, y, w, h) {
 				sampler.fillStyle = this.fillStyle;
@@ -59,7 +61,7 @@ export function installRasterCanvas(t, transfers) {
 				});
 			},
 			getImageData(x, y, w, h) {
-				const image = new ImageData(w, h), out = words(image);
+				const image = createImageData(w, h), out = words(image);
 				x = Math.trunc(x); y = Math.trunc(y);
 				rows(x, y, w, h, (src, py, l, r) => out.set(src.subarray(py * width + l, py * width + r), (py - y) * w + l - x));
 				return image;

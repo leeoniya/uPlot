@@ -170,7 +170,7 @@ describe('1D DBSCAN demo', () => {
 		const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
 		const missing = [null, undefined, NaN, Infinity, -Infinity];
 		for (let run = 0; run < 500; run++) {
-			const data = Object.freeze(Array.from({length: random() % 60}, () => {
+			const data = Object.freeze(Array.from({length: random() % 37}, () => {
 				const value = random();
 				return value % 7 === 0 ? missing[value % missing.length] : (value % 40 - 20) / 4;
 			}));

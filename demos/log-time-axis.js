@@ -261,8 +261,7 @@ function durationLabel(duration) {
 	return `${value.toLocaleString('en-US')} ${unit}${value == 1 ? '' : 's'}`;
 }
 
-export function createLogTimeDemo(uPlot, root, now = Date.now()) {
-	const data = latencyData(now);
+export function createLogTimeDemo(uPlot, root, now = Date.now(), data = latencyData(now)) {
 	const min = data[0][0];
 	const max = now;
 	const tauMin = 5 * MINUTE;

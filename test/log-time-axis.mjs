@@ -36,12 +36,15 @@ class MeasuredOffscreenCanvas {
 	}
 }
 
+// Keep the full domain and an interior cursor target, with distinct p50/p99 extrema.
+const cursorData = (now = max) => [[now - 3650 * day, now - day, now - hour, now], [10, 25, 15, 12], [35, 40, 60, 45]];
+
 async function withDemos(configs, run) {
 	const OriginalOffscreenCanvas = globalThis.OffscreenCanvas;
 	globalThis.OffscreenCanvas = MeasuredOffscreenCanvas;
 	let mounted;
 	try {
-		mounted = configs.map(({ now = max, Plot = MeasuredPlot, widths } = {}) => {
+		mounted = configs.map(({ now = max, Plot = MeasuredPlot, widths, data } = {}) => {
 			const fixture = document.createElement('div');
 			fixture.innerHTML = demoHtml;
 			document.body.append(fixture);
@@ -49,7 +52,7 @@ async function withDemos(configs, run) {
 				for (const [id, width] of [['chart', widths[0]], ['linear-chart', widths[1]]])
 					Object.defineProperty(fixture.querySelector(`#${id}`), 'clientWidth', { value: width });
 			}
-			return { fixture, ...createLogTimeDemo(Plot, fixture, now) };
+			return { fixture, ...createLogTimeDemo(Plot, fixture, now, data) };
 		});
 	}
 	finally {
@@ -379,7 +382,9 @@ describe('adaptive log time demo', () => {
 	});
 
 	it('syncs two cursor flows by value, isolates demo keys, and clears active cursors on updates', async () => {
-		await withDemos([{}, {}], async ([logDemo, expDemo]) => {
+		await withDemos([{}, { data: cursorData() }], async ([logDemo, expDemo]) => {
+			assert.deepEqual(logDemo.plot.data, latencyData(max));
+			assert.equal(logDemo.linear.data, logDemo.plot.data);
 			for (const demo of [logDemo, expDemo]) {
 				assert.equal(demo.plot.cursor.sync.key, demo.linear.cursor.sync.key);
 				assert.notEqual(demo.plot.cursor.sync.key, null);
@@ -411,7 +416,7 @@ describe('adaptive log time demo', () => {
 		const originalDateNow = Date.now;
 		Date.now = () => max + day;
 		try {
-			await withDemos([{}], async ([{ fixture, plot, linear, setTau }]) => {
+			await withDemos([{ data: cursorData() }], async ([{ fixture, plot, linear, setTau }]) => {
 				const scans = [];
 				const extrema = chart => chart.series.map(s => [s.min, s.max]);
 				const bounds = chart => Object.values(chart.scales).map(s => [s.min, s.max, s._min, s._max]);
@@ -485,7 +490,8 @@ describe('adaptive log time demo', () => {
 		let wallClock = now + 2 * day;
 		Date.now = () => wallClock;
 		try {
-			await withDemos([{ now, Plot: TrackedPlot, widths: [700, 930] }], async ([demo]) => {
+			const samples = cursorData(now);
+			await withDemos([{ now, data: samples, Plot: TrackedPlot, widths: [700, 930] }], async ([demo]) => {
 				const { fixture, plot, linear, setTau } = demo;
 				const data = plot.data;
 				const originalData = data.map(values => values.slice());
@@ -514,7 +520,7 @@ describe('adaptive log time demo', () => {
 				assert.equal(created.length, 2);
 				assert.deepEqual([plot.width, linear.width], [700, 930], 'options use each target client width');
 				assert.equal(linear.data, data);
-				assert.deepEqual(data, latencyData(now));
+				assert.equal(data, samples);
 				checkMapping(hour, now);
 				checkAdapter(hour, now);
 

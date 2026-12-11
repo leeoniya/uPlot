@@ -15,6 +15,7 @@ function fixture(factor = 1) {
 	].map((values, si) => si === 0 || si === fields.volume ? values : values.map(value => value * factor));
 	return {data, fields};
 }
+
 const texts = (root, selector) => [...root.querySelectorAll(selector)].map(el => el.textContent);
 const xRange = u => [u.scales.x.min, u.scales.x.max];
 const initialBounds = [start - 15, start + 1395];
@@ -267,7 +268,8 @@ describe('candlestick demo behavior', () => {
 			for (const u of plots) u.setPxRatio(ratio);
 			for (const width of [450, 900]) {
 				for (const u of plots) {
-					u.setSize({width, height: 420});
+					// The gesture is X-only; leave room for y=80 without rendering a full-height price axis.
+					u.setSize({width, height: 160});
 					u.setRange('x', null, null);
 				}
 				await Promise.resolve();

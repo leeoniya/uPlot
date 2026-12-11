@@ -27,10 +27,12 @@ function reference(sorted) {
 	const a = (n + 1) / 2;
 	const logBeta = 2 * logGamma(a) - logGamma(2 * a);
 	const density = x => x === 0 || x === 1 ? 0 : Math.exp((a - 1) * (Math.log(x) + Math.log1p(-x)) - logBeta);
+	// At n=3600 a rank interval is already about 1/30 of a beta standard deviation.
+	// Keep the finer quadrature for the small samples and the tiny-tail reference.
+	const steps = n === 3600 ? 32 : 1024;
+	const h = 1 / (n * steps);
 	let result = 0;
 	for (let i = 0; i < n; i++) {
-		const steps = 1024;
-		const h = 1 / (n * steps);
 		let mass = density(i / n) + density((i + 1) / n);
 		for (let j = 1; j < steps; j++) mass += (j % 2 ? 4 : 2) * density(i / n + j * h);
 		result += sorted[i] * mass * h / 3;
@@ -361,10 +363,11 @@ describe('Harrell-Davis double MAD', () => {
 				const detector = prepare(input);
 				prepared = true;
 				for (const threshold of [0, 0.7, 3.5, Number.MAX_VALUE, 0]) {
-					assert.deepEqual(Array.from(detector.detect(threshold)), expected.labels(threshold));
+					const expectedLabels = expected.labels(threshold);
+					assert.deepEqual(Array.from(detector.detect(threshold)), expectedLabels);
 					const output = Array(data.length).fill('stale');
 					assert.strictEqual(detector.detect(threshold, output), output);
-					assert.deepEqual(output, expected.labels(threshold));
+					assert.deepEqual(output, expectedLabels);
 				}
 			}
 		});
@@ -376,8 +379,9 @@ describe('Harrell-Davis double MAD', () => {
 				const detector = api.prepareDoubleMad(data);
 				api.reset();
 				for (const threshold of [0, 0.7, 3.5, Number.MAX_VALUE, 0]) {
-					assert.deepEqual(Array.from(detector.detect(threshold)), expected.labels(threshold));
-					assert.deepEqual(Array.from(detector.detect(threshold, Array(data.length))), expected.labels(threshold));
+					const expectedLabels = expected.labels(threshold);
+					assert.deepEqual(Array.from(detector.detect(threshold)), expectedLabels);
+					assert.deepEqual(Array.from(detector.detect(threshold, Array(data.length))), expectedLabels);
 				}
 				for (const key of Object.keys(api.calls)) assert.equal(api.calls[key], 0, key);
 			}
