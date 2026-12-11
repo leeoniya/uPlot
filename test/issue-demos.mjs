@@ -116,7 +116,7 @@ describe('standalone issue demos', () => {
 		for (const filename of readdirSync(demoDir).filter(name => name.endsWith('.html'))) {
 			const html = readFileSync(new URL(filename, demoDir), 'utf8');
 			// The minimal CDN repros use the runnable script itself as the example.
-			const pattern = ['issue-882-ranger-selection.html', resetDemo, sliderDemo, facetDemo].includes(filename) ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
+			const pattern = ['issue-878-static-x-drag.html', 'issue-882-ranger-selection.html', resetDemo, sliderDemo, facetDemo].includes(filename) ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
 			const snippets = [...html.matchAll(pattern)];
 			assert.ok(snippets.length > 0, filename);
 
