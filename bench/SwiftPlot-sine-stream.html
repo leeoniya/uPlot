@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<title>Sine Stream (SwiftPlot 0.13.2)</title>
+		<title>Sine Stream (SwiftPlot 0.14.0)</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 	</head>
 	<body>
@@ -10,7 +10,7 @@
 		<p>Same workload as the <a href="../demos/sine-stream.html">uPlot sine stream</a>.</p>
 		<div id="chart"></div>
 		<script type="module">
-			import {area, legend, line, plot, time, tooltip} from 'https://esm.sh/swiftplot@0.13.2?bundle&target=es2022&exports=area,legend,line,plot,time,tooltip';
+			import {area, hover, legend, line, plot, time} from 'https://esm.sh/swiftplot@0.14.0?bundle&target=es2022&exports=area,hover,legend,line,plot,time';
 
 			const count = 600, last = count - 1, interval = 5 * 60 * 1000;
 			const start = Math.floor(Date.now() / 1000) * 1000;
@@ -70,7 +70,7 @@
 			const chart = plot(document.getElementById('chart'), {
 				width: 1920, height: 600,
 				y: {label: '', domain: [-6, 6]},
-				use: [legend(), tooltip({mode: 'x', title: x => new Date(x).toLocaleString(), value: y => y.toFixed(2),
+				use: [legend(), hover({mode: 'x', title: x => new Date(x).toLocaleString(), value: y => y.toFixed(2),
 					snap: x => xs[Math.max(0, Math.min(last, Math.round((x - xs[0]) / interval)))],
 				})],
 				...frame(),

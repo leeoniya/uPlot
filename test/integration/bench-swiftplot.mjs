@@ -18,7 +18,7 @@ function vendor(t) {
 			points: options.x.length, channels: {x: [options.x], y: [options.y]}}),
 		time: options => ({...options, scale: 'time'}),
 		legend: () => () => {},
-		tooltip: options => () => { plots.at(-1).tooltip = options; },
+		hover: options => () => { plots.at(-1).hover = options; },
 		plot(element, options) {
 			const plot = {options, updates: 0, destroys: 0};
 			plots.push(plot);
@@ -80,8 +80,8 @@ describe('SwiftPlot benchmark adapters', () => {
 		assert.equal(plot.updates, 1);
 		for (const key of ['x', 'cpu', 'ram', 'tcp']) assert.equal(full[key].length, 55550, key);
 		checkLines(plot.options.marks, full.x, [full.cpu, full.ram, full.tcp]);
-		// The tooltip feature is installed once. It must snap against the updated column, not the two initial rows.
-		assert.equal(plot.tooltip.snap(full.x[100] + 1), full.x[100]);
+		// The hover feature is installed once. It must snap against the updated column, not the two initial rows.
+		assert.equal(plot.hover.snap(full.x[100] + 1), full.x[100]);
 		await adapter.resizeChart(chart, {width: 1200, height: 400}, host);
 		assert.deepEqual([plot.options.width, plot.options.height], [1200, 376]);
 		assert.equal(plots.length, 1, 'update and resize must retain the native plot');

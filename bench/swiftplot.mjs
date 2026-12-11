@@ -40,7 +40,7 @@ function nearest(xs, x) {
 const formatValue = (v, axis) => axis === 'y2' ? `${v.toFixed(2)} MB` : `${v.toFixed(1)}%`;
 
 export function makeChart(input, host, wait) {
-	const {plot, time, legend, tooltip} = benchmarkSwiftplot;
+	const {plot, time, legend, hover} = benchmarkSwiftplot;
 	const title = host.ownerDocument.createElement('div');
 	title.textContent = 'Server Events';
 	title.style.cssText = `width:1920px;text-align:center;font:bold 16px/${titleHeight}px Arial,sans-serif`;
@@ -55,7 +55,7 @@ export function makeChart(input, host, wait) {
 			marks: marks(input),
 			use: [legend(), api => {
 				native = api;
-				return tooltip({mode: 'x', title: x => new Date(x).toISOString(), value: formatValue,
+				return hover({mode: 'x', title: x => new Date(x).toISOString(), value: formatValue,
 					snap(x) {
 						const xs = api.listed()[0].channels.x[0];
 						return xs[nearest(xs, x)];

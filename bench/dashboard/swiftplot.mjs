@@ -7,7 +7,7 @@ function marks({x, ys}) {
 }
 
 export function makeChart(input, host, wait) {
-	const {plot, time, legend, tooltip} = globalThis.benchmarkSwiftplot;
+	const {plot, time, legend, hover} = globalThis.benchmarkSwiftplot;
 	let native;
 	const instance = plot(host, {
 		width: WIDTH, height: HEIGHT,
@@ -16,7 +16,7 @@ export function makeChart(input, host, wait) {
 			// Keep the live feature API for out-of-band validation, not a copy of the input marks.
 			native = api;
 			return legend()(api);
-		}, tooltip({mode: 'x', title: x => new Date(x).toISOString(), value: String})],
+		}, hover({mode: 'x', title: x => new Date(x).toISOString(), value: String})],
 	});
 	if (wait) wait.textContent = 'Done!';
 	return {instance, native};

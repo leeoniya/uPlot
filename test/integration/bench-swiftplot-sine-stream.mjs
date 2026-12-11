@@ -47,7 +47,7 @@ it('streams the same timestamps and six rolling series as the uPlot sine demo', 
 			result.push(cols);
 		};
 		return {area: o => ({...o, type: 'area'}), line: o => ({...o, type: 'line'}),
-			time: o => o, legend() {}, tooltip() {}, plot(host, options) {
+			time: o => o, legend() {}, hover() {}, plot(host, options) {
 				assert.equal(result.length, 0, 'update the existing plot');
 				assert.deepEqual([options.width, options.height, ...options.y.domain], [1920, 600, -6, 6]);
 				capture(options);

@@ -70,7 +70,7 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | --- | --- |
 | `uplot` | Local production assets in `dist/` |
 | `uplot-release` | `uplot` 1.6.32, production JS and CSS |
-| `swiftplot` | `swiftplot` 0.13.2, production ESM through esm.sh |
+| `swiftplot` | `swiftplot` 0.14.0, production ESM through esm.sh |
 | `chartjs` | `chart.js` 4.6.3, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
 | `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.2 |
 | `echarts` | `echarts` 6.1.0 |
