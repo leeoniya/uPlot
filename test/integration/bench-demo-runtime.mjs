@@ -407,6 +407,22 @@ describe('unmeasured benchmark trace startup', () => {
 		}), actual => actual === error);
 	});
 
+	it('starts SwiftPlot with only the exports requested by its pinned bundle', async () => {
+		const names = new URL(demoDependencies.swiftplot[0].url).searchParams.get('exports').split(',');
+		const requests = [];
+		await traceStartup('swiftplot', {
+			adapter: noChartWork,
+			prepareDemoRuntime(variant, assets, context) {
+				context.benchmarkSwiftplot = Object.fromEntries(names.map(name => [name, () => {}]));
+			},
+			async fetch(url) {
+				requests.push(url);
+				return {ok: true, json: async () => []};
+			},
+		});
+		assert.deepEqual(requests, ['/bench/module-assets.json', '/bench/data.json']);
+	});
+
 	it('rejects the SwiftPlot chart wrapper before it requests fixture data', async () => {
 		await assert.rejects(traceStartup('swiftplot', {
 			globals: {benchmarkSwiftplot: {lineChart() {}}},

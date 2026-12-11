@@ -105,9 +105,8 @@ if (VARIANTS.includes('chartgpu') && typeof globalThis.benchmarkChartGPU?.ChartG
 	throw new Error('ChartGPU runtime must expose benchmarkChartGPU.ChartGPU.create.');
 if (VARIANTS.includes('swiftplot')) {
 	const runtime = globalThis.benchmarkSwiftplot;
-	if (!['plot', 'line', 'time', 'tooltip', 'legend'].every(name => typeof runtime?.[name] === 'function'))
-		throw new Error('SwiftPlot runtime must expose plot, line, time, tooltip, and legend on benchmarkSwiftplot.');
-
+	if (!['plot', 'line', 'time', 'hover', 'legend'].every(name => typeof runtime?.[name] === 'function'))
+		throw new Error('SwiftPlot runtime must expose plot, line, time, hover, and legend on benchmarkSwiftplot.');
 }
 const sources = Object.fromEntries(await Promise.all(VARIANTS.filter(id => id !== 'idle')
 	.map(async id => {
