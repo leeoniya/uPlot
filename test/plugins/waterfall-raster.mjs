@@ -43,7 +43,7 @@ function raster(t, width, height, config = {}, getFirstColumn) {
 			}
 		}
 	}
-	return {u, series, draw, check};
+	return {u, series, draw, check, transfers};
 }
 
 it('paints partial and scrolling column windows and reuses their pixels on redraw and zoom', t => {
@@ -87,6 +87,44 @@ it('paints partial and scrolling column windows and reuses their pixels on redra
 	u.valToPos = (v, key) => key === 'x' ? v : height - v;
 	append(capacity + 3); // No overlap with the last painted window.
 	append(1);
+});
+
+it('skips identical replay slots and batches only fresh columns on each side of a wrap', t => {
+	const recording = Array.from({length: 6}, (_, i) => [2 * i, 2 * i + 1]);
+	const columns = recording.slice(), capacity = columns.length;
+	let first = 0;
+	const {draw, check, transfers} = raster(t, capacity, 2, {columnCapacity: capacity}, () => first);
+	assert.equal(draw(frame(capacity, 2, columns)), 2 * capacity * 2);
+
+	function append(batch, widths) {
+		for (const column of batch) {
+			columns.shift();
+			columns.push(column);
+			first++;
+		}
+		draw();
+		assert.deepEqual(transfers.uploads.map(u => u.width), widths);
+		check([0, 1].map(y => columns.map(col => col[y])));
+	}
+
+	append(recording.slice(0, 4), []);
+	// Slots 4 and 2 hit; fresh slots 5, 0-1, and 3 need both mirrored copies.
+	// Slot 3 is value-equal but not the same immutable source.
+	const mixed = [recording[4], [21, 22], [23, 24], [25, 26], recording[2], recording[3].slice()];
+	append(mixed, [1, 1, 2, 2, 1, 1]);
+	append([...mixed, ...mixed], []);
+});
+
+it('invalidates painted slots on stream, cursor, and bitmap resets even for the same objects', t => {
+	let first = 6;
+	const {draw, series} = raster(t, 3, 2, {columnCapacity: 3}, () => first);
+	const columns = [[0, 1], [2, 3], [4, 5]];
+	assert.equal(draw(frame(3, 2, columns)), 12);
+	assert.equal(draw(frame(3, 2, columns.slice())), 12, 'new stream');
+	first = 0;
+	assert.equal(draw(), 12, 'cursor moved backwards');
+	series.columnCapacity = 4;
+	assert.equal(draw(), 12, 'bitmap resized');
 });
 
 it('repaints a new stream even when clear and refill share a draw with identical bounds', t => {

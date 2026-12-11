@@ -62,20 +62,13 @@ function spectrumDbToVal(v) {
   return -60 - v;
 }
 
-function spectrumFill(u) {
-  const scale = u.scales.y;
-  if (scale.min == null || scale.max == null) return '#ffffff';
-
-  const toPx = (v) => u.valToPos(v, 'y', true);
-
-  const startPx = toPx(scale.min);
-  const endPx = toPx(scale.max);
+function buildSpectrumGradient(u, startPx, endPx) {
   const span = endPx - startPx;
   const grad = u.ctx.createLinearGradient(startPx, 0, endPx, 0);
 
   const stops = [];
   const addStop = (val, color) => {
-    let frac = span !== 0 ? (toPx(val) - startPx) / span : 0;
+    let frac = span !== 0 ? (u.valToPos(val, 'y', true) - startPx) / span : 0;
     frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
     stops.push([frac, color]);
   };
@@ -89,6 +82,21 @@ function spectrumFill(u) {
     grad.addColorStop(frac, color);
   }
   return grad;
+}
+
+function spectrumStroke() {
+  let cached;
+  return u => {
+    const { min, max } = u.scales.y;
+    if (min == null || max == null) return '#ffffff';
+
+    const start = u.valToPos(min, 'y', true);
+    const end = u.valToPos(max, 'y', true);
+    if (!cached || cached.min !== min || cached.max !== max || cached.start !== start || cached.end !== end) {
+      cached = { min, max, start, end, gradient: buildSpectrumGradient(u, start, end) };
+    }
+    return cached.gradient;
+  };
 }
 
 // Leaky max-hold ("hold") envelopes for the live-spectrum panel
@@ -110,16 +118,24 @@ function updateMaxHold(hold, spectrum, factor) {
   return hold;
 }
 
-function argmax(arr) {
-  let maxIdx = 0;
-  let maxVal = -Infinity;
-  for (let i = 0; i < arr.length; i++) {
-    if (arr[i] > maxVal) {
-      maxVal = arr[i];
-      maxIdx = i;
+function projectTrace(trace, y, markers, prevPeak) {
+  if (prevPeak >= 0) markers[prevPeak] = null;
+  if (!trace || trace.length !== y.length) {
+    y.fill(null);
+    return -1;
+  }
+
+  let peak = 0, max = -Infinity;
+  for (let i = 0; i < trace.length; i++) {
+    const db = trace[i];
+    y[i] = spectrumDbToVal(db);
+    if (db > max) {
+      max = db;
+      peak = i;
     }
   }
-  return maxIdx;
+  markers[peak] = y[peak];
+  return peak;
 }
 
 class SchottkyWaterfall extends HTMLElement {
@@ -147,7 +163,9 @@ class SchottkyWaterfall extends HTMLElement {
 
     // Chart instances
     this.spectrumChart = null;
+    this.peakIndices = [-1, -1, -1];
     this.waterfallChart = null;
+    this.waterfallBins = 0;
 
     // Dimensions
     this.totalWidth = 800;
@@ -309,6 +327,7 @@ class SchottkyWaterfall extends HTMLElement {
     const container = this.shadowRoot.getElementById('spectrum-chart');
     if (!container) return;
 
+    const stroke = spectrumStroke();
     const options = {
       width: this.spectrumWidth,
       height: this.totalHeight,
@@ -323,13 +342,13 @@ class SchottkyWaterfall extends HTMLElement {
         },
         // History series 1: medium-decay max-hold envelope (mid gray)
         {
-          stroke: spectrumFill,
+          stroke,
           width: 1,
           points: { show: false }
         },
         // History series 2: slow-decay max-hold envelope (light gray)
         {
-          stroke: spectrumFill,
+          stroke,
           width: 1,
           points: { show: false }
         },
@@ -500,43 +519,18 @@ class SchottkyWaterfall extends HTMLElement {
 
     if (numBins === 0) return;
 
-    const h1 = this.hold1;
-    const h2 = this.hold2;
-    const hold1Valid = h1 && h1.length === numBins;
-    const hold2Valid = h2 && h2.length === numBins;
-
-    const xData = new Array(numBins);
-    const liveY = new Array(numBins);
-    const hold1Y = new Array(numBins);
-    const hold2Y = new Array(numBins);
-
-    // Peak-marker series: all null except a single point at each trace's argmax.
-    const livePeak = new Array(numBins).fill(null);
-    const hold1Peak = new Array(numBins).fill(null);
-    const hold2Peak = new Array(numBins).fill(null);
-
-    // Same vertical mapping as the live bars (-60 - value).
-    const toY = (v) => -60 - v;
-
-    for (let i = 0; i < numBins; i++) {
-      xData[i] = i + 0.5; // center of the corresponding waterfall row
-      liveY[i] = toY(spectrum[i]);
-      hold1Y[i] = hold1Valid ? toY(h1[i]) : null;
-      hold2Y[i] = hold2Valid ? toY(h2[i]) : null;
+    let data = this.spectrumChart.data;
+    const peaks = this.peakIndices;
+    if (data[0].length !== numBins) {
+      const x = Array.from({ length: numBins }, (_, i) => i + 0.5);
+      data = [x, new Array(numBins), new Array(numBins), new Array(numBins),
+        new Array(numBins).fill(null), new Array(numBins).fill(null), new Array(numBins).fill(null)];
+      peaks.fill(-1);
     }
 
-    const livePeakIdx = argmax(spectrum);
-    livePeak[livePeakIdx] = liveY[livePeakIdx];
-    if (hold1Valid) {
-      const idx = argmax(h1);
-      hold1Peak[idx] = toY(h1[idx]);
-    }
-    if (hold2Valid) {
-      const idx = argmax(h2);
-      hold2Peak[idx] = toY(h2[idx]);
-    }
-
-    const data = [xData, liveY, hold1Y, hold2Y, livePeak, hold1Peak, hold2Peak];
+    peaks[0] = projectTrace(spectrum, data[1], data[4], peaks[0]);
+    peaks[1] = projectTrace(this.hold1, data[2], data[5], peaks[1]);
+    peaks[2] = projectTrace(this.hold2, data[3], data[6], peaks[2]);
     this.spectrumChart.setData(data);
   }
 
@@ -544,9 +538,15 @@ class SchottkyWaterfall extends HTMLElement {
     if (!this.waterfallChart || this.waterfallData.length === 0) return;
 
     const columns = this.waterfallData;
-    const data = [null, [[0, columns.length], [0, columns[0].length], columns]];
-
-    this.waterfallChart.setData(data);
+    const width = columns.length, height = columns[0].length;
+    const bins = this.latestSpectrum.length; // Y range follows the newest column, not the oldest.
+    const [x, y, installed] = this.waterfallChart.data[1];
+    if (width === this.maxHistory && installed === columns && x[1] === width && y[1] === height && this.waterfallBins === bins) {
+      this.waterfallChart.redraw(false);
+    } else {
+      this.waterfallBins = bins;
+      this.waterfallChart.setData([null, [[0, width], [0, height], columns]]);
+    }
   }
 
   clear() {

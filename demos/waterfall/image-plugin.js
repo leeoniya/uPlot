@@ -346,7 +346,7 @@ function fillColormappedPixels(imgData, data, colormap, minVal, maxVal) {
 // Keep two adjacent copies of a circular image. Even when the history wraps,
 // its visible columns form one rectangle, so zoom still uses a single blit.
 function columnWriter(ctx) {
-  let stream, next = 0, palette, lut, cmin, cmax, strip, pixels;
+  let stream, next = 0, palette, lut, cmin, cmax, strip, pixels, painted;
 
   return (columns, first, capacity, colormap, min, max) => {
     const height = columns[0].length;
@@ -369,6 +369,7 @@ function columnWriter(ctx) {
     }
     if (stream !== columns || min !== cmin || max !== cmax || next > end) {
       next = first;
+      painted = new Array(capacity);
       stream = columns;
       cmin = min;
       cmax = max;
@@ -379,13 +380,23 @@ function columnWriter(ctx) {
     const range = max - min || 1;
     while (next < end) {
       const slot = next % capacity;
-      const count = Math.min(end - next, capacity - slot);
+      const offset = next - first;
+      // Replay can return the same immutable column to its physical slot.
+      if (painted[slot] === columns[offset]) {
+        next++;
+        continue;
+      }
+
+      const limit = Math.min(end - next, capacity - slot);
+      let count = 1;
+      while (count < limit && painted[slot + count] !== columns[offset + count]) count++;
       if (!strip || strip.width !== count || strip.height !== height) {
         strip = ctx.createImageData(count, height);
         pixels = new Uint32Array(strip.data.buffer);
       }
       for (let x = 0; x < count; x++) {
-        const column = columns[next - first + x];
+        const column = columns[offset + x];
+        painted[slot + x] = column;
         for (let y = 0, i = x; y < height; y++, i += count) {
           const frac = (column[y] - min) / range;
           pixels[i] = lut[Math.max(0, Math.min(lut.length - 1, Math.floor(frac * lut.length)))];
