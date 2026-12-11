@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Schottky spectrum and waterfall</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="dashboard-container">
+    <main class="dashboard-content">
+        <schottky-waterfall src="spectra.json" history="1000" speed="1" width="1177" height="600">
+        </schottky-waterfall>
+        <p>Drag on the waterfall to zoom. Right-click to undo a zoom, or middle-click to reset.
+            On touchscreens, pinch to zoom, drag to pan, and double-tap to reset.</p>
+        <p>Adapted from <a href="https://michi.web.cern.ch/tmp/uPlot/waterfall/">michi42’s waterfall demo</a>,
+            shared in <a href="https://github.com/leeoniya/uPlot/issues/1141">uPlot issue #1141</a>.</p>
+    </main>
+</div>
+<script type="module" src="schottky-waterfall.js"></script>
+</body>
+</html>

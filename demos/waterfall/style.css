@@ -1,0 +1,15 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+schottky-waterfall {
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+schottky-waterfall::part(u-p-selection-rect) {
+  background: rgba(255, 255, 255, 0.5) !important;
+  border-color: #fff !important;
+}
