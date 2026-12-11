@@ -130,6 +130,7 @@ class SchottkyWaterfall extends HTMLElement {
     // Component state
     this.latestSpectrum = null;
     this.waterfallData = []; // Array of spectra (oldest to newest)
+    this.firstColumn = 0;
     this.maxHistory = 100;
 
     // Replay state: the recorded spectra, the index of the next one to show,
@@ -431,7 +432,7 @@ class SchottkyWaterfall extends HTMLElement {
       ],
       legend: { show: false },
       plugins: [
-        imagePlugin(),
+        imagePlugin(() => this.waterfallData.length === this.maxHistory ? this.firstColumn : null),
         zoomPlugin(),
         touchZoomPlugin()
       ],
@@ -481,6 +482,7 @@ class SchottkyWaterfall extends HTMLElement {
       // Purge old data if exceeds max history
       if (this.waterfallData.length > this.maxHistory) {
         this.waterfallData.shift();
+        this.firstColumn++;
       }
     }
 
@@ -567,6 +569,7 @@ class SchottkyWaterfall extends HTMLElement {
   clear() {
     this.latestSpectrum = null;
     this.waterfallData.length = 0;
+    this.firstColumn = 0;
     this.hold1 = null;
     this.hold2 = null;
     this.cursor = 0;

@@ -339,7 +339,8 @@ function fillColormappedPixels(imgData, data, colormap, minVal, maxVal) {
   }
 }
 
-function imagePlugin() {
+// A scrolling image supplies the absolute index of its oldest column once the window is full.
+function imagePlugin(getFirstColumn) {
   let offscreenCanvas = null;
   let offscreenCtx = null;
 
@@ -377,8 +378,18 @@ function imagePlugin() {
     const x1Px = u.valToPos(maxX, xScaleKey, true);
     const y0Px = u.valToPos(minY, yScaleKey, true);
     const y1Px = u.valToPos(maxY, yScaleKey, true);
-    const widthPx = Math.abs(x1Px - x0Px);
+    let left = Math.min(x0Px, x1Px);
+    let widthPx = Math.abs(x1Px - x0Px);
     const heightPx = Math.abs(y1Px - y0Px);
+
+    const firstColumn = getFirstColumn?.();
+    if (firstColumn != null && !Number.isInteger(widthPx / width)) {
+      // Keep each scrolling column's nearest-neighbor footprint fixed. Snap the
+      // cumulative travel, not the per-frame step (which would accumulate drift).
+      widthPx += 1; // one pixel of bleed keeps both edges covered as the origin shifts
+      const travel = firstColumn * (widthPx / width);
+      left += travel - Math.ceil(travel);
+    }
 
     const ctx = u.ctx;
     ctx.save();
@@ -386,7 +397,7 @@ function imagePlugin() {
     ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
     ctx.clip();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(offscreenCanvas, Math.min(x0Px, x1Px), Math.min(y0Px, y1Px), widthPx, heightPx);
+    ctx.drawImage(offscreenCanvas, left, Math.min(y0Px, y1Px), widthPx, heightPx);
     ctx.restore();
   }
 
