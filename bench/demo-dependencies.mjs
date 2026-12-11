@@ -232,6 +232,7 @@ export const optInRenderers = {
 // Presentation identity is independent of shared adapter/module dependencies.
 const benchmarkLibraries = {
 	...optInRenderers,
+	'uplot-release': 'uplot',
 	'echarts-gl': 'echarts',
 	'nivo-canvas': 'nivo',
 	'd3-svg': 'd3',
@@ -251,6 +252,10 @@ const benchmarkLibraries = {
 
 export function benchmarkLibraryName(variant) {
 	return Object.hasOwn(benchmarkLibraries, variant) ? benchmarkLibraries[variant] : variant;
+}
+
+export function benchmarkVariantLabel(variant) {
+	return variant === 'uplot-release' ? variant : benchmarkLibraryName(variant);
 }
 
 export const demoRestrictions = {

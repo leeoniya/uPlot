@@ -1,46 +1,48 @@
 import { nonNullIdxs } from '../utils.js';
 import { orient, clipGaps, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
 
-function drawBucket(stroke, x, dataY, i, end, dir, pixelForY, lineTo, last) {
-	let minY, maxY, inY, outY;
-	let hasGap = false;
+const GAP = 1, PRESENT = 2;
+
+// Keep the dense sample loop independent of chart-specific projection and drawing functions.
+function scanBucket(dataY, i, end, dir, bucket) {
+	let inY;
+	let flags = 0;
 
 	for (; i != end; i += dir) {
+		inY = dataY[i];
+		if (inY != null)
+			break;
+		if (inY === null)
+			flags = GAP;
+	}
+
+	if (i == end)
+		return flags;
+
+	// Keep the extrema and exit value numeric across iterations, even for nullable columns.
+	inY = +inY;
+	let minY = inY, maxY = inY, outY = inY;
+
+	while ((i += dir) != end) {
 		let y = dataY[i];
 
 		if (y != null) {
-			if (inY == null)
-				inY = minY = maxY = y;
-			else if (y < minY)
+			y = +y;
+			if (y < minY)
 				minY = y;
 			else if (y > maxY)
 				maxY = y;
 			outY = y;
 		}
 		else if (y === null)
-			hasGap = true;
+			flags = GAP;
 	}
 
-	if (inY != null) {
-		inY = pixelForY(inY);
-		lineTo(stroke, x, inY);
-
-		if (!last || minY != maxY) {
-			minY = pixelForY(minY);
-			maxY = pixelForY(maxY);
-
-			if (minY != maxY) {
-				outY = pixelForY(outY);
-				if (inY != minY && outY != minY)
-					lineTo(stroke, x, minY);
-				if (inY != maxY && outY != maxY)
-					lineTo(stroke, x, maxY);
-				lineTo(stroke, x, outY);
-			}
-		}
-	}
-
-	return hasGap;
+	bucket[0] = inY;
+	bucket[1] = minY;
+	bucket[2] = maxY;
+	bucket[3] = outY;
+	return flags | PRESENT;
 }
 
 export function linear(opts) {
@@ -69,14 +71,23 @@ export function linear(opts) {
 			const decimate = idx1 - idx0 >= xDim * 4;
 
 			if (decimate) {
+				// Reuse entry, minimum, maximum and exit slots across all columns of this path.
+				const bucket = new Float64Array(4);
 				let i = dir == 1 ? idx0 : idx1;
 				let end = (dir == 1 ? idx1 : idx0) + dir;
 				let x = pixelForX(dataX[i]);
+				const skipX = u.mode == 1 && dir == 1 && idx1 - idx0 >= xDim * 16;
 
 				// Find each column's index range in X, keeping projections out of the Y extrema scan.
 				while (i != end) {
 					let start = i, accX = x;
 					let limit = u.posToVal(accX + dir, scaleX.key, true);
+
+					// Aligned X is ascending. A probe below the limit also bounds every skipped value.
+					if (skipX) {
+						while (i + 16 < end && dataX[i + 16] < limit)
+							i += 16;
+					}
 
 					while ((i += dir) != end) {
 						let val = dataX[i];
@@ -88,8 +99,29 @@ export function linear(opts) {
 							break;
 					}
 
-					if (drawBucket(stroke, accX, dataY, start, i, dir, pixelForY, lineTo, i == end))
+					const flags = scanBucket(dataY, start, i, dir, bucket);
+					if (flags & GAP)
 						hasGap = true;
+					if (!(flags & PRESENT))
+						continue;
+
+					let inY = pixelForY(bucket[0]);
+					lineTo(stroke, accX, inY);
+
+					let minY = bucket[1], maxY = bucket[2];
+					if (i != end || minY != maxY) {
+						minY = pixelForY(minY);
+						maxY = pixelForY(maxY);
+
+						if (minY != maxY) {
+							let outY = pixelForY(bucket[3]);
+							if (inY != minY && outY != minY)
+								lineTo(stroke, accX, minY);
+							if (inY != maxY && outY != maxY)
+								lineTo(stroke, accX, maxY);
+							lineTo(stroke, accX, outY);
+						}
+					}
 				}
 			}
 			else {

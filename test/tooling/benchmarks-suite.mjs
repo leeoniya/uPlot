@@ -13,7 +13,7 @@ import { summarizeBenchmarkTraceSamples } from '../../scripts/analyze-benchmarks
 import { TRACE_ACCOUNTING } from '../../scripts/bench-trace-policy.mjs';
 import { benchmarkMode, resolveBenchmarkVulkan, variantReportName, suiteReportName, benchmarkVariantMetadata, runBenchmarkSuite, summarizeSavedBenchmarks } from '../../scripts/benchmarks-suite.mjs';
 import { lifecycleOperations } from '../../scripts/benchmarks-phases.mjs';
-import { demoDependencies, benchmarkMetadata, benchmarkVariants, benchmarkLibraryName, demoRestrictions, benchmarkRestrictions } from '../../bench/demo-dependencies.mjs';
+import { demoDependencies, benchmarkMetadata, benchmarkVariants, benchmarkLibraryName, benchmarkVariantLabel, demoRestrictions, benchmarkRestrictions } from '../../bench/demo-dependencies.mjs';
 
 const variants = [...benchmarkVariants];
 const skipped = Object.entries({...demoRestrictions, ...benchmarkRestrictions}).map(([variant, reason]) => ({variant, reason}));
@@ -140,7 +140,7 @@ const groupedVariants = ids => [...new Set(ids.map(benchmarkLibraryName))]
 	.flatMap(library => ids.filter(id => benchmarkLibraryName(id) === library));
 
 const renderedRow = row => Object.fromEntries(Object.entries(row).map(([key, value]) =>
-	[key, key === 'variant' ? benchmarkLibraryName(value) : Number.isFinite(value) ? Number(value.toFixed(1)) : value]));
+	[key, key === 'variant' ? benchmarkVariantLabel(value) : Number.isFinite(value) ? Number(value.toFixed(1)) : value]));
 
 function savedReport(reports, measurements = combined) {
 	return {mode: benchmarkMode(measurements), measurements, reports, requestedBackend: 'default',
@@ -681,15 +681,21 @@ describe('benchmark execution order', () => {
 
 describe('benchmark library grouping', () => {
 	for (const measurements of [combined, {trace: false, memory: true, raf: false}, {trace: false, memory: false, raf: true}]) {
-		it(`keeps master and release labels distinct with identical ${benchmarkMode(measurements)} metadata and timings`, () => {
-			const reports = ['uplot', 'uplot-release'].map(id => browser(id, measurements));
-			assert.deepEqual(reports[0].runner.benchmark, reports[1].runner.benchmark);
+		it(`groups both uPlot builds with distinct labels in the ${benchmarkMode(measurements)} table`, () => {
+			const reports = ['uplot', 'chartjs', 'uplot-release'].map((id, i) => {
+				const raw = browser(id, measurements);
+				if (measurements.trace)
+					raw.analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = 3 - i;
+				if (measurements.raf)
+					raw.rafAnalysis.groups[0].metrics.raf1Ms.min = 3 - i;
+				return raw;
+			});
+			assert.deepEqual(reports[0].runner.benchmark, reports[2].runner.benchmark);
 			const input = savedReport(reports, measurements);
 			const original = structuredClone(input);
 			const summary = offline(input);
-			assert.deepEqual(summary.tables[0].map(row => row.variant), ['uplot', 'uplot-release']);
-			assert.deepEqual(summary.tables[0].map(row => [row.sampling, row.context, row.lossy]),
-				[['minmax', '2d', ''], ['minmax', '2d', '']]);
+			assert.deepEqual(summary.tables[0].map(row => row.variant), measurements.trace || measurements.raf
+				? ['uplot-release', 'uplot', 'chartjs'] : ['uplot', 'uplot-release', 'chartjs']);
 			assert.deepEqual(summary.result.reports, original.reports);
 			assert.deepEqual(input, original);
 		});
@@ -738,7 +744,7 @@ describe('benchmark library grouping', () => {
 				const original = structuredClone(input);
 				const summary = offline(input);
 				assert.deepEqual(summary.tables[0].map(row => row.sampling), expected);
-				assert.deepEqual(summary.tables[0].map(row => row.variant), expected.map(benchmarkLibraryName));
+				assert.deepEqual(summary.tables[0].map(row => row.variant), expected.map(benchmarkVariantLabel));
 				assert.deepEqual(summary.result.reports, original.reports);
 				assert.deepEqual(summary.result.protocol, original.protocol);
 				assert.deepEqual(summary.result.failures, original.failures);
@@ -805,11 +811,11 @@ describe('benchmark metadata snapshots', () => {
 		assert.equal(variants.length, 59);
 		assert.equal(new Set(variants).size, variants.length);
 		assert.equal(variants.includes('idle'), false);
-		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 45);
+		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 44);
 		assert.equal(benchmarkLibraryName('swiftplot'), 'swiftplot');
 		assert.deepEqual(Object.keys(demoDependencies).slice(0, 2), ['uplot', 'uplot-release']);
 		assert.equal(benchmarkLibraryName('uplot'), 'uplot');
-		assert.equal(benchmarkLibraryName('uplot-release'), 'uplot-release');
+		assert.equal(benchmarkLibraryName('uplot-release'), 'uplot');
 		assert.deepEqual(benchmarkMetadata['uplot-release'], {sampling: 'minmax', context: '2d', lossy: false});
 		assert.equal(benchmarkLibraryName('deckgl'), 'deckgl');
 		assert.equal(benchmarkLibraryName('d3-minmax'), 'd3');

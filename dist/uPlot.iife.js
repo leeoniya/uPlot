@@ -2469,33 +2469,33 @@ var uPlot = (function() {
 			});
 		};
 	}
-	function drawBucket(stroke, x, dataY, i, end, dir, pixelForY, lineTo, last) {
-		let minY, maxY, inY, outY;
-		let hasGap = false;
+	const GAP = 1;
+	const PRESENT = 2;
+	function scanBucket(dataY, i, end, dir, bucket) {
+		let inY;
+		let flags = 0;
 		for (; i != end; i += dir) {
+			inY = dataY[i];
+			if (inY != null) break;
+			if (inY === null) flags = GAP;
+		}
+		if (i == end) return flags;
+		inY = +inY;
+		let minY = inY, maxY = inY, outY = inY;
+		while ((i += dir) != end) {
 			let y = dataY[i];
 			if (y != null) {
-				if (inY == null) inY = minY = maxY = y;
-				else if (y < minY) minY = y;
+				y = +y;
+				if (y < minY) minY = y;
 				else if (y > maxY) maxY = y;
 				outY = y;
-			} else if (y === null) hasGap = true;
+			} else if (y === null) flags = GAP;
 		}
-		if (inY != null) {
-			inY = pixelForY(inY);
-			lineTo(stroke, x, inY);
-			if (!last || minY != maxY) {
-				minY = pixelForY(minY);
-				maxY = pixelForY(maxY);
-				if (minY != maxY) {
-					outY = pixelForY(outY);
-					if (inY != minY && outY != minY) lineTo(stroke, x, minY);
-					if (inY != maxY && outY != maxY) lineTo(stroke, x, maxY);
-					lineTo(stroke, x, outY);
-				}
-			}
-		}
-		return hasGap;
+		bucket[0] = inY;
+		bucket[1] = minY;
+		bucket[2] = maxY;
+		bucket[3] = outY;
+		return flags | PRESENT;
 	}
 	function linear(opts) {
 		return (u, seriesIdx, idx0, idx1) => {
@@ -2518,19 +2518,37 @@ var uPlot = (function() {
 				const stroke = _paths.stroke;
 				let hasGap = false;
 				if (idx1 - idx0 >= xDim * 4) {
+					const bucket = /* @__PURE__ */ new Float64Array(4);
 					let i = dir == 1 ? idx0 : idx1;
 					let end = (dir == 1 ? idx1 : idx0) + dir;
 					let x = pixelForX(dataX[i]);
+					const skipX = u.mode == 1 && dir == 1 && idx1 - idx0 >= xDim * 16;
 					while (i != end) {
 						let start = i, accX = x;
 						let limit = u.posToVal(accX + dir, scaleX.key, true);
+						if (skipX) while (i + 16 < end && dataX[i + 16] < limit) i += 16;
 						while ((i += dir) != end) {
 							let val = dataX[i];
 							if (dir == 1 ? val < limit : val > limit) continue;
 							x = pixelForX(val);
 							if (x != accX) break;
 						}
-						if (drawBucket(stroke, accX, dataY, start, i, dir, pixelForY, lineTo, i == end)) hasGap = true;
+						const flags = scanBucket(dataY, start, i, dir, bucket);
+						if (flags & GAP) hasGap = true;
+						if (!(flags & PRESENT)) continue;
+						let inY = pixelForY(bucket[0]);
+						lineTo(stroke, accX, inY);
+						let minY = bucket[1], maxY = bucket[2];
+						if (i != end || minY != maxY) {
+							minY = pixelForY(minY);
+							maxY = pixelForY(maxY);
+							if (minY != maxY) {
+								let outY = pixelForY(bucket[3]);
+								if (inY != minY && outY != minY) lineTo(stroke, accX, minY);
+								if (inY != maxY && outY != maxY) lineTo(stroke, accX, maxY);
+								lineTo(stroke, accX, outY);
+							}
+						}
 					}
 				} else for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
 					let yVal = dataY[i];

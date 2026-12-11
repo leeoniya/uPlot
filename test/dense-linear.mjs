@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
-async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0, dir = 1 } = {}) {
+async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0, dir = 1, mode = 1 } = {}) {
 	const u = new uPlot({
+		mode,
 		width: ori == 0 ? pixels : 10, height: ori == 0 ? 10 : pixels,
 		pxRatio: 1, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
 		cursor: { show: false }, legend: { show: false },
@@ -12,8 +13,10 @@ async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0,
 			x: { time: false, range: [0, 16], ori, dir, ...x },
 			y: { range: [0, 10], ori: 1 - ori },
 		},
-		series: [{}, { paths: uPlot.paths.linear(), pxAlign: 1, stroke: 'black', points: { show: false } }],
-	}, [xs, ys], document.body);
+		series: [{}, { paths: uPlot.paths.linear(), pxAlign: 1, stroke: 'black', points: { show: false },
+			...(mode == 2 ? { facets: [{ scale: 'x' }, { scale: 'y' }] } : {}),
+		}],
+	}, mode == 2 ? [null, [xs, ys]] : [xs, ys], document.body);
 	try {
 		await Promise.resolve();
 		return u.series[1]._paths;
@@ -77,6 +80,24 @@ describe('dense linear paths', () => {
 			assert.deepEqual(paths.stroke.log, [['lineTo', ...expected]]);
 		});
 	}
+
+	it('keeps interior Y extrema and exact X boundaries in wide buckets', async () => {
+		const ys = new Array(65).fill(5);
+		ys[16] = 9; ys[17] = null; ys[18] = 1;
+		ys[32] = 8; ys[47] = 2; ys[48] = 9; ys[63] = 4; ys[64] = 3;
+		const paths = await draw(ys, { x: { range: [0, 64] } });
+		assert.deepEqual(paths.stroke.log, [['lineTo',
+			[0, 5], [0, 9], [0, 1], [0, 5], [1, 2], [1, 8], [1, 1], [1, 6], [2, 7],
+		]]);
+		assert.ok(paths.gaps.length > 0);
+	});
+
+	it('visits an out-of-order X inside a dense facet', async () => {
+		const xs = new Array(65).fill(0);
+		xs[3] = 32; xs[64] = 64;
+		const paths = await draw(new Array(xs.length).fill(5), { xs, x: { range: [0, 64] }, mode: 2 });
+		assert.deepEqual(paths.stroke.log, [['lineTo', [0, 5], [1, 5], [2, 5]]]);
+	});
 
 	it('uses projected bucket boundaries on uneven X data and skips unoccupied pixels', async () => {
 		// sqrt(x) spans three pixels: .81 still belongs to column 0, and 1 starts column 1.

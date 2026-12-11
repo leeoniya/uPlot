@@ -1047,6 +1047,7 @@ All measurement modes start with `variant`, `context`, `sampling`, and `lossy`, 
 These columns describe the configuration, primary-series backend, and potential sampling loss. They are not performance measurements.
 The `variant` column repeats the compact library name instead of renderer or sampling suffixes.
 For example, `bokeh` and `bokeh-canvas` both display as `bokeh`, with separate context values.
+The local `uplot` build and the pinned `uplot-release` share one group but keep their labels because their context and sampling are identical.
 `benchmarkLibraryName()` defines the known library groups. Unknown variant names remain unchanged.
 CLI selection, filenames, progress, warnings, and JSON retain full variant IDs.
 

@@ -1,6 +1,6 @@
 
 import { stripVTControlCharacters } from 'node:util';
-import { benchmarkLibraryName } from '../bench/demo-dependencies.mjs';
+import { benchmarkVariantLabel } from '../bench/demo-dependencies.mjs';
 
 const segments = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
 const dimension = value => Number.isInteger(value) && value > 0 ? value : 0;
@@ -171,7 +171,7 @@ function formatTable(rows, colorDepth, verbose, legendWidth) {
 	}
 	const width = text => [...cellWidths(text)].reduce((sum, size) => sum + size, 0);
 	const cell = value => clean(value).replace(/\n/g, ' ');
-	const cells = rows.map(row => columns.map(key => key === 'variant' ? cell(benchmarkLibraryName(row[key] ?? ''))
+	const cells = rows.map(row => columns.map(key => key === 'variant' ? cell(benchmarkVariantLabel(row[key] ?? ''))
 		: key === 'sampling' && row[key] === 'none' ? ''
 		: key === 'lossy' ? cell(typeof row[key] === 'string' ? row[key] : row[key] === true ? '*' : row[key] === false ? '' : '?')
 		: Number.isFinite(row[key]) ? row[key].toFixed(1)
