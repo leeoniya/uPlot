@@ -80,14 +80,8 @@ function zoomPlugin(opts = {}) {
 
     // Add event listeners
     over.addEventListener('mousedown', onMouseDown);
-    over.addEventListener('mousemove', onMouseMove);
-    over.addEventListener('mouseup', onMouseUp);
     over.addEventListener('contextmenu', onRightClick);
     over.addEventListener('auxclick', onMiddleClick);
-
-    // Add document-level listeners to catch mouse events outside chart area
-    document.addEventListener('mousemove', onDocumentMouseMove);
-    document.addEventListener('mouseup', onDocumentMouseUp);
 
     // Create drag rectangle element
     dragRect = document.createElement('div');
@@ -113,7 +107,9 @@ function zoomPlugin(opts = {}) {
         closeEditor();
       }
 
-      // Left click - start drag
+      // Track the drag outside the overlay without handling bubbled moves twice.
+      over.ownerDocument.addEventListener('mousemove', onMouseMove);
+      over.ownerDocument.addEventListener('mouseup', onMouseUp);
       e.preventDefault();
       const rect = over.getBoundingClientRect();
       dragStart = {
@@ -163,13 +159,6 @@ function zoomPlugin(opts = {}) {
     }
   }
 
-  function onDocumentMouseMove(e) {
-    if (dragStart) {
-      e.preventDefault();
-      updateDragRect(e.clientX, e.clientY);
-    }
-  }
-
   function finishDrag(clientX, clientY) {
     if (!dragStart) return;
 
@@ -189,6 +178,7 @@ function zoomPlugin(opts = {}) {
       performZoom(dragStart.x, dragStart.y, endX, endY);
     }
 
+    removeDragListeners();
     dragStart = null;
     dragRect.style.display = 'none';
   }
@@ -200,11 +190,9 @@ function zoomPlugin(opts = {}) {
     }
   }
 
-  function onDocumentMouseUp(e) {
-    if (e.button === 0 && dragStart) {
-      e.preventDefault();
-      finishDrag(e.clientX, e.clientY);
-    }
+  function removeDragListeners() {
+    over.ownerDocument.removeEventListener('mousemove', onMouseMove);
+    over.ownerDocument.removeEventListener('mouseup', onMouseUp);
   }
 
   // === Shared helpers ===
@@ -692,15 +680,10 @@ function zoomPlugin(opts = {}) {
 
     if (over) {
       over.removeEventListener('mousedown', onMouseDown);
-      over.removeEventListener('mousemove', onMouseMove);
-      over.removeEventListener('mouseup', onMouseUp);
       over.removeEventListener('contextmenu', onRightClick);
       over.removeEventListener('auxclick', onMiddleClick);
+      removeDragListeners();
     }
-
-    // Remove document-level listeners
-    document.removeEventListener('mousemove', onDocumentMouseMove);
-    document.removeEventListener('mouseup', onDocumentMouseUp);
 
     // Remove axis click handlers
     for (const { el, handler } of axisClickHandlers) {

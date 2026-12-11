@@ -28,16 +28,17 @@
  *                                 - neither: fully auto-ranged from data
  */
 
-// Colormap definitions (256 colors each)
-const COLORMAPS = {
-  viridis: generateViridis(),
-  jet: generateJet(),
-  hot: generateHot(),
-  cold: generateCold(),
-  reds: generateReds(),
-  blues: generateBlues(),
-  greens: generateGreens(),
-  greys: generateGreys()
+// Generate named colormaps on first use. A supplied table needs none of them.
+const COLORMAPS = Object.create(null);
+const PALETTE_FACTORIES = {
+  viridis: generateViridis,
+  jet: generateJet,
+  hot: generateHot,
+  cold: generateCold,
+  reds: generateReds,
+  blues: generateBlues,
+  greens: generateGreens,
+  greys: generateGreys
 };
 
 /**
@@ -257,11 +258,8 @@ function resolveColormap(colormap) {
     // Table provided directly — use as-is.
     return colormap;
   }
-  if (typeof colormap === 'string') {
-    return COLORMAPS[colormap] || COLORMAPS.viridis;
-  }
-  // null/undefined (or anything else) — default colormap.
-  return COLORMAPS.viridis;
+  const name = typeof colormap === 'string' && Object.hasOwn(PALETTE_FACTORIES, colormap) ? colormap : 'viridis';
+  return COLORMAPS[name] ??= PALETTE_FACTORIES[name]();
 }
 
 /**

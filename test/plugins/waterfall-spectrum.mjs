@@ -7,30 +7,37 @@ function chart(data) {
 	return {data, updates: 0, setData(data) { this.data = data; this.updates++; }};
 }
 
-it('reuses spectrum columns and moves each marker to its first peak in dB', () => {
+it('reuses trace data for the markers and filters each to its first peak in dB', t => {
 	const host = document.createElement('schottky-waterfall');
-	const plot = host.spectrumChart = chart(Array.from({length: 7}, () => []));
+	host.render();
+	host.createSpectrumChart();
+	const plot = host.spectrumChart;
+	t.after(() => plot.destroy());
+	const setData = t.mock.method(plot, 'setData');
+	function checkPeaks(...indices) {
+		indices.forEach((peak, i) => {
+			assert.equal(plot.data[4 + i], plot.data[1 + i]);
+			assert.deepEqual(plot.series[4 + i].points.filter(plot, 4 + i, true, null), [peak]);
+		});
+	}
 	host.addSpectra([[-10, -50, -50]]);
 	const columns = plot.data.slice();
 	assert.deepEqual(columns[0], [0.5, 1.5, 2.5]);
-	for (const markers of columns.slice(4)) assert.deepEqual(markers, [-50, null, null]);
+	checkPeaks(0, 0, 0);
 
 	host.addSpectra([[-50, -12, -12]]);
 	columns.forEach((col, i) => assert.equal(plot.data[i], col));
 	const medium = -60 - (-10 - 40 / 12), slow = -60 - (-10 - 40 / 30);
-	assert.deepEqual(plot.data.slice(1), [
-		[-10, -48, -48], [medium, -48, -48], [slow, -48, -48],
-		[null, -48, null], [null, -48, null], [slow, null, null],
-	]);
+	assert.deepEqual(plot.data.slice(1, 4), [[-10, -48, -48], [medium, -48, -48], [slow, -48, -48]]);
+	checkPeaks(1, 1, 0);
 
 	host.addSpectra([[-50, -50, -5], [-50, -50, -50]]);
-	assert.equal(plot.updates, 3, 'one spectrum update per batch');
-	assert.deepEqual(plot.data.slice(4), [
-		[-10, null, null], [null, null, -60 - (-5 - 45 / 12)], [null, null, -60 - (-5 - 45 / 30)],
-	]);
+	assert.equal(setData.mock.callCount(), 3, 'one spectrum update per batch');
+	checkPeaks(0, 2, 2);
 	host.addSpectra([[-22]]);
 	columns.forEach((col, i) => assert.notEqual(plot.data[i], col));
 	assert.deepEqual(plot.data, [[0.5], [-38], [-38], [-38], [-38], [-38], [-38]]);
+	checkPeaks(0, 0, 0);
 });
 
 it('shares the hold gradient until the amplitude range or canvas endpoints change', t => {

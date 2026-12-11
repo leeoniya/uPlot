@@ -154,6 +154,18 @@ it('recolors retained columns when the palette or either color bound changes', t
 	check([[32, 36, 40], [34, 38, 44]], reversed);
 });
 
+it('reuses named palettes and falls back to viridis for unknown names', t => {
+	const {draw, check, series} = raster(t, 2, 1, {columnCapacity: 2, colormap: 'reds', cmax: 1}, () => 0);
+	draw(frame(2, 1, [[0], [1]]));
+	check([[0, 1]], [[0, 0, 0], [255, 0, 0]]);
+	assert.equal(draw(), 0, 'redraw reused the named palette');
+	series.colormap = 'unknown';
+	draw();
+	check([[0, 1]], [[68, 1, 84], [253, 231, 37]]);
+	series.colormap = 'viridis';
+	assert.equal(draw(), 0, 'fallback and explicit viridis share one palette');
+});
+
 it('paints a row-major matrix without columnCapacity', t => {
 	const {draw, check} = raster(t, 3, 2);
 	draw(frame(3, 2, [[-1, 2, 31], [7, 48, 65]]));

@@ -118,8 +118,7 @@ function updateMaxHold(hold, spectrum, factor) {
   return hold;
 }
 
-function projectTrace(trace, y, markers, prevPeak) {
-  if (prevPeak >= 0) markers[prevPeak] = null;
+function projectTrace(trace, y) {
   if (!trace || trace.length !== y.length) {
     y.fill(null);
     return -1;
@@ -134,7 +133,6 @@ function projectTrace(trace, y, markers, prevPeak) {
       peak = i;
     }
   }
-  markers[peak] = y[peak];
   return peak;
 }
 
@@ -163,7 +161,7 @@ class SchottkyWaterfall extends HTMLElement {
 
     // Chart instances
     this.spectrumChart = null;
-    this.peakIndices = [-1, -1, -1];
+    this.peakIndices = [[-1], [-1], [-1]];
     this.waterfallChart = null;
     this.waterfallBins = 0;
 
@@ -355,15 +353,15 @@ class SchottkyWaterfall extends HTMLElement {
         // Peak markers (single point each; line disabled). Live / hold1 / hold2.
         {
           paths: () => null,
-          points: { show: true, size: 9, width: 1, stroke: '#ffffff', fill: 'rgb(200,200,200)' }
+          points: { show: true, size: 9, width: 1, stroke: '#ffffff', fill: 'rgb(200,200,200)', filter: () => this.peakIndices[0] }
         },
         {
           paths: () => null,
-          points: { show: true, size: 9, width: 1, stroke: '#ffffff', fill: 'rgb(128,128,128)' }
+          points: { show: true, size: 9, width: 1, stroke: '#ffffff', fill: 'rgb(128,128,128)', filter: () => this.peakIndices[1] }
         },
         {
           paths: () => null,
-          points: { show: true, size: 9, width: 1, stroke: '#ffffff', fill: 'rgb(64,64,64)' }
+          points: { show: true, size: 9, width: 1, stroke: '#ffffff', fill: 'rgb(64,64,64)', filter: () => this.peakIndices[2] }
         }
       ],
       scales: {
@@ -523,14 +521,14 @@ class SchottkyWaterfall extends HTMLElement {
     const peaks = this.peakIndices;
     if (data[0].length !== numBins) {
       const x = Array.from({ length: numBins }, (_, i) => i + 0.5);
-      data = [x, new Array(numBins), new Array(numBins), new Array(numBins),
-        new Array(numBins).fill(null), new Array(numBins).fill(null), new Array(numBins).fill(null)];
-      peaks.fill(-1);
+      const live = new Array(numBins), medium = new Array(numBins), slow = new Array(numBins);
+      // Marker series share the traces; points.filter selects just their peaks.
+      data = [x, live, medium, slow, live, medium, slow];
     }
 
-    peaks[0] = projectTrace(spectrum, data[1], data[4], peaks[0]);
-    peaks[1] = projectTrace(this.hold1, data[2], data[5], peaks[1]);
-    peaks[2] = projectTrace(this.hold2, data[3], data[6], peaks[2]);
+    peaks[0][0] = projectTrace(spectrum, data[1]);
+    peaks[1][0] = projectTrace(this.hold1, data[2]);
+    peaks[2][0] = projectTrace(this.hold2, data[3]);
     this.spectrumChart.setData(data);
   }
 
