@@ -8,6 +8,7 @@ const demoDir = new URL('../demos/issues/', import.meta.url);
 const resetDemo = 'issue-924-programmatic-reset.html';
 const sliderDemo = 'issue-1063-scrollbar-set-scale.html';
 const facetDemo = 'issue-1107-mode2-set-scale.html';
+const gapDemo = 'issue-1109-linear-gap.html';
 
 async function settle() {
 	await Promise.resolve();
@@ -111,12 +112,24 @@ function assertTraceAt(u, xFraction, yFraction) {
 		Math.abs(points[i - 1][1] - y) <= 1 && Math.abs(y1 - y) <= 1), `expected trace at (${x}, ${y})`);
 }
 
+function assertRamGap(u, si, gap) {
+	const ram = u.series[si], ys = u.data[si];
+	assert.equal(ram.width, 3);
+	assert.deepEqual(ys.slice(gap, gap + 3), [null, 0.1, 0.1]);
+	const point = i => [ram.pxRound(u.valToPos(u.data[0][i], 'x', true)), ram.pxRound(u.valToPos(ys[i], ram.scale, true))];
+	const [left, right, low, rise] = [gap - 1, gap + 1, gap + 2, gap + 3].map(point);
+	assert.ok(right[1] - left[1] > right[0] - left[0] && rise[1] < low[1], 'steep drop across the gap, then a real rise');
+	const aroundGap = ram._paths.stroke.log.flatMap(([op, ...points]) =>
+		points.filter(([x]) => x >= left[0] && x <= rise[0]).map(p => [op, ...p]));
+	assert.deepEqual(aroundGap, [['lineTo', ...left], ['moveTo', ...right], ['lineTo', ...low], ['lineTo', ...rise]]);
+}
+
 describe('standalone issue demos', () => {
 	it('keeps example snippets valid and indented with two spaces', () => {
 		for (const filename of readdirSync(demoDir).filter(name => name.endsWith('.html'))) {
 			const html = readFileSync(new URL(filename, demoDir), 'utf8');
 			// The minimal CDN repros use the runnable script itself as the example.
-			const pattern = ['issue-878-static-x-drag.html', 'issue-882-ranger-selection.html', resetDemo, sliderDemo, facetDemo].includes(filename) ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
+			const pattern = ['issue-878-static-x-drag.html', 'issue-882-ranger-selection.html', resetDemo, sliderDemo, facetDemo, gapDemo].includes(filename) ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
 			const snippets = [...html.matchAll(pattern)];
 			assert.ok(snippets.length > 0, filename);
 
@@ -175,6 +188,32 @@ describe('standalone issue demos', () => {
 		assert.deepEqual([volts.min, volts.max], [0, 20]);
 		assert.deepEqual(u.bbox, bbox, 'a layout change must not mask stale paths');
 		assertTraceAt(u, 0.5, 0.75);
+	});
+
+	it('#1109 breaks the 3 px RAM stroke at the drop in the missing-data demo', async t => {
+		const { default: groups } = await import('../demos/missing-data.js');
+		const previous = globalThis.uPlot;
+		globalThis.uPlot = uPlot;
+		t.after(() => {
+			if (previous === undefined) delete globalThis.uPlot;
+			else globalThis.uPlot = previous;
+		});
+		const [u] = await groups[0].steps[0].render();
+		t.after(() => u.destroy());
+
+		const { data } = u, ram = u.series[2];
+		data[2][92] = data[2][93] = 0.1;
+		ram.width = 3;
+		u.setData(data);
+		await settle();
+
+		assertRamGap(u, 2, 91);
+	});
+
+	it('#1109 leaves the gap open in the standalone repro without removing the next rise', async t => {
+		const f = await loadDemo(gapDemo);
+		t.after(() => f.destroy());
+		assertRamGap(f.u, 1, f.u.data[0].indexOf(91));
 	});
 
 	it('#823 keeps full-domain bounds and live status through drag and legend toggles', async () => {

@@ -884,7 +884,7 @@ const facet = {
 	max: -inf,
 };
 
-const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
+export const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
 
 export const xySeriesOpts = {
 	show: true,

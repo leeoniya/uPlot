@@ -186,14 +186,14 @@ export function addGap(gaps, fromX, toX) {
 		gaps.push([fromX, toX]);
 }
 
-export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align) {
+export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align, cuts) {
 	const gaps = [];
 
 	for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
 		if (ys[i] !== null)
 			continue;
 
-		// Callers trim both endpoints with nonNullIdxs, so every null run has a neighbor on each side.
+		// Path builders trim leading and trailing missing data; both neighbors exist.
 		let fr = i;
 		while (ys[i + dir] === null)
 			i += dir;
@@ -202,6 +202,17 @@ export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align) {
 		const toPx = pixelForX(xs[align >= 0 ? i + dir : i]);
 		if (toPx >= frPx)
 			gaps.push([frPx, toPx]);
+
+		if (cuts != null) {
+			// A join can leave interpolation between a numeric sample and an undefined
+			// neighbor of the null. Keep clipping in that case rather than erasing it.
+			if (ys[fr - dir] === undefined || ys[i + dir] === undefined) {
+				cuts.length = 0;
+				cuts = null;
+			}
+			else
+				cuts.push(fr, i + dir);
+		}
 	}
 
 	return gaps;

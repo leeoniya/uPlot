@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
-async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0, dir = 1, mode = 1 } = {}) {
+async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0, dir = 1, mode = 1, series = {}, bands } = {}) {
 	const u = new uPlot({
-		mode,
+		mode, bands,
 		width: ori == 0 ? pixels : 10, height: ori == 0 ? 10 : pixels,
 		pxRatio: 1, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
 		cursor: { show: false }, legend: { show: false },
@@ -14,7 +14,7 @@ async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0,
 			y: { range: [0, 10], ori: 1 - ori },
 		},
 		series: [{}, { paths: uPlot.paths.linear(), pxAlign: 1, stroke: 'black', points: { show: false },
-			...(mode == 2 ? { facets: [{ scale: 'x' }, { scale: 'y' }] } : {}),
+			...(mode == 2 ? { facets: [{ scale: 'x' }, { scale: 'y' }] } : {}), ...series,
 		}],
 	}, mode == 2 ? [null, [xs, ys]] : [xs, ys], document.body);
 	try {
@@ -43,11 +43,13 @@ describe('dense linear paths', () => {
 		assert.deepEqual(paths.stroke.log, [['lineTo', [0, 8], [0, 2], [1, 5], [2, 7]]]);
 	});
 
-	it('flushes a lone occupied column and records a null gap inside it', async () => {
+	it('decimates the two sides of a null independently inside a bucket', async () => {
 		const paths = await draw([null, 8, undefined, 3, 6, 9, 5, null, 4, 2, 7, undefined], {
 			x: { range: [0, 32] },
 		});
-		assert.deepEqual(paths.stroke.log, [['lineTo', [0, 2], [0, 8], [0, 1], [0, 3]]]);
+		assert.deepEqual(paths.stroke.log, [
+					['lineTo', [0, 2], [0, 7], [0, 1], [0, 5]], ['moveTo', [1, 6]], ['lineTo', [1, 8], [1, 3]],
+				]);
 		assert.deepEqual(paths.gaps, [[0, 1]]);
 	});
 
@@ -61,11 +63,12 @@ describe('dense linear paths', () => {
 				7, 7, 7, 7, 7,
 				null,
 			], { pixels: 4, x: { range: [0, 20] } });
-			assert.deepEqual(paths.stroke.log, [['lineTo',
-				[0, 6], [0, 2], [0, 5], [2, 7], [2, 1], [2, 4], [3, 3],
-			]]);
+			const left = [[0, 6], [0, 2], [0, 5]], right = [[2, 1], [2, 4], [3, 3]];
+			assert.deepEqual(paths.stroke.log, missing === null ? [
+				['lineTo', ...left], ['moveTo', [2, 7]], ['lineTo', ...right],
+			] : [['lineTo', ...left, [2, 7], ...right]]);
 			assert.deepEqual(paths.gaps, missing === null ? [[1, 2]] : []);
-			assert.equal(paths.clip !== null, missing === null);
+			assert.equal(paths.clip, null);
 		});
 	}
 
@@ -86,10 +89,63 @@ describe('dense linear paths', () => {
 		ys[16] = 9; ys[17] = null; ys[18] = 1;
 		ys[32] = 8; ys[47] = 2; ys[48] = 9; ys[63] = 4; ys[64] = 3;
 		const paths = await draw(ys, { x: { range: [0, 64] } });
-		assert.deepEqual(paths.stroke.log, [['lineTo',
-			[0, 5], [0, 9], [0, 1], [0, 5], [1, 2], [1, 8], [1, 1], [1, 6], [2, 7],
-		]]);
+		assert.deepEqual(paths.stroke.log, [
+			['lineTo', [0, 5], [0, 1]], ['moveTo', [1, 9]], ['lineTo', [1, 1], [1, 6], [2, 7]],
+		]);
 		assert.ok(paths.gaps.length > 0);
+	});
+
+	it('closes each filled run to the same baseline without stroking a connector', async () => {
+		const paths = await draw([2, 9, null, 7, null, null, 1, 3], { pixels: 16, series: { fill: 'red', fillTo: () => 5 } });
+		assert.equal(paths.clip, null);
+		assert.deepEqual(paths.gaps, [[1, 3], [3, 6]]);
+		assert.deepEqual(paths.stroke.log, [
+			['lineTo', [0, 8], [1, 1]], ['moveTo', [3, 3], [6, 9]], ['lineTo', [7, 7]],
+		]);
+		assert.deepEqual(paths.fill.log, [
+			...paths.stroke.log.slice(0, -1), ['lineTo', [7, 7], [7, 5], [6, 5]],
+			['moveTo', [0, 8]], ['lineTo', [1, 1], [1, 5], [0, 5]],
+		]);
+	});
+
+	it('uses the emitted column, not the rounded sample X, to close a decimated run', async () => {
+		const paths = await draw([0, 9, 8, 7, 6, 5, 4, null, 2, 8], { series: { fill: 'red' } });
+		assert.equal(paths.clip, null);
+		assert.deepEqual(paths.fill.log.slice(-2), [['moveTo', [0, 10]], ['lineTo', [0, 6], [0, 10], [0, 10]]]);
+	});
+
+	it('does not connect runs separated by a gap narrower than a pixel, in reverse and vertical plots', async () => {
+		for (const [ori, dir] of [[0, -1], [1, 1]]) {
+			const paths = await draw([2, 3, 4, null, 8, 9, 7, 6, 5], {
+				ori, dir, xs: [0, .1, .2, .3, .4, .5, .6, .7, .8],
+				series: { fill: 'red' },
+			});
+			assert.equal(paths.clip, null);
+			assert.equal(paths.gaps[0][0], paths.gaps[0][1]);
+			const restart = paths.stroke.log.find(command => command[0] == 'moveTo');
+			assert.equal(restart[1][1 - ori], ori == 0 ? 6 : 4, 'restart at y=4 in reverse traversal');
+		}
+	});
+
+	it('preserves interpolation next to undefined, even after an otherwise splittable gap', async () => {
+		const paths = await draw([2, null, 3, undefined, null, undefined, 9], { pixels: 16 });
+		assert.deepEqual(paths.gaps, [[0, 2], [3, 5]]);
+		assert.ok(paths.clip);
+		assert.deepEqual(paths.stroke.log, [['lineTo', [0, 8], [2, 7], [6, 1]]]);
+	});
+
+	it('retains clips for custom gaps, aligned gaps, bands and facets', async () => {
+		for (const options of [
+			{ series: { gaps: (_u, _s, _lo, _hi, gaps) => gaps } },
+			{ series: { alignGaps: 1 } }, { bands: [{ series: [1, null], dir: -1 }] }, { mode: 2 },
+		]) {
+			const paths = await draw([2, 3, null, 9], { pixels: 16, ...options });
+			assert.ok(paths.clip);
+			assert.deepEqual(paths.stroke.log, [['lineTo', [0, 8], [1, 7], [3, 1]]]);
+		}
+		const spanned = await draw([2, 3, null, 9], { pixels: 16, series: { spanGaps: true } });
+		assert.equal(spanned.gaps, null);
+		assert.deepEqual(spanned.stroke.log, [['lineTo', [0, 8], [1, 7], [3, 1]]]);
 	});
 
 	it('visits an out-of-order X inside a dense facet', async () => {
