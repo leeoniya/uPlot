@@ -5,6 +5,7 @@ import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
 const demoDir = new URL('../demos/issues/', import.meta.url);
+const AsyncFunction = (async () => {}).constructor;
 const resetDemo = 'issue-924-programmatic-reset.html';
 const sliderDemo = 'issue-1063-scrollbar-set-scale.html';
 const facetDemo = 'issue-1107-mode2-set-scale.html';
@@ -22,7 +23,8 @@ function ranges(u) {
 async function loadDemo(filename) {
 	const html = readFileSync(new URL(filename, demoDir), 'utf8');
 	const fixture = document.createElement('div');
-	fixture.innerHTML = html.match(/<body>([\s\S]*?)<script>/)[1];
+	const [, body, module, script] = html.match(/<body>([\s\S]*?)<script( type="module")?>([\s\S]*?)<\/script>/);
+	fixture.innerHTML = body;
 	document.body.append(fixture);
 
 	let u;
@@ -33,11 +35,11 @@ async function loadDemo(filename) {
 	});
 
 	try {
-		const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-		new Function('uPlot', 'document', script)(Plot, {
-			body: fixture,
-			querySelector: selector => fixture.querySelector(selector),
-		});
+		const doc = { body: fixture, querySelector: selector => fixture.querySelector(selector) };
+		if (module)
+			await new AsyncFunction('loadIssueBuild', 'document', script)(() => Plot, doc);
+		else
+			new Function('uPlot', 'document', script)(Plot, doc);
 		await settle();
 		await new Promise(requestAnimationFrame);
 	}
@@ -129,16 +131,41 @@ describe('standalone issue demos', () => {
 		for (const filename of readdirSync(demoDir).filter(name => name.endsWith('.html'))) {
 			const html = readFileSync(new URL(filename, demoDir), 'utf8');
 			// The minimal CDN repros use the runnable script itself as the example.
-			const pattern = ['issue-878-static-x-drag.html', 'issue-882-ranger-selection.html', resetDemo, sliderDemo, facetDemo, gapDemo].includes(filename) ? /<script>([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
+			const module = html.includes('<script type="module">');
+			const pattern = module ? /<script type="module">([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
 			const snippets = [...html.matchAll(pattern)];
 			assert.ok(snippets.length > 0, filename);
 
 			for (const [, snippet] of snippets) {
-				assert.doesNotThrow(() => new Function(snippet), filename);
+				assert.doesNotThrow(() => module ? new AsyncFunction(snippet) : new Function(snippet), filename);
 				assert.ok(!snippet.includes('\t'), filename);
 				for (const line of snippet.split('\n'))
 					assert.equal(line.match(/^ */)[0].length % 2, 0, filename);
 			}
+		}
+	});
+
+	it('switches both build assets together and preserves the rest of the repro URL', async () => {
+		const source = readFileSync(new URL('issue-build.js', demoDir), 'utf8');
+		const init = new Function('document', 'location', 'window', source + '\nreturn loadIssueBuild;');
+		const releaseUrl = 'file:///uplot/demos/issues/issue.html?keep=1#chart';
+		const localUrl = releaseUrl.replace('#', '&build=local#');
+		const location = { href: releaseUrl, assign(url) { this.href = url.href; } };
+		for (const local of [false, true]) {
+			const doc = {
+				head: document.createDocumentFragment(), body: document.createDocumentFragment(),
+				createElement: tag => document.createElement(tag),
+			};
+			const ready = init(doc, location, { uPlot })('1.6.31');
+			const [css, js] = doc.head.children;
+			const base = local ? '../../dist/' : 'https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/';
+			assert.equal(css.getAttribute('href'), base + 'uPlot.min.css');
+			assert.equal(js.getAttribute('src'), base + 'uPlot.iife.min.js');
+			js.onload();
+			css.onload();
+			assert.equal(await ready, uPlot);
+			doc.body.querySelector('button').click();
+			assert.equal(location.href, local ? releaseUrl : localUrl);
 		}
 	});
 

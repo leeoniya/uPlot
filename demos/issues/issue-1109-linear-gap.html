@@ -2,20 +2,15 @@
 <meta charset="utf-8">
 <title>uPlot #1109: stroke leaking at a missing sample</title>
 
-<!-- 1.6.32 (bug): keep only one CSS/JS pair active, then reload. -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css">
-<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
-
-<!-- Local master (fixed):
-<link rel="stylesheet" href="../../dist/uPlot.min.css">
-<script src="../../dist/uPlot.iife.min.js"></script>
--->
+<script src="issue-build.js"></script>
 
 <body>
 <p><a href="https://github.com/leeoniya/uPlot/issues/1109">#1109</a>:
 The blue line should stop at sample 90 and restart at 92. In 1.6.32, thin blue tails extend
 from those endpoints toward each other. The steep rise from 93 to 94 is real.</p>
-<script>
+<script type="module">
+const uPlot = await loadIssueBuild('1.6.32');
+
 // RAM samples from missing-data, with samples 92 and 93 set to 0.1 as in the report.
 const samples = [71, 89, 90, 91, 92, 93, 94, 111];
 const ram = [14.02, 14.02, 14.03, null, 0.1, 0.1, 14.02, 14.08];
