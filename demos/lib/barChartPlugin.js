@@ -21,6 +21,7 @@ export function barChartPlugin({
 	ignore = [],
 	showValues = false,
 	hoverMode = 'bar',
+	groupFocusOnly = false,
 	labelRotation = 0,
 	minLabelSpacing = 0,
 	maxLabelLength = null,
@@ -59,7 +60,7 @@ export function barChartPlugin({
 	const groupForSeries = [];
 	const barOffsets = [];
 	let barWidth = 0;
-	const hover = createBarHover(horizontal, ignore.length);
+	const hover = createBarHover(horizontal, ignore.length, groupFocusOnly);
 	hover.setMode(hoverMode);
 	const values = createBarValues(horizontal);
 	let valuesShown = false;
@@ -273,7 +274,10 @@ export function barChartPlugin({
 		},
 		opts(u, opts) {
 			opts.padding = [inset, [inset, Infinity], inset, [inset, Infinity]];
-			opts.cursor = uPlot.assign({}, { points: { fill: 'rgba(255,255,255,0.3)' } }, opts.cursor, {
+			opts.cursor = uPlot.assign({}, {
+				points: { fill: 'rgba(255,255,255,0.3)' },
+				focus: { dist: hover.dist },
+			}, opts.cursor, {
 				x: false,
 				y: false,
 				drag: { setScale: false },

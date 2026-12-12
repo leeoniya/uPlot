@@ -124,7 +124,7 @@ export function createDemo(root) {
 				{ label: 'Negative total', fill: 'silver', show: totalsShown[1] },
 			);
 		}
-		bars = barChartPlugin({ ...controls.options(), groupSeries: totals ? [1, 2] : [] });
+		bars = barChartPlugin({ ...controls.options(), groupFocusOnly: true, groupSeries: totals ? [1, 2] : [] });
 		return new uPlot({
 			...size,
 			pxRatio,
@@ -134,6 +134,8 @@ export function createDemo(root) {
 				axes: [{}, { values: (u, splits) => splits.map(value => `${Math.round(value * 100)}%`) }],
 			} : {}),
 			series,
+			cursor: { focus: { prox: 0 } },
+			focus: { alpha: 1 },
 			legend: { live: false, side: 0 },
 			tooltip: {
 				show: true,

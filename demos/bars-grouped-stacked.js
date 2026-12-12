@@ -1,9 +1,9 @@
 import uPlot from '../src/uPlot.js';
 import { plotStep } from './renderDemo.js';
 import { barChartPlugin } from './lib/barChartPlugin.js';
-import { SPACE_BETWEEN } from './lib/distr.js';
+import { SPACE_AROUND, SPACE_BETWEEN } from './lib/distr.js';
 
-function makeChart({ori, groupWidth = 0.9, ...opts}, data) {
+function makeChart({ori, groupWidth = 0.9, distribution = SPACE_BETWEEN, hoverMode, ...opts}, data) {
 	return new uPlot({
 		...opts,
 		width:  ori == 0 ? 800 : 400,
@@ -25,8 +25,9 @@ function makeChart({ori, groupWidth = 0.9, ...opts}, data) {
 		plugins: [
 			barChartPlugin({
 				orientation: ori == 0 ? 'vertical' : 'horizontal',
+				hoverMode,
 				showValues: true,
-				distribution: SPACE_BETWEEN,
+				distribution,
 				barDistribution: SPACE_BETWEEN,
 				bars: {
 					size: [groupWidth],
@@ -183,8 +184,13 @@ function monthlyCloudBill() {
 		title: 'Monthly cloud bill ($k) — budget left, actual right',
 		ori: 0,
 		groupWidth: 0.75,
+		distribution: SPACE_AROUND,
+		hoverMode: 'group',
+		cursor: {focus: {prox: 0}},
+		focus: {alpha: 1},
+		tooltip: {show: true},
 		series: [
-			{},
+			{label: 'Month'},
 			{label: 'Budget: compute', fill: '#8ABCE1', width: 0},
 			{label: 'Budget: storage', fill: '#9BD3BC', width: 0},
 			{label: 'Budget: network', fill: '#F8C18F', width: 0},

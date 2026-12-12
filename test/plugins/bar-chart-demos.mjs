@@ -115,12 +115,33 @@ describe('bar chart demos', () => {
 		assert.deepEqual(plot._data[6], [65, 72, 88, 77]);
 
 		const bars = [1, 2, 3, 4, 5, 6].map(si => rects(plot, si));
+		const [lastX, , lastWidth] = bars[5].at(-1);
+		assert.ok(bars[0][0][0] > plot.bbox.left, 'space before January');
+		assert.ok(lastX + lastWidth < plot.bbox.left + plot.bbox.width, 'space after April');
 		for (let month = 0; month < plot.data[0].length; month++) {
 			const slots = bars.map(rects => [rects[month][0], rects[month][2]]);
 			const [budget, actual] = [slots[0], slots[3]];
 			assert.deepEqual(slots, [budget, budget, budget, actual, actual, actual]);
 			assert.ok(budget[1] > 0 && actual[1] > 0 && budget[0] + budget[1] <= actual[0]);
 		}
+	});
+
+	it('keeps both stacks’ raw values in the tooltip and highlights only the hit segment', async () => {
+		const [plot] = await render(barsGroupedStacked, 4);
+		const tooltip = plot.root.querySelector('.u-tooltip');
+		function assertTooltip(label) {
+			assert.deepEqual([...tooltip.querySelectorAll('td')].map(cell => cell.textContent), ['Mar', '46', '18', '11', '47', '19', '22']);
+			assert.deepEqual([...tooltip.querySelectorAll('tr.u-focus .u-label')].map(el => el.textContent), label == null ? [] : [label]);
+			assert.ok(plot.series.slice(1).every(s => s.alpha == 1), 'focus does not dim the bars');
+		}
+		plot.over.dispatchEvent(new MouseEvent('mouseenter'));
+		for (const si of [1, 4, 2, 5, 3, 6]) {
+			const [x, y, w, h] = rects(plot, si)[2];
+			plot.setCursor({left: (x + w / 2 - plot.bbox.left) / plot.pxRatio, top: (y + h / 2 - plot.bbox.top) / plot.pxRatio});
+			assertTooltip(plot.series[si].label);
+		}
+		plot.setCursor({left: plot.cursor.left, top: 1}); // above the March stacks
+		assertTooltip(null);
 	});
 
 	for (const [index, orientation] of [[1, 'vertical'], [3, 'horizontal']]) {

@@ -169,6 +169,7 @@ Orientation changes preserve component and total visibility. Copy-link URLs cont
 | `ignore` | `[]` | Ordered, contiguous indices of trailing non-bar series. For example, `[3, 4]` excludes the last two of four value series. |
 | `showValues` | `false` | Draw automatically sized bar values and value-stack totals. |
 | `hoverMode` | `'bar'` | Select an individual bar (`'bar'`) or an entire category (`'group'`). |
+| `groupFocusOnly` | `false` | Limit cursor-driven series focus to group hover. Bar hover still selects the bar and its value. |
 | `labelRotation` | `0` | A finite angle in degrees, from `-90` through `90`. Horizontal bars require `0`. |
 | `minLabelSpacing` | `0` | Target minimum spacing for category tick selection in CSS pixels. Any finite nonnegative number is valid. Zero shows every label. |
 | `maxLabelLength` | `null` | No truncation, or an integer of at least `1`. The limit includes the ellipsis character (`…`). |
@@ -272,6 +273,9 @@ The band appears only while the pointer is inside the plot and a category is sel
 Empty data or charts with no visible value series hide the band. Categories with missing or zero values remain selectable.
 Pointer movement updates the band without a canvas redraw. Unchanged bounds and visibility cause no style writes.
 Layout changes refresh the band even when the selected category stays the same. Chart destruction removes the band and pointer listeners.
+
+With `tooltip.show: true` and `cursor.focus.prox: 0`, the native tooltip highlights the row for the bar under the pointer.
+In group mode, gaps keep the category values visible without a row highlight. Set `focus.alpha: 1` to keep other bars at full opacity.
 
 ## Demo controls
 

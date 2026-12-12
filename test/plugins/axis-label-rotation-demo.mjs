@@ -1566,6 +1566,7 @@ describe('random label rotation demo', () => {
 				assert.equal(input('hover-bar').checked, mode == 'bar');
 				assert.equal(input('hover-group').checked, mode == 'group');
 				assertHoverMode(mode);
+				assert.equal(u.over.querySelector('.u-tooltip tr.u-focus .u-label')?.textContent, mode == 'group' ? 'Value' : undefined);
 				await Promise.resolve();
 				assert.equal(demo.plot, current);
 				assert.equal(u.data, data);
@@ -1605,6 +1606,7 @@ describe('random label rotation demo', () => {
 			t.mock.method(plot.over, 'getBoundingClientRect', () => new DOMRect(0, 0, plot.bbox.width / plot.pxRatio, plot.bbox.height / plot.pxRatio));
 			plot.syncRect();
 			const tooltip = u.over.querySelector('table.u-tooltip');
+			const focusedLabels = () => Array.from(tooltip.querySelectorAll('tr.u-focus .u-label'), el => el.textContent);
 			const legend = u.root.querySelector('table.u-legend');
 			const legendText = legend.textContent;
 			const legendValues = structuredClone(u.legend.values);
@@ -1623,16 +1625,23 @@ describe('random label rotation demo', () => {
 			assert.deepEqual(u.tooltip.values.map(value => value._), ['C', '--', '29']);
 			assert.deepEqual(u.tooltip.order, [2]);
 			assert.deepEqual(tableRows(tooltip), [['Item', 'C'], ['Other value', '29']]);
+			assert.deepEqual(focusedLabels(), [], 'bar hover shows the hit value without a row highlight');
 			assert.equal(tooltip.style.display, '');
 			hoverBar();
 			await toggle('hover-group', true);
 			assertHoverMode('group');
+			assert.deepEqual(focusedLabels(), ['Value']);
+			hoverBar(2);
+			assertHoverMode('group');
+			assert.deepEqual(focusedLabels(), ['Other value']);
+			assert.ok(u.series.slice(1).every(s => s.alpha == 1), 'focus does not dim other bars');
 			assert.equal(tooltip.style.display, '');
 
 			const category = u.valToPos(1, 'x');
 			const numeric = u.valToPos(6, 'y');
 			u.setCursor(horizontal ? { left: numeric, top: category } : { left: category, top: numeric });
 			assertHoverMode('group');
+			assert.deepEqual(focusedLabels(), [], 'the category gap keeps both rows but focuses neither');
 			await toggle('hover-bar', true);
 			assert.deepEqual(u.tooltip.idxs, [null, null, null]);
 			assert.deepEqual(u.tooltip.order, []);

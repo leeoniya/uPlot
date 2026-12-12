@@ -1,5 +1,5 @@
 // Final bar bounds, grouped by category for constant-time category lookup.
-export function createBarHover(horizontal, ignoreCount = 0) {
+export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = false) {
 	let plot = null;
 	let over = null;
 	let band = null;
@@ -90,14 +90,20 @@ export function createBarHover(horizontal, ignoreCount = 0) {
 			lookupCategory(adjacent, x, y, pxRatio);
 	}
 
+	function contains(off, x, y) {
+		const left = rects[off], top = rects[off + 1];
+		const right = rects[off + 2], bottom = rects[off + 3];
+		return right > left && bottom > top && x >= left && x <= right && y >= top && y <= bottom;
+	}
+
 	function lookupCategory(di, x, y, pxRatio) {
 		const start = di * seriesCount * 4;
 		// Reverse order gives shared edges to the last-drawn series.
 		for (let si = seriesCount; si > 0; si--) {
 			const off = start + (si - 1) * 4;
-			const left = rects[off], top = rects[off + 1];
-			const right = rects[off + 2], bottom = rects[off + 3];
-			if (right > left && bottom > top && x >= left && x <= right && y >= top && y <= bottom) {
+			if (contains(off, x, y)) {
+				const left = rects[off], top = rects[off + 1];
+				const right = rects[off + 2], bottom = rects[off + 3];
 				hovered.seriesIdx = si;
 				hovered.dataIdx = di;
 				hovered.left = left / pxRatio;
@@ -129,6 +135,12 @@ export function createBarHover(horizontal, ignoreCount = 0) {
 			if (mode == 'group')
 				return seriesIdx <= seriesCount && (seriesIdx == 0 || u.series[seriesIdx].show) ? hovered.dataIdx : null;
 			return seriesIdx == 0 || seriesIdx == hovered.seriesIdx ? hovered.dataIdx : null;
+		},
+		dist(u, seriesIdx, dataIdx) {
+			if (groupFocusOnly && mode != 'group')
+				return Infinity;
+			const off = (dataIdx * seriesCount + seriesIdx - 1) * 4;
+			return seriesIdx <= seriesCount && contains(off, u.cursor.left * u.pxRatio, u.cursor.top * u.pxRatio) ? 0 : Infinity;
 		},
 		bbox: (u, seriesIdx) => mode == 'bar' && hovered.dataIdx != null && seriesIdx == hovered.seriesIdx ? hovered : emptyBox,
 		each(u, seriesIdx, dataIdx, left, top, width, height) {
