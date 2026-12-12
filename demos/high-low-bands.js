@@ -786,7 +786,46 @@ const renders = [
         { series: [2, null], dir: -1, fill: 'rgba(255, 0, 0, 0.12)' },
       ],
     }, data, document.body);
-  }
+  },
+
+  () => {
+    // The two isolated samples near x = 7 share a pixel column but not a Y interval.
+    const data = [
+      [0, 1, 2,    3, 4,    5, 7, 7.0001, 7.0002,    8, 9, 10, 11, 12],
+      [6, 7, 6, null, 8, null, 9,   null,      4, null, 6,  7,  8,  7],
+      [2, 2, 3, null, 2, null, 7,   null,      1, null, 3,  3,  4,  3],
+    ];
+
+    return new uPlot({
+      id: 'isolated-band',
+      title: 'Isolated min/max samples',
+      width: 800,
+      height: 300,
+      scales: { x: { time: false }, y: { range: [0, 10] } },
+      axes: [
+        { label: 'One interval at x = 4; two separate intervals near x = 7', grid: { show: false } },
+        {},
+      ],
+      series: [
+        {},
+        { label: 'Max', stroke: 'navy', width: 0 },
+        { label: 'Min', stroke: 'darkgreen', width: 0 },
+      ],
+      bands: [{ series: [1, 2], fill: 'teal' }],
+    }, data, document.body);
+  },
+
+  () => new uPlot({
+    id: 'isolated-area',
+    title: 'Isolated area samples above and below zero',
+    width: 800,
+    height: 300,
+    scales: { x: { time: false } },
+    series: [{}, { label: 'Value', width: 0, stroke: 'teal', fill: 'rgba(0, 128, 128, 0.7)' }],
+  }, [
+    [0, 1, 2,    3, 4,    5,  6,    7,  8,  9, 10],
+    [2, 4, 3, null, 6, null, -4, null, -2, -3, -1],
+  ], document.body),
 ];
 
 const groups = [

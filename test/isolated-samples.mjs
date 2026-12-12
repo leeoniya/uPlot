@@ -1,0 +1,209 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import '../scripts/instrument.mjs';
+import uPlot from '../src/uPlot.js';
+
+const indices = ys => ys.map((_, i) => i);
+const calls = (log, method) => log.flatMap(([name, ...args]) => name === method ? args : []);
+const filled = (u, shape) => calls(u.ctx.log, 'fill').flatMap(([path]) => calls(path?.log ?? [], shape));
+const pos = (u, val, scale) => Math.round(u.valToPos(val, scale, true));
+
+async function plot(t, data, series, { width = 20, ori = 0, dir = 1, bands, mode = 1, scales } = {}) {
+	const xs = mode == 2 ? data[1][0] : data[0];
+	const u = new uPlot({
+		mode, width, height: 50, pxRatio: 2, padding: [0, 0, 0, 0],
+		axes: [{ show: false }, { show: false }], cursor: { show: false }, legend: { show: false },
+		scales: { x: { time: false, range: [xs[0], xs.at(-1)], ori, dir }, y: { range: [0, 10], ori: 1 - ori }, ...scales },
+		series: [{}, ...series], bands,
+	}, data, document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	return u;
+}
+
+async function checkPoints(t, ys, expected, series = {}, options) {
+	const xs = indices(ys);
+	const u = await plot(t, [xs, ys], [{ stroke: 'blue', ...series }], options);
+	const centers = filled(u, 'arc').map(([x, y]) => [x, y]);
+	const byX = (a, b) => a[0] - b[0];
+	assert.deepEqual(centers.sort(byX), expected.map(i => [pos(u, xs[i], 'x'), pos(u, ys[i], 'y')]).sort(byX));
+}
+
+const builders = ['linear', 'spline', 'stepped'];
+const samples = [2, null, 3, 4, null, 0, null, 5, 6, null, 7];
+
+describe('default series points at isolated samples', () => {
+	for (const name of builders) {
+		it(`${name}: marks only the interior and edge singletons at high density`, t =>
+			checkPoints(t, samples, [0, 5, 10], { paths: uPlot.paths[name]() }));
+		it(`${name}: marks the only survivor after trimming nulls`, t =>
+			checkPoints(t, [null, null, 4, null, null], [2], { paths: uPlot.paths[name]() }));
+	}
+
+	it('marks all actual samples when sparse', t => checkPoints(t, samples, [0, 2, 3, 5, 7, 8, 10], {}, { width: 300 }));
+	it('has no markers for all-null data', t => checkPoints(t, Array(11).fill(null), []));
+	it('leaves custom gap policies in control', t => checkPoints(t, samples, [], { gaps: () => [] }));
+	it('does not add markers to aligned gap interpolation', t => checkPoints(t, samples, [], { alignGaps: 1 }));
+	it('does not mark connected samples when spanning gaps', t => checkPoints(t, samples, [], { spanGaps: true }));
+	it('does not treat undefined as a break in an interpolated line', t =>
+		checkPoints(t, [2, 3, null, 4, undefined, 5, undefined, 6, null, 7, 8], []));
+	it('retains the actual index even when both gaps round to the same pixel on reversed dense X', t => {
+		const ys = Array(129).fill(3);
+		ys.splice(63, 3, null, 9, null);
+		return checkPoints(t, ys, [64], {}, { width: 8, dir: -1 });
+	});
+
+	for (const [name, points, expected] of [
+		['show: false', { show: false }, []],
+		['custom show returning false', { show: () => false }, []],
+		['custom filter returning null', { filter: () => null }, []],
+		['custom filter selecting a non-isolated point', { filter: () => [3] }, [3]],
+	])
+		it(`respects ${name}`, t => checkPoints(t, samples, expected, { points }));
+});
+
+// With zero stroke width the fill draws in device coordinates, without a half-pixel translation.
+// Check rectangular gap clips: a correctly sized strip submitted inside one of the gaps is invisible.
+function fillRects(log) {
+	const rects = [], stack = [];
+	let clips = [], current = [], color;
+	for (const [op, ...entries] of log) {
+		for (const args of entries) {
+			if (op === 'save') stack.push([clips, color]);
+			else if (op === 'restore') [clips, color] = stack.pop();
+			else if (op === 'fillStyle') color = args;
+			else if (op === 'beginPath') current = [];
+			else if (op === 'rect') current.push(args);
+			else if (op === 'clip' && args[0]?.log.every(([cmd]) => cmd === 'rect'))
+				clips = [...clips, calls(args[0].log, 'rect')];
+			else if (op === 'fill' || op === 'fillRect') {
+				const boxes = op === 'fillRect' ? [args] : args[0] ? calls(args[0].log, 'rect') : current;
+				for (const r of boxes) {
+					const x = r[0] + r[2] / 2, y = r[1] + r[3] / 2;
+					const contains = ([l, t, w, h]) => l <= x && x < l + w && t <= y && y < t + h;
+					assert.equal(color, 'red');
+					assert.ok(clips.every(clip => clip.some(contains)), `clipped fill rectangle ${r}`);
+					rects.push(r);
+				}
+			}
+		}
+	}
+	return rects;
+}
+
+async function checkBand(t, upper, lower, expected, { name = 'linear', xs = indices(upper), hidden, bandDir = -1, ori = 0, lowerOpts } = {}) {
+	const edge = si => ({ paths: uPlot.paths[name](), width: 0, show: si !== hidden, points: { show: false }, ...(si == 2 && lowerOpts) });
+	const bands = [{ series: [1, 2], dir: bandDir, fill: 'red' }];
+	const u = await plot(t, [xs, upper, lower], [edge(1), edge(2)], { bands, ori });
+	assert.deepEqual(filled(u, 'arc'), [], 'disabled points do not supply the band mark');
+	checkStrips(fillRects(u.ctx.log), expected.map(i => [pos(u, xs[i], 'x'), pos(u, upper[i], 'y'), pos(u, lower[i], 'y')]), ori);
+}
+
+function checkStrips(rects, expected, ori = 0) {
+	// Identical contours in one nonzero fill cover the same interval when both band edges are isolated.
+	const matched = rects.map(r => expected.find(([x, a, b]) => {
+		const w = r[2 + ori], y = r[1 - ori], h = r[3 - ori];
+		return Number.isInteger(r[ori]) && Math.abs(w) === 1 && Math.abs(r[ori] + w / 2 - x) <= .5 &&
+			Math.min(y, y + h) === Math.min(a, b) && Math.max(y, y + h) === Math.max(a, b);
+	}));
+	assert.deepEqual(new Set(matched), new Set(expected), `one-device-pixel fill rectangles: ${JSON.stringify(rects)}`);
+}
+
+describe('aligned bands at isolated samples', () => {
+	const upper = [8, 8, null, 7, null, 6, 6, 6];
+	const lower = [1, 1, 1, 1, 1, null, 0, null];
+	for (const name of builders)
+		it(`${name}: paints where just the upper or just the lower edge is isolated`, t => checkBand(t, upper, lower, [3, 6], { name }));
+
+	it('rotates the thin dimension and respects positive band direction', t =>
+		checkBand(t, lower, upper, [3, 6], { ori: 1, bandDir: 1 }));
+	for (const hidden of [1, 2])
+		it(`skips the band when edge ${hidden} is hidden`, t => checkBand(t, upper, lower, [], { hidden }));
+
+	it('keeps two disjoint Y intervals in one X pixel; never pairs values from different indices', t =>
+		checkBand(t, [null, 9, null, 4, null, 8, null, null, null], [null, 7, null, 1, null, undefined, null, 2, null], [1, 3],
+			{ xs: [0, 4, 4.01, 4.02, 4.03, 4.04, 4.05, 4.06, 10] }));
+	it('does not bypass a custom gap clip on the other edge', t =>
+		checkBand(t, upper, lower, [], { lowerOpts: { gaps: () => [[0, 40]] } }));
+	it('paints the only surviving sample against a continuous edge', t =>
+		checkBand(t, [null, null, 7, null, null], [1, 2, 3, 4, 5], [2]));
+	it('skips the band when the other edge is all null', t => checkBand(t, upper, Array(upper.length).fill(null), []));
+	it('skips an inverted interval even when both edges are isolated', t =>
+		checkBand(t, [null, 2, null], [null, 6, null], []));
+});
+
+describe('plain series.fill at isolated samples', () => {
+	const ys = [4, 4, null, 8, null, 2, null, 4, 4], xs = indices(ys);
+	const area = (t, name, series = {}, { ori = 0, mode = 1 } = {}) => {
+		const y = mode == 2 ? 'amount' : 'y';
+		return plot(t, mode == 2 ? [null, [xs, ys]] : [xs, ys], [{
+			paths: uPlot.paths[name](), fill: 'red', width: 0, points: { show: false },
+			...(mode == 2 && { facets: [{ scale: 'x' }, { scale: y }] }), ...series,
+		}], { ori, mode, scales: { [y]: { range: [-2, 10], ori: 1 - ori } } });
+	};
+	const intervals = (u, base, y = 'y') => [3, 5].map(i => [pos(u, xs[i], 'x'), pos(u, ys[i], y), pos(u, base, y)]);
+
+	for (const name of builders) {
+		it(`${name}: fills to zero with points disabled`, async t => {
+			const u = await area(t, name);
+			assert.deepEqual(filled(u, 'arc'), []);
+			checkStrips(fillRects(u.ctx.log), intervals(u, 0));
+		});
+		it(`${name}: fills both sides of a custom baseline without recalling fillTo on cached redraw`, async t => {
+			let count = 0;
+			const u = await area(t, name, { fillTo: () => { count++; return 5; } });
+			const first = fillRects(u.ctx.log);
+			const firstPath = calls(u.ctx.log, 'fill').at(-1)[0];
+			u.redraw(false);
+			await Promise.resolve();
+			assert.equal(count, 1, 'one fillTo call for the initial draw and cached redraw together');
+			assert.equal(calls(u.ctx.log, 'fill').at(-1)[0], firstPath, 'reuse the augmented fill on cached redraw');
+			const expected = intervals(u, 5);
+			checkStrips(first, expected);
+			checkStrips(fillRects(u.ctx.log).slice(first.length), expected);
+		});
+	}
+
+	it('keeps the ordinary area under the last connected run', async t => {
+		const u = await area(t, 'linear');
+		assert.ok(calls(u.ctx.log, 'fill').some(([path]) => {
+			const vertices = [...calls(path.log, 'moveTo'), ...calls(path.log, 'lineTo')];
+			return [[7, 4], [8, 4], [8, 0]].every(([i, val]) =>
+				vertices.some(([x, y]) => x === pos(u, xs[i], 'x') && y === pos(u, val, 'y')));
+		}), 'the filled contour includes the connected segment and reaches its baseline');
+	});
+
+	it('paints a coincident spline island and run in one fill with finite control points', async t => {
+		const u = await plot(t, [[0, 4, 4.01, 4.02, 6, 8], [null, 9, null, 6, 6, 6]], [{
+			paths: uPlot.paths.spline(), fill: 'red', width: 0, points: { show: false },
+		}]);
+		assert.equal(pos(u, 4, 'x'), pos(u, 4.02, 'x'));
+		const paints = calls(u.ctx.log, 'fill');
+		assert.equal(paints.length, 1, 'do not blend a translucent strip twice where it overlaps the run');
+		const log = paints[0][0].log;
+		assert.equal(calls(log, 'rect').length, 1);
+		const curves = calls(log, 'bezierCurveTo');
+		assert.ok(curves.length > 0 && curves.every(coords => coords.every(Number.isFinite)));
+	});
+
+	it('rotates the strips on faceted axes', async t => {
+		const u = await area(t, 'linear', {}, { ori: 1, mode: 2 });
+		checkStrips(fillRects(u.ctx.log), intervals(u, 0, 'amount'), 1);
+	});
+
+	for (const [policy, series] of [
+		['custom gaps', { gaps: () => [[0, 40]] }], ['aligned gaps', { alignGaps: 1 }], ['spanGaps', { spanGaps: true }],
+	])
+		it(`does not add strips with ${policy}`, async t => {
+			for (const name of builders) {
+				const u = await area(t, name, series);
+				assert.deepEqual(fillRects(u.ctx.log), [], name);
+			}
+		});
+
+	it('does not paint when fill is null', async t => {
+		const u = await area(t, 'linear', { fill: null });
+		for (const op of ['fill', 'fillRect'])
+			assert.deepEqual(calls(u.ctx.log, op), []);
+	});
+});

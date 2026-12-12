@@ -1,6 +1,6 @@
-import { gaps as defaultGaps } from '../opts.js';
+
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, bandFillClipDirs, findGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
@@ -62,7 +62,7 @@ export function linear(opts) {
 			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 			const first = dir == 1 ? idx0 : idx1;
 			const stop = (dir == 1 ? idx1 : idx0) + dir;
-			const _paths = {stroke: new Path2D(), fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL};
+			const _paths = linePaths(new Path2D(), series, alignGaps, idx0, idx1);
 			const stroke = _paths.stroke;
 			let [bandFillDir, bandClipDir] = bandFillClipDirs(u, seriesIdx);
 			const filled = series.fill != null || bandFillDir != 0;
@@ -146,9 +146,9 @@ export function linear(opts) {
 				// bucket. Gap-free redraws never scan again or allocate run metadata.
 				if (i != end) {
 					detect = false;
-					if (u.mode == 1 && alignGaps == 0 && series.gaps === defaultGaps && bandFillDir == 0 && bandClipDir == 0)
+					if (u.mode == 1 && _paths._isolated && bandFillDir == 0 && bandClipDir == 0)
 						cuts = [];
-					gaps = findGaps(dataX, dataY, dir == 1 ? i : idx0, dir == 1 ? idx1 : i, dir, pixelForX, alignGaps, cuts);
+					gaps = findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths, cuts, i);
 					if (filled && cuts?.length)
 						corners = [];
 					end = cuts?.[0] ?? stop;
@@ -172,7 +172,7 @@ export function linear(opts) {
 			if (filled) {
 				let fill = _paths.fill = new Path2D(stroke);
 				let fillToVal = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
-				let base = pixelForY(fillToVal);
+				let base = _paths._base = pixelForY(fillToVal);
 				lineTo(fill, corners && decimate ? lastColumnX : pixelForX(dataX[stop - dir]), base);
 				lineTo(fill, pixelForX(dataX[run]), base);
 

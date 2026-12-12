@@ -26,7 +26,8 @@ function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo, pxRound) {
 		// calc deltas and derivative
 		for (let i = 0; i < n - 1; i++) {
 			dxs[i] = xs[i + 1] - xs[i];
-			ds[i]  = (ys[i + 1] - ys[i]) / dxs[i];
+			// Rounded X coordinates can coincide. Keep the vertical segment's controls finite.
+			ds[i]  = dxs[i] == 0 ? 0 : (ys[i + 1] - ys[i]) / dxs[i];
 		}
 
 		// determine desired slope (m) at each point using Fritsch-Carlson method

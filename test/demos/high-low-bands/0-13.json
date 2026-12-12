@@ -1,0 +1,275 @@
+{
+  "html": "<div id=\"isolated-band\" class=\"uplot u-hz\"><div class=\"u-title\">Isolated min/max samples</div><div class=\"u-wrap\" style=\"width: 800px; height: 300px;\"><div class=\"u-under\" style=\"left: 39px; top: 17px; width: 736px; height: 203px;\"></div><canvas width=\"800\" height=\"300\"></canvas><div class=\"u-over\" style=\"left: 39px; top: 17px; width: 736px; height: 203px;\"><div class=\"u-cursor-x u-off\" style=\"transform: translate(-10px,0px);\"></div><div class=\"u-cursor-y u-off\" style=\"transform: translate(0px,-10px);\"></div><div class=\"u-select\"></div><div style=\"width: 5px; height: 5px; margin-left: -2.5px; margin-top: -2.5px; transform: translate(-10px,-10px);\" class=\"u-cursor-pt u-off\"></div><div style=\"width: 5px; height: 5px; margin-left: -2.5px; margin-top: -2.5px; transform: translate(-10px,-10px);\" class=\"u-cursor-pt u-off\"></div></div><div class=\"u-axis\" style=\"top: 220px; height: 50px; left: 39px; width: 736px;\"></div><div class=\"u-axis\" style=\"left: 12px; width: 27px; top: 17px; height: 203px;\"></div></div><table class=\"u-detail u-legend u-btm u-inline u-live\"><tbody><tr class=\"u-series\"><th><div class=\"u-marker\"></div><div class=\"u-label\">Value</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-marker\" style=\"border: 2px solid navy;\"></div><div class=\"u-label\">Max</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-marker\" style=\"border: 2px solid darkgreen;\"></div><div class=\"u-label\">Min</div></th><td class=\"u-value\">--</td></tr></tbody></table></div>",
+  "width": 800,
+  "height": 300,
+  "log": [
+    ["canvas.width", 800],
+    ["canvas.height", 300],
+    ["clearRect", [0, 0, 800, 300]],
+    ["fillStyle", "#000"],
+    [
+      "font",
+      "bold 12px system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Noto Sans\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\""
+    ],
+    ["textAlign", "center"],
+    ["textBaseline", "top"],
+    ["save", []],
+    ["fillText", ["One interval at x = 4; two separate intervals near x = 7", 407, 270]],
+    ["restore", []],
+    [
+      "font",
+      "12px system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Noto Sans\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\""
+    ],
+    [
+      "fillText",
+      ["0", 39, 235],
+      ["1", 100, 235],
+      ["2", 162, 235],
+      ["3", 223, 235],
+      ["4", 284, 235],
+      ["5", 346, 235],
+      ["6", 407, 235],
+      ["7", 468, 235],
+      ["8", 530, 235],
+      ["9", 591, 235],
+      ["10", 652, 235],
+      ["11", 714, 235],
+      ["12", 775, 235]
+    ],
+    ["strokeStyle", "rgba(0,0,0,0.07)"],
+    ["lineWidth", 2],
+    ["lineJoin", "round"],
+    ["lineCap", "butt"],
+    ["setLineDash", [[]]],
+    ["beginPath", []],
+    ["moveTo", [39, 220]],
+    ["lineTo", [39, 230]],
+    ["moveTo", [100, 220]],
+    ["lineTo", [100, 230]],
+    ["moveTo", [162, 220]],
+    ["lineTo", [162, 230]],
+    ["moveTo", [223, 220]],
+    ["lineTo", [223, 230]],
+    ["moveTo", [284, 220]],
+    ["lineTo", [284, 230]],
+    ["moveTo", [346, 220]],
+    ["lineTo", [346, 230]],
+    ["moveTo", [407, 220]],
+    ["lineTo", [407, 230]],
+    ["moveTo", [468, 220]],
+    ["lineTo", [468, 230]],
+    ["moveTo", [530, 220]],
+    ["lineTo", [530, 230]],
+    ["moveTo", [591, 220]],
+    ["lineTo", [591, 230]],
+    ["moveTo", [652, 220]],
+    ["lineTo", [652, 230]],
+    ["moveTo", [714, 220]],
+    ["lineTo", [714, 230]],
+    ["moveTo", [775, 220]],
+    ["lineTo", [775, 230]],
+    ["stroke", []],
+    ["textAlign", "right"],
+    ["textBaseline", "middle"],
+    ["fillText", ["0", 24, 220], ["2", 24, 179], ["4", 24, 139], ["6", 24, 98], ["8", 24, 58], ["10", 24, 17]],
+    ["beginPath", []],
+    ["moveTo", [39, 220]],
+    ["lineTo", [29, 220]],
+    ["moveTo", [39, 179]],
+    ["lineTo", [29, 179]],
+    ["moveTo", [39, 139]],
+    ["lineTo", [29, 139]],
+    ["moveTo", [39, 98]],
+    ["lineTo", [29, 98]],
+    ["moveTo", [39, 58]],
+    ["lineTo", [29, 58]],
+    ["moveTo", [39, 17]],
+    ["lineTo", [29, 17]],
+    ["stroke", []],
+    ["beginPath", []],
+    ["moveTo", [39, 220]],
+    ["lineTo", [775, 220]],
+    ["moveTo", [39, 179]],
+    ["lineTo", [775, 179]],
+    ["moveTo", [39, 139]],
+    ["lineTo", [775, 139]],
+    ["moveTo", [39, 98]],
+    ["lineTo", [775, 98]],
+    ["moveTo", [39, 58]],
+    ["lineTo", [775, 58]],
+    ["moveTo", [39, 17]],
+    ["lineTo", [775, 17]],
+    ["stroke", []],
+    ["fillStyle", "teal"],
+    ["save", []],
+    ["clip", [{"log": [["rect", [39, 17, 736, 203]]]}]],
+    ["fill", [{"log": [["rect", [284, 58, 1, 121], [468, 37, 1, 41], [468, 139, 1, 61], [284, 58, 1, 121], [468, 37, 1, 41], [468, 139, 1, 61]]]}]],
+    [
+      "clip",
+      [{"log": [["rect", [39, 17, 123, 220], [591, 12, 184, 230]]]}],
+      [
+        {
+          "log": [
+            [
+              "lineTo",
+              [39, 179],
+              [100, 179],
+              [162, 159],
+              [284, 179],
+              [468, 78],
+              [468, 200],
+              [591, 159],
+              [652, 159],
+              [714, 139],
+              [775, 159],
+              [775, 17],
+              [39, 17],
+              [39, 179]
+            ]
+          ]
+        }
+      ],
+      [{"log": [["rect", [39, 17, 123, 220], [591, 12, 184, 230]]]}]
+    ],
+    [
+      "fill",
+      [
+        {
+          "log": [
+            ["lineTo", [39, 98], [100, 78], [162, 98], [284, 58], [468, 37], [468, 139], [591, 98], [652, 78], [714, 58], [775, 78], [775, 220], [39, 220]]
+          ]
+        }
+      ]
+    ],
+    ["restore", []],
+    ["translate", [0.5, 0.5]],
+    ["strokeStyle", "navy"],
+    ["lineWidth", 1],
+    ["fillStyle", "#fff"],
+    ["save", []],
+    ["clip", [{"log": [["rect", [35, 13, 744, 211]]]}]],
+    [
+      "fill",
+      [
+        {
+          "log": [
+            ["moveTo", [41, 98]],
+            ["arc", [39, 98, 2, 0, 6.283185307179586]],
+            ["moveTo", [102, 78]],
+            ["arc", [100, 78, 2, 0, 6.283185307179586]],
+            ["moveTo", [164, 98]],
+            ["arc", [162, 98, 2, 0, 6.283185307179586]],
+            ["moveTo", [286, 58]],
+            ["arc", [284, 58, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 37]],
+            ["arc", [468, 37, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 139]],
+            ["arc", [468, 139, 2, 0, 6.283185307179586]],
+            ["moveTo", [593, 98]],
+            ["arc", [591, 98, 2, 0, 6.283185307179586]],
+            ["moveTo", [654, 78]],
+            ["arc", [652, 78, 2, 0, 6.283185307179586]],
+            ["moveTo", [716, 58]],
+            ["arc", [714, 58, 2, 0, 6.283185307179586]],
+            ["moveTo", [777, 78]],
+            ["arc", [775, 78, 2, 0, 6.283185307179586]]
+          ]
+        }
+      ]
+    ],
+    [
+      "stroke",
+      [
+        {
+          "log": [
+            ["moveTo", [41, 98]],
+            ["arc", [39, 98, 2, 0, 6.283185307179586]],
+            ["moveTo", [102, 78]],
+            ["arc", [100, 78, 2, 0, 6.283185307179586]],
+            ["moveTo", [164, 98]],
+            ["arc", [162, 98, 2, 0, 6.283185307179586]],
+            ["moveTo", [286, 58]],
+            ["arc", [284, 58, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 37]],
+            ["arc", [468, 37, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 139]],
+            ["arc", [468, 139, 2, 0, 6.283185307179586]],
+            ["moveTo", [593, 98]],
+            ["arc", [591, 98, 2, 0, 6.283185307179586]],
+            ["moveTo", [654, 78]],
+            ["arc", [652, 78, 2, 0, 6.283185307179586]],
+            ["moveTo", [716, 58]],
+            ["arc", [714, 58, 2, 0, 6.283185307179586]],
+            ["moveTo", [777, 78]],
+            ["arc", [775, 78, 2, 0, 6.283185307179586]]
+          ]
+        }
+      ]
+    ],
+    ["restore", []],
+    ["translate", [-0.5, -0.5], [0.5, 0.5]],
+    ["strokeStyle", "darkgreen"],
+    ["save", []],
+    ["clip", [{"log": [["rect", [35, 13, 744, 211]]]}]],
+    [
+      "fill",
+      [
+        {
+          "log": [
+            ["moveTo", [41, 179]],
+            ["arc", [39, 179, 2, 0, 6.283185307179586]],
+            ["moveTo", [102, 179]],
+            ["arc", [100, 179, 2, 0, 6.283185307179586]],
+            ["moveTo", [164, 159]],
+            ["arc", [162, 159, 2, 0, 6.283185307179586]],
+            ["moveTo", [286, 179]],
+            ["arc", [284, 179, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 78]],
+            ["arc", [468, 78, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 200]],
+            ["arc", [468, 200, 2, 0, 6.283185307179586]],
+            ["moveTo", [593, 159]],
+            ["arc", [591, 159, 2, 0, 6.283185307179586]],
+            ["moveTo", [654, 159]],
+            ["arc", [652, 159, 2, 0, 6.283185307179586]],
+            ["moveTo", [716, 139]],
+            ["arc", [714, 139, 2, 0, 6.283185307179586]],
+            ["moveTo", [777, 159]],
+            ["arc", [775, 159, 2, 0, 6.283185307179586]]
+          ]
+        }
+      ]
+    ],
+    [
+      "stroke",
+      [
+        {
+          "log": [
+            ["moveTo", [41, 179]],
+            ["arc", [39, 179, 2, 0, 6.283185307179586]],
+            ["moveTo", [102, 179]],
+            ["arc", [100, 179, 2, 0, 6.283185307179586]],
+            ["moveTo", [164, 159]],
+            ["arc", [162, 159, 2, 0, 6.283185307179586]],
+            ["moveTo", [286, 179]],
+            ["arc", [284, 179, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 78]],
+            ["arc", [468, 78, 2, 0, 6.283185307179586]],
+            ["moveTo", [470, 200]],
+            ["arc", [468, 200, 2, 0, 6.283185307179586]],
+            ["moveTo", [593, 159]],
+            ["arc", [591, 159, 2, 0, 6.283185307179586]],
+            ["moveTo", [654, 159]],
+            ["arc", [652, 159, 2, 0, 6.283185307179586]],
+            ["moveTo", [716, 139]],
+            ["arc", [714, 139, 2, 0, 6.283185307179586]],
+            ["moveTo", [777, 159]],
+            ["arc", [775, 159, 2, 0, 6.283185307179586]]
+          ]
+        }
+      ]
+    ],
+    ["restore", []],
+    ["translate", [-0.5, -0.5]]
+  ]
+}

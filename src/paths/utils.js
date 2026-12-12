@@ -1,4 +1,5 @@
 import { round, incrRound, retArg0, min, EMPTY_ARR } from "../utils.js";
+import { gaps as defaultGaps } from '../opts.js';
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -186,32 +187,50 @@ export function addGap(gaps, fromX, toX) {
 		gaps.push([fromX, toX]);
 }
 
-export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align, cuts) {
-	const gaps = [];
+export function linePaths(stroke, series, align, idx0, idx1) {
+	// null: custom gap policy; EMPTY_ARR: eligible, but no isolated samples.
+	const _isolated = align == 0 && series.gaps === defaultGaps ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
+	return {stroke, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
+}
 
-	for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
-		if (ys[i] !== null)
-			continue;
+export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align, paths, cuts, start) {
+	const gaps = [];
+	let run = dir == 1 ? idx0 : idx1;
+	const stop = (dir == 1 ? idx1 : idx0) + dir;
+	let isolated;
+
+	for (let i = start ?? run; ; i = run) {
+		while (i != stop && ys[i] !== null)
+			i += dir;
+
+		// The exclusive stop closes the last run just like a null does.
+		const before = i - dir;
+		if (before == run && ys[run] != null && paths._isolated)
+			(isolated ??= paths._isolated = []).push(run);
+		if (i == stop)
+			break;
 
 		// Path builders trim leading and trailing missing data; both neighbors exist.
 		let fr = i;
 		while (ys[i + dir] === null)
 			i += dir;
 
-		const frPx = pixelForX(xs[align <= 0 ? fr - dir : fr]);
-		const toPx = pixelForX(xs[align >= 0 ? i + dir : i]);
+		run = i + dir;
+
+		const frPx = pixelForX(xs[align <= 0 ? before : fr]);
+		const toPx = pixelForX(xs[align >= 0 ? run : i]);
 		if (toPx >= frPx)
 			gaps.push([frPx, toPx]);
 
 		if (cuts != null) {
 			// A join can leave interpolation between a numeric sample and an undefined
 			// neighbor of the null. Keep clipping in that case rather than erasing it.
-			if (ys[fr - dir] === undefined || ys[i + dir] === undefined) {
+			if (ys[before] === undefined || ys[run] === undefined) {
 				cuts.length = 0;
 				cuts = null;
 			}
 			else
-				cuts.push(fr, i + dir);
+				cuts.push(fr, run);
 		}
 	}
 

@@ -1,5 +1,5 @@
 import { EMPTY_OBJ, nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, bandFillClipDirs, findGaps } from './utils.js';
 
 // BUG: align: -1 behaves like align: 1 when scale.dir: -1
 export function stepped(opts = EMPTY_OBJ) {
@@ -24,7 +24,7 @@ export function stepped(opts = EMPTY_OBJ) {
 			let pixelForX = val => pxRound(valToPosX(val, scaleX, xDim, xOff));
 			let pixelForY = val => pxRound(valToPosY(val, scaleY, yDim, yOff));
 
-			const _paths = {stroke: new Path2D(), fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL};
+			const _paths = linePaths(new Path2D(), series, alignGaps, idx0, idx1);
 			const stroke = _paths.stroke;
 
 			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
@@ -81,7 +81,7 @@ export function stepped(opts = EMPTY_OBJ) {
 				let fill = _paths.fill = new Path2D(stroke);
 
 				let fillTo = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
-				let fillToY = pixelForY(fillTo);
+				let fillToY = _paths._base = pixelForY(fillTo);
 
 				lineTo(fill, prevXPosExt, fillToY);
 				lineTo(fill, firstXPosExt, fillToY);
@@ -89,7 +89,7 @@ export function stepped(opts = EMPTY_OBJ) {
 
 			if (!series.spanGaps) {
 			//	console.time('gaps');
-				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps) : [];
+				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths) : [];
 
 			//	console.timeEnd('gaps');
 

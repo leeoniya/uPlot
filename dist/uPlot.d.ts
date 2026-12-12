@@ -1149,7 +1149,8 @@ declare namespace uPlot {
 
 			paths?: Points.PathBuilder;
 
-			/** may return an array of points indices to draw */
+			/** Selects the indices of the markers to draw. With default gaps and automatic visibility,
+			 * dense line, spline, and stepped series keep markers only for isolated samples. */
 			filter?: Points.Filter;
 
 			/** marker shape (default: Circle). used by the native points path builder */
@@ -1282,7 +1283,7 @@ declare namespace uPlot {
 		/** line & legend color */
 		stroke?: Series.Stroke;
 
-		/** area fill & legend color */
+		/** Area fill and legend color. With default gaps, isolated line, spline, and stepped samples fill a one-device-pixel strip to fillTo. */
 		fill?: Series.Fill;
 
 		/** area fill baseline (default: 0) */

@@ -906,7 +906,11 @@ export const ySeriesOpts = {
 	alpha: 1,
 	points: {
 		show: seriesPointsShow,
-		filter: null,
+		filter: (u, si, show) => {
+			let s = u.series[si];
+			let isolated = s._paths?._isolated;
+			return !show && s.points.show === seriesPointsShow && isolated?.length ? isolated : null;
+		},
 	//  paths:
 	//	stroke: "#000",
 	//	fill: "#fff",

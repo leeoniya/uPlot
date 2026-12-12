@@ -1,5 +1,5 @@
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, BAND_CLIP_FILL, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, bandFillClipDirs, findGaps } from './utils.js';
 
 export function splineInterp(interp, opts) {
 	return (u, seriesIdx, idx0, idx1) => {
@@ -40,8 +40,8 @@ export function splineInterp(interp, opts) {
 					hasGap = true;
 			}
 
-			const _paths = {stroke: interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, pxRound), fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL};
-			const stroke = _paths.stroke;
+			const stroke = interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, pxRound);
+			const _paths = linePaths(stroke, series, alignGaps, idx0, idx1);
 
 			let [ bandFillDir, bandClipDir ] = bandFillClipDirs(u, seriesIdx);
 
@@ -49,7 +49,7 @@ export function splineInterp(interp, opts) {
 				let fill = _paths.fill = new Path2D(stroke);
 
 				let fillTo = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
-				let fillToY = pixelForY(fillTo);
+				let fillToY = _paths._base = pixelForY(fillTo);
 
 				lineTo(fill, prevXPos, fillToY);
 				lineTo(fill, firstXPos, fillToY);
@@ -57,7 +57,7 @@ export function splineInterp(interp, opts) {
 
 			if (!series.spanGaps) {
 			//	console.time('gaps');
-				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps) : [];
+				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths) : [];
 
 			//	console.timeEnd('gaps');
 
