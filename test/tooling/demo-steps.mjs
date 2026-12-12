@@ -58,7 +58,7 @@ describe('demo step helpers', () => {
 		assert.deepStrictEqual(captured.map(item => item.id), ['0-pair/0', '0-pair/1']);
 		assert.deepStrictEqual(captured[1].actual, {
 			html: '<plot>second</plot>', width: 10, height: 20,
-			ctxlog: [['fillText', ['second', 0, 0]]],
+			log: [['fillText', ['second', 0, 0]]],
 		});
 		assert.deepStrictEqual(destroyed, ['first', 'second']);
 		await captureStep(plotStep(() => mockPlot('single')), '0-0', (actual, id) => {

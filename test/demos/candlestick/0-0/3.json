@@ -2,7 +2,7 @@
   "html": "<div class=\"uplot u-hz\"><div class=\"u-title\">Volume Only, Alt Colors, 100% Opacity</div><div class=\"u-wrap\" style=\"width: 600px; height: 420px;\"><div class=\"u-under\" style=\"left: 51px; top: 17px; width: 524px; height: 353px;\"><div style=\"pointer-events: none; display: none; position: absolute; left: 0px; top: 0px; height: 100%; background: rgba(128, 128, 128, 0.2);\"></div></div><canvas width=\"600\" height=\"420\"></canvas><div class=\"u-over\" style=\"left: 51px; top: 17px; width: 524px; height: 353px;\"><div class=\"u-select\"></div><table class=\"u-detail u-tooltip u-table\" style=\"display: none;\"><thead><tr><th colspan=\"2\"></th></tr></thead><tbody><tr class=\"u-series\"><th><div class=\"u-label\" style=\"color: #000;\">Volume</div></th><td class=\"u-value\"></td></tr></tbody></table></div><div class=\"u-axis\" style=\"top: 370px; height: 50px; left: 51px; width: 524px;\"></div><div class=\"u-axis\" style=\"left: 12px; width: 39px; top: 17px; height: 353px;\"></div></div></div>",
   "width": 600,
   "height": 420,
-  "ctxlog": [
+  "log": [
     ["canvas.width", 600],
     ["canvas.height", 420],
     ["clearRect", [0, 0, 600, 420]],

@@ -48,8 +48,8 @@ export function replay(cmds, ctx) {
 	}
 }
 
-function plotSpec({ html, width, height, ctxlog }) {
-	return { html, width, height, ctxlog };
+function plotSpec({ html, width, height, log }) {
+	return { html, width, height, log };
 }
 
 function escapeHtml(value) {
@@ -135,7 +135,7 @@ export function writeFailureReport(failures, filename, title = 'Demo snapshot fa
         image.height = spec.height;
         // Scale both recordings equally within the fixed comparison area.
         image.style.width = 100 * spec.width / width + '%';
-        replay(spec.ctxlog, image.getContext('2d'));
+        replay(spec.log, image.getContext('2d'));
         image.setAttribute('aria-label', showingExpected ? 'Expected rendering' : 'Actual rendering');
         viewState.textContent = showingExpected ? 'Showing expected' : 'Showing actual';
       }

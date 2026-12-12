@@ -90,7 +90,7 @@ describe('demo extraction support', () => {
 		}, 'resize', (actual, id) => {
 			assert.equal(id, 'resize');
 			assert.deepStrictEqual([actual.width, actual.height], [120, 90]);
-			assert.deepStrictEqual(actual.ctxlog.filter(([name]) => name.startsWith('canvas.')), [
+			assert.deepStrictEqual(actual.log.filter(([name]) => name.startsWith('canvas.')), [
 				['canvas.width', 100], ['canvas.height', 80],
 				['canvas.width', 120], ['canvas.height', 90],
 			]);

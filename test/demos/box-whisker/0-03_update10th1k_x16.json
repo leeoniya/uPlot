@@ -2,7 +2,7 @@
   "html": "<div class=\"uplot u-hz\"><div class=\"u-title\">03_update10th1k_x16</div><div class=\"u-wrap\" style=\"width: 800px; height: 400px;\"><div class=\"u-under\" style=\"left: 45px; top: 17px; width: 730px; height: 283px;\"><div style=\"pointer-events: none; display: none; position: absolute; left: 0px; top: 0px; height: 100%; background-color: rgba(51, 204, 255, 0.3);\"></div></div><canvas width=\"800\" height=\"400\"></canvas><div class=\"u-over\" style=\"left: 45px; top: 17px; width: 730px; height: 283px;\"><div class=\"u-select\"></div><table class=\"u-detail u-tooltip u-table\" style=\"display: none;\"><tbody><tr class=\"u-series\"><th><div class=\"u-label\">Lib</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-label\">Median</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-label\">q1</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-label\">q3</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-label\">min</div></th><td class=\"u-value\">--</td></tr><tr class=\"u-series\"><th><div class=\"u-label\">max</div></th><td class=\"u-value\">--</td></tr></tbody></table></div><div class=\"u-axis\" style=\"top: 300px; height: 100px; left: 45px; width: 730px;\"></div><div class=\"u-axis\" style=\"left: 12px; width: 33px; top: 17px; height: 283px;\"></div></div></div>",
   "width": 800,
   "height": 400,
-  "ctxlog": [
+  "log": [
     ["canvas.width", 800],
     ["canvas.height", 400],
     ["clearRect", [0, 0, 800, 400]],

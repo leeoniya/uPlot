@@ -163,7 +163,7 @@ describe('browser failure reports', () => {
 		const expected = {
 			width: 40,
 			height: 20,
-			ctxlog: [
+			log: [
 				['fillStyle', {
 					type: 'linearGradient', args: [0, 0, 40, 0],
 					log: [['addColorStop', [0, 'red'], [1, 'blue']]],
@@ -177,7 +177,7 @@ describe('browser failure reports', () => {
 		};
 		const actual = {
 			width: 10, height: 5,
-			ctxlog: [['fillStyle', 'green'], ['fillRect', [0, 0, 10, 5]]],
+			log: [['fillStyle', 'green'], ['fillRect', [0, 0, 10, 5]]],
 		};
 		const document = loadReport([{ expected, actual, title }], title);
 		assert.equal(document.title, title);
@@ -239,10 +239,10 @@ describe('browser failure reports', () => {
 	});
 
 	it('replays bitmap resets in the standalone report on repeated hover', () => {
-		const expected = { width: 40, height: 20, ctxlog: resizeCommands };
+		const expected = { width: 40, height: 20, log: resizeCommands };
 		const actual = {
 			width: 10, height: 5,
-			ctxlog: [['canvas.width', 10, 10], ['canvas.height', 5], ['fillRect', [0, 0, 10, 5]]],
+			log: [['canvas.width', 10, 10], ['canvas.height', 5], ['fillRect', [0, 0, 10, 5]]],
 		};
 		const document = loadReport([{ title: 'Bitmap resets', expected, actual }]);
 		const canvas = document.querySelector('canvas');
@@ -269,10 +269,10 @@ describe('browser failure reports', () => {
 	});
 
 	it('replays alpha assignments and saved state in the standalone report on repeated hover', () => {
-		const expected = { width: 10, height: 10, ctxlog: alphaCommands };
+		const expected = { width: 10, height: 10, log: alphaCommands };
 		const actual = {
 			width: 10, height: 10,
-			ctxlog: [['globalAlpha', 0, 0], ['fillRect', [0, 0, 10, 10]]],
+			log: [['globalAlpha', 0, 0], ['fillRect', [0, 0, 10, 10]]],
 		};
 		const document = loadReport([{ title: 'Alpha', expected, actual }]);
 		const ctx = alphaTarget();
@@ -300,7 +300,7 @@ describe('browser failure reports', () => {
 	});
 
 	it('renders every failure immediately with independent hover comparisons', () => {
-		const spec = width => ({ width, height: 10, ctxlog: [['fillRect', [0, 0, width, 10]]] });
+		const spec = width => ({ width, height: 10, log: [['fillRect', [0, 0, width, 10]]] });
 		const document = loadReport([
 			{ title: 'first 0-0', expected: spec(10), actual: spec(20) },
 			{ title: 'second 0-pair/1', expected: spec(30), actual: spec(40) },
@@ -334,7 +334,7 @@ describe('browser failure reports', () => {
 	});
 
 	it('shows shared and changed chart titles as inert text without replacing case names', () => {
-		const spec = html => ({ html, width: 10, height: 10, ctxlog: [] });
+		const spec = html => ({ html, width: 10, height: 10, log: [] });
 		const document = loadReport([
 			{
 				title: 'shared 0-0',
@@ -373,7 +373,7 @@ describe('browser failure reports', () => {
 	});
 
 	it('supports empty zero-size recordings', () => {
-		const spec = { width: 0, height: 0, ctxlog: [] };
+		const spec = { width: 0, height: 0, log: [] };
 		const document = loadReport([{ expected: spec, actual: spec, title: 'Empty' }]);
 		const canvas = document.querySelector('canvas');
 		canvas.getContext = () => ({});

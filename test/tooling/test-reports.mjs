@@ -82,7 +82,7 @@ describe('worker snapshot reports', () => {
 
 	it('merges JSON files in filename order and preserves escaped failure records', () => {
 		const text = '</script><script>globalThis.injected = true</script>';
-		const spec = { html: text, width: 40, height: 20, ctxlog: [['fillText', [text, 1, 2]]] };
+		const spec = { html: text, width: 40, height: 20, log: [['fillText', [text, 1, 2]]] };
 		const first = { title: 'First < & "title"', expected: spec, actual: { ...spec, width: 80 } };
 		const second = { ...first, title: 'Second' };
 		const third = { ...first, title: 'Third' };

@@ -40,7 +40,7 @@ export async function captureStep(step, id, visit) {
 				html: u.root.outerHTML,
 				width: u.ctx.width,
 				height: u.ctx.height,
-				ctxlog: u.ctx.log,
+				log: u.ctx.log,
 			};
 			const snapshotId = plots.length === 1 ? id : `${id}/${plotIdx}`;
 			await visit(actual, snapshotId);
