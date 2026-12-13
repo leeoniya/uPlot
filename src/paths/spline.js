@@ -1,5 +1,5 @@
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, linePaths, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, bandFillClipDirs, findGaps } from './utils.js';
 
 export function splineInterp(interp, opts) {
 	return (u, seriesIdx, idx0, idx1) => {
@@ -45,8 +45,8 @@ export function splineInterp(interp, opts) {
 
 			let [ bandFillDir, bandClipDir ] = bandFillClipDirs(u, seriesIdx);
 
-			if (series.fill != null || bandFillDir != 0) {
-				let fill = _paths.fill = new Path2D(stroke);
+			if (needsFill(series, bandFillDir)) {
+				let fill = fillPath(_paths, series, bandClipDir);
 
 				let fillTo = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
 				let fillToY = _paths._base = pixelForY(fillTo);

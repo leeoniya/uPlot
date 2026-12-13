@@ -1,6 +1,6 @@
 
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, linePaths, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, bandFillClipDirs, findGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
@@ -65,7 +65,7 @@ export function linear(opts) {
 			const _paths = linePaths(new Path2D(), series, alignGaps, idx0, idx1);
 			const stroke = _paths.stroke;
 			let [bandFillDir, bandClipDir] = bandFillClipDirs(u, seriesIdx);
-			const filled = series.fill != null || bandFillDir != 0;
+			const filled = needsFill(series, bandFillDir);
 			let gaps, cuts, corners;
 
 			const decimate = idx1 - idx0 >= xDim * 4;
@@ -170,7 +170,7 @@ export function linear(opts) {
 			}
 
 			if (filled) {
-				let fill = _paths.fill = new Path2D(stroke);
+				let fill = fillPath(_paths, series, bandClipDir);
 				let fillToVal = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
 				let base = _paths._base = pixelForY(fillToVal);
 				lineTo(fill, corners && decimate ? lastColumnX : pixelForX(dataX[stop - dir]), base);

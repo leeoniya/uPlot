@@ -2180,6 +2180,15 @@ var uPlot = (function() {
 		if (prevGap && prevGap[0] == fromX) prevGap[1] = toX;
 		else gaps.push([fromX, toX]);
 	}
+	function needsFill(series, bandFillDir) {
+		return bandFillDir != 0 || series.fill != null && series.fill !== retNull;
+	}
+	function fillPath(paths, series, bandClipDir) {
+		let fill = paths.stroke;
+		if (fill != null && series.stroke === retNull && bandClipDir == 0) paths.stroke = null;
+		else fill = new Path2D(fill);
+		return paths.fill = fill;
+	}
 	function linePaths(stroke, series, align, idx0, idx1) {
 		return {
 			stroke,
@@ -2538,7 +2547,7 @@ var uPlot = (function() {
 				const _paths = linePaths(new Path2D(), series, alignGaps, idx0, idx1);
 				const stroke = _paths.stroke;
 				let [bandFillDir, bandClipDir] = bandFillClipDirs(u, seriesIdx);
-				const filled = series.fill != null || bandFillDir != 0;
+				const filled = needsFill(series, bandFillDir);
 				let gaps, cuts, corners;
 				const decimate = idx1 - idx0 >= xDim * 4;
 				const bucket = decimate ? /* @__PURE__ */ new Float64Array(4) : null;
@@ -2606,7 +2615,7 @@ var uPlot = (function() {
 					end = cuts[j] ?? stop;
 				}
 				if (filled) {
-					let fill = _paths.fill = new Path2D(stroke);
+					let fill = fillPath(_paths, series, bandClipDir);
 					let base = _paths._base = pixelForY(series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir));
 					lineTo(fill, corners && decimate ? lastColumnX : pixelForX(dataX[stop - dir]), base);
 					lineTo(fill, pixelForX(dataX[run]), base);
@@ -2672,8 +2681,8 @@ var uPlot = (function() {
 					lineTo(stroke, prevXPosExt, prevYPos);
 				}
 				let [bandFillDir, bandClipDir] = bandFillClipDirs(u, seriesIdx);
-				if (series.fill != null || bandFillDir != 0) {
-					let fill = _paths.fill = new Path2D(stroke);
+				if (needsFill(series, bandFillDir)) {
+					let fill = fillPath(_paths, series, bandClipDir);
 					let fillToY = _paths._base = pixelForY(series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir));
 					lineTo(fill, prevXPosExt, fillToY);
 					lineTo(fill, firstXPosExt, fillToY);
@@ -2871,8 +2880,8 @@ var uPlot = (function() {
 				const stroke = interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, pxRound);
 				const _paths = linePaths(stroke, series, alignGaps, idx0, idx1);
 				let [bandFillDir, bandClipDir] = bandFillClipDirs(u, seriesIdx);
-				if (series.fill != null || bandFillDir != 0) {
-					let fill = _paths.fill = new Path2D(stroke);
+				if (needsFill(series, bandFillDir)) {
+					let fill = fillPath(_paths, series, bandClipDir);
 					let fillToY = _paths._base = pixelForY(series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir));
 					lineTo(fill, prevXPos, fillToY);
 					lineTo(fill, firstXPos, fillToY);
@@ -2922,8 +2931,8 @@ var uPlot = (function() {
 		s.fillTo = fnOrSelf(s.fillTo || seriesFillTo);
 		s.pxAlign = +(s.pxAlign ?? pxAlign);
 		s.pxRound = pxRoundGen(s.pxAlign);
-		s.stroke = fnOrSelf(s.stroke || null);
-		s.fill = fnOrSelf(s.fill || null);
+		s.stroke = fnOrSelf(s.stroke || retNull);
+		s.fill = fnOrSelf(s.fill || retNull);
 		s._stroke = s._fill = s._paths = s._focus = null;
 		let _ptDia = ptDia(max(1, s.width), 1);
 		let points = s.points = assign({}, {

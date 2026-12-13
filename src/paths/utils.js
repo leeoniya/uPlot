@@ -1,4 +1,4 @@
-import { round, incrRound, retArg0, min, EMPTY_ARR } from "../utils.js";
+import { round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
 import { gaps as defaultGaps } from '../opts.js';
 
 export const BAND_CLIP_FILL   = 1 << 0;
@@ -185,6 +185,21 @@ export function addGap(gaps, fromX, toX) {
 		prevGap[1] = toX;
 	else
 		gaps.push([fromX, toX]);
+}
+
+export function needsFill(series, bandFillDir) {
+	// A configured callback can start painting on a redraw that reuses the paths.
+	return bandFillDir != 0 || series.fill != null && series.fill !== retNull;
+}
+
+export function fillPath(paths, series, bandClipDir) {
+	let fill = paths.stroke;
+	// Only the fill may take ownership: strokes and lower band clips need the open contour.
+	if (fill != null && series.stroke === retNull && bandClipDir == 0)
+		paths.stroke = null;
+	else
+		fill = new Path2D(fill);
+	return paths.fill = fill;
 }
 
 export function linePaths(stroke, series, align, idx0, idx1) {

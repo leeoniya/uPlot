@@ -144,6 +144,35 @@ describe('plain series.fill at isolated samples', () => {
 	const intervals = (u, base, y = 'y') => [3, 5].map(i => [pos(u, xs[i], 'x'), pos(u, ys[i], y), pos(u, base, y)]);
 
 	for (const name of builders) {
+		it(`${name}: only keeps a fill contour when a cached redraw can paint it`, async t => {
+			let color = null;
+			const u = await plot(t, [xs, ys, ys], [
+				{ paths: uPlot.paths[name](), stroke: 'blue' },
+				{ paths: uPlot.paths[name](), fill: () => color, points: { show: false } },
+			]);
+			assert.equal(u.series[1]._paths.fill, null);
+			const path = u.series[2]._paths;
+			assert.equal(path.stroke, null, 'the fill-only series does not retain an open contour');
+			assert.ok(path.fill);
+			color = 'red';
+			u.redraw(false);
+			await Promise.resolve();
+			assert.equal(u.series[2]._paths, path);
+			checkStrips(fillRects(u.ctx.log), intervals(u, 0));
+		});
+		it(`${name}: preserves open contours for dynamic strokes and lower band clips`, async t => {
+			let stroke = null;
+			const edge = { paths: uPlot.paths[name](), fill: 'red', points: { show: false } };
+			const u = await plot(t, [xs, ys, ys], [{ ...edge, stroke: () => stroke }, edge], { bands: [{ series: [1, 2] }] });
+			const top = u.series[1]._paths, lower = u.series[2]._paths;
+			assert.ok(top.stroke && lower.stroke && lower.band);
+			assert.notEqual(top.stroke, top.fill);
+			assert.notEqual(lower.stroke, lower.fill);
+			stroke = 'blue';
+			u.redraw(false);
+			await Promise.resolve();
+			assert.ok(calls(u.ctx.log, 'stroke').some(([path]) => path === top.stroke));
+		});
 		it(`${name}: fills to zero with points disabled`, async t => {
 			const u = await area(t, name);
 			assert.deepEqual(filled(u, 'arc'), []);

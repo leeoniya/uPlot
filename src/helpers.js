@@ -17,8 +17,8 @@ export function initSeriesPaths(s, pxAlign) {
 	s.pxAlign = +(s.pxAlign ?? pxAlign);
 	s.pxRound = pxRoundGen(s.pxAlign);
 
-	s.stroke = fnOrSelf(s.stroke || null);
-	s.fill   = fnOrSelf(s.fill || null);
+	s.stroke = fnOrSelf(s.stroke || retNull);
+	s.fill   = fnOrSelf(s.fill || retNull);
 	s._stroke = s._fill = s._paths = s._focus = null;
 
 	let _ptDia = ptDia(max(1, s.width), 1);
