@@ -10,6 +10,19 @@ class RectPath {
 	rect(...args) { this.rects.push(args); }
 }
 
+function draw(plugin, u) {
+	// Restore the shared harness's Path2D descriptor before returning, even on failure.
+	const original = Object.getOwnPropertyDescriptor(globalThis, 'Path2D');
+	try {
+		Object.defineProperty(globalThis, 'Path2D', { configurable: true, writable: true, value: RectPath });
+		plugin.hooks.drawAxes(u);
+	}
+	finally {
+		if (original) Object.defineProperty(globalThis, 'Path2D', original);
+		else delete globalThis.Path2D;
+	}
+}
+
 function render(options = {}, { open = 101, close = 103, spacing = 20, pxRatio = 1, idxs = [1, 1], mutate = () => {} } = {}) {
 	const fills = [], events = [], states = [];
 	let clip = 'existing clip';
@@ -52,16 +65,7 @@ function render(options = {}, { open = 101, close = 103, spacing = 20, pxRatio =
 	mutate(u);
 	const plugin = candlestickPlugin({ fields, upColor: colors[0], downColor: colors[1], flatColor: colors[2], ...options });
 	plugin.opts(u, { series: u.series });
-	// Restore the shared harness's Path2D descriptor before returning, even on failure.
-	const original = Object.getOwnPropertyDescriptor(globalThis, 'Path2D');
-	try {
-		Object.defineProperty(globalThis, 'Path2D', { configurable: true, writable: true, value: RectPath });
-		plugin.hooks.drawAxes(u);
-	}
-	finally {
-		if (original) Object.defineProperty(globalThis, 'Path2D', original);
-		else delete globalThis.Path2D;
-	}
+	draw(plugin, u);
 	assert.deepEqual(events, fills.length ? ['save', 'clip', ...fills.map(() => 'fill'), 'restore'] : []);
 	assert.deepEqual(states, []);
 	assert.deepEqual([u.ctx.globalAlpha, u.ctx.fillStyle, clip, u.ctx.globalCompositeOperation], [.75, 'existing', 'existing clip', 'multiply']);
@@ -70,7 +74,7 @@ function render(options = {}, { open = 101, close = 103, spacing = 20, pxRatio =
 			assert.ok(rect.every(Number.isFinite), `finite rectangle: ${rect}`);
 			assert.ok(rect[2] >= 0, 'nonnegative width');
 		}
-	return { fills, u };
+	return { fills, u, plugin };
 }
 
 const occupied = fills => fills.filter(f => f.rects.length);
@@ -150,6 +154,46 @@ test('viewport boundaries preserve full-data spacing and previous-close classifi
 		assert.deepEqual(cropped, full.map(f => ({ ...f, rects: f.rects.filter(r => r[0] >= 173) })));
 		assert.equal(occupied(cropped)[0].rects[0][2], 14);
 	}
+});
+
+test('viewport redraws reuse full-data spacing until setData, even for in-place edits', () => {
+	const count = 128;
+	let reads = 0;
+	const { fills, u, plugin } = render({ mode: 'volume' }, { spacing: 5, mutate: u => {
+		u.data = u.data.map(col => Array(count).fill(col[1]));
+		const times = Array.from({ length: count }, (_, i) => i * 10);
+		times[127] = times[126] + 2;
+		u.data[0] = new Proxy(times, {
+			get(target, key) {
+				if (key !== 'length') reads++;
+				return target[key];
+			},
+		});
+	} });
+	function redrawWidth() {
+		fills.length = 0;
+		draw(plugin, u);
+		return fills[0].rects[0][2];
+	}
+	assert.equal(fills[0].rects[0][2], 7);
+	assert.ok(reads >= count, 'first manual draw inspects all timestamps');
+
+	reads = 0;
+	u.series[0].idxs = [30, 30];
+	assert.equal(redrawWidth(), 7);
+	const project = u.valToPos;
+	u.valToPos = (v, key, canvas) => project(v, key, canvas) * (key === 'x' ? 2 : 1);
+	assert.equal(redrawWidth(), 14, 'zoom reprojects the offscreen pair');
+	assert.ok(reads < count, 'neither viewport change scans the timestamps');
+
+	u.data[0][91] = 901; // A different offscreen pair now wins, without replacing any columns.
+	reads = 0;
+	plugin.hooks.setData(u);
+	assert.equal(redrawWidth(), 7);
+	assert.ok(reads >= count, 'setData refreshes the spacing');
+	reads = 0;
+	assert.equal(redrawWidth(), 7);
+	assert.ok(reads < count, 'the refreshed pair is cached');
 });
 
 test('same-color nonzero paths leave hollow interiors clear, split wicks, and retain solid overlap', () => {

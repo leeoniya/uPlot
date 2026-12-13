@@ -20,6 +20,37 @@ export function candlestickPlugin({
 	const colors = [upColor, downColor, flatColor];
 	const customFields = [...(renderPrice ? priceFields : []), ...(renderVolume ? [vIdx] : [])];
 
+	const closestPairs = new WeakMap();
+
+	function closestTimePair(u, tData, oData) {
+		let pair = closestPairs.get(u);
+		if (pair != null)
+			return pair;
+
+		pair = [];
+		let prev = null;
+		let minDelta = Infinity;
+		for (let i = 0; i < tData.length; i++) {
+			if (oData[i] === undefined)
+				continue;
+			const time = tData[i];
+			if (!Number.isFinite(time))
+				continue;
+
+			if (prev != null) {
+				const delta = Math.abs(time - prev);
+				if (delta < minDelta) {
+					minDelta = delta;
+					pair[0] = prev;
+					pair[1] = time;
+				}
+			}
+			prev = time;
+		}
+		closestPairs.set(u, pair);
+		return pair;
+	}
+
 	function position(u, scale, value) {
 		return Number.isFinite(value) && scale != null ? Math.round(u.valToPos(value, scale, true)) : NaN;
 	}
@@ -54,24 +85,9 @@ export function candlestickPlugin({
 		const lScale = u.series[lIdx]?.scale;
 		const cScale = u.series[cIdx]?.scale;
 		const vScale = u.series[vIdx]?.scale;
-		let colWidth = width;
-		let prevIdx = null;
-		let minDelta = Infinity;
-
-		// Scan the full dataset, as in the source; X must use a linear time scale.
-		for (let i = 0; i < tData.length; i++) {
-			if (oData[i] === undefined || !Number.isFinite(tData[i]))
-				continue;
-
-			if (prevIdx != null) {
-				const delta = Math.abs(tData[i] - tData[prevIdx]);
-				if (delta < minDelta) {
-					minDelta = delta;
-					colWidth = Math.abs(u.valToPos(tData[i], xScale, true) - u.valToPos(tData[prevIdx], xScale, true));
-				}
-			}
-			prevIdx = i;
-		}
+		// The closest pair is data-dependent; its pixel width depends on the current viewport.
+		const pair = closestTimePair(u, tData, oData);
+		const colWidth = pair.length == 0 ? width : Math.abs(u.valToPos(pair[1], xScale, true) - u.valToPos(pair[0], xScale, true));
 
 		if (!Number.isFinite(colWidth))
 			return;
@@ -176,6 +192,9 @@ export function candlestickPlugin({
 				}
 			}
 		},
-		hooks: {drawAxes: draw},
+		hooks: {
+			setData: u => closestPairs.delete(u),
+			drawAxes: draw,
+		},
 	};
 }
