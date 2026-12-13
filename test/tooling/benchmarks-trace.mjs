@@ -49,7 +49,11 @@ function close(actual, expected) {
 
 describe('benchmark trace analysis', () => {
 	it('keeps the measured trace categories narrow and reports actual event categories and phases', () => {
-		assert.deepEqual(benchmarkTraceConfig().includedCategories, ['blink.user_timing', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.gc', 'cppgc']);
+		const config = benchmarkTraceConfig();
+		assert.deepEqual(config.includedCategories, ['blink.user_timing', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.gc', 'cppgc']);
+		assert.deepEqual(benchmarkTraceConfig(true).includedCategories, ['blink.user_timing', 'benchmark', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.gc', 'cppgc']);
+		assert.equal(config.enableSampling, false);
+		assert.equal(config.enableSystrace, false);
 		const result = analyze([
 			{...interval('RasterTask', 0, 1, 1, 3), cat: 'cc,disabled-by-default-devtools.timeline'},
 			{...interval('GPUTask', 0, 2, 2, 1), cat: 'disabled-by-default-devtools.timeline'},
@@ -429,7 +433,7 @@ describe('benchmark trace analysis', () => {
 		assert.equal(result.groups[0].metrics.GPUTaskMs.missing, 3);
 	});
 
-	it('takes independent metric minima and the minimum of own-round tracked totals', () => {
+	it('averages each metric and the per-round tracked totals independently', () => {
 		const durations = [[1, 9], [8, 1], [3, 3], [9, 9], [0.25, 0.25]];
 		const samples = durations.map((_, i) => sample(i, {warmup: i === 4}));
 		const events = durations.flatMap(([main, raster], i) => [
@@ -438,8 +442,8 @@ describe('benchmark trace analysis', () => {
 		]);
 		const result = analyze(events, samples, samples.flatMap((_, i) => markers(i, i * 20)));
 		const metrics = result.groups[0].metrics;
-		assert.equal(metrics.rendererMainTaskMs.min, 1);
-		assert.equal(metrics.rasterWorkerMs.min, 1);
+		assert.equal(metrics.rendererMainTaskMs.mean, 21 / 4);
+		assert.equal(metrics.rasterWorkerMs.mean, 22 / 4);
 		assert.deepEqual(result.samples.map(s => s.totalTrackedThreadWorkMs), [10, 9, 6, 18, 0.5]);
 		assert.deepEqual(metrics.totalTrackedThreadWorkMs, {min: 6, max: 18, mean: 10.75, count: 4, missing: 0});
 		assert.deepEqual(metrics.trackedBusyElapsedMs, {min: 3, max: 9, mean: 7.25, count: 4, missing: 0});
@@ -447,7 +451,7 @@ describe('benchmark trace analysis', () => {
 			assert.deepEqual(Object.keys(stats), ['min', 'max', 'mean', 'count', 'missing']);
 	});
 
-	it('takes the minimum of own-round prep-plus-init sums, not the sum of minima', () => {
+	it('averages the measured per-round prep-plus-init sums', () => {
 		const durations = [[1, 8], [8, 1], [4, 4], [0.25, 0.25]];
 		const samples = durations.map(([dataPrepMs, jsMs], i) => sample(i, {
 			dataPrepMs, jsMs, prepAndInitMs: dataPrepMs + jsMs, warmup: i === 3,
@@ -459,21 +463,22 @@ describe('benchmark trace analysis', () => {
 		assert.deepEqual(metrics.prepAndInitMs, {min: 8, max: 9, mean: 26 / 3, count: 3, missing: 0});
 	});
 
-	it('defines arithmetic means and own-round totals without idle subtraction', () => {
-		const {definitions} = analyze();
+	it('defines headline means and per-round totals without idle subtraction', () => {
+		const {statistic, definitions} = analyze();
+		assert.equal(statistic, 'mean');
 		assert.match(definitions.aggregation, /exclude warmups/);
-		assert.match(definitions.aggregation, /Headline trace timings use arithmetic means across measured runs, including zero values/);
+		assert.match(definitions.aggregation, /arithmetic mean[^.]*measured/i);
 		assert.match(definitions.aggregation, /GC breakdowns are not added again/);
 		assert.match(definitions.aggregation, /only finite numbers/);
 		assert.match(definitions.aggregation, /Idle remains a separate variant; no baseline subtraction/);
-		assert.match(definitions.totalTrackedThreadWorkMs, /headline mean averages these own-round totals/);
+		assert.match(definitions.totalTrackedThreadWorkMs, /mean of these totals/i);
 	});
 
-	it('averages all seven runs with intermittent background GC and main-thread pauses', () => {
-		const samples = Array.from({length: 8}, (_, i) => sample(i, {warmup: i === 7}));
-		const events = samples.flatMap((_, i) => [
-			interval('RunTask', i * 20, i * 20 + (i === 0 ? 1 : 9)),
-			...(i === 1 || i === 7 ? [
+	it('includes intermittent GC and pauses in the mean of seven measured totals', () => {
+		const samples = Array.from({length: 10}, (_, i) => sample(i, {round: i - 3, warmup: i < 3}));
+		const events = samples.flatMap(({round, warmup}, i) => [
+			interval('RunTask', i * 20, i * 20 + (warmup ? 0.25 : round === 6 ? 1 : 9)),
+			...(round === 0 || round === -1 ? [
 				interval('V8.GC_MC_BACKGROUND_MARKING', i * 20, i * 20 + 8, 1, 3),
 				interval('CppGC.ConcurrentMark', i * 20 + 1, i * 20 + 7, 1, 3),
 				interval('RasterTask', i * 20 + 6, i * 20 + 10, 1, 3),
@@ -481,13 +486,11 @@ describe('benchmark trace analysis', () => {
 		]);
 		const result = analyze(events, samples, samples.flatMap((_, i) => markers(i, i * 20)), {trace: {accountingProtocol: TRACE_ACCOUNTING}});
 		const metrics = result.groups[0].metrics;
-		assert.equal(result.statistic, 'mean');
 		assert.equal(metrics.rendererMainTaskMs.mean, 55 / 7);
 		assert.equal(metrics.backgroundGcMs.mean, 8 / 7);
 		assert.equal(metrics.gcAddedThreadWorkMs.mean, 6 / 7);
-		assert.equal(metrics.totalTrackedThreadWorkMs.mean, 65 / 7);
-		assert.equal(metrics.totalTrackedThreadWorkMs.min, 1);
-		assert.equal(metrics.totalTrackedThreadWorkMs.count, 7);
+		assert.equal(result.groups[0].warmupCount, 3);
+		assert.deepEqual(metrics.totalTrackedThreadWorkMs, {min: 1, max: 19, mean: 65 / 7, count: 7, missing: 0});
 	});
 
 	it('measures unassigned tails only until the next start, including the last trace tail', () => {

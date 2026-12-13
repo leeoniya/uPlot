@@ -1357,7 +1357,7 @@ describe('shared browser sample lifecycle', () => {
 				begin() { fake.events.push('webgl:begin'); },
 				track(gl) { tracked.push(gl); fake.events.push('webgl:track'); fake.advance(3); },
 				async complete(options) {
-					assert.deepEqual(structuredClone(options), {webgl1Finish: true, retainContexts: true});
+					assert.deepEqual(structuredClone(options), {webgl1Finish: true, retainContexts: true, includeContextInfo: false});
 					fake.events.push('webgl:complete');
 					entered.resolve();
 					await pending.promise;

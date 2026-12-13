@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import { SAMPLE_TIMEOUT_MS, SAMPLE_TIMEOUT_EXIT_CODE } from './bench-sample-timeout.mjs';
+import { FRAME_PRESENTATION_PROTOCOL } from './bench-frame-presentation.mjs';
 import { traceAccountingProtocol } from './bench-trace-policy.mjs';
 import { benchmarkOperations, benchmarkTimingSamples, dashboardWorkload, assertCompatibleWorkloads } from './benchmarks-phases.mjs';
-import { summarizeBenchmarkTraceSamples, TRACE_AGGREGATION } from './analyze-benchmarks-trace.mjs';
+import { summarizeBenchmarkRaf } from './analyze-benchmarks-raf.mjs';
+import { summarizeBenchmarkTraceSamples, TRACE_HEADLINES } from './analyze-benchmarks-trace.mjs';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,11 +15,18 @@ import { demoDependencies, benchmarkVariants, dashboardVariants, benchmarkMetada
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cache = fileURLToPath(new URL('../.cache/benchmarks/', import.meta.url));
 const VARIANTS = benchmarkVariants;
+const aggregation = 'Timing columns show the arithmetic mean across measured sessions. Memory columns show the minimum. Both exclude warmups and use only finite values. Work totals include observed GC and remove overlaps within each session before averaging.';
 const display = value => Number.isFinite(value) ? value : 'unavailable';
 
-function measurementsFor({trace = false, memory = false, raf = false}) {
+function timingColumns(dashboard) {
+	return dashboard ? 'Trace init ms and update ms use total tracked thread work from each complete dashboard operation window, including settling and completion checks. Init includes all 20 hosts and charts. Main/gpu and prep describe data-update only. In rAF-only mode, init rAF ms uses initialization raf1Ms, update ms shows update readiness, and next rAF shows update callback latency. These are whole-dashboard measurements, not per-chart averages. Primary groups describe data-update. phaseGroups contains small-init and data-update only.' : 'Trace init ms, update ms, resize ms, and hover10 ms use total tracked thread work from each complete operation window. Each window includes settling and completion checks. Init includes chart-specific host setup. Main/gpu and prep describe data-update only. rAF-only init rAF ms and resize rAF ms use each operation\'s raf1Ms, not thread work. rAF-only update ms shows update readiness. Next rAF shows update callback latency. Primary groups and library ordering still describe data-update. phaseGroups contains all recorded operations. Untraced rAF hover10 ms uses the mean hover raf1Ms, not the full-work equivalent.';
+}
+
+function measurementsFor({trace = false, memory = false, raf = false, present = false}) {
 	if (raf && (trace || memory))
 		throw new Error('raf cannot be combined with trace or memory.');
+	if (present && !trace && (memory || raf))
+		throw new Error('--present requires trace or combined mode.');
 	return trace || memory || raf ? {trace: !!trace, memory: !!memory, raf: !!raf} : {trace: true, memory: true, raf: false};
 }
 
@@ -122,6 +131,7 @@ function benchmarkView(report) {
 	const resizeLabel = raf ? 'resize rAF ms' : 'resize ms';
 	const initLabel = raf ? 'init rAF ms' : 'init ms';
 	const workLabel = 'update ms';
+	const presentation = trace && report.reports.some(raw => raw.trace?.presentationProtocol === FRAME_PRESENTATION_PROTOCOL);
 
 	const warnings = [
 		...(report.timeouts ?? []).map(({error}) => error),
@@ -134,11 +144,12 @@ function benchmarkView(report) {
 		const measured = raw.samples.filter(sample => !sample.warmup).length;
 		const row = {variant, ...metadataFor(variant, raw.runner.benchmark, raw.samples)};
 		const issues = [];
-		const metric = (label, stats, statistic = 'min') => {
-			row[label] = display(stats?.[statistic]);
+		const metric = (label, stats, statistic = 'mean') => {
+			const value = stats?.[statistic];
+			row[label] = display(value);
 			const count = stats?.count ?? 0;
 			const missing = stats?.missing ?? measured;
-			const unavailable = !Number.isFinite(stats?.[statistic]);
+			const unavailable = !Number.isFinite(value);
 			if (unavailable || count !== measured || missing !== 0)
 				issues.push(`${label} (${count}/${measured} valid, ${missing} missing${unavailable ? ', unavailable' : ''})`);
 		};
@@ -148,7 +159,9 @@ function benchmarkView(report) {
 				['prep ms', 'dataPrepMs'], ['main ms', 'rendererMainTaskMs'],
 				['gpu ms', 'gpuMainTaskMs'], [workLabel, 'totalTrackedThreadWorkMs'],
 			])
-				metric(label, metrics?.[key], 'mean');
+				metric(label, metrics?.[key]);
+			if (presentation)
+				metric('present ms', metrics?.presentMs);
 		}
 		if (raf) {
 			const metrics = group(raw.rafAnalysis)?.metrics;
@@ -168,13 +181,13 @@ function benchmarkView(report) {
 			for (const [label, operation] of phases) {
 				const metrics = analysis?.phaseGroups?.find(group => group.variant === variant && group.dpr === dpr && group.operation === operation)?.metrics;
 				const key = trace ? 'totalTrackedThreadWorkMs' : 'raf1Ms';
-				metric(label, metrics?.[key], trace ? 'mean' : 'min');
+				metric(label, metrics?.[key]);
 			}
 		}
 		if (memory) {
 			const stats = group(report.adjustedAnalysis)?.scopes.tree.pssMB;
-			metric('peak MB', stats?.peak);
-			metric('retained MB', stats?.live);
+			metric('peak MB', stats?.peak, 'min');
+			metric('retained MB', stats?.live, 'min');
 			if (stats?.baselines.blank === null) {
 				const attempts = raw.blank?.attempts;
 				const diagnostics = (raw.blank?.processMemory?.issues ?? []).map(({code, stage, pid, message}) =>
@@ -191,6 +204,7 @@ function benchmarkView(report) {
 	const columns = [
 		...(trace || raf ? ['prep ms', initLabel, ...(raf ? ['update ms'] : [])] : []),
 		...(trace ? ['main ms', 'gpu ms', workLabel] : []),
+		...(presentation ? ['present ms'] : []),
 		...(raf ? ['next rAF ms'] : []),
 		...(memory ? ['peak MB', 'retained MB'] : []),
 		...(resize && (trace || raf) ? [resizeLabel] : []),
@@ -250,16 +264,23 @@ export function summarizeSavedBenchmarks(options, output, {platform = process.pl
 		throw new Error('Expected a benchmark suite report with matching dashboard workload selection.');
 	assertCompatibleWorkloads([report, ...report.reports]);
 	assertCompatibleReports(report.reports, measurements, report);
-	if (measurements.trace) {
-		for (const raw of report.reports) {
+	if (report.protocol) {
+		report.protocol.aggregation = aggregation;
+		if (report.protocol.timingColumns !== undefined)
+			report.protocol.timingColumns = timingColumns(dashboard);
+	}
+	for (const raw of report.reports) {
+		if (measurements.raf)
+			raw.rafAnalysis = summarizeBenchmarkRaf(raw);
+		if (measurements.trace && raw.analysis) {
 			const analysis = raw.analysis;
-			if (!Array.isArray(analysis?.samples))
-				continue;
-			const groups = summarizeBenchmarkTraceSamples(analysis.samples);
-			analysis.groups = groups.filter(group => group.operation === 'data-update');
-			analysis.phaseGroups = groups;
+			if (Array.isArray(analysis.samples)) {
+				const groups = summarizeBenchmarkTraceSamples(analysis.samples);
+				analysis.groups = groups.filter(group => group.operation === 'data-update');
+				analysis.phaseGroups = groups;
+			}
 			analysis.statistic = 'mean';
-			analysis.definitions = {...analysis.definitions, aggregation: TRACE_AGGREGATION};
+			analysis.definitions = {...analysis.definitions, ...TRACE_HEADLINES};
 		}
 	}
 	if (measurements.memory)
@@ -351,14 +372,14 @@ function runWorker(request, {
 }
 
 // Tests may supply runWorker(request), returning a raw report or writing request.output.
-export async function runBenchmarkSuite({trace, memory, raf, dpr = 1, gpu = false, vulkan, 'no-vulkan': noVulkan, variant = null, lightningOptions, verbose = false, dashboard = false}, dependencies = {}) {
+export async function runBenchmarkSuite({trace, memory, raf, present = false, dpr = 1, gpu = false, vulkan, 'no-vulkan': noVulkan, variant = null, lightningOptions, verbose = false, dashboard = false}, dependencies = {}) {
 	if (!Number.isFinite(dpr) || dpr <= 0)
 		throw new TypeError('dpr must be positive and finite');
 	if (variant !== null && !Object.hasOwn(demoDependencies, variant))
 		throw new Error(`Unsupported benchmark variant: ${variant}`);
 	if (variant !== null)
 		assertBenchmarkAvailable(variant, lightningOptions, dashboard);
-	const measurements = measurementsFor({trace, memory, raf});
+	const measurements = measurementsFor({trace, memory, raf, present});
 	const mode = benchmarkMode(measurements);
 	vulkan = resolveBenchmarkVulkan({vulkan, 'no-vulkan': noVulkan, variant}, dependencies.platform);
 	const requestedBackend = vulkan ? 'vulkan' : 'default';
@@ -385,10 +406,10 @@ export async function runBenchmarkSuite({trace, memory, raf, dpr = 1, gpu = fals
 			blankAndLoaded: 'One cold checkpoint each per browser, not a round aggregate.',
 			lifecycle: dashboard ? 'Three warmup sessions and seven measured sessions. Each session initializes 20 charts with five series and two rows each, then updates the retained charts to 300 rows per series. The 4x5 grid uses 480x216 tiles in a 1920x1080 viewport. Reports use dashboard-v1, chart-population, and settled-work-v1. The only operations are small-init and data-update. No resize or hover occurs.' : 'Three warmup sessions and seven measured sessions. Each session initializes a two-point chart, updates it with the full dataset, then resizes the retained chart to 1200x400. Reports use chart-population, settled-work-v1 initialization, retained-resize-v1 resize, and hover-ten-v3. lifecycle.resizeSize records width and height. Observable Plot rebuilds during update and resize. Supported variants, including idle, then perform hover-10. Unsupported variants have only three phases.',
 			hover: dashboard ? 'No hover operation occurs.' : 'hover.variants records supported variants, including idle. hover.count is 10 and hover.intervalMs is 50. One hover-10 window covers 10 mousemoves and the final settle/fence. Hover-ten-v3 sends all ten coordinate targets through one browser binding. Node sends ten CDP dispatches with nine 50 ms waits, each after the preceding CDP acknowledgment. Node sends one browser Runtime.evaluate completion acknowledgment after the tenth dispatch acknowledgment. No catch-up, per-point renderer timer, renderer acknowledgment, or rAF occurs. No value verification or harness DOM/canvas reads occur in this window. Batching reduces input-bridge overhead but does not eliminate it. Node scheduling is outside measured browser threads. Idle spacing is not thread work, but rAF wall latency includes at least 450 ms of spacing. Target preparation and bounds validation occur outside the window. Diagnostic verification never runs during capture or preflight. Reports retain count and interval without verification evidence. The result is cumulative, not a per-point average. Unsupported variants have no hover marker or sample and show a blank cell.',
-			timingColumns: dashboard ? 'Trace init ms and update ms use total tracked thread work from each complete dashboard operation window, including settling and completion checks. Init includes all 20 hosts and charts. Main/gpu and prep describe data-update only. In rAF-only mode, init rAF ms uses initialization raf1Ms, update ms shows update readiness, and next rAF shows update callback latency. These are whole-dashboard measurements, not per-chart averages. Primary groups describe data-update. phaseGroups contains small-init and data-update only.' : 'Trace init ms, update ms, resize ms, and hover10 ms use total tracked thread work from each complete operation window. Each window includes settling and completion checks. Init includes chart-specific host setup. Main/gpu and prep describe data-update only. rAF-only init rAF ms and resize rAF ms use each operation\'s raf1Ms, not thread work. rAF-only update ms shows update readiness. Next rAF shows update callback latency. Primary groups and library ordering still describe data-update. phaseGroups contains all recorded operations. Untraced rAF hover10 ms uses the minimum hover raf1Ms, not the full-work equivalent.',
+			timingColumns: timingColumns(dashboard),
 			memoryColumns: dashboard ? 'Dashboard process-memory reports use memoryProtocol through-update-v1. After baseline GC, peak covers initialization, preparation, and data-update through the live checkpoint. Forced GC and live follow settled data-update with all 20 charts and their full prepared inputs alive. No process reads or forced GC occur after live. No cleanup snapshot occurs, but all charts are destroyed. Each browser supplies its own blank memory baseline.' : 'Lifecycle process-memory reports use memoryProtocol through-update-v1. After baseline GC, peak covers small-init, full-data preparation, and data-update through the live checkpoint. Forced GC and the live checkpoint follow settled data-update immediately, before resize preparation, with the chart and full prepared input alive. No process reads or forced GC occur after this checkpoint. Resize and hover are timing-only. No cleanup snapshot occurs, but chart destruction still runs.',
 			timeoutScope: 'Five seconds per operation, including preparation and settling. Setup/baseline belongs to the first operation. Post-update GC/live and final destruction each have a separate five-second budget.',
-			aggregation: 'Trace timing columns use arithmetic means after warmups. Total work averages deduplicated per-sample totals, including observed GC. rAF timings and memory columns retain minima.',
+			aggregation,
 			warmSamples: 'Warmups are excluded. Each browser reuses its selected library between samples; allocator reuse affects process deltas.',
 		},
 		reports: [], timeouts: [], failures: [], adjustedAnalysis: measurements.memory ? summarizeAdjustedProcessMemory([]) : null,
@@ -408,8 +429,9 @@ export async function runBenchmarkSuite({trace, memory, raf, dpr = 1, gpu = fals
 				'--max-old-space-size=512', resolve(root, 'scripts/benchmarks.mjs'),
 				'--worker', '--variant', name, '--dpr', String(dpr),
 				...Object.keys(measurements).filter(key => measurements[key]).map(key => `--${key}`),
+				...(present ? ['--present'] : []),
 				...(gpu ? ['--gpu'] : []),
-								...(dashboard ? ['--dashboard'] : []),
+				...(dashboard ? ['--dashboard'] : []),
 				// Workers must not reselect the backend based on their own variant.
 				vulkan ? '--vulkan' : '--no-vulkan',
 			];

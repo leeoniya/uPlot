@@ -78,7 +78,7 @@ describe('benchmark display colors', () => {
 	const rgbs = [[34, 197, 94], [132, 204, 22], [250, 204, 21], [249, 115, 22], [239, 41, 41], [185, 28, 28]];
 	const values = [10, 15, 16, 32, 33, 132, 133, 1064, 1065, 17040, 20000];
 	const stops = [10, 15, 32, 132, 1064, 17040];
-	const columns = ['init ms', 'update ms', 'resize ms', 'hover10 ms', 'peak MB', 'retained MB'];
+	const columns = ['init ms', 'update ms', 'present ms', 'resize ms', 'hover10 ms', 'peak MB', 'retained MB'];
 	const metricRows = (values, column) => values.map(value => ({variant: 'custom', 'main ms': 0, [column]: value}));
 	const updateRows = values => metricRows(values, 'update ms');
 	const coloredValues = text => [...tableText(text).matchAll(/\x1b\[(38;[25];[\d;]+)m([^\x1b]*)\x1b\[39m/g)].map(match => match.slice(1));
@@ -349,7 +349,7 @@ describe('benchmark display colors', () => {
 		assert.deepEqual(rows, original);
 	});
 
-	it('gates only work columns on main ms presence and leaves prep, main, gpu, and rAF metrics plain', () => {
+	it('gates trace timing colors on main ms presence and leaves prep, main, gpu, and rAF metrics plain', () => {
 		for (const main of [{}, {'main ms': undefined}, {'main ms': 0}]) {
 			const rows = values.map((value, i) => ({variant: 'custom', ...(i === 0 ? main : {}), 'prep ms': value, 'gpu ms': value,
 				'init rAF ms': value, 'next rAF ms': value, 'resize rAF ms': value,
@@ -358,7 +358,7 @@ describe('benchmark display colors', () => {
 			for (const colorDepth of [8, 24]) for (const verbose of [false, true]) {
 				const text = formatBenchmarkDisplay({rows}, {colorDepth, verbose});
 				assert.deepEqual(coloredValues(text), expected(values, colorDepth).flatMap(pair =>
-					Array(Object.hasOwn(main, 'main ms') ? 6 : 2).fill(pair)));
+					Array(Object.hasOwn(main, 'main ms') ? columns.length : 2).fill(pair)));
 				assert.equal(stripVTControlCharacters(tableText(text)), formatBenchmarkDisplay({rows}, {verbose}));
 			}
 		}
@@ -370,7 +370,7 @@ describe('benchmark display colors', () => {
 				...Object.fromEntries(columns.map(column => [column, column === zeroColumn && i === 0 ? zero : value])),
 			}));
 			assert.deepEqual(coloredValues(formatBenchmarkDisplay({rows}, {colorDepth: 24})),
-				expected(values, 24).flatMap(pair => Array(5).fill(pair)));
+				expected(values, 24).flatMap(pair => Array(columns.length - 1).fill(pair)));
 		}
 	});
 

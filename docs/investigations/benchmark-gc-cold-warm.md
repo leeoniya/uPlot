@@ -7,6 +7,7 @@ This document explains the collector-selection policy and its limits.
 
 [`scripts/bench-trace-policy.mjs`](../../scripts/bench-trace-policy.mjs) defines `thread-work-gc-v2` and the `BACKGROUND_GC_EVENTS` allowlist.
 Capture enables `disabled-by-default-v8.gc` and `cppgc` alongside the task and marker categories.
+Only `--present` adds the `benchmark` category for frame events. These events supply `present ms` and do not add to the GC totals.
 The allowlist includes background marking, sweeping, evacuation, weak-reference clearing, and pointer-table sweeping.
 
 The policy selects collector scopes rather than generic worker tasks or every event with a GC-related name.
@@ -34,8 +35,9 @@ A zero `backgroundGcMs` means relevant intervals exist but do not overlap the ph
 A zero `gcAddedThreadWorkMs` means selected GC adds no duration after overlap removal.
 Neither zero proves that no collection occurred.
 
-Trace timing means use each round's deduplicated total. The analyzer does not add an averaged GC breakdown again.
-GC work contributes to the existing phase totals, without a separate table column.
+For each phase, the analyzer counts overlapping work only once per thread in each session total. This total already includes the selected GC work.
+Trace and combined tables exclude the three warmups. For each phase, they show the arithmetic mean of the finite session totals across seven measured sessions.
+They do not sum component means or add GC again. JSON retains the GC breakdown for diagnostics.
 
 ## Interpretation limits
 

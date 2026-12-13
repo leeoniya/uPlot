@@ -159,8 +159,8 @@ function formatTable(rows, colorDepth, verbose, legendWidth) {
 		...keys.filter(key => !metadata.includes(key) && (verbose || !['main ms', 'gpu ms'].includes(key)))];
 	const split = columns.indexOf('retained MB') + 1;
 	const divided = split > 0 && ['resize ms', 'resize rAF ms', 'hover10 ms'].includes(columns[split]);
-	// rAF readiness and latency are not thread work.
-	const metrics = ['peak MB', 'retained MB', ...(keys.includes('main ms') ? ['init ms', 'update ms', 'resize ms', 'hover10 ms'] : [])];
+	// Only trace and combined rows contain main ms, even when the display hides it.
+	const metrics = ['peak MB', 'retained MB', ...(keys.includes('main ms') ? ['init ms', 'update ms', 'present ms', 'resize ms', 'hover10 ms'] : [])];
 	const scales = new Map();
 	if (colorDepth >= 8) {
 		for (const column of metrics) {

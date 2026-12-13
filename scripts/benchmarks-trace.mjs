@@ -10,15 +10,26 @@ import { summarizeProcessMemory } from './analyze-benchmarks-process-memory.mjs'
 import { createWebGLCapture } from './bench-webgl.mjs';
 import { createWebGPUCapture } from './bench-webgpu.mjs';
 import { SAMPLE_TIMEOUT_MS, createSampleWatchdog } from './bench-sample-timeout.mjs';
+import { FRAME_PRESENTATION_CATEGORIES, FRAME_PRESENTATION_PROTOCOL } from './bench-frame-presentation.mjs';
 import { GC_CATEGORIES, TRACE_ACCOUNTING } from './bench-trace-policy.mjs';
 
-export function benchmarkTraceConfig() {
+export function benchmarkTraceConfig(present = false) {
+	if (typeof present !== 'boolean')
+		throw new TypeError('present must be a boolean');
+	// Both modes need the timeline for task accounting. Only presentation needs frame IDs and feedback.
+	const categories = present ? FRAME_PRESENTATION_CATEGORIES : ['disabled-by-default-devtools.timeline'];
 	return {
 		recordMode: 'recordUntilFull', traceBufferSizeInKb: 128 * 1024,
-		// Chrome emits RunTask and GPUTask here; RasterTask also lists cc.
-		// These are host-thread wall intervals, not device execution or completion.
-		// More GPU categories do not establish that an async chart finished rendering.
-		includedCategories: ['blink.user_timing', 'disabled-by-default-devtools.timeline', ...GC_CATEGORIES],
+		enableSampling: false, enableSystrace: false,
+		// Do not add broad cc/gpu/viz categories or CPU stacks for these metrics.
+		includedCategories: ['blink.user_timing', ...categories, ...GC_CATEGORIES],
+	};
+}
+
+export function benchmarkTraceMetadata(present = false) {
+	return {
+		config: benchmarkTraceConfig(present), accountingProtocol: TRACE_ACCOUNTING,
+		...(present ? {presentationProtocol: FRAME_PRESENTATION_PROTOCOL} : {}),
 	};
 }
 
@@ -56,11 +67,12 @@ async function evaluate(client, expression) {
 	return result.result.value;
 }
 
-export async function captureBenchmarkTrace({profile, url, cache, trace = true, raf = false, memory = false, dashboard = false, dpr = 1, processPid = null, traceName = 'trace-chrome.json', lightningOptions, sciChartOptions, sampleTimeoutMs = SAMPLE_TIMEOUT_MS, onSampleTimeout = () => {}}, {readMemory = readProcessMemory} = {}) {
+export async function captureBenchmarkTrace({profile, url, cache, trace = true, present = false, raf = false, memory = false, dashboard = false, dpr = 1, processPid = null, traceName = 'trace-chrome.json', lightningOptions, sciChartOptions, sampleTimeoutMs = SAMPLE_TIMEOUT_MS, onSampleTimeout = () => {}}, {readMemory = readProcessMemory} = {}) {
 	if (raf && (trace || memory))
 		throw new Error('rAF measurement requires a separate pass without tracing or memory polling.');
 	if (memory && (!Number.isSafeInteger(processPid) || processPid <= 0))
 		throw new Error('Process memory requires the browser PID.');
+	const traceMetadata = benchmarkTraceMetadata(present);
 	const portFile = join(profile, 'DevToolsActivePort');
 	const deadline = Date.now() + 10000;
 	while (!existsSync(portFile)) {
@@ -133,11 +145,10 @@ export async function captureBenchmarkTrace({profile, url, cache, trace = true, 
 			await page.send('Page.addScriptToEvaluateOnNewDocument', {source: `globalThis.benchmarkLightningChartOptions = ${JSON.stringify(lightningOptions)};`});
 		await page.send('Emulation.setDeviceMetricsOverride', {width: 1920, height: dashboard ? 1080 : 900, deviceScaleFactor: dpr, mobile: false});
 
-		const config = benchmarkTraceConfig();
 		// Combined runs include the tracer in both cold memory checkpoints.
 		// Recording buffers can still grow later; this is an instrumented footprint.
 		if (trace) {
-			await browser.send('Tracing.start', {transferMode: 'ReturnAsStream', streamFormat: 'json', streamCompression: 'gzip', traceConfig: config});
+			await browser.send('Tracing.start', {transferMode: 'ReturnAsStream', streamFormat: 'json', streamCompression: 'gzip', traceConfig: traceMetadata.config});
 			recording = true;
 		}
 		const processRead = memory ? async () => {
@@ -219,7 +230,7 @@ export async function captureBenchmarkTrace({profile, url, cache, trace = true, 
 		if (saved.dataLoss)
 			throw new Error('Chrome lost trace data; shorten the recording before interpreting results.');
 		// bytes counts the saved gzip bytes, not the decompressed JSON document.
-		return {...report, trace: {path: tracePath, ...saved, compression: 'gzip', compressedBytes: saved.bytes, config, accountingProtocol: TRACE_ACCOUNTING}, systemInfo};
+		return {...report, trace: {path: tracePath, ...saved, compression: 'gzip', compressedBytes: saved.bytes, ...traceMetadata}, systemInfo};
 	}
 	catch (error) {
 		throw timeoutError ?? error;

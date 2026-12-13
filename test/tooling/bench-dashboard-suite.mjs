@@ -46,7 +46,7 @@ function browser({variant, dpr = 1, requestedBackend = 'default', measurements =
 		samples: [-1, 0, 1].map(round => {
 			const phases = reportOperations.filter(operation => operation !== 'hover-10' || hoverVariants.includes(variant)).map((operation, index) => ({
 				id: `${variant}-${round}-${index}`, variant, dpr, round, warmup: round < 0, operation,
-				dataPrepMs: 2, jsMs: index + 3, raf1Ms: index + 10, windowMs: 220,
+				dataPrepMs: 2, jsMs: index + 3 + round, raf1Ms: index + 10 + round, windowMs: 220,
 			}));
 			return {...phases[1], phases, processObservations: [observation('baseline', 11), observation('prepared', 15),
 				observation('construct', variant === 'idle' ? 30 : 50), observation('live', variant === 'idle' ? 20 : 40)]};
@@ -55,7 +55,7 @@ function browser({variant, dpr = 1, requestedBackend = 'default', measurements =
 	if (measurements.trace) {
 		const samples = raw.samples.flatMap(sample => sample.phases.map(phase => ({...phase,
 			dataPrepMs: phase.dataPrepMs, jsIntervalMs: phase.jsMs,
-			rendererMainTaskMs: 3, gpuMainTaskMs: 1, totalTrackedThreadWorkMs: phase.operation === 'small-init' ? 12 : 25,
+			rendererMainTaskMs: 3, gpuMainTaskMs: 1, totalTrackedThreadWorkMs: (phase.operation === 'small-init' ? 12 : 25) + phase.round,
 		})));
 		const phaseGroups = summarizeBenchmarkTraceSamples(samples);
 		raw.analysis = {accountingProtocol: TRACE_ACCOUNTING, samples, groups: phaseGroups.filter(group => group.operation === 'data-update'), phaseGroups};
@@ -114,11 +114,11 @@ describe('dashboard benchmark suite', () => {
 	it('forwards dashboard selection through live and saved CLI dispatch, preserving combined defaults', async () => {
 		const source = readFileSync(new URL('scripts/benchmarks.mjs', root), 'utf8');
 		const block = source.slice(source.indexOf('const {values, tokens} ='), source.indexOf('const binary = await chromeBinary('));
-		for (const dashboard of [false, true]) for (const saved of [false, true]) {
+		for (const dashboard of [false, true]) for (const saved of [false, true]) for (const present of saved ? [false] : [false, true]) {
 			const calls = [], exited = new Error('exit');
 			const env = {};
 			let browserChecks = 0;
-			const args = ['--no-vulkan', ...(dashboard ? ['--dashboard'] : []), ...(saved ? ['--summarize-only'] : ['--variant', 'uplot'])];
+			const args = ['--no-vulkan', ...(dashboard ? ['--dashboard'] : []), ...(present ? ['--present'] : []), ...(saved ? ['--summarize-only'] : ['--variant', 'uplot'])];
 			await assert.rejects(runInNewContext(`(async () => {${block}})()`, {
 				parseArgs: options => parseArgs({...options, args}), resolveBenchmarkVulkan, benchmarkMode,
 				demoDependencies, assertBenchmarkAvailable, platform: () => 'linux',
@@ -137,7 +137,10 @@ describe('dashboard benchmark suite', () => {
 			assert.equal(calls[0].trace, true);
 			assert.equal(calls[0].memory, true);
 			assert.equal(calls[0].raf, false);
-			if (!saved) assert.equal(calls[0].variant, 'uplot');
+			if (!saved) {
+							assert.equal(calls[0].variant, 'uplot');
+							assert.equal(calls[0].present, present);
+						}
 		}
 	});
 
@@ -182,8 +185,8 @@ describe('dashboard benchmark suite', () => {
 			assert.equal(row.sampling, '');
 			assert.equal(row.lossy, '');
 			assert.ok(!Object.keys(row).some(key => /resize|hover/.test(key)));
-			if (measurements.trace) { assert.equal(row['init ms'], 12); assert.equal(row['update ms'], 25); }
-			if (measurements.raf) { assert.equal(row['init rAF ms'], 10); assert.equal(row['update ms'], 4); }
+			if (measurements.trace) { assert.equal(row['init ms'], 12.5); assert.equal(row['update ms'], 25.5); }
+			if (measurements.raf) { assert.equal(row['init rAF ms'], 10.5); assert.equal(row['update ms'], 4.5); }
 			if (measurements.memory) { assert.equal(row['retained MB'], 30); assert.equal(row['peak MB'], 40); }
 			const output = join(directory, suiteReportName(mode, options));
 			const original = structuredClone(report.reports);

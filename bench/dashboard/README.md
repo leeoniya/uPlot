@@ -18,6 +18,8 @@ Bun forwards script arguments directly. No extra `--` separator is necessary.
 | Command | Purpose |
 | --- | --- |
 | `bun run bench:dash --trace` | Trace only, without process polling or forced GC |
+| `bun run bench:dash --present` | Combined mode with update presentation latency |
+| `bun run bench:dash --trace --present` | Trace only, with update presentation latency |
 | `bun run bench:dash --memory` | Process memory only, without tracing |
 | `bun run bench:dash --raf` | Untraced rAF latency, without process polling or forced GC |
 | `bun run bench:dash --variant uplot` | Local uPlot only |
@@ -34,6 +36,7 @@ No mode runs `idle` automatically. `--variant NAME` selects only that variant.
 Explicit `--variant idle` runs a diagnostic. No timing or memory result subtracts idle measurements.
 
 `--trace --memory` explicitly selects combined mode. `--raf` cannot combine with either flag.
+Only trace and combined modes support `--present`. By default, the runner omits the `benchmark` frame category and the `present ms` column. It incurs no capture overhead for that category.
 `--verbose` changes the table, not the measurements or saved metrics.
 `--summarize-only` uses the saved DPR. It rejects `--dpr`, `--variant`, `--worker`, and `--install-only`.
 
@@ -161,7 +164,23 @@ The tracked scopes include renderer-main, compositor, raster, GPU-process, and s
 `gpu ms` measures host-thread work in the GPU process, not hardware GPU execution time.
 Completion checks do not prove presentation or complete coverage of worker-owned graphics resources.
 
-Trace timing statistics use arithmetic means after warmups. Memory and rAF statistics retain minima.
+With `--present`, the trace includes the `benchmark` category for frame events. The table shows `present ms` after `update ms`.
+The interval starts with the dashboard update, after preparation.
+It ends at Chrome compositor presentation feedback for the first renderer main-thread commit in the update phase.
+The matching `BeginMainFrame` must start at or after adapter readiness.
+The commit and successful full-content presentation must match the same frame and finish within the phase.
+Missing, ambiguous, partial, or unsupported frame data gives `null` for that session. The analyzer does not substitute a later commit.
+
+The interval includes scheduling and GPU delays on the path to presentation. It measures neither monitor scanout nor GPU busy time.
+The feedback does not prove that all 20 charts show their final pixels.
+The table ranks by `update ms` (thread work), not `present ms` (elapsed time).
+
+The table excludes the three warmups. Each `ms` column shows the arithmetic mean of its finite values across the seven measured sessions.
+This includes all rAF timings, the verbose `main ms` and `gpu ms` columns, and the optional `present ms` column.
+For trace `init ms` and `update ms`, each session contributes one whole-dashboard total per operation. Memory columns still use minima.
+
+Zero counts as a measurement. Absent or invalid values, including `null` and nonfinite numbers, count as missing. They do not contribute to the mean, minimum, maximum, or valid count.
+If no finite values exist, all three statistics are `null`. JSON retains the phase samples, statistics, and counts of valid and missing values.
 The primary groups, preparation column, and verbose thread columns describe `data-update`.
 `phaseGroups` contains only `small-init` and `data-update`.
 
@@ -312,6 +331,9 @@ Compatibility checks reject mixed single-chart and dashboard reports, or differe
 Saved summaries use the same checks.
 Separate filenames prevent dashboard runs from replacing single-chart outputs.
 They do not make different backends, DPRs, or diagnostic runs equivalent comparisons.
+
+`--summarize-only` shows `present ms` only for reports with the recorded frame metadata (`trace.presentationProtocol`). No summary option can add a measurement after capture.
+If the report lacks frame data, run a fresh capture with `bun run bench:dash --present` or `bun run bench:dash --trace --present`.
 
 Older saved memory reports already contain each browser's blank checkpoint.
 `--summarize-only` recalculates adjusted memory from saved raw observations with the new formula: raw live or peak minus its own browser blank.

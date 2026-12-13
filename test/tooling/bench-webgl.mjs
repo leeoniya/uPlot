@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CDP, stopTrace } from '../../scripts/profile-manual.mjs';
 import { benchmarkTraceConfig } from '../../scripts/benchmarks-trace.mjs';
+import { TRACE_ACCOUNTING } from '../../scripts/bench-trace-policy.mjs';
 import { analyzeBenchmarkTrace } from '../../scripts/analyze-benchmarks-trace.mjs';
 
 function fixture() {
@@ -183,7 +184,7 @@ describe('retained lifecycle GL contexts', () => {
 					offscreen.clear(offscreen.COLOR_BUFFER_BIT);
 					resolve();
 				}, 10));
-				const webgl = await capture.complete();
+				const webgl = await capture.complete({includeContextInfo: true});
 				const end = performance.mark('benchmark:sample-0:end');
 				capture.begin();
 				const legacy = document.createElement('canvas').getContext('webgl');
@@ -199,7 +200,7 @@ describe('retained lifecycle GL contexts', () => {
 					legacy.clear(legacy.COLOR_BUFFER_BIT);
 					resolve();
 				}, 10));
-				const finished = await capture.complete({webgl1Finish: true});
+				const finished = await capture.complete({webgl1Finish: true, includeContextInfo: false});
 				const legacyEnd = performance.mark('benchmark:sample-1:end');
 				capture.dispose();
 				return {webgl1, samples: [
@@ -211,7 +212,7 @@ describe('retained lifecycle GL contexts', () => {
 			};
 			const evaluated = await page.send('Runtime.evaluate', {expression: `(${run.toString()})(${createWebGLCapture.toString()})`, awaitPromise: true, returnByValue: true});
 			assert.equal(evaluated.exceptionDetails, undefined, JSON.stringify(evaluated.exceptionDetails));
-			const report = {...evaluated.result.value, systemInfo};
+			const report = {...evaluated.result.value, trace: {accountingProtocol: TRACE_ACCOUNTING}, systemInfo};
 			assert.equal(report.samples[0].webgl.status, 'complete');
 			assert.equal(report.samples[0].webgl.contexts.length, 2);
 			assert.equal(report.webgl1.contexts[0].status, 'unsupported-webgl1');
@@ -223,7 +224,8 @@ describe('retained lifecycle GL contexts', () => {
 				assert.match(context.contextInfo.version, /WebGL 2/);
 				assert.equal(typeof context.contextInfo.renderer, 'string');
 			}
-			assert.match(report.samples[1].webgl.contexts[0].contextInfo.version, /WebGL 1/);
+			assert.match(report.webgl1.contexts[0].contextInfo.version, /WebGL 1/);
+			assert.equal('contextInfo' in report.samples[1].webgl.contexts[0], false);
 			await delay(100);
 			const tracePath = join(profile, 'trace.json');
 			const file = await open(tracePath, 'w');
@@ -353,7 +355,7 @@ describe('WebGL completion validation', () => {
 		capture.dispose();
 	});
 
-	it('submits WebGL2 fences before WebGL1 finish, regardless of acquisition order', async () => {
+	it('skips diagnostic GL queries without skipping health checks, fences, or WebGL1 finish', async () => {
 		const f = fixture();
 		const capture = createWebGLCapture(f.realm);
 		capture.begin();
@@ -361,12 +363,26 @@ describe('WebGL completion validation', () => {
 		legacy.finish = () => { f.calls.push(['finish']); f.advance(3); };
 		capture.track(legacy, 'experimental-webgl');
 		capture.track(legacy); // No duplicate finish for the same context.
-		capture.track(f.context());
-		const promise = capture.complete({webgl1Finish: true});
-		assert.deepEqual(f.calls.map(call => call[0]), ['fence', 'flush', 'finish']);
+		const modern = f.context();
+		capture.track(modern);
+		for (const gl of [legacy, modern]) {
+			gl.isContextLost = () => { f.calls.push([gl === legacy ? 'health1' : 'health2']); return gl.lost; };
+			gl.getParameter = key => f.calls.push(['parameter', key]);
+			gl.getExtension = name => f.calls.push(['extension', name]);
+		}
+		const promise = capture.complete({webgl1Finish: true, includeContextInfo: false});
+		// All fences must be submitted before finish, even when WebGL1 was acquired first.
 		const result = await f.drain(promise);
+		assert.deepEqual(f.calls.map(([call]) => call), [
+			'health1', 'health2', 'fence', 'flush', 'health1', 'finish', 'health1', 'health2', 'poll', 'delete',
+		]);
 		assert.equal(result.status, 'complete');
-		assert.deepEqual(result.contexts.map(c => c.method), ['finish', 'fence']);
+		assert.equal(result.coverage.observerIntact, true);
+		assert.equal(result.contextInfo, 'Not requested.');
+		assert.deepEqual(result.contexts.map(c => [c.index, c.type, c.method, c.status]), [
+			[0, 'experimental-webgl', 'finish', 'complete'], [1, 'webgl2', 'fence', 'complete'],
+		]);
+		assert.ok(result.contexts.every(c => !('contextInfo' in c)));
 		assert.equal(result.waitMs, 7);
 		assert.equal(result.contexts[0].blockingMs, 3);
 		assert.equal(result.contexts[1].blockingMs, undefined);
@@ -427,14 +443,14 @@ describe('WebGL completion validation', () => {
 			return {10: 'WebKit WebGL', 11: 'WebGL 1.0', 12: 'Raw driver renderer'}[parameter];
 		};
 		gl.getExtension = name => {
-			assert.equal(name, 'WEBGL_debug_renderer_info');
+			f.calls.push(['extension', name]);
 			return {UNMASKED_RENDERER_WEBGL: 12};
 		};
 		capture.track(gl);
 		assert.equal(f.calls.length, 0);
-		const result = await capture.complete({webgl1Finish: true});
+		const result = await capture.complete({webgl1Finish: true, includeContextInfo: true});
 		assert.equal(result.status, 'complete');
-		assert.deepEqual(f.calls, [['finish'], ['parameter', 10], ['parameter', 11], ['parameter', 12]]);
+		assert.deepEqual(f.calls, [['finish'], ['parameter', 10], ['parameter', 11], ['extension', 'WEBGL_debug_renderer_info'], ['parameter', 12]]);
 		assert.deepEqual(result.contexts[0].contextInfo, {renderer: 'WebKit WebGL', version: 'WebGL 1.0', unmaskedRenderer: 'Raw driver renderer'});
 		assert.equal(result.contexts[0].waitMs, 2);
 		assert.equal(result.waitMs, 5); // Batch includes metadata-query overhead.
@@ -479,7 +495,7 @@ describe('WebGL completion validation', () => {
 			if (status === 'fence-error')
 				gl.flush = () => { throw new Error('flush failed'); };
 			capture.track(gl);
-			const result = await f.drain(capture.complete({timeoutMs: 10, pollIntervalMs: 4}), () => {
+			const result = await f.drain(capture.complete({timeoutMs: 10, pollIntervalMs: 4, includeContextInfo: false}), () => {
 				if (status === 'context-lost') gl.lost = true;
 			});
 			assert.equal(result.status, 'incomplete');
@@ -519,7 +535,7 @@ describe('WebGL completion validation', () => {
 		capture.begin();
 		const replacement = () => null;
 		f.realm.HTMLCanvasElement.prototype.getContext = replacement;
-		const result = await capture.complete();
+		const result = await capture.complete({includeContextInfo: false});
 		assert.equal(result.status, 'incomplete');
 		assert.equal(result.coverage.observerIntact, false);
 		capture.dispose();
@@ -543,8 +559,10 @@ describe('WebGL completion validation', () => {
 		for (const timeoutMs of [0, -1, NaN, Infinity])
 			await assert.rejects(capture.complete({timeoutMs}), /positive and finite/);
 		await assert.rejects(capture.complete({pollIntervalMs: 0}), /positive and finite/);
-				for (const webgl1Finish of [null, 1, 'true'])
-					await assert.rejects(capture.complete({webgl1Finish}), /must be a boolean/);
+		for (const key of ['webgl1Finish', 'includeContextInfo']) {
+			for (const value of [null, 1, 'true'])
+				await assert.rejects(capture.complete({[key]: value}), /must be a boolean/);
+		}
 		capture.reset();
 		capture.begin();
 		assert.equal((await capture.complete()).status, 'not-observed');

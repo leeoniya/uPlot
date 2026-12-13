@@ -4,7 +4,7 @@
 // This observes context acquisition, not draw calls. No readbacks or GPU timer queries.
 // complete({webgl1Finish: true}) opts into blocking WebGL1 finish(); the default is false.
 // Keep completion outside measured init and inside the chart window, never in rAF-only runs.
-// Thread-wall totals include finish waits, fence submission/polling, and context-info queries.
+// Benchmarks pass includeContextInfo: false to skip diagnostic renderer/version queries.
 // timeoutMs limits the fence polling budget; it cannot interrupt a blocking GL call.
 export function createWebGLCapture(realm = globalThis) {
 	const patches = [];
@@ -94,13 +94,15 @@ export function createWebGLCapture(realm = globalThis) {
 			restore();
 			disposed = true;
 		},
-		async complete({timeoutMs = 5000, pollIntervalMs = 4, webgl1Finish = false, retainContexts = false} = {}) {
+		async complete({timeoutMs = 5000, pollIntervalMs = 4, webgl1Finish = false, retainContexts = false, includeContextInfo = true} = {}) {
 			if (disposed || !active || pending)
 				throw new Error('WebGL completion requires an active sample without pending fences.');
 			if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isFinite(pollIntervalMs) || pollIntervalMs <= 0)
 				throw new TypeError('WebGL timeout and poll interval must be positive and finite.');
 			if (typeof webgl1Finish !== 'boolean')
 				throw new TypeError('webgl1Finish must be a boolean.');
+			if (typeof includeContextInfo !== 'boolean')
+				throw new TypeError('includeContextInfo must be a boolean.');
 			pending = true;
 			const start = realm.performance.now();
 			const deadline = start + timeoutMs;
@@ -174,8 +176,7 @@ export function createWebGLCapture(realm = globalThis) {
 						}
 					}
 				}
-				// Query strings once, after completion checks, not during init or per draw.
-				const results = entries.map(entry => ({...entry.result, contextInfo: contextInfo(entry.gl)}));
+				const results = entries.map(({gl, result}) => includeContextInfo ? {...result, contextInfo: contextInfo(gl)} : result);
 				for (const info of contexts.values()) {
 					if (info.index >= entries.length)
 						results.push({...info, method: null, status: 'not-fenced'});
@@ -191,13 +192,15 @@ export function createWebGLCapture(realm = globalThis) {
 							? 'Current realm acquisitions since session reset plus explicit track() calls. Contexts remain tracked for subsequent operations. Workers and other realms require their own observer.'
 							: 'Current realm acquisitions during this sample plus explicit track() calls. Workers and other realms require their own observer.'},
 					completion: 'Only commands submitted before each fence or finish call. Not later draws, compositor presentation, GPU busy time, or proof of hardware acceleration.',
-					timing: 'waitMs is elapsed validation latency from batch start, not GPU execution time. Context waitMs ends at its completion check; batch waitMs also includes context-info queries. blockingMs measures the finish call wall duration.',
+					timing: 'waitMs is elapsed validation latency from batch start, not GPU execution time. Context waitMs ends at its completion check. blockingMs measures the finish call wall duration.',
 					methods: {
 						fence: 'WebGL2 fenceSync and flush, followed by timer-based zero-timeout clientWaitSync polling. Submission and polling add overhead and can change scheduling.',
 						finish: 'Opt-in WebGL1 finish blocks the calling thread until prior commands complete. timeoutMs cannot interrupt finish or other blocking GL calls; the caller needs an external browser watchdog.',
 					},
-					overhead: 'Run after library readiness and settling, outside measured init but inside the chart window. Trace thread-wall totals include blocking finish waits, fence submission/polling, and context-info queries. These totals are not CPU-active time or GPU busy time.',
-					contextInfo: 'Raw GL renderer/version strings and optional WEBGL_debug_renderer_info renderer, queried at completion. Null means unavailable. Strings can be masked and do not establish hardware acceleration.',
+					overhead: 'Run after library readiness and settling, outside measured init but inside the chart window. Trace thread-wall totals include blocking finish waits and fence submission/polling. These totals are not CPU-active time or GPU busy time.',
+					contextInfo: includeContextInfo
+						? 'Raw GL renderer/version strings and optional WEBGL_debug_renderer_info renderer. Batch waitMs includes these queries when available. Null means unavailable. Strings can be masked and do not establish hardware acceleration.'
+						: 'Not requested.',
 				};
 			}
 			finally {

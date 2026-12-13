@@ -415,6 +415,7 @@ Bun forwards arguments directly, without an extra `--` separator.
 | Command | Purpose |
 | --- | --- |
 | `bun run bench:dash --trace` | Trace only |
+| `bun run bench:dash --present` | Combined mode with update presentation latency |
 | `bun run bench:dash --memory` | Process memory only |
 | `bun run bench:dash --raf` | Untraced rAF latency only |
 | `bun run bench:dash --variant uplot` | Local uPlot only |
@@ -449,10 +450,12 @@ Each operation has one shared five-second watchdog for all 20 tiles, including p
 Post-update GC/live and final destruction each have a separate five-second budget.
 
 Markers cover the whole dashboard. Host creation belongs to initialization, while input preparation occurs outside chart markers.
-Trace columns describe tracked host-thread work, not per-chart averages or true exclusive CPU time.
+Trace `init ms` and `update ms` describe tracked host-thread work for the whole dashboard, not per-chart averages or exclusive CPU time.
+With `--present`, trace and combined tables show `present ms` after `update ms`. It measures [presentation latency](#update-presentation-latency) for the whole dashboard.
 The `gpu ms` column does not measure hardware GPU execution time. The `jsMs` field describes elapsed readiness, including asynchronous waits.
 
-Trace timings use means after warmups. Memory and rAF statistics retain minima.
+After three warmups, each `ms` column shows the arithmetic mean of its finite values across seven measured sessions. This rule includes rAF timings.
+For trace `init ms` and `update ms`, each session supplies one total for the whole dashboard per operation. Memory columns still use minima.
 
 Deep native-data validation requires explicit `benchmarkLifecycle.validate()` calls in separate diagnostic fixtures.
 Neither capture nor preflight calls this method. This separation prevents validation-only allocations from contaminating peak memory.
@@ -490,6 +493,10 @@ Run the combined trace and process-memory single-chart benchmark:
 ```sh
 npm run bench
 ```
+
+To measure update presentation latency in combined mode, run `npm run bench -- --present`.
+For trace-only capture, run `npm run bench:trace -- --present`.
+Memory-only and rAF-only modes do not support `--present`.
 
 To include `main ms` and `gpu ms` in the live table, use:
 
@@ -641,7 +648,8 @@ Supported variants then measure ten mouse moves with 50 ms between each acknowle
 The benchmark retains its rendering-settling waits and command timeouts.
 An interactive terminal shows one table that updates in place after each library finishes.
 All implementations of a library stay together in the table.
-Trace and combined tables rank each library group by its lowest implementation-level mean `update ms`, before display rounding.
+Trace and combined tables rank each library group by the lowest `update ms` among its implementations, before display rounding.
+Each implementation uses its mean update work. Presentation latency does not affect the ranking.
 Within each group, implementations appear from fastest to slowest. Failed or unavailable implementations appear last within their group.
 rAF tables use `next rAF ms` for both group and implementation order. Memory-only tables retain execution order, with library groups together.
 Groups without a finite timing appear last in timed tables. Ties retain execution order, or first-seen order for reports without an execution list.
@@ -952,8 +960,8 @@ Settling uses two animation frames and a 200 ms wait. This wait alone is a heuri
 Trace and memory modes run WebGL completion checks after library readiness and settling, after `js-end` but before the sample `end` marker.
 WebGL2 uses async fences: `fenceSync()`, `flush()`, and timer-based `clientWaitSync()` polling with zero timeout.
 WebGL1 uses blocking `gl.finish()`. The fence timeout cannot interrupt a blocking GL call, so the browser watchdog remains necessary.
-The observer then queries raw renderer/version strings and the optional unmasked renderer string. Unavailable strings remain `null`.
-These strings can be masked. They do not prove hardware acceleration.
+The benchmark skips per-context renderer and version queries, including `WEBGL_debug_renderer_info`. New reports omit `webgl.contexts[].contextInfo`.
+Chrome supplies browser-level GPU information through `SystemInfo.getInfo` before capture. Standalone WebGL probes can still request per-context strings.
 
 `scripts/bench-webgl.mjs` observes current-realm `HTMLCanvasElement` and `OffscreenCanvas` context acquisition.
 The observer retains observed contexts until session cleanup. Later operations fence those contexts even without another `getContext()` call.
@@ -964,12 +972,14 @@ Completion covers only commands before each fence or finish call, not later draw
 No observed context is not proof that a library performed no GPU work.
 
 Completion checks occur after constructor readiness but inside the chart window. Their tracked work contributes to trace `init ms` for initialization.
-Thread-wall totals include blocking finish waits, fence submission/polling, and context-info queries.
+Thread-wall totals include blocking finish waits, fence submission, and polling.
 This overhead can change scheduling. Neither these totals nor completion latency measures hardware GPU busy time.
 
-The trace enables `blink.user_timing`, `disabled-by-default-devtools.timeline`, `disabled-by-default-v8.gc`, and `cppgc`.
+The default trace enables `blink.user_timing`, `disabled-by-default-devtools.timeline`, `disabled-by-default-v8.gc`, and `cppgc`.
 These categories supply sample markers, thread tasks, raster tasks, GPU tasks, and collector scopes.
-The completion protocol does not add arbitrary broad GPU tracing categories.
+Only `--present` adds the `benchmark` category. Its frame events link renderer commits to Chrome compositor presentation feedback.
+The trace does not request CPU sampling, system tracing, stacks, screenshots, or the broad `cc`, `gpu`, and `viz` categories.
+Chrome can still emit events that share an enabled category. The analyzer matches frames after capture, without issuing a browser command per frame.
 The main-thread total includes style, layout, and paint work, but the trace omits their separate breakdown.
 The JSON field `styleLayoutPaintMs` is therefore unavailable (`null`), not zero.
 Browser upgrades require another event-coverage check.
@@ -1109,6 +1119,8 @@ By default, the combined table shows these measurements in this order:
 - `resize ms`: Total tracked thread work for resize, including host sizing, deferred work, and graphics completion checks.
 - `hover10 ms`: Cumulative tracked thread work for ten mouse moves, including deferred work and graphics completion checks.
 
+With `--present`, trace and combined tables add `present ms` after `update ms`. This column shows [update presentation latency](#update-presentation-latency).
+
 With `--verbose`, current trace and combined tables also show these columns between `init ms` and `update ms`:
 
 - `main ms`: Renderer main-thread work in the update window.
@@ -1121,15 +1133,18 @@ A one-space gap between separate borders follows `retained MB` only before `resi
 This gap separates memory through the data update from the panel for later timing-only operations.
 Tables without a following resize or hover column have no extra boundary.
 
-Trace and combined timing columns use arithmetic means across the seven measured rounds, excluding the three warmups.
-This applies to `prep ms`, `init ms`, `main ms`, `gpu ms`, `update ms`, `resize ms`, and `hover10 ms`.
-Zero values contribute to the mean. Missing or invalid values do not become zero, and incomplete metrics produce warnings.
-JSON retains `min`, `max`, `mean`, valid counts, missing counts, and individual phase samples.
+For each variant and DPR, the table excludes three warmups and uses seven measured sessions.
+Every `ms` column shows the arithmetic mean of its finite values. This includes all rAF timings, the verbose `main ms` and `gpu ms` columns, and the optional `present ms` column.
 
-`update ms` averages each round's deduplicated update-window total.
-Main-thread GC and selected background GC already contribute to those totals. The analyzer does not add averaged GC again.
-The JSON GC breakdowns also include arithmetic means, with zero-GC windows included.
-These means account for observed work within the phase windows, not collection between windows or full amortized application cost.
+Zero counts as a measurement. Absent or invalid values, including `null` and nonfinite numbers, count as missing. They do not contribute to the mean, minimum, maximum, or valid count.
+If no finite values exist, all three statistics are `null`. Incomplete metrics produce warnings.
+JSON retains the individual phase samples, `min`, `max`, `mean`, and the valid and missing counts.
+
+For each phase, the analyzer removes overlaps on each thread before it calculates the session total.
+`update ms` shows the arithmetic mean of the session totals, not a sum of component means.
+Each total already includes main-thread GC and selected background GC. The analyzer does not add GC again.
+The JSON GC means include zero-GC windows but exclude collection between phase windows. They do not measure the full amortized application cost.
+
 The update total excludes small initialization and preparation. Sorting and colors for `update ms` use mean full-data update work.
 `init ms`, `resize ms`, and `hover10 ms` use the same thread-work metric as `update ms`, but for their separate windows.
 It includes captured main-thread work, raster tasks, compositor work, GPU-process work, and selected background GC.
@@ -1140,18 +1155,60 @@ The JSON metric remains `totalTrackedThreadWorkMs` for every phase.
 
 rAF tables use `init rAF ms` for the first callback after initialization readiness, rather than imply a settled thread-work measurement.
 They retain update readiness in `update ms` and update callback latency in `next rAF ms`.
-The `resize rAF ms` column shows the minimum resize `raf1Ms`.
-In rAF mode, `hover10 ms` shows minimum latency from sequence start to the first callback after readiness.
+The `resize rAF ms` column shows the mean resize `raf1Ms`.
+In rAF mode, `hover10 ms` shows mean latency from sequence start to the first callback after readiness.
 Hover readiness follows one browser completion acknowledgment after all ten CDP dispatch acknowledgments.
 The `hover-ten-v3` latency includes nine 50 ms waits, or at least 450 ms, plus input-bridge and timer overhead.
 It excludes final settling and fences. It does not measure trace-mode hover thread work.
 Unlike trace tables, rAF-only tables do not measure total thread work.
-rAF-only timing columns still use minima. Memory columns also retain their existing minimum-value aggregation.
+Memory columns still use the minimum adjusted value across measured sessions.
 Neither rAF callbacks nor the settling heuristic prove compositor presentation or completion of every delayed library task.
 Trace totals cover selected host threads, not hardware GPU execution or all worker activity.
 Memory columns end at the post-update `live` checkpoint, before resize or hover. Peak memory also includes baseline, preparation, and small initialization.
 `peak MB` uses the minimum per-round peak. Each round's peak remains the maximum sampled observation.
 Trace and rAF timings do not subtract idle timings.
+
+### Update presentation latency
+
+By default, single-chart and dashboard runs omit the `benchmark` frame category and the `present ms` column. They incur no capture overhead for that category.
+With `--present`, a trace or combined run records frame events and reports `present ms`.
+
+The interval starts with `data-update`, after preparation.
+It ends at the presentation timestamp in Chrome compositor feedback for the first commit on the renderer main thread in that phase.
+
+The `BeginMainFrame` for that commit must start at or after adapter readiness (`js-end`).
+The commit and feedback must identify the same frame, and both must finish before or at phase end.
+The compositor must report successful presentation of the full content. The analyzer does not substitute a later commit.
+Missing, ambiguous, partial, or unsupported frame data gives `null` for that session.
+The table shows the arithmetic mean of the finite latencies from the seven measured sessions. Without a finite latency, the metric is unavailable.
+
+For example, suppose the update starts at 10 ms and the adapter is ready at 14 ms. Full-content presentation for the matching commit occurs at 25 ms.
+The session latency is 15 ms (25 minus 10), not 11 ms from readiness.
+This latency includes scheduling and GPU delays on the path to presentation. It measures neither GPU busy time nor monitor scanout.
+The feedback does not prove that the frame contains the final chart pixels.
+`update ms` measures thread work separately. The table does not add the two durations or rank by `present ms`.
+
+### Cost of presentation tracing
+
+A combined-mode comparison used uPlot, Chrome Headless Shell 159.0.8154.59, AMD/ANGLE OpenGL, and DPR 1. Only the `benchmark` trace category changed.
+Eight fresh browsers ran in `ABBA BAAB` order (A: category off, B: on). Each browser ran three warmups and seven measured sessions.
+The runner in that experiment reported the lowest `update ms` from each browser’s seven measured sessions, not the arithmetic mean.
+
+| Metric | Category off | Category on |
+| --- | ---: | ---: |
+| Median of four displayed best-of-seven `update ms` values | 8.06 ms | 8.26 ms |
+| Median update readiness across 28 sessions | 4.69 ms | 4.61 ms |
+| Median update work across 28 sessions | 9.63 ms | 10.26 ms |
+| Median hover work across 28 sessions | 52.78 ms | 56.69 ms |
+| Median compressed trace size per browser | 0.79 MB | 1.51 MB |
+
+Presentation tracing increased trace size by 91%. Update work increased in two browser pairs and decreased in two.
+Four browsers per configuration do not establish a fixed timing penalty or rule out an effect on other workloads.
+With the category on, Chrome supplied usable presentation feedback for 27 of 28 measured updates. Without it, `present ms` was unavailable.
+
+For presentation and thread-work measurements without memory polling or forced GC, run `bun run bench:trace --present`.
+
+### Table display
 
 The table omits the index, sample-count, and DPR columns. Sample counts and DPR remain in JSON.
 Variant names and the `context`, `sampling`, and `lossy` columns align left without quotes. Numeric columns align right and show one decimal place.
@@ -1159,7 +1216,7 @@ The JSON retains full measurement precision.
 
 Interactive terminals use one smooth color-scale algorithm independently for each eligible column in the current displayed rows:
 
-- `init ms`, `update ms`, `resize ms`, and `hover10 ms` in trace and combined tables.
+- `init ms`, `update ms`, `resize ms`, `hover10 ms`, and the optional `present ms` in trace and combined tables.
 - `peak MB` and `retained MB` in memory-only and combined tables.
 
 The presence of the `main ms` field in full rows identifies trace timings, even when the table hides that column.
@@ -1195,7 +1252,7 @@ The scale does not normalize to the maximum or stretch unused hues across the ob
 Colors recompute as rows arrive. New smaller or intermediate values can change later stops and existing colors.
 New values greater than the existing maximum leave existing colors unchanged.
 Independent columns or tables can give the same raw value different colors.
-Color changes do not change measurements or aggregation: trace timings use arithmetic means, while memory columns use minima.
+Colors do not change timing means or memory minima.
 
 The `context` column uses categorical colors, not performance ratings:
 
@@ -1346,9 +1403,13 @@ npm run bench -- --summarize-only --no-vulkan
 
 `--summarize-only --vulkan` explicitly selects the saved Vulkan report on any platform.
 
-Saved tables use the same aggregation as live tables: arithmetic means for trace timings and minima for rAF timings and memory.
+Like live tables, saved tables show arithmetic means for all `ms` columns and minima for memory.
 Summary-only mode recomputes trace statistics from saved analyzed phase samples, without another browser run or trace read.
 It requires `thread-work-gc-v2` accounting metadata. Missing GC scopes remain unavailable, not zero.
+
+`--summarize-only` shows `present ms` only for reports with the recorded frame metadata (`trace.presentationProtocol`). No summary option can add a measurement after capture.
+If the report lacks frame data, run a fresh trace or combined benchmark with `--present` for the same workload.
+
 Memory summaries require `through-update-v1`. The raw capture lifecycle and this protocol remain unchanged.
 Older saved memory reports already contain each browser's blank checkpoint.
 `--summarize-only` recalculates adjusted memory from saved raw observations with the new formula: raw live or peak minus its own browser blank.

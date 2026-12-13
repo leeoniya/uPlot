@@ -617,7 +617,7 @@ globalThis.benchmarkLifecycle = {
 					globalThis.benchmarkWebGL?.track(gl);
 				await settle();
 			}
-			const webgl = !rafMode ? await globalThis.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true}) : undefined;
+			const webgl = !rafMode ? await globalThis.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true, includeContextInfo: false}) : undefined;
 			const gpuChart = state.variant === 'chartgpu' || state.variant === 'vertexa' || state.variant === 'deckgl-webgpu';
 			const webgpu = !rafMode && gpuChart
 				? await globalThis.benchmarkWebGPU?.complete(state.chart?.getWebGPUDevices?.() ?? []) : undefined;
@@ -812,11 +812,12 @@ function reportMetadata(raf = false) {
 			prepAndInitMs: 'dataPrepMs + jsMs per sample. This sum excludes chart validation and the final settling gap. Hover readiness includes ten CDP acknowledgments, nine Node-side 50 ms waits, and one browser completion acknowledgment. It excludes value verification. It is not end-to-end latency.',
 			jsMs: 'Elapsed operation readiness: chart-specific host setup and two-point construction, full-data update, retained resize, or ten paced mouse moves, including async completion and microtask commit. Retained in JSON; not the trace init ms column.',
 			initMs: 'Trace/combined: total tracked thread work in the complete small-init window, including host setup, deferred rendering and graphics completion. Excludes idle gaps, preparation and teardown. Not hardware GPU time or presentation latency.',
-			hoverMs: 'hover10 ms: mean cumulative tracked thread work for ten paced mouse moves and final settling/fences, without value verification or idle wait time, in trace/combined mode. rAF mode instead reports minimum sequence-to-first-post-readiness-frame latency.',
-			resizeMs: 'Trace/combined: mean tracked thread work in the complete resize window, including host sizing, deferred rendering and graphics completion. Excludes preparation and teardown.',
-			resizeRafMs: 'rAF-only: minimum first post-readiness callback latency for resize. Not proof of paint or GPU completion.',
-			initRafMs: 'rAF-only: first post-readiness callback latency for small-init. Reported as init rAF ms, not settled thread work or proof of paint completion.',
-			aggregation: 'Trace/combined timing columns use arithmetic means across seven measured rounds per variant and DPR. rAF timings and memory use minima. Exclude three warmups. JSON retains phase samples and summary statistics.',
+			presentMs: 'Trace and combined modes collect presentation feedback only with --present. The interval starts at data-update start, after preparation. It ends at Chrome compositor presentation feedback for the first renderer main-thread commit in the phase. Its BeginMainFrame must start at or after adapter readiness. The commit and full-content presentation must match the same frame and finish within the phase. Missing, ambiguous, partial, or unsupported frame data gives null. The table shows the mean of the valid latencies. The interval includes scheduling and critical-path GPU delays. It does not measure monitor scanout or GPU busy time. Feedback does not prove that the frame contains the final chart pixels.',
+			hoverMs: 'Trace/combined: hover10 ms shows the mean tracked work for ten paced mouse moves, including final settling and fences. It excludes value verification and idle wait time. rAF mode reports mean latency from sequence start to the first callback after readiness.',
+			resizeMs: 'Trace/combined: mean tracked thread work in the complete resize window. It includes host sizing, deferred rendering and graphics completion. It excludes preparation and teardown.',
+			resizeRafMs: 'rAF-only: mean latency from resize start to the first callback after readiness. This callback does not prove paint or GPU completion.',
+			initRafMs: 'rAF-only: init rAF ms shows mean latency from small-init start to the first callback after readiness. It does not measure settled thread work or prove paint completion.',
+			aggregation: 'Trace, combined, and rAF tables exclude the three warmups. For each variant and DPR, each duration uses the arithmetic mean of its finite values across seven measured sessions. Zero counts as a duration. Missing values do not. Phase totals count overlapping work only once per thread in each session, before averaging. Memory columns still use minima. JSON retains phase samples, minima, maxima, means, and valid and missing counts.',
 			windowMs: 'Start through js-end, two requestAnimationFrame callbacks, a 200ms timeout, and WebGL/WebGPU completion validation in trace/memory mode.',
 			raf1Ms: 'Start to performance.now() at the first post-readiness rAF callback entry; rAF mode only. Async operations can span earlier frames.',
 			postJsRaf1Ms: 'js-end to that same first callback entry; rAF mode only.',

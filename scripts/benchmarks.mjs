@@ -25,6 +25,7 @@ const cache = fileURLToPath(new URL('.cache/benchmarks/', root));
 const {values, tokens} = parseArgs({tokens: true, options: {
 	browser: {type: 'string', default: 'chrome'},
 	trace: {type: 'boolean', default: false},
+	present: {type: 'boolean', default: false},
 	raf: {type: 'boolean', default: false},
 	memory: {type: 'boolean', default: false},
 	dashboard: {type: 'boolean', default: false},
@@ -41,7 +42,7 @@ const {values, tokens} = parseArgs({tokens: true, options: {
 }});
 const vulkan = resolveBenchmarkVulkan(values);
 if (values.help && values.dashboard) {
-	console.log(`Usage: bun run bench:dash [--trace | --memory | --raf] [--variant NAME] [--dpr NUMBER]
+	console.log(`Usage: bun run bench:dash [--trace | --memory | --raf] [--present] [--variant NAME] [--dpr NUMBER]
        node scripts/benchmarks.mjs --dashboard [--trace] [--memory] [--raf] [--gpu]
 
 --dashboard selects 20 charts in a 4x5 grid at 1920x1080 CSS pixels.
@@ -49,8 +50,15 @@ Each 480x216 chart has five series. Each session initializes two rows, then upda
 The same 20 chart instances survive the update. No resize or hover phase occurs.
 Reports use workload.protocol dashboard-v1, phase chart-population, and initProtocol settled-work-v1.
 The only operations are small-init and data-update. Each browser runs three warmups and seven measured sessions.
-Whole-dashboard timings are not divided by the number of charts.
-Trace init ms and update ms measure full-window thread work, including deferred work and completion checks.
+All timing columns show the arithmetic mean of the finite durations across the seven measured sessions. The three warmups do not count.
+Trace init ms and update ms measure thread work over each complete dashboard operation, including deferred work and completion checks.
+Each session supplies a whole-dashboard total per operation. The table averages those totals without dividing by the number of charts.
+Use --present with trace or combined mode to collect frame events and show present ms after update ms. Ranking still uses update work.
+present ms measures elapsed time from update start (after prep) to Chrome compositor presentation feedback for the first renderer main-thread commit in the phase.
+Its BeginMainFrame must start at or after adapter readiness. The commit and successful full-content presentation must match and finish within the phase.
+Missing, ambiguous, partial, or unsupported frame data gives null for that session. The table shows the mean valid latency, or unavailable if none exists.
+The interval includes scheduling and critical-path GPU delays. It measures neither monitor scanout nor GPU busy time.
+The feedback does not prove that all 20 charts show their final pixels. JSON retains phase samples and diagnostic statistics.
 rAF-only init rAF ms and next rAF ms measure callback latency, not presentation or thread work.
 rAF-only update ms measures update readiness. prep ms measures full-data preparation.
 Memory uses through-update-v1: polling covers initialization, preparation, and update through the live checkpoint.
@@ -83,6 +91,7 @@ Twenty independent WebGL contexts can exceed browser limits. No fallback rendere
 Dashboard plotly explicitly uses pinned virtual-webgl 1.0.7 WebGL1; single-chart Plotly and dashboard plotly-svg do not.
 --dpr defaults to 1. --verbose adds main ms and gpu ms to tables without changing measurements.
 --summarize-only refreshes the saved dashboard suite without a browser, using its saved DPR.
+Saved summaries show present ms only if the capture recorded presentation. To collect it, run a fresh trace or combined benchmark with --present.
 It rejects --dpr, --variant, --worker, and --install-only. Workload dimensions must match across all reports.
 Older saved memory reports already contain blank checkpoints. --summarize-only recalculates memory with the new formula, without an idle offset.
 The raw through-update-v1 capture lifecycle remains unchanged.
@@ -98,10 +107,10 @@ Single-chart reports use separate paths. Temporary Chrome profiles use the syste
 	process.exit(0);
 }
 if (values.help) {
-	console.log(`Usage: npm run bench [-- --dpr NUMBER]
-       npm run bench:trace [-- --dpr NUMBER]
-       npm run bench:memory [-- --dpr NUMBER]
-       npm run bench:raf [-- --dpr NUMBER]
+	console.log(`Usage: bun run bench [--present] [--dpr NUMBER]
+       bun run bench:trace [--present] [--dpr NUMBER]
+       bun run bench:memory [--dpr NUMBER]
+       bun run bench:raf [--dpr NUMBER]
 
 bench records trace timings and process memory together on the same chart samples.
 bench:trace records only trace timings, without memory polling or forced GC. bench:memory measures only process memory.
@@ -134,20 +143,21 @@ A library timeout kills Chrome, discards the incomplete trace, shows '-' for all
 Library errors also show '-' and continue; details remain in the suite JSON.
 Ordinary errors or timeouts in explicit idle diagnostics also continue the suite.
 Cancellation and suite infrastructure failures still stop the suite.
-Trace/combined timing columns show arithmetic means across the seven measured runs, excluding warmups.
-Total work averages per-run deduplicated totals, including observed main-thread and background GC. GC is not added again.
-JSON retains minima, maxima, means, and raw samples. rAF-only timings and memory columns still use minima.
+All timing columns, including rAF, show the arithmetic mean of the finite durations across the seven measured sessions. The three warmups do not count.
+For each phase, the table averages the session totals. Each total counts overlapping work only once per thread and includes observed main-thread and selected background GC.
+JSON retains phase samples, minima, maxima, means, and valid and missing counts. Memory columns still use minima.
 Progress, partial results, and a cumulative table update after each library finishes.
 Table names omit renderer/sampling suffixes. Library groups stay together, fastest implementation first.
-Trace/combined groups rank by their lowest implementation mean update ms; rAF groups rank by best next rAF ms. Memory groups keep execution order.
+Trace and combined tables rank each group by the lowest update ms among its implementations. rAF groups rank by best next rAF ms. Memory groups keep execution order.
 CLI selection, filenames, progress, warnings, and JSON retain full variant IDs.
 Columns start with variant, context, sampling, lossy. '*' flags potentially lossy reduction; '?' means unverified or missing classification.
 A blank lossy cell means no configured reduction or verified bucket-extrema preservation, not pixel-identical output.
 Default combined measurement columns: prep ms, init ms, update ms, peak MB, retained MB, resize ms, hover10 ms.
+Use --present with trace or combined mode to collect frame events and show present ms after update ms.
 Use --verbose to show main ms and gpu ms before update ms in live tables and saved summaries.
 --verbose defaults to false and changes only the table. Full rows, metrics, and JSON remain unchanged.
 A one-space gap between separate borders follows retained MB only before resize ms, resize rAF ms, or hover10 ms.
-Trace/combined init ms, update ms, resize ms, and hover10 ms use the same smooth color-scale algorithm as memory/combined peak MB and retained MB.
+Trace/combined init ms, update ms, present ms, resize ms, and hover10 ms use the same smooth color-scale algorithm as memory/combined peak MB and retained MB.
 Each column uses an independent scale from the current displayed rows, with raw values before rounding.
 The main ms field in full rows identifies trace timings, even when the table hides that column.
 The display leaves prep ms, main ms, gpu ms, and all rAF-only timing columns uncolored.
@@ -164,9 +174,9 @@ Values greater than the last cap stay deep red, without an error.
 The scale does not normalize to the maximum or stretch unused hues. It does not use absolute frame/ms thresholds.
 Colors recompute as rows arrive. New smaller or intermediate values can change later stops and existing colors.
 New values greater than the existing maximum leave existing colors unchanged. Independent columns or tables can give the same raw value different colors.
-Colors do not change measurements or aggregation: trace timings use arithmetic means, while memory columns use minima.
+Colors do not change the reported timings or memory values.
 Context colors: 2d blue, svg orange, webgl yellow, webgl2 pink, webgpu purple. Unknown contexts remain plain.
-Trace update ms measures selected host-thread work, not elapsed frame latency.
+Trace update ms measures selected host-thread work and determines ranking. The table does not add present ms to update work.
 Truecolor terminals show the continuous RGB scale in live tables and saved summaries.
 For 256-color terminals, each interpolated RGB color maps to the nearest color in the fixed xterm color cube or grayscale palette.
 This approximation does not use separate, manually selected bands.
@@ -183,6 +193,12 @@ Data preparation is timed separately for initialization and data-update. Resize 
 prep ms measures full-data preparation. Trace init ms measures full-window initialization thread work, including deferred layout and paint.
 Idle gaps in the settling wait do not count as work. Constructor readiness remains in JSON.
 rAF-only reports init rAF ms instead: first callback latency, not settled work or proof of presentation.
+With --present, present ms measures elapsed time from update start (after prep) to Chrome compositor presentation feedback.
+Only the first renderer main-thread commit in the update phase qualifies. Its BeginMainFrame must start at or after adapter readiness.
+The commit and successful full-content presentation must match the same frame and finish within the phase. No later commit substitutes for the first.
+Missing, ambiguous, partial, or unsupported frame data gives null for that session. The table shows the mean valid latency, or unavailable if none exists.
+The interval includes scheduling and critical-path GPU delays. It measures neither monitor scanout nor GPU busy time.
+The feedback does not prove that the frame contains the final chart pixels.
 Trace/combined update ms and resize ms measure full-window thread work, using the same metric as init ms.
 Resize includes deferred layout, paint, raster, GPU-process work, and observed GC within its complete window.
 rAF-only resize rAF ms uses resize raf1Ms. This callback latency is not thread work.
@@ -244,6 +260,7 @@ Results and compressed traces go to .cache/benchmarks. Each mode has its own def
 Use --vulkan to enable GPU and request Vulkan on any platform. Use --no-vulkan to disable automatic Vulkan selection.
 These flags cannot be combined. Vulkan reports and traces use separate filenames and backend metadata.
 Use --summarize-only with any command to summarize its saved suite report without starting Chrome.
+Saved summaries show present ms only if the capture recorded presentation. To collect it, run a fresh trace or combined benchmark with --present.
 Summary-only uses the default-suite backend: Vulkan on Linux, Chrome's default elsewhere.
 Use --no-vulkan to select the saved default report, or --vulkan to select the saved Vulkan report.
 Summary-only mode uses the saved DPR and rejects --dpr, --variant, --worker, and --install-only.
@@ -253,7 +270,7 @@ Older saved memory reports already contain blank checkpoints. --summarize-only r
 Saved summaries require explicit matching requestedBackend metadata and sampling, context, and lossy snapshots.
 
 
-Direct runner: node scripts/benchmarks.mjs [--trace] [--memory] [--raf] [--gpu] [--vulkan | --no-vulkan] [--dpr NUMBER] [--verbose]
+Direct runner: node scripts/benchmarks.mjs [--trace] [--present] [--memory] [--raf] [--gpu] [--vulkan | --no-vulkan] [--dpr NUMBER] [--verbose]
 No measurement flags means trace + memory. rAF cannot be combined with tracing or memory.`);
 	process.exit(0);
 }
@@ -268,7 +285,7 @@ if (values.worker && !values.variant)
 	throw new Error('--worker requires --variant.');
 const selectedMode = values.trace || values.memory || values.raf;
 const measurements = {trace: values.trace || !selectedMode, memory: values.memory || !selectedMode, raf: values.raf};
-const mode = benchmarkMode(measurements);
+const mode = benchmarkMode({...measurements, present: values.present});
 if (values['summarize-only']) {
 	if (values.variant || values.worker || values['install-only'] || tokens.some(token => token.kind === 'option' && token.name === 'dpr'))
 		throw new Error('--summarize-only cannot be combined with --dpr, --variant, --worker, or --install-only.');
@@ -290,7 +307,7 @@ if (!values.worker && !values['install-only']) {
 	// Workers inherit one resolved executable, even if Stable changes during the suite.
 	process.env.CHROME_BIN = await chromeBinary();
 	try {
-		await runBenchmarkSuite({...measurements, dpr, gpu: values.gpu, vulkan, variant: values.variant ?? null, lightningOptions, verbose: values.verbose, dashboard: values.dashboard});
+		await runBenchmarkSuite({...measurements, present: values.present, dpr, gpu: values.gpu, vulkan, variant: values.variant ?? null, lightningOptions, verbose: values.verbose, dashboard: values.dashboard});
 	}
 	catch (error) {
 		if (error.code !== 'BENCHMARK_SAMPLE_TIMEOUT')
@@ -409,7 +426,7 @@ try {
 	browser.once('error', rejectResult);
 	browser.once('exit', code => rejectResult(new Error(`Chrome exited with code ${code}.\n${browserLog}`)));
 	const report = await Promise.race([captureBenchmarkTrace({
-		profile, url, cache, ...measurements, dpr, dashboard: values.dashboard, lightningOptions, sciChartOptions, processPid: measurements.memory ? browser.pid : null,
+		profile, url, cache, ...measurements, present: values.present, dpr, dashboard: values.dashboard, lightningOptions, sciChartOptions, processPid: measurements.memory ? browser.pid : null,
 		traceName: traceReportName(mode, values.variant, {vulkan, dashboard: values.dashboard}),
 		onSampleTimeout(error) {
 			// Preserve the timeout instead of a subsequent Chrome-disconnected error.

@@ -1,3 +1,4 @@
+import { createFramePresentationTracker, FRAME_PRESENTATION_PROTOCOL } from './bench-frame-presentation.mjs';
 import { readTraceFile } from './bench-trace-stream.mjs';
 import { benchmarkTimingSamples, benchmarkOperations } from './benchmarks-phases.mjs';
 import { BACKGROUND_GC_EVENTS, traceAccountingProtocol } from './bench-trace-policy.mjs';
@@ -10,7 +11,13 @@ const TRACKED = new Set(EVENT_NAMES);
 const WORK_METRICS = ['rendererMainTaskMs', 'styleLayoutPaintMs', 'rasterWorkerMs', 'rendererCompositorMs', 'gpuMainTaskMs', 'vizCompositorMs', 'GPUTaskMs', 'backgroundGcMs'];
 const METRICS = ['dataPrepMs', 'prepAndInitMs', 'jsMs', 'windowMs', 'jsIntervalMs', 'traceWindowMs', ...WORK_METRICS, 'gcAddedThreadWorkMs', 'totalTrackedThreadWorkMs', 'trackedBusyElapsedMs', 'hardwareGpuMs'];
 
-export const TRACE_AGGREGATION = 'Group by DPR, variant and operation; exclude warmups. Lifecycle groups contains data-update only. phaseGroups contains all operations, including retained resize when present. Headline trace timings use arithmetic means across measured runs, including zero values. Minima and maxima remain available for diagnostics. Mean, min, max, and count use only finite numbers; absent, null, and invalid values count as missing. Empty mean, min, and max are null. Totals use each round\'s deduplicated work before averaging; GC breakdowns are not added again. Idle remains a separate variant; no baseline subtraction.';
+export const TRACE_AGGREGATION = 'Group by DPR, variant and operation; exclude warmups. Lifecycle groups contains data-update only. phaseGroups contains all operations, including retained resize when present. Each headline timing is the arithmetic mean across measured runs with a finite value, including zero. Minima and maxima remain available for diagnostics. Mean, min, max, and count use only finite numbers; absent, null, and invalid values count as missing. Empty mean, min, and max are null. Totals use each round\'s deduplicated work before averaging; GC breakdowns are not added again. Idle remains a separate variant; no baseline subtraction.';
+
+export const TRACE_HEADLINES = {
+	aggregation: TRACE_AGGREGATION,
+	totalTrackedThreadWorkMs: 'Sum of per-thread unions of selected task, RasterTask, GPUTask, and background GC intervals within each round. Cross-metric overlaps on one thread count once. The table reports the mean of these totals, including main-thread and selected background GC. Trace init ms, update ms, resize ms, and hover10 ms use this metric for their respective complete windows. Not latency or CPU time.',
+	hover: 'hover10 ms is the mean totalTrackedThreadWorkMs across complete hover-10 windows. It includes 10 mousemoves and the final settle/fence. The required hover-ten-v3 protocol uses count: 10 and intervalMs: 50. It sends all ten coordinate targets through one browser binding. Node sends ten CDP dispatches with nine 50 ms waits, each after the preceding CDP acknowledgment. Node sends one browser Runtime.evaluate completion acknowledgment after the tenth dispatch acknowledgment. No catch-up, per-point renderer timer, renderer acknowledgment, or rAF occurs. No value verification or harness DOM/canvas reads occur in the measured window. Batching reduces input-bridge overhead but does not eliminate it. Node scheduling is outside measured browser threads. Idle spacing does not count as thread work. Target preparation is outside measurement. Diagnostic verification never runs during capture or preflight. This is cumulative work, not a per-point average. Unsupported variants have no hover sample or phase group. Primary groups remain data-update.',
+};
 
 const threadKey = ({pid, tid}) => JSON.stringify([pid, tid]);
 const validTime = value => typeof value === 'number' && Number.isFinite(value);
@@ -57,6 +64,7 @@ export function summarizeBenchmarkTraceSamples(samples) {
 		if (!grouped.has(key))
 			grouped.set(key, {dpr: sample.dpr, variant: sample.variant, ...(sample.operation ? {operation: sample.operation} : {}), warmupCount: 0, samples: []});
 		const group = grouped.get(key);
+		if (Object.hasOwn(sample, 'presentMs')) group.presentation = true;
 		if (sample.warmup)
 			group.warmupCount++;
 		else
@@ -69,7 +77,10 @@ export function summarizeBenchmarkTraceSamples(samples) {
 		sampleCount: group.samples.length,
 		warmupCount: group.warmupCount,
 		sampleIds: group.samples.map(sample => sample.id),
-		metrics: Object.fromEntries(METRICS.map(metric => [metric, statistics(group.samples.map(sample => sample[metric]))])),
+		metrics: {
+			...Object.fromEntries(METRICS.map(metric => [metric, statistics(group.samples.map(sample => sample[metric]))])),
+			...(group.presentation ? {presentMs: statistics(group.samples.map(sample => sample.presentMs))} : {}),
+		},
 	}));
 }
 
@@ -115,6 +126,7 @@ function createTraceAnalyzer(report) {
 	if (!Array.isArray(report?.samples))
 		throw new Error('Expected traceEvents and report.samples arrays');
 	const accountingProtocol = traceAccountingProtocol(report);
+	const presentation = report.trace?.presentationProtocol === FRAME_PRESENTATION_PROTOCOL ? createFramePresentationTracker() : null;
 	let captureCount = 0;
 	let captureName;
 	const processes = new Map();
@@ -144,6 +156,7 @@ function createTraceAnalyzer(report) {
 	}
 
 	function push(event) {
+		presentation?.push(event);
 		if (report.captureId != null && event.ph === 'I' && event.cat?.split(',').includes('blink.user_timing') && event.name?.startsWith('benchmark:capture:')) {
 			captureCount++;
 			captureName = event.name;
@@ -324,6 +337,9 @@ function createTraceAnalyzer(report) {
 				endUs: end,
 				jsIntervalMs: (window.jsEnd - start) / 1000,
 				traceWindowMs: (end - start) / 1000,
+				...(presentation && sample.operation === 'data-update' ? {
+					presentMs: report.trace.dataLoss || metadata?.dataLoss ? null : presentation.latencyMs(window),
+				} : {}),
 				...metrics,
 				gcAddedThreadWorkMs: availability.backgroundGcMs ? Math.max(0, totalTrackedThreadWorkMs - withoutGcMs) : null,
 				totalTrackedThreadWorkMs,
@@ -388,6 +404,7 @@ function createTraceAnalyzer(report) {
 				warnings,
 			},
 			definitions: {
+				...(presentation ? {presentMs: 'Elapsed milliseconds from update start to compositor presentation of the first matching full-content renderer commit. Its main frame must begin at or after adapter readiness. Missing or ambiguous feedback gives null. Not GPU busy time, physical scanout, or proof of final chart pixels.'} : {}),
 				units: 'All durations are milliseconds. Marker timestamps ending in Us are trace microseconds.',
 				dataPrepMs: 'Reported duration of actual demo prepData conversion from already-parsed packed JSON. Excludes network transfer, JSON parsing, and synthetic-data cloning. Data preparation occurs before chart start, outside the start/js-end/end markers.',
 				prepAndInitMs: 'The dataPrepMs + jsMs sum combines preparation and operation readiness, not necessarily initialization. Excludes the gap between preparation and operation start, rAF waits, and settling. Validation is also excluded. This is not end-to-end wall latency.',
@@ -404,14 +421,12 @@ function createTraceAnalyzer(report) {
 				GPUTaskMs: 'Sum of per-thread GPUTask unions in the marker renderer and GPU processes. Separate diagnostic, not hardware execution time.',
 				backgroundGcMs: 'Sum of per-thread unions of allowlisted background V8 and CppGC collector scopes in the marker renderer and GPU processes. Known main/compositor threads are excluded. The report requires accountingProtocol: thread-work-gc-v2. Nested scopes count once. Wait/unpark scopes are not selected. Enclosing collector wall durations can still include preemption or waits. Main-thread GC remains inside task totals. Null when no valid relevant intervals are observed.',
 				gcAddedThreadWorkMs: 'Increase in totalTrackedThreadWorkMs from background GC after removing overlap with selected task, raster, and GPU intervals. Null when background GC is unavailable; otherwise zero means no added duration in this window.',
-				totalTrackedThreadWorkMs: 'Sum of per-thread unions of selected task, RasterTask, GPUTask, and background GC intervals within each round. Cross-metric overlaps on one thread count once. The headline mean averages these own-round totals, with main-thread and selected background GC already included. Trace init ms, update ms, resize ms, and hover10 ms use this metric for their respective complete windows. Not latency or CPU time.',
 				trackedBusyElapsedMs: 'Global union of the same selected intervals across threads. Concurrent thread intervals count once; not end-to-end rendering latency.',
 				hardwareGpuMs: 'Null: no supported hardware GPU execution measurement is available from these event types.',
-				webglCompletion: 'Browser-reported completion status, not inferred from trace tasks. Complete covers preceding commands on observed contexts: asynchronous fences for WebGL2, blocking finish for WebGL1. Not-observed is not proof of no WebGL. Polling, flush, finish waits, and metadata queries belong to the instrumented window, after js-end. Wait duration is elapsed validation latency, not device busy time.',
+				webglCompletion: 'Browser-reported completion status, not inferred from trace tasks. Complete covers preceding commands on observed contexts: asynchronous fences for WebGL2, blocking finish for WebGL1. Not-observed is not proof of no WebGL. Fence polling, flush, and finish waits occur inside the instrumented window, after js-end. Wait duration is elapsed validation latency, not device busy time.',
 				taskSelection: 'Use RunTask if valid intervals exist anywhere on that thread; otherwise use ThreadControllerImpl::RunTask. Never combine both wrappers.',
 				availability: 'A metric is null when no matching valid intervals exist anywhere in the trace for its relevant threads. Zero means available but no overlap in this sample, not proven absence of work.',
-				hover: 'hover10 ms is the mean totalTrackedThreadWorkMs for one complete hover-10 window. It includes 10 mousemoves and the final settle/fence. The required hover-ten-v3 protocol uses count: 10 and intervalMs: 50. It sends all ten coordinate targets through one browser binding. Node sends ten CDP dispatches with nine 50 ms waits, each after the preceding CDP acknowledgment. Node sends one browser Runtime.evaluate completion acknowledgment after the tenth dispatch acknowledgment. No catch-up, per-point renderer timer, renderer acknowledgment, or rAF occurs. No value verification or harness DOM/canvas reads occur in the measured window. Batching reduces input-bridge overhead but does not eliminate it. Node scheduling is outside measured browser threads. Idle spacing does not count as thread work. Target preparation is outside measurement. Diagnostic verification never runs during capture or preflight. This is cumulative work, not a per-point average. Unsupported variants have no hover sample or phase group. Primary groups remain data-update.',
-				aggregation: TRACE_AGGREGATION,
+				...TRACE_HEADLINES,
 				boundaries: 'Crossing counts use selected raw intervals, not unions. Tail spans end to the next sample start, or trace end for the last sample. Tail work is unassigned.',
 				attribution: 'Renderer work is scoped to the marker process. GPU processes are shared: temporal overlap does not establish causality or chart ownership.',
 			},

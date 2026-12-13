@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import { summarizeBenchmarkRaf } from '../../scripts/analyze-benchmarks-raf.mjs';
-import { summarizeBenchmarkTraceSamples } from '../../scripts/analyze-benchmarks-trace.mjs';
+import { summarizeBenchmarkTraceSamples, TRACE_HEADLINES } from '../../scripts/analyze-benchmarks-trace.mjs';
 import { TRACE_ACCOUNTING } from '../../scripts/bench-trace-policy.mjs';
+import { FRAME_PRESENTATION_PROTOCOL } from '../../scripts/bench-frame-presentation.mjs';
 import { benchmarkMode, resolveBenchmarkVulkan, variantReportName, suiteReportName, benchmarkVariantMetadata, runBenchmarkSuite, summarizeSavedBenchmarks } from '../../scripts/benchmarks-suite.mjs';
 import { lifecycleOperations } from '../../scripts/benchmarks-phases.mjs';
 import { demoDependencies, benchmarkMetadata, benchmarkVariants, benchmarkLibraryName, benchmarkVariantLabel, demoRestrictions, benchmarkRestrictions } from '../../bench/demo-dependencies.mjs';
@@ -25,7 +26,7 @@ const observation = (phase, value) => ({
 	processMemory: {complete: true, processes: [], issues: [], renderer: tuple(value), tree: tuple(value * 3 + 100)},
 });
 
-function browser(variant, measurements = combined, dpr = 1, requestedBackend = 'default') {
+function browser(variant, measurements = combined, dpr = 1, requestedBackend = 'default', rounds = [-1, 0, 1, 2]) {
 	const idle = variant === 'idle';
 	const values = idle ? [[15, 1000], [19, 3000], [17, 2000]] : [[50, 70], [100, 120], [25, 40]];
 	const sample = ([live, peak], round, warmup = false) => ({
@@ -40,7 +41,7 @@ function browser(variant, measurements = combined, dpr = 1, requestedBackend = '
 		...(measurements.memory ? {memoryProtocol: 'through-update-v1'} : {}),
 		measurements: {...measurements}, runner: {variant, dpr, requestedBackend, benchmark: {...(benchmarkMetadata[variant] ?? {sampling: 'none', context: '2d', lossy: false})}},
 		blank: observation('blank', idle ? 10 : 20), loaded: observation('loaded', 9999),
-		samples: [sample([9000, 10000], -1, true), ...values.map((value, round) => sample(value, round))],
+		samples: rounds.map(round => round < 0 ? sample([9000, 10000], round, true) : sample(values[round % values.length], round)),
 	};
 	for (const sample of report.samples) {
 		sample.operation = 'data-update';
@@ -49,17 +50,28 @@ function browser(variant, measurements = combined, dpr = 1, requestedBackend = '
 	}
 	if (measurements.trace) {
 		report.trace = {accountingProtocol: TRACE_ACCOUNTING};
+		const sampleCount = rounds.filter(round => round >= 0).length;
 		const metrics = Object.fromEntries([
 			['dataPrepMs', 1.123456], ['jsIntervalMs', 2], ['rendererMainTaskMs', 3],
 			['gpuMainTaskMs', 4], ['totalTrackedThreadWorkMs', 5], ['jsMs', 999], ['prepAndInitMs', 999],
-		].map(([key, mean]) => [key, {min: mean / 2, max: mean + 10, mean, count: 3, missing: 0}]));
-		const group = {variant, dpr, operation: 'data-update', sampleCount: 3, warmupCount: 1, metrics};
-		report.analysis = {accountingProtocol: TRACE_ACCOUNTING, groups: [group],
+		].map(([key, mean]) => [key, {min: mean / 2, max: mean + 10, mean, count: sampleCount, missing: 0}]));
+		const group = {variant, dpr, operation: 'data-update', sampleCount, warmupCount: rounds.length - sampleCount, metrics};
+		report.analysis = {accountingProtocol: TRACE_ACCOUNTING, statistic: 'mean', definitions: {...TRACE_HEADLINES}, groups: [group],
 			phaseGroups: report.samples[0].phases.map(({operation}) => ({...structuredClone(group), operation}))};
 	}
 	if (measurements.raf)
 		report.rafAnalysis = summarizeBenchmarkRaf(report);
 	return report;
+}
+
+function setSpeed(raw, value) {
+	if (raw.measurements.trace)
+		raw.analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = value;
+	if (raw.measurements.raf) {
+		for (const sample of raw.samples)
+			sample.raf1Ms = sample.phases[1].raf1Ms = value;
+		raw.rafAnalysis = summarizeBenchmarkRaf(raw);
+	}
 }
 
 function capture(fn) {
@@ -155,18 +167,30 @@ function offline(report, options = {verbose: true}) {
 }
 
 function resizedBrowser(variant, measurements, dpr = 1, requestedBackend = 'default') {
-	const raw = browser(variant, measurements, dpr, requestedBackend);
+	const rounds = measurements.trace ? [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6] : undefined;
+	const raw = browser(variant, measurements, dpr, requestedBackend, rounds);
 	for (const sample of raw.samples) for (const phase of sample.phases) {
 		phase.jsMs = phase.operation === 'resize' ? 0.2 : sample.jsMs;
-		phase.raf1Ms = phase.operation === 'data-update' ? sample.raf1Ms : sample.warmup ? 1
-			: phase.operation === 'resize' ? [50, 40, 60][sample.round] : [19, 18, 20][sample.round];
+		if (measurements.raf)
+			phase.raf1Ms = phase.operation === 'data-update' ? sample.raf1Ms : sample.warmup ? 1
+				: phase.operation === 'resize' ? [50, 40, 60][sample.round] : [19, 18, 20][sample.round];
 	}
 	if (measurements.trace) {
-		const samples = raw.samples.flatMap(sample => sample.phases.map(phase => ({...phase,
-			jsIntervalMs: phase.jsMs, rendererMainTaskMs: 3, gpuMainTaskMs: 4,
-			totalTrackedThreadWorkMs: phase.warmup ? 9999 : phase.operation === 'resize' ? phase.round * 60
-				: (phase.round + 1) * (phase.operation === 'data-update' ? 10 : 3),
-		})));
+		// Prep, main, and GPU have different best rounds. The last round has the lowest total.
+		const updates = [[6, 1, 12], [4, 11, 2], [0.5, 8, 6], [5, 9, 6], [3, 6, 5], [6, 8, 9], [4, 4, 4]];
+		const samples = raw.samples.flatMap(sample => {
+			const [prep, main, gpu] = sample.warmup ? [0, 0, 0] : updates[sample.round];
+			sample.dataPrepMs = prep;
+			return sample.phases.map(phase => {
+				const update = phase.operation === 'data-update';
+				if (update) phase.dataPrepMs = prep;
+				const rendererMainTaskMs = update ? main : sample.warmup ? 0
+					: phase.operation === 'resize' ? [120, 60, 100, 80, 0, 40, 20][sample.round] : [9, 12, 6, 3, 15, 21, 18][sample.round];
+				const gpuMainTaskMs = update ? gpu : 0;
+				return {...phase, jsIntervalMs: phase.jsMs, rendererMainTaskMs, gpuMainTaskMs,
+					totalTrackedThreadWorkMs: rendererMainTaskMs + gpuMainTaskMs};
+			});
+		});
 		const phaseGroups = summarizeBenchmarkTraceSamples(samples);
 		raw.analysis = {accountingProtocol: TRACE_ACCOUNTING, samples, groups: phaseGroups.filter(group => group.operation === 'data-update'), phaseGroups};
 	}
@@ -179,11 +203,14 @@ function hoverBrowser(variant, measurements = combined, dpr = 1, requestedBacken
 	const raw = resizedBrowser(variant, measurements, dpr, requestedBackend);
 	for (const sample of raw.samples) {
 		const phase = sample.phases.find(phase => phase.operation === 'hover-10');
-		if (phase) Object.assign(phase, {jsMs: 0.1, raf1Ms: sample.warmup ? 0.01 : [70, 40, 100][sample.round]});
+		if (phase) {
+			phase.jsMs = 0.1;
+			if (measurements.raf) phase.raf1Ms = sample.warmup ? 0.01 : [70, 40, 100][sample.round];
+		}
 	}
 	if (measurements.trace) {
 		for (const phase of raw.analysis.samples.filter(phase => phase.operation === 'hover-10'))
-			phase.totalTrackedThreadWorkMs = phase.warmup ? 9999 : [0, 60, 120][phase.round];
+			phase.totalTrackedThreadWorkMs = phase.rendererMainTaskMs = phase.warmup ? 0 : [90, 80, 60, 70, 100, 30, 50][phase.round];
 		raw.analysis.phaseGroups = summarizeBenchmarkTraceSamples(raw.analysis.samples);
 		raw.analysis.groups = raw.analysis.phaseGroups.filter(group => group.operation === 'data-update');
 	}
@@ -293,7 +320,7 @@ describe('optional hover reports', () => {
 	const modes = [combined, {trace: true, memory: false, raf: false}, {trace: false, memory: false, raf: true}, {trace: false, memory: true, raf: false}];
 	for (const measurements of modes) {
 		const mode = benchmarkMode(measurements);
-		it(`shows cumulative hover means or rAF minima without update regression in live and saved ${mode}`, async () => {
+		it(`shows mean cumulative hover work or rAF latency without changing other columns in live and saved ${mode}`, async () => {
 			const h = harness();
 			h.dependencies.runWorker = async request => hoveredBrowser(request.variant, request.measurements, request.dpr, request.requestedBackend);
 			const report = await runBenchmarkSuite({...measurements, variant: 'uplot', vulkan: false}, h.dependencies);
@@ -302,7 +329,7 @@ describe('optional hover reports', () => {
 			assert.deepEqual(renderedRow(Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'hover10 ms'))),
 				Object.fromEntries(Object.entries(baseline).filter(([key]) => key !== 'hover10 ms')));
 			if (measurements.trace || measurements.raf) {
-				assert.equal(row['hover10 ms'], measurements.raf ? 40 : 60);
+				assert.equal(row['hover10 ms'], measurements.raf ? 70 : 480 / 7);
 				assert.equal(Object.keys(row).indexOf('hover10 ms'), Object.keys(row).indexOf(measurements.raf ? 'resize rAF ms' : 'resize ms') + 1);
 			}
 			else assert.equal(Object.hasOwn(row, 'hover10 ms'), false);
@@ -420,7 +447,8 @@ describe('optional hover reports', () => {
 			}
 			const summary = offline(savedReport([raw], measurements));
 			assert.equal(summary.tables[0][0]['hover10 ms'], 'unavailable');
-			assert.ok(summary.logs.some(([text]) => text.includes('hover10 ms (0/3 valid, 3 missing, unavailable)')));
+			const n = measurements.trace ? 7 : 3;
+			assert.ok(summary.logs.some(([text]) => text.includes(`hover10 ms (0/${n} valid, ${n} missing, unavailable)`)));
 		});
 	}
 
@@ -451,7 +479,7 @@ describe('optional hover reports', () => {
 
 describe('retained resize reports', () => {
 	for (const measurements of [combined, {trace: true, memory: false, raf: false}, {trace: false, memory: false, raf: true}]) {
-		it(`shows independent resize timing in live and saved ${benchmarkMode(measurements)} tables`, async () => {
+		it(`shows independent measured means in live and saved ${benchmarkMode(measurements)} timing columns`, async () => {
 			const h = harness();
 			h.dependencies.runWorker = async request => {
 				h.requests.push(request);
@@ -464,12 +492,12 @@ describe('retained resize reports', () => {
 			assert.deepEqual(Object.keys(row), ['variant', 'context', 'sampling', 'lossy', 'prep ms',
 				...(measurements.raf ? ['init rAF ms', 'update ms', 'next rAF ms'] : ['init ms', 'main ms', 'gpu ms', 'update ms']),
 				...(measurements.memory ? ['peak MB', 'retained MB'] : []), label, 'hover10 ms']);
-			assert.equal(row[label], measurements.raf ? 40 : 60);
-			assert.equal(row['update ms'], measurements.raf ? 3 : 20);
-			assert.equal(row['prep ms'], 2);
-			assert.equal(row[measurements.raf ? 'init rAF ms' : 'init ms'], measurements.raf ? 18 : 6);
-			assert.equal(row[measurements.raf ? 'next rAF ms' : 'main ms'], measurements.raf ? 16 : 3);
-			if (measurements.trace) assert.equal(row['gpu ms'], 4);
+			assert.equal(row[label], measurements.raf ? 50 : 60);
+			assert.equal(row['update ms'], measurements.raf ? 3 : 13);
+			assert.equal(row['prep ms'], measurements.raf ? 2 : 28.5 / 7);
+			assert.equal(row[measurements.raf ? 'init rAF ms' : 'init ms'], measurements.raf ? 19 : 12);
+			assert.equal(row[measurements.raf ? 'next rAF ms' : 'main ms'], measurements.raf ? 16 : 47 / 7);
+			if (measurements.trace) assert.equal(row['gpu ms'], 44 / 7);
 			assert.deepEqual(h.frames.at(-1).warnings, []);
 			const original = structuredClone(report.reports);
 			const summary = offline(report);
@@ -482,6 +510,8 @@ describe('retained resize reports', () => {
 				assert.equal(analysis.groups.length, 1);
 				if (measurements.trace) {
 					assert.equal(analysis.groups[0].operation, 'data-update');
+					assert.deepEqual(analysis.groups[0].metrics.totalTrackedThreadWorkMs,
+						{min: 8, max: 17, mean: 13, count: 7, missing: 0});
 					assert.equal(analysis.phaseGroups[2].metrics.totalTrackedThreadWorkMs.min, 0);
 					assert.equal(analysis.phaseGroups[2].metrics.totalTrackedThreadWorkMs.mean, 60);
 				}
@@ -508,7 +538,8 @@ describe('retained resize reports', () => {
 			const summary = offline(savedReport([raw], measurements));
 			const label = measurements.raf ? 'resize rAF ms' : 'resize ms';
 			assert.equal(summary.tables[0][0][label], 'unavailable');
-			assert.ok(summary.logs.some(([text]) => text.includes(`${label} (0/3 valid, 3 missing, unavailable)`)));
+			const n = measurements.trace ? 7 : 3;
+			assert.ok(summary.logs.some(([text]) => text.includes(`${label} (0/${n} valid, ${n} missing, unavailable)`)));
 		});
 	}
 
@@ -533,6 +564,68 @@ describe('retained resize reports', () => {
 		assert.deepEqual(rows.map(row => row.variant), ['bokeh', 'bokeh', 'uplot']);
 		assert.deepEqual(rows.map(row => row[raf ? 'next rAF ms' : 'update ms']), [10, 30, 20]);
 		assert.deepEqual(rows.map(row => row[raf ? 'resize rAF ms' : 'resize ms']), [300, 1, 2]);
+	});
+});
+
+describe('frame presentation timing', () => {
+	const traceOnly = {trace: true, memory: false, raf: false};
+
+	function presentedBrowser({variant, measurements, dpr, requestedBackend}, latencies) {
+		const raw = resizedBrowser(variant, measurements, dpr, requestedBackend);
+		raw.trace.presentationProtocol = FRAME_PRESENTATION_PROTOCOL;
+		for (const phase of raw.analysis.samples) {
+			if (phase.operation === 'data-update')
+				phase.presentMs = phase.warmup ? 1 : latencies[phase.round];
+		}
+		raw.analysis.phaseGroups = summarizeBenchmarkTraceSamples(raw.analysis.samples);
+		raw.analysis.groups = raw.analysis.phaseGroups.filter(group => group.operation === 'data-update');
+		return raw;
+	}
+
+	for (const measurements of [traceOnly, combined]) {
+		for (const [feedback, latencies, expected, warning] of [
+			['complete', [24, 18, 21, 16, 12, 30, 33], 22, null],
+			['partial', [24, null, 21, 16, 'invalid', 30, 36], 25.4, '5/7 valid, 2 missing'],
+			['absent', Array(7).fill(null), 'unavailable', '0/7 valid, 7 missing, unavailable'],
+		]) {
+			it(`reports ${feedback} update feedback in live and saved ${benchmarkMode(measurements)} tables`, async () => {
+				const h = harness({runWorker: request => {
+				assert.ok(request.args.includes('--present'));
+				return presentedBrowser(request, latencies);
+			}});
+			const report = await runBenchmarkSuite({...measurements, present: true, variant: 'uplot', vulkan: false}, h.dependencies);
+				const {rows, warnings} = h.frames.at(-1);
+				const expectedWarnings = warning ? [`uplot (DPR 1): present ms (${warning}).`] : [];
+				assert.deepEqual(warnings, expectedWarnings);
+
+				// A saved summary must rebuild this mean from phase samples, not reuse the cached value.
+				const archived = saved(report.mode);
+				archived.reports[0].analysis.groups[0].metrics.presentMs.mean = 999;
+				const summary = offline(archived, {});
+				assert.deepEqual(summary.logs.filter(([text]) => text.startsWith('Warning:')),
+					expectedWarnings.map(text => [`Warning: ${text}`]));
+				for (const row of [rows[0], summary.tables[0][0]]) {
+					const columns = Object.keys(row);
+					assert.equal(columns[columns.indexOf('update ms') + 1], 'present ms');
+					assert.equal(row['update ms'], 13);
+					assert.equal(row['present ms'], expected);
+				}
+			});
+		}
+	}
+
+	for (const flag of ['--memory', '--raf']) it(`rejects --present with ${flag} before starting a browser`, () => {
+		const script = fileURLToPath(new URL('../../scripts/benchmarks.mjs', import.meta.url));
+		const child = spawnSync(process.execPath, [script, flag, '--present'], {encoding: 'utf8', timeout: 10000});
+		assert.equal(child.status, 1, child.stderr);
+		assert.match(child.stderr, /--present requires trace or combined mode/);
+	});
+
+	it('omits present ms and its warnings when summarizing a pre-protocol trace', () => {
+		const raw = resizedBrowser('uplot', traceOnly);
+		const summary = offline(savedReport([raw], traceOnly));
+		assert.equal(Object.hasOwn(summary.tables[0][0], 'present ms'), false);
+		assert.equal(summary.logs.some(([text]) => text.startsWith('Warning:')), false);
 	});
 });
 
@@ -568,7 +661,7 @@ describe('lifecycle timing columns', () => {
 		raw.phase = 'chart-population';
 		raw.initProtocol = 'settled-work-v1';
 		const analysis = raf ? raw.rafAnalysis : raw.analysis;
-		const stat = value => ({min: raf ? value : value / 2, max: value + 1, mean: value, count: 3, missing: 0});
+		const stat = value => ({min: value / 2, max: value + 1, mean: value, count: 3, missing: 0});
 		analysis.phaseGroups = [{...analysis.groups[0], operation: 'small-init', metrics: {
 			jsIntervalMs: stat(1.7), jsMs: stat(1.7), totalTrackedThreadWorkMs: stat(12), raf1Ms: stat(16), windowMs: stat(220),
 		}}];
@@ -578,7 +671,10 @@ describe('lifecycle timing columns', () => {
 		assert.equal(row[raf ? 'next rAF ms' : 'main ms'], raf ? 16 : 3);
 		assert.ok(!Object.hasOwn(row, raf ? 'init ms' : 'init rAF ms'));
 		assert.equal(Object.keys(row)[5], raf ? 'init rAF ms' : 'init ms');
-		delete analysis.phaseGroups[0].metrics[raf ? 'raf1Ms' : 'totalTrackedThreadWorkMs'];
+		if (raf) {
+			for (const sample of raw.samples) delete sample.phases[0].raf1Ms;
+		}
+		else delete analysis.phaseGroups[0].metrics.totalTrackedThreadWorkMs;
 		assert.equal(offline(savedReport([raw], raw.measurements)).tables[0][0][raf ? 'init rAF ms' : 'init ms'], 'unavailable');
 	});
 
@@ -589,16 +685,16 @@ describe('lifecycle timing columns', () => {
 			raw.phase = 'chart-population';
 			raw.initProtocol = 'settled-work-v1';
 			const group = raw.analysis.groups[0];
-			group.metrics.totalTrackedThreadWorkMs.mean = i === 0 ? 20 : 10;
-			group.metrics.jsIntervalMs.mean = i === 0 ? 1 : 9;
+			group.metrics.totalTrackedThreadWorkMs.mean = i === 0 ? 4 : 2;
+			group.metrics.jsIntervalMs.mean = i === 0 ? 1 : 2;
 			raw.analysis.phaseGroups = [{...group, operation: 'small-init', metrics: {
-				totalTrackedThreadWorkMs: {min: 1, mean: i === 0 ? 5 : 50, count: 3, missing: 0},
+				totalTrackedThreadWorkMs: {mean: i === 0 ? 5 : 50, count: 3, missing: 0},
 			}}];
 			return raw;
 		});
 		const rows = offline(savedReport(reports, measurements)).tables[0];
 		assert.deepEqual(rows.map(row => row.variant), ['chartjs', 'uplot']);
-		assert.deepEqual(rows.map(row => row['update ms']), [10, 20]);
+		assert.deepEqual(rows.map(row => row['update ms']), [2, 4]);
 		assert.deepEqual(rows.map(row => row['init ms']), [50, 5]);
 	});
 
@@ -684,10 +780,7 @@ describe('benchmark library grouping', () => {
 		it(`groups both uPlot builds with distinct labels in the ${benchmarkMode(measurements)} table`, () => {
 			const reports = ['uplot', 'chartjs', 'uplot-release'].map((id, i) => {
 				const raw = browser(id, measurements);
-				if (measurements.trace)
-					raw.analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = 3 - i;
-				if (measurements.raf)
-					raw.rafAnalysis.groups[0].metrics.raf1Ms.min = 3 - i;
+				setSpeed(raw, 3 - i);
 				return raw;
 			});
 			assert.deepEqual(reports[0].runner.benchmark, reports[2].runner.benchmark);
@@ -714,10 +807,7 @@ describe('benchmark library grouping', () => {
 					const raw = browser(id, measurements);
 					// A unique snapshot identifies tied siblings even after their labels are compacted.
 					raw.runner.benchmark.sampling = id;
-					if (measurements.trace)
-						raw.analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = speed;
-					if (measurements.raf)
-						raw.rafAnalysis.groups[0].metrics.raf1Ms.min = speed;
+					setSpeed(raw, speed);
 					return raw;
 				});
 				const input = savedReport(reports, measurements);
@@ -746,7 +836,9 @@ describe('benchmark library grouping', () => {
 				assert.deepEqual(summary.tables[0].map(row => row.sampling), expected);
 				assert.deepEqual(summary.tables[0].map(row => row.variant), expected.map(benchmarkVariantLabel));
 				assert.deepEqual(summary.result.reports, original.reports);
-				assert.deepEqual(summary.result.protocol, original.protocol);
+				const {aggregation, ...protocolMetadata} = summary.result.protocol;
+				assert.match(aggregation, /arithmetic mean across measured sessions.*Memory columns show the minimum/);
+				assert.deepEqual(protocolMetadata, original.protocol);
 				assert.deepEqual(summary.result.failures, original.failures);
 				assert.deepEqual(summary.result.timeouts, original.timeouts);
 				assert.deepEqual(JSON.parse(readFileSync(join(directory, 'offline.json'), 'utf8')).reports, original.reports);
@@ -767,8 +859,7 @@ describe('benchmark library grouping', () => {
 			const reports = Object.entries(speeds).map(([id, speed]) => {
 				const raw = browser(id, measurements);
 				raw.runner.benchmark.sampling = id;
-				const metrics = (raw.analysis ?? raw.rafAnalysis).groups[0].metrics;
-				metrics[measurements.trace ? 'totalTrackedThreadWorkMs' : 'raf1Ms'][measurements.trace ? 'mean' : 'min'] = speed;
+				setSpeed(raw, speed);
 				return raw;
 			});
 			const rows = offline(savedReport(reports, measurements)).tables[0];
@@ -1000,7 +1091,7 @@ describe('benchmark metadata snapshots', () => {
 		const reports = ['uplot', 'chartjs', 'd3'].map(id => browser(id));
 		for (const [i, raw] of reports.entries()) {
 			raw.runner.benchmark = {sampling: ['a', 'z', 'm'][i], context: ['2d', 'webgpu', 'svg'][i], lossy: false};
-			raw.analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = [10, 2, null][i];
+			setSpeed(raw, [10, 2, null][i]);
 		}
 		assert.deepEqual(offline(savedReport(reports)).tables[0].map(row => row.variant), ['chartjs', 'uplot', 'd3']);
 	});
@@ -1376,8 +1467,7 @@ describe('benchmark suite modes and workers', () => {
 				}
 				const raw = await worker(request);
 				const value = Object.hasOwn(speeds, request.variant) ? speeds[request.variant] : 20;
-				const metrics = (raw.analysis ?? raw.rafAnalysis).groups[0].metrics;
-				metrics[measurements.raf ? 'raf1Ms' : 'totalTrackedThreadWorkMs'][measurements.raf ? 'min' : 'mean'] = value;
+				setSpeed(raw, value);
 				return raw;
 			};
 			const report = await runBenchmarkSuite({...measurements, vulkan: false}, h.dependencies);
@@ -1733,7 +1823,7 @@ describe('benchmark table and offline summary', () => {
 	];
 	const colorVariants = variants.filter((variant, i) => variants.findIndex(id => benchmarkLibraryName(id) === benchmarkLibraryName(variant)) === i)
 		.slice(0, colorCases.length);
-	const colorColumns = ['init ms', 'update ms', 'peak MB', 'retained MB', 'resize ms', 'hover10 ms'];
+	const colorColumns = ['init ms', 'update ms', 'present ms', 'peak MB', 'retained MB', 'resize ms', 'hover10 ms'];
 	const tableText = text => text.slice(text.indexOf('┌'));
 	const tableWidth = text => stripVTControlCharacters(tableText(text)).split('\n')[0].length;
 	const assertLegend = (text, depth, width = Math.max(61, tableWidth(text))) => {
@@ -1757,6 +1847,8 @@ describe('benchmark table and offline summary', () => {
 		.map(line => line.split(/│ │|│/).slice(1, -1).map(cell => cell.trim()));
 	const colorBrowser = (variant, value, measurements = combined, dpr = 1, backend = 'default') => {
 		const raw = browser(variant, measurements, dpr, backend);
+		raw.trace.presentationProtocol = FRAME_PRESENTATION_PROTOCOL;
+		raw.analysis.groups[0].metrics.presentMs = {min: value, max: value, mean: value, count: 3, missing: 0};
 		raw.hover.variants = ['idle', ...variants];
 		for (const sample of raw.samples) {
 			if (!sample.phases.some(phase => phase.operation === 'hover-10')) {
@@ -1961,7 +2053,7 @@ describe('benchmark table and offline summary', () => {
 				if (prefix) assertLegend(logs[0], depth);
 				else assert.doesNotMatch(logs[0], /█|Minimum|cap/);
 				assert.equal(tableText(logs[0]), prefix ? plain
-					.replace(/(?<= )(?:2|5|15|60)\.0(?= │)/g, value => `${prefix}${value}\x1b[39m`)
+					.replace(/(?<= )(?:5\.0|15\.0|60\.0)(?= │)/g, value => `${prefix}${value}\x1b[39m`)
 					.replace('2d', `${contextPrefix}2d\x1b[39m`) : plain);
 				assert.deepEqual(logs.slice(1), ['Updated summary from saved samples. No browser was started.']);
 				assert.deepEqual(result.reports, input.reports);
@@ -2044,9 +2136,9 @@ describe('benchmark table and offline summary', () => {
 		it(`${benchmarkMode(measurements)} summary uses the mode's speed metric or stable execution order`, () => {
 			const reports = ['idle', 'uplot', 'chartjs', 'echarts'].map(variant => browser(variant, measurements));
 			if (measurements.trace) {
-				reports[1].analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = null;
-				reports[2].analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = 10;
-				reports[3].analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean = 0;
+				setSpeed(reports[1], null);
+				setSpeed(reports[2], 10);
+				setSpeed(reports[3], 0);
 			}
 			const input = savedReport(reports, measurements);
 			const original = structuredClone(input);
@@ -2073,14 +2165,15 @@ describe('benchmark table and offline summary', () => {
 			});
 		}
 
-		it('projects requested trace means and minimum adjusted tree PSS, preserving raw reports', () => {
+	it('projects trace means and minimum adjusted tree PSS, preserving raw reports', () => {
 		const input = savedReport([browser('idle'), browser('uplot')]);
 		const original = structuredClone(input);
 		const result = offline(input);
 		const row = result.tables[0][0];
 		assert.deepEqual(Object.keys(row),
 			['variant', 'context', 'sampling', 'lossy', 'prep ms', 'init ms', 'main ms', 'gpu ms', 'update ms', 'peak MB', 'retained MB', 'resize ms', 'hover10 ms']);
-		for (const [key, value] of Object.entries({'prep ms': 1.1, 'init ms': 5, 'main ms': 3, 'gpu ms': 4, 'update ms': 5, 'retained MB': 15, 'peak MB': 60}))
+		for (const [key, value] of Object.entries({'prep ms': 1.1, 'init ms': 5, 'main ms': 3, 'gpu ms': 4,
+			'update ms': 5, 'peak MB': 60, 'retained MB': 15, 'resize ms': 5, 'hover10 ms': 5}))
 			assert.equal(row[key], value);
 		assert.deepEqual(input, original);
 		assert.deepEqual(result.events, [
@@ -2091,16 +2184,16 @@ describe('benchmark table and offline summary', () => {
 		assert.deepEqual(persisted.reports, original.reports);
 	});
 
-	it('recomputes saved trace means from phase samples without changing accounting or raw samples', () => {
+	it('refreshes a saved minimum report from phase samples, preserving extrema and raw samples', () => {
 		const raw = browser('uplot', {trace: true, memory: false, raf: false});
 		raw.phase = 'chart-population';
 		raw.initProtocol = 'settled-work-v1';
 		raw.trace = {accountingProtocol: TRACE_ACCOUNTING};
 		raw.analysis.accountingProtocol = TRACE_ACCOUNTING;
-		raw.analysis.samples = raw.samples.flatMap((s, i) => raw.operations.map(operation => ({
-			...s, id: `${s.id}-${operation}`, operation,
-			jsIntervalMs: i === 0 ? 1000 : i * 2,
-			totalTrackedThreadWorkMs: i === 0 ? 1000 : (operation === 'small-init' ? i * 10 : i * 20),
+		raw.analysis.statistic = 'min';
+		raw.analysis.samples = raw.samples.flatMap((s, i) => s.phases.map(phase => ({
+			...phase, jsIntervalMs: s.warmup ? 0 : i * 2,
+			totalTrackedThreadWorkMs: s.warmup ? 0 : (phase.operation === 'small-init' ? i * 10 : i * 20),
 			gcAddedThreadWorkMs: i === 1 ? 6 : 0,
 		})));
 		raw.analysis.phaseGroups = [{operation: 'small-init', metrics: {totalTrackedThreadWorkMs: {min: 1}}}];
@@ -2119,7 +2212,7 @@ describe('benchmark table and offline summary', () => {
 		assert.deepEqual(offline(result.result), result);
 	});
 
-	it('does not substitute minima for unavailable means without recorded phase samples', () => {
+	it('does not substitute a minimum for an unavailable mean without recorded phase samples', () => {
 		const raw = browser('uplot', {trace: true, memory: false, raf: false});
 		delete raw.analysis.groups[0].metrics.totalTrackedThreadWorkMs.mean;
 		const result = offline(savedReport([raw], raw.measurements));
@@ -2127,12 +2220,12 @@ describe('benchmark table and offline summary', () => {
 		assert.ok(result.logs.some(([text]) => text.includes('update ms (3/3 valid, 0 missing, unavailable)')));
 	});
 
-	it('uses trace means in the live table and sorts by mean rather than minimum', async () => {
+	it('sorts live trace rows by mean update work even when the minimum ranks them differently', async () => {
 		const h = harness();
 		const worker = h.dependencies.runWorker;
 		h.dependencies.runWorker = async request => {
 			const raw = await worker(request);
-			const values = request.variant === 'uplot' ? [1, 10, 10] : [5, 5, 5];
+			const values = request.variant === 'uplot' ? [1, 10, 10] : request.variant === 'chartjs' ? [5, 5, 5] : [12, 12, 12];
 			raw.analysis.samples = raw.samples.flatMap((s, i) => s.phases.map(phase => ({...phase, totalTrackedThreadWorkMs: s.warmup ? 999 : values[i - 1]})));
 			raw.analysis.phaseGroups = summarizeBenchmarkTraceSamples(raw.analysis.samples);
 			raw.analysis.groups = raw.analysis.phaseGroups.filter(group => group.operation === 'data-update');
@@ -2141,17 +2234,17 @@ describe('benchmark table and offline summary', () => {
 		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
 		const rows = h.frames.at(-1).rows;
 		assert.equal(rows.find(row => row.variant === 'uplot')['update ms'], 7);
-		assert.ok(rows.findIndex(row => row.variant === 'chartjs') < rows.findIndex(row => row.variant === 'uplot'));
+		assert.deepEqual(rows.filter(row => ['uplot', 'chartjs'].includes(row.variant)).map(row => row.variant), ['chartjs', 'uplot']);
 		assert.deepEqual(offline(report).tables[0], rows.map(renderedRow));
 	});
 
-	it('shows independent RAF minima in live and saved tables, excluding faster warmups', async () => {
+	it('shows independent rAF means in live and saved tables, excluding faster warmups', async () => {
 		const measurements = {trace: false, memory: false, raf: true};
 		const h = harness();
 		const worker = h.dependencies.runWorker;
 		h.dependencies.runWorker = async request => {
 			const raw = await worker(request);
-			const timings = [[0, 0, 0], [2, 90, 80], [50, 3, 90], [90, 70, 16]];
+			const timings = [[0, 0, 0], [2, 90, 80], [null, 3, 90], [90, 72, 16]];
 			raw.samples.forEach((sample, i) => {
 				[sample.dataPrepMs, sample.jsMs, sample.raf1Ms] = timings[i];
 				Object.assign(sample.phases[1], {dataPrepMs: sample.dataPrepMs, jsMs: sample.jsMs, raf1Ms: sample.raf1Ms});
@@ -2160,16 +2253,18 @@ describe('benchmark table and offline summary', () => {
 			return raw;
 		};
 		const report = await runBenchmarkSuite({...measurements, variant: 'uplot'}, h.dependencies);
-		assert.deepEqual(h.tables[0], [{variant: 'uplot', ...benchmarkMetadata.uplot, lossy: '', 'prep ms': 2, 'init rAF ms': 16, 'update ms': 3, 'next rAF ms': 16, 'resize rAF ms': 16, 'hover10 ms': 16}]);
+		assert.deepEqual(h.tables[0], [{variant: 'uplot', ...benchmarkMetadata.uplot, lossy: '', 'prep ms': 46, 'init rAF ms': 16, 'update ms': 55, 'next rAF ms': 62, 'resize rAF ms': 16, 'hover10 ms': 16}]);
+		// Older rAF summaries lack means; rebuild all groups from the saved sessions.
+		report.reports[0].rafAnalysis = {groups: [], phaseGroups: [], statistic: 'min'};
 		const result = offline(report);
 		assert.deepEqual(result.tables[0], h.tables[0]);
 		const row = result.tables[0][0];
-		assert.equal(row['prep ms'], 2);
-		assert.equal(row['update ms'], 3);
-		assert.equal(row['next rAF ms'], 16);
+		const analysis = result.result.reports[0].rafAnalysis;
+		assert.equal(analysis.statistic, 'mean');
+		assert.deepEqual(analysis.groups[0].metrics.dataPrepMs, {min: 2, max: 90, mean: 46, count: 2, missing: 1});
 		assert.deepEqual(Object.keys(row), ['variant', 'context', 'sampling', 'lossy', 'prep ms', 'init rAF ms', 'update ms', 'next rAF ms', 'resize rAF ms', 'hover10 ms']);
 		assert.equal(result.events[0].type, 'table');
-		assert.deepEqual(result.logs, [['Updated summary from saved samples. No browser was started.']]);
+		assert.deepEqual(result.logs, [['Warning: uplot (DPR 1): prep ms (2/3 valid, 1 missing).'], ['Updated summary from saved samples. No browser was started.']]);
 	});
 
 	for (const verbose of [false, true]) {
@@ -2340,7 +2435,7 @@ describe('benchmark table and offline summary', () => {
 		});
 	}
 
-	it('preserves saved metadata and raw summaries while deterministically refreshing adjusted analysis', () => {
+	it('preserves raw summaries and other metadata when refreshing aggregation and adjusted analysis', () => {
 		const input = savedReport([browser('idle'), browser('uplot')]);
 		input.reports[1].processAnalysis = {stale: 999999};
 		input.adjustedAnalysis = {stale: true};
@@ -2349,7 +2444,9 @@ describe('benchmark table and offline summary', () => {
 		const first = capture(() => summarizeSavedBenchmarks({...combined, vulkan: false}, output));
 		const {adjustedAnalysis, ...preserved} = first.result;
 		const {adjustedAnalysis: stale, ...expected} = input;
-		assert.deepEqual(preserved, expected);
+		const {aggregation, ...protocol} = preserved.protocol;
+		assert.match(aggregation, /arithmetic mean across measured sessions.*Memory columns show the minimum/);
+		assert.deepEqual({...preserved, protocol}, expected);
 		assert.equal(adjustedAnalysis.groups[0].scopes.tree.pssMB.live.min, 15);
 		const bytes = readFileSync(output, 'utf8');
 		assert.deepEqual(capture(() => summarizeSavedBenchmarks({...combined, vulkan: false}, output)), first);

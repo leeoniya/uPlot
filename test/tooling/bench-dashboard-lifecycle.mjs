@@ -66,7 +66,7 @@ function harness({variant = 'mock', overrides = {}} = {}) {
 			track(gl) { inside(); tracked.add(gl); },
 			async complete(options) {
 				inside();
-				assert.deepEqual(options, {webgl1Finish: true, retainContexts: true});
+				assert.deepEqual(options, {webgl1Finish: true, retainContexts: true, includeContextInfo: false});
 				events.push(['gl-complete', tracked.size]);
 				return {status: tracked.size ? 'complete' : 'not-observed', contexts: [...tracked].map(() => ({status: 'complete'}))};
 			},

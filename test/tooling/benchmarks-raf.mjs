@@ -27,7 +27,7 @@ describe('uPlot rAF analysis', () => {
 			assert.throws(() => summarizeBenchmarkRaf(report), /samples must be an array/);
 	});
 
-	it('excludes warmups, retains warmup-only groups, and reports minima despite outliers', () => {
+	it('excludes warmups, retains warmup-only groups, and includes measured outliers in the mean', () => {
 		const result = summarize([
 			sample(0, {warmup: true, jsMs: 0}),
 			sample(0, {jsMs: 9000}),
@@ -38,14 +38,18 @@ describe('uPlot rAF analysis', () => {
 			sample(0, {dpr: 2, warmup: true, jsMs: 50}),
 		]);
 		const [uplot, d3, warmupOnly] = result.groups;
+		assert.equal(result.statistic, 'mean');
 		assert.equal(uplot.sampleCount, 3);
 		assert.equal(uplot.warmupCount, 1);
-		assert.deepEqual(uplot.metrics.jsMs, {min: 1, max: 9000, count: 3, missing: 0});
-		assert.deepEqual(d3.metrics.jsMs, {min: 2, max: 8, count: 2, missing: 0});
+		assert.deepEqual(uplot.metrics.jsMs, {min: 1, max: 9000, mean: 9004 / 3, count: 3, missing: 0});
+		assert.deepEqual(d3.metrics.jsMs, {min: 2, max: 8, mean: 5, count: 2, missing: 0});
 		assert.equal(warmupOnly.sampleCount, 0);
 		assert.equal(warmupOnly.warmupCount, 1);
-		assert.deepEqual(warmupOnly.metrics.jsMs, {min: null, max: null, count: 0, missing: 0});
-		assert.equal(result.comparisons[0].metrics.jsMs.pairedCount, 2);
+		assert.deepEqual(warmupOnly.metrics.jsMs, {min: null, max: null, mean: null, count: 0, missing: 0});
+		assert.deepEqual(result.comparisons[0].metrics.jsMs, {
+			pairedCount: 2, wins: 1, ties: 0, losses: 1,
+			deltaOfMinimaMs: 1, ratioOfMinima: 2, reductionPct: 50,
+		});
 	});
 
 	for (const metric of METRICS) {
@@ -56,17 +60,17 @@ describe('uPlot rAF analysis', () => {
 				sample(1, {[metric]: 4}),
 				sample(0, {dpr: 2, warmup: true, [metric]: 1000}),
 			]);
-			assert.deepEqual(result.groups[0].metrics[metric], {min: 2, max: 4, count: 2, missing: 0});
-			assert.deepEqual(result.groups[1].metrics[metric], {min: null, max: null, count: 0, missing: 0});
+			assert.deepEqual(result.groups[0].metrics[metric], {min: 2, max: 4, mean: 3, count: 2, missing: 0});
+			assert.deepEqual(result.groups[1].metrics[metric], {min: null, max: null, mean: null, count: 0, missing: 0});
 		});
 
 		it(`counts only finite numbers for ${metric}, without coercing missing values to zero`, () => {
 			const values = [null, undefined, NaN, Infinity, -Infinity, '12', false, {}, 0, 8];
 			const result = summarize(values.map((value, round) => sample(round, {[metric]: value})));
-			assert.deepEqual(result.groups[0].metrics[metric], {min: 0, max: 8, count: 2, missing: 8});
+			assert.deepEqual(result.groups[0].metrics[metric], {min: 0, max: 8, mean: 4, count: 2, missing: 8});
 			const absent = summarize([sample()]).groups[0].metrics;
 			assert.deepEqual(Object.keys(absent), METRICS);
-			assert.deepEqual(absent[metric], {min: null, max: null, count: 0, missing: 1});
+			assert.deepEqual(absent[metric], {min: null, max: null, mean: null, count: 0, missing: 1});
 		});
 
 		it(`requires finite ${metric} values on both sides of a pair at the same DPR`, () => {
@@ -149,7 +153,7 @@ describe('uPlot rAF analysis', () => {
 		assert.deepEqual(metrics.jsMs, {
 			pairedCount: 3, wins: 2, ties: 0, losses: 1, deltaOfMinimaMs: 0,
 			ratioOfMinima: 1, reductionPct: 0,
-		}); // Paired deltas are 9, 1, -10; both group minima are 1, from different rounds.
+		});
 		assert.equal(metrics.raf1Ms.pairedCount, 2);
 		assert.equal(metrics.raf1Ms.deltaOfMinimaMs, 2);
 		assert.equal(metrics.postJsRaf1Ms.pairedCount, 1);
@@ -164,7 +168,7 @@ describe('uPlot rAF analysis', () => {
 		]);
 		for (const metric of ['dataPrepMs', 'prepAndInitMs']) {
 			for (const group of result.groups)
-				assert.deepEqual(group.metrics[metric], {min: null, max: null, count: 0, missing: 1});
+				assert.deepEqual(group.metrics[metric], {min: null, max: null, mean: null, count: 0, missing: 1});
 			assert.deepEqual(result.comparisons[0].metrics[metric], {
 				pairedCount: 0, wins: 0, ties: 0, losses: 0, deltaOfMinimaMs: null,
 				ratioOfMinima: null, reductionPct: null,
@@ -265,12 +269,12 @@ describe('uPlot rAF analysis', () => {
 		]);
 		const result = summarizeBenchmarkRaf(Object.freeze({samples}));
 		const metrics = result.groups[0].metrics;
-		assert.deepEqual(metrics.postJsRaf1Ms, {min: 11, max: 11, count: 1, missing: 1});
-		assert.deepEqual(metrics.dataPrepMs, {min: 3, max: 4, count: 2, missing: 0});
-		assert.deepEqual(metrics.prepAndInitMs, {min: 6, max: 6, count: 1, missing: 1});
+		assert.deepEqual(metrics.postJsRaf1Ms, {min: 11, max: 11, mean: 11, count: 1, missing: 1});
+		assert.deepEqual(metrics.dataPrepMs, {min: 3, max: 4, mean: 3.5, count: 2, missing: 0});
+		assert.deepEqual(metrics.prepAndInitMs, {min: 6, max: 6, mean: 6, count: 1, missing: 1});
 	});
 
-	it('takes the minimum of own-round prep-plus-init sums, not the sum of minima', () => {
+	it('averages recorded per-round prep-plus-init sums', () => {
 		const result = summarize([
 			sample(0, {dataPrepMs: 1, jsMs: 8, prepAndInitMs: 9}),
 			sample(1, {dataPrepMs: 8, jsMs: 1, prepAndInitMs: 9}),
@@ -280,7 +284,7 @@ describe('uPlot rAF analysis', () => {
 		const metrics = result.groups[0].metrics;
 		assert.equal(metrics.dataPrepMs.min, 1);
 		assert.equal(metrics.jsMs.min, 1);
-		assert.deepEqual(metrics.prepAndInitMs, {min: 8, max: 9, count: 3, missing: 0});
+		assert.deepEqual(metrics.prepAndInitMs, {min: 8, max: 9, mean: 26 / 3, count: 3, missing: 0});
 	});
 
 	it('supports arbitrary DPRs and pairs each reference independently at each DPR', () => {
@@ -333,10 +337,11 @@ describe('uPlot rAF analysis', () => {
 		assert.match(definitions.interpretation, /Subtracting JavaScript time does not measure GPU cost/);
 		assert.match(definitions.idle, /No idle baseline is subtracted/);
 		assert.match(definitions.aggregation, /Warmups are excluded/);
-		assert.match(definitions.aggregation, /minima may come from different rounds/);
+		assert.match(definitions.aggregation, /arithmetic mean of its finite measured values/);
 		assert.match(definitions.deltaOfMinimaMs, /not the minimum of paired differences/);
 		assert.match(definitions.ratioOfMinima, /using all valid measured values, not only pairs/);
-		for (const key of ['wins', 'deltaOfMinimaMs', 'ratioOfMinima', 'reductionPct'])
-			assert.match(definitions[key], /uPlot/);
+		assert.match(definitions.wins, /uPlot/);
+		for (const key of ['deltaOfMinimaMs', 'ratioOfMinima', 'reductionPct'])
+			assert.match(definitions[key], /Best-case diagnostic:.*uPlot group minimum/);
 	});
 });

@@ -242,7 +242,7 @@ export function createDashboardLifecycle({variant, source = null, realm = global
 				const contexts = rafMode ? [] : resources('getWebGLContexts');
 				const devices = rafMode ? [] : resources('getWebGPUDevices');
 				for (const gl of contexts) realm.benchmarkWebGL?.track(gl);
-				const webgl = !rafMode ? await realm.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true}) : undefined;
+				const webgl = !rafMode ? await realm.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true, includeContextInfo: false}) : undefined;
 				const webgpu = !rafMode && (devices.length || variant === 'chartgpu') ? await realm.benchmarkWebGPU?.complete(devices) : undefined;
 				const end = performance.mark(prefix + 'end');
 				checkPage();
