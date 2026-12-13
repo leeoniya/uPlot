@@ -48,11 +48,11 @@ export function register(host) {
 	host.getWebGLContexts = () => charts.has(host) && !destroyed.has(host) ? collect(host) : [];
 }
 
-export function collect(chart) {
+export function collect(chart, entries = chart._fullLayout?._glcanvas?.data() ?? []) {
 	const state = charts.get(chart);
 	if (!state) return [];
 	const contexts = [];
-	for (const entry of chart._fullLayout?._glcanvas?.data() ?? []) {
+	for (const entry of entries) {
 		const regl = entry?.regl;
 		if (!regl) continue;
 		if (regl._gl) {
@@ -66,18 +66,20 @@ export function collect(chart) {
 
 // Collect even when Plotly rejects, without replacing the original render error.
 export async function render(chart, action) {
-	let failed = false;
-	try { return await action(); }
-	catch (error) { failed = true; throw error; }
-	finally {
-		try { collect(chart); }
-		catch (error) { if (!failed) throw error; }
+	let result;
+	try { result = await action(); }
+	catch (error) {
+		try { collect(chart); } catch {}
+		throw error;
 	}
+	requireWebGL(chart);
+	return result;
 }
 
 export function requireWebGL(chart) {
-	const contexts = collect(chart);
-	const regls = (chart._fullLayout?._glcanvas?.data() ?? []).filter(entry => entry?.regl).map(entry => entry.regl);
+	const entries = chart._fullLayout?._glcanvas?.data() ?? [];
+	const contexts = collect(chart, entries);
+	const regls = entries.filter(entry => entry?.regl).map(entry => entry.regl);
 	if (!charts.has(chart) || chart.querySelector?.('.no-webgl') || regls.length !== 2 ||
 		regls.some(regl => typeof regl.destroy !== 'function' || !regl._gl) ||
 		new Set(contexts).size !== 2 || contexts.some(gl => typeof gl.dispose !== 'function' ||

@@ -37,7 +37,8 @@ function buildChart(data, React, chart, {width, height}, CanvasSeries) {
 		));
 }
 
-const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, '.benchmark-line', previousPaths) : undefined;
+const lineSelector = '.benchmark-line';
+const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, lineSelector, previousPaths) : undefined;
 
 export function makeVisxCanvasChart(data, host, wait, CanvasSeries) {
 	// CanvasSeries draws in its React layout effect, inside the synchronous commit.
@@ -45,7 +46,7 @@ export function makeVisxCanvasChart(data, host, wait, CanvasSeries) {
 }
 
 function makeChart(data, host, wait) {
-	return mountLifecycleReact(data, host, buildChart, ready, wait);
+	return mountLifecycleReact(data, host, buildChart, ready, wait, {lineSelector});
 }
 
 export {prepRows as prepData, makeChart, makeChart as makeLifecycleChart, destroyReact as destroyChart, updateChart, resizeChart};

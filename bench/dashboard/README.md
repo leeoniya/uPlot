@@ -255,7 +255,7 @@ The suite applies these restrictions:
 - `jscharting` remains disabled because repeated samples retain destroyed charts and listeners.
 - `lightningchart` requires `LIGHTNINGCHART_LICENSE`. Without a key, the suite records a skip and explicit selection fails.
 
-In each [SwiftPlot tile](swiftplot.mjs), five `line()` marks share a typed time column and one y axis.
+Each [SwiftPlot tile](swiftplot.mjs) copies the six numeric columns into ordinary arrays. Its five `line()` marks share the time column and one y axis.
 SwiftPlot draws the lines on Canvas 2D and uses its native x tooltip.
 The update passes the full columns to the same plot.
 

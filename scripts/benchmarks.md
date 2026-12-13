@@ -278,6 +278,7 @@ Full input retention does not guarantee full native output or visual fidelity.
 
 Each preparation function reads the packed input directly and allocates fresh output.
 No adapter rewrites the input, caches prepared data between samples, or removes rows before library initialization.
+The [adapter audit](../docs/investigations/benchmark-adapter-overhead.md) lists the findings by library and separates preparation costs from rendering costs.
 
 
 | Library | Prepared representation | Reason |

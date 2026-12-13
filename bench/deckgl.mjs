@@ -48,12 +48,17 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 	};
 
 	try {
-		const x = d3.scaleTime().domain(data.x.length ? d3.extent(data.x) : [0, 1]).range([0, plotWidth]);
-		const pct = d3.scaleLinear().domain(data.x.length ? [
-			Math.min(d3.min(data.cpu), d3.min(data.ram)),
-			Math.max(d3.max(data.cpu), d3.max(data.ram)),
-		] : [0, 1]).nice().range([plotHeight, 0]);
-		const mb = d3.scaleLinear().domain(data.x.length ? d3.extent(data.tcp) : [0, 1]).nice().range([plotHeight, 0]);
+		const x = d3.scaleTime().range([0, plotWidth]);
+		const pct = d3.scaleLinear().range([plotHeight, 0]);
+		const mb = d3.scaleLinear().range([plotHeight, 0]);
+		function setDomains({x: xs, cpu, ram, tcp}) {
+			const [cpuMin, cpuMax] = d3.extent(cpu);
+			const [ramMin, ramMax] = d3.extent(ram);
+			x.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
+			pct.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : [0, 1]).nice();
+			mb.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
+		}
+		setDomains(data);
 		const colors = ['red', 'blue', 'green'];
 		let values = [data.cpu, data.ram, data.tcp];
 		const scales = [pct, pct, mb];
@@ -88,21 +93,27 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 
 		// Project timestamps in double precision before uploading screen coordinates.
 		// Leave PathLayer normalization and connected-line tessellation to deck.gl.
-		const makeLayers = () => values.map((column, i) => {
-			const path = new Float64Array(data.x.length * 2);
-			for (let j = 0; j < data.x.length; j++) {
-				path[j * 2] = x(data.x[j]);
-				path[j * 2 + 1] = scales[i](column[j]);
+		function makeLayers() {
+			const {x: xs, cpu, ram, tcp} = data;
+			const paths = values.map(() => new Float64Array(xs.length * 2));
+			const [cpuPath, ramPath, tcpPath] = paths;
+			for (let j = 0, k = 0; j < xs.length; j++, k += 2) {
+				cpuPath[k] = ramPath[k] = tcpPath[k] = x(xs[j]);
+				cpuPath[k + 1] = pct(cpu[j]);
+				ramPath[k + 1] = pct(ram[j]);
+				tcpPath[k + 1] = mb(tcp[j]);
 			}
-			const color = d3.color(colors[i]);
-			return new deck.PathLayer({
-				id: `series-${i}`, data: data.x.length ? [path] : [], getPath: path => path,
-				positionFormat: 'XY', coordinateSystem: deck.COORDINATE_SYSTEM.CARTESIAN,
-				getColor: [color.r, color.g, color.b, 255],
-				widthUnits: 'pixels', getWidth: 1 / ratio, widthMinPixels: 0,
-				pickable: false, parameters: {depthCompare: 'always', depthWriteEnabled: false},
+			return paths.map((path, i) => {
+				const color = d3.color(colors[i]);
+				return new deck.PathLayer({
+					id: `series-${i}`, data: xs.length ? [path] : [], getPath: path => path,
+					positionFormat: 'XY', coordinateSystem: deck.COORDINATE_SYSTEM.CARTESIAN,
+					getColor: [color.r, color.g, color.b, 255],
+					widthUnits: 'pixels', getWidth: 1 / ratio, widthMinPixels: 0,
+					pickable: false, parameters: {depthCompare: 'always', depthWriteEnabled: false},
+				});
 			});
-		});
+		}
 
 		const layers = makeLayers();
 
@@ -160,12 +171,7 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 		replacements.set(chart, input => {
 			data = input;
 			values = [data.cpu, data.ram, data.tcp];
-			x.domain(data.x.length ? d3.extent(data.x) : [0, 1]);
-			pct.domain(data.x.length ? [
-				Math.min(d3.min(data.cpu), d3.min(data.ram)),
-				Math.max(d3.max(data.cpu), d3.max(data.ram)),
-			] : [0, 1]).nice();
-			mb.domain(data.x.length ? d3.extent(data.tcp) : [0, 1]).nice();
+			setDomains(data);
 			redrawAxes();
 			// Stable layer IDs let Deck transfer native layer state on setProps.
 			return makeLayers();

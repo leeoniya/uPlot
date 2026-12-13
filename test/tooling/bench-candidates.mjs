@@ -65,23 +65,41 @@ it('calculates separate ECharts GL ranges from each replacement without scaling 
 	const calls = [];
 	const chart = {native: {clear() { calls.push('clear'); }, setOption(option) { calls.push('set'); spec = option; },
 		resize(size) { calls.push(size); }}};
-	const data = echartsGL.prepData(packed);
-	echartsGL.updateChart(chart, data);
-	assert.deepEqual(spec.yAxis.map(a => [a.min, a.max]), [[0, 50], [0, 87.95]]);
-	assert.deepEqual([spec.xAxis.min, spec.xAxis.max], [600000000, 600180000]);
-	assert.deepEqual(spec.series.map(s => s.yAxisIndex), [0, 0, 1]);
-	for (const [i, s] of spec.series.entries()) {
-		assert.equal(s.type, 'linesGL');
-		assert.equal(s.polyline, true);
-		assert.equal(s.data[0].coords, data[i]);
+	const initial = echartsGL.prepData([...packed, 10004, 96, 0, 3, 0, 25, 75]);
+	// Same point count, shifted time range, larger percent maximum and smaller MB maximum.
+	const next = [[4, 97, 2], [7, 61, 5], [1, 14, 0]].map(ys => ys.map((y, i) => [600060000 + i * 120000, y]));
+	for (const [paths, domain, maxima] of [
+		[initial, [600000000, 600240000], [50, 87.95]],
+		[next, [600060000, 600300000], [97, 14]],
+	]) {
+		let yReads = 0;
+		for (const path of paths) {
+			for (const point of path) {
+				const y = point[1];
+				Object.defineProperty(point, 1, {get() { yReads++; return y; }});
+			}
+		}
+		function checkOptions() {
+			assert.deepEqual([spec.xAxis.min, spec.xAxis.max], domain);
+			assert.deepEqual(spec.yAxis.map(a => [a.min, a.max]), maxima.map(max => [0, max]));
+			assert.deepEqual(spec.series.map(s => s.yAxisIndex), [0, 0, 1]);
+			for (const [i, s] of spec.series.entries()) {
+				assert.equal(s.type, 'linesGL');
+				assert.equal(s.polyline, true);
+				assert.equal(s.data[0].coords, paths[i]);
+			}
+		}
+		echartsGL.updateChart(chart, paths);
+		assert.deepEqual(calls.splice(0), ['clear', 'set']);
+		checkOptions();
+		const readsAfterUpdate = yReads;
+		for (const size of [{width: 1200, height: 400}, {width: 1920, height: 600}]) {
+			echartsGL.resizeChart(chart, size);
+			assert.deepEqual(calls.splice(0), ['clear', size, 'set']);
+			checkOptions();
+			assert.equal(yReads, readsAfterUpdate, 'resize must reuse the most recent bounds without reading y values');
+		}
 	}
-	const next = data.map((p, i) => [p[0], [600120000, [97, 61, 141][i]], p[1]]);
-	echartsGL.updateChart(chart, next);
-	assert.deepEqual(spec.yAxis.map(a => a.max), [97, 141]);
-		const size = {width: 1200, height: 400};
-		echartsGL.resizeChart(chart, size);
-		assert.deepEqual(calls, ['clear', 'set', 'clear', 'set', 'clear', size, 'set']);
-		assert.equal(spec.series[2].data[0].coords, next[2]);
 	assert.equal(benchmarkMetadata['echarts-gl'].axisRanges, 'adapter-calculated');
 });
 

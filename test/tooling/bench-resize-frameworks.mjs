@@ -2,8 +2,11 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as recharts from '../../bench/recharts.mjs';
 import * as muicharts from '../../bench/muicharts.mjs';
+import * as nivo from '../../bench/nivo.mjs';
 import * as financialcharts from '../../bench/financialcharts.mjs';
 import * as visx from '../../bench/visx.mjs';
+import * as victory from '../../bench/victory.mjs';
+import * as victoryCanvas from '../../bench/victory-canvas.mjs';
 import * as bokeh from '../../bench/bokeh.mjs';
 import * as bokehCanvas from '../../bench/bokeh-canvas.mjs';
 import * as g2 from '../../bench/g2.mjs';
@@ -102,12 +105,14 @@ function reactFixture() {
 	const components = names => Object.fromEntries(names.split(' ').map(name => [name, name]));
 	globalThis.benchmarkRecharts = components('LineChart CartesianGrid XAxis YAxis Legend Tooltip Line');
 	globalThis.benchmarkMuiCharts = components('LineChart');
+	globalThis.benchmarkNivo = {Line: 'LineChart'};
 	globalThis.benchmarkFinancialCharts = components('ChartCanvas Chart XAxis YAxis LineSeries');
 	globalThis.benchmarkD3Scale = {scaleTime: scale};
 	globalThis.benchmarkVisxScale = {scaleTime: scale, scaleLinear: scale};
 	globalThis.benchmarkVisxShape = components('LinePath');
 	globalThis.benchmarkVisxAxis = components('AxisBottom AxisLeft AxisRight');
 	globalThis.benchmarkVisxGrid = components('GridRows');
+	globalThis.benchmarkVictory = components('VictoryAxis VictoryLine VictoryLegend CanvasGroup');
 	return {
 		host, element, records, paths, observers,
 		defer() { deferGeometry = true; },
@@ -118,8 +123,8 @@ function reactFixture() {
 }
 
 const globals = ['benchmarkReact', 'benchmarkReactDOM', 'benchmarkReactDOMClient', 'MutationObserver',
-	'benchmarkRecharts', 'benchmarkMuiCharts', 'benchmarkFinancialCharts', 'benchmarkD3Scale',
-	'benchmarkVisxScale', 'benchmarkVisxShape', 'benchmarkVisxAxis', 'benchmarkVisxGrid', 'devicePixelRatio', 'G2'];
+	'benchmarkRecharts', 'benchmarkMuiCharts', 'benchmarkNivo', 'benchmarkFinancialCharts', 'benchmarkD3Scale',
+	'benchmarkVisxScale', 'benchmarkVisxShape', 'benchmarkVisxAxis', 'benchmarkVisxGrid', 'benchmarkVictory', 'devicePixelRatio', 'G2'];
 
 describe('retained framework resize hooks', () => {
 	let saved;
@@ -179,13 +184,23 @@ describe('retained framework resize hooks', () => {
 				await assert.rejects(adapter.resizeChart(chart, dimensions), /not live/);
 			});
 		}
-		if (id !== 'financialcharts') it(`${id}: committed dimensions and old SVG lines are not resize readiness`, async () => {
+	}
+
+	const victoryData = ['cpu', 'ram', 'tcp'].map(key => data.map(row => ({x: new Date(row.time), y: row[key]})));
+	for (const [id, adapter, input, selector] of [
+		['recharts', recharts, data, '.recharts-line-curve'], ['muicharts', muicharts, data, '.benchmark-line'],
+		['visx', visx, data, '.benchmark-line'], ['victory', victory, victoryData, 'g.benchmark-line path'],
+	]) {
+		it(`${id}: snapshots only the series lines and waits for their resized geometry`, async () => {
 			const fixture = reactFixture(), wait = {textContent: 'waiting'};
-			const chart = await adapter.makeLifecycleChart(data, fixture.host);
+			const chart = await adapter.makeChart(input, fixture.host);
+			const queries = [];
+			fixture.element.querySelectorAll = s => { queries.push(s); return fixture.paths; };
 			fixture.defer();
 			const resize = adapter.resizeChart(chart, dimensions, fixture.host, wait);
 			await pending(resize, wait);
 			assert.equal(fixture.observers.size, 1);
+			assert.deepEqual(queries, [selector, selector], 'pre-commit snapshot and post-commit check');
 			// A partial vendor commit still leaves one stale series.
 			fixture.paths[0].d = 'M0,0L1200,400';
 			for (const callback of fixture.observers) callback();
@@ -194,9 +209,31 @@ describe('retained framework resize hooks', () => {
 			await resize;
 			assert.equal(wait.textContent, 'Done!');
 			assert.equal(fixture.observers.size, 0);
+			queries.length = 0;
+			await adapter.resizeChart(chart, dimensions, fixture.host);
+			assert.deepEqual(queries, [selector], 'same-size resize checks readiness without a snapshot');
 			adapter.destroyChart(chart);
 		});
 	}
+
+	it('React: non-geometry readiness and empty row inputs do not snapshot SVG paths', async () => {
+		for (const [adapter, input] of [
+			[nivo, victoryData.map((points, i) => ({id: i, data: points}))], [financialcharts, data], [victoryCanvas, victoryData],
+			[recharts, []], [muicharts, []], [visx, []],
+		]) {
+			const fixture = reactFixture(), wait = {textContent: 'waiting'};
+			fixture.element.querySelector = () => fixture.paths[0]; // Nivo checks for presence, not changed geometry.
+			fixture.element.querySelectorAll = selector => {
+				assert.equal(adapter, victoryCanvas, 'no geometry query expected');
+				assert.equal(selector, 'foreignObject canvas');
+				return Array(3).fill(fixture.props('svg')[0]);
+			};
+			const chart = await adapter.makeChart(input, fixture.host);
+			await adapter.resizeChart(chart, dimensions, fixture.host, wait);
+			assert.equal(wait.textContent, 'Done!');
+			adapter.destroyChart(chart);
+		}
+	});
 
 	it('React: rejects an uncommitted dimension update even when complete paths exist', async () => {
 		const fixture = reactFixture(), wait = {textContent: 'waiting'};

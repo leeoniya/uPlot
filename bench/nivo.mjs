@@ -1,14 +1,15 @@
-import {colors, eachRow, sharedLabels, tcpFactor} from './server-events.mjs';
+import {colors, eachRow, rowCount, sharedLabels, tcpFactor} from './server-events.mjs';
 import {requireFramework, destroyReact, title} from './framework-runtime.mjs';
 import {mountLifecycleReact, updateReact, resizeReact} from './lifecycle-frameworks.mjs';
 
 export function prepData(packed) {
-	const series = sharedLabels.map(id => ({id, data: []}));
-	eachRow(packed, (time, cpu, ram, tcp) => {
+	const count = rowCount(packed);
+	const series = sharedLabels.map(id => ({id, data: new Array(count)}));
+	eachRow(packed, (time, cpu, ram, tcp, i) => {
 		const x = new Date(time);
-		series[0].data.push({x, y: cpu});
-		series[1].data.push({x, y: ram});
-		series[2].data.push({x, y: tcp * tcpFactor});
+		series[0].data[i] = {x, y: cpu};
+		series[1].data[i] = {x, y: ram};
+		series[2].data[i] = {x, y: tcp * tcpFactor};
 	});
 	return series;
 }

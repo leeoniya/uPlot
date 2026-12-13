@@ -157,6 +157,7 @@ function prepFor(variant) {
 }
 
 function validateInput({variant, input, operation}, packedInput) {
+	const finiteMetrics = row => Number.isFinite(row.cpu) && Number.isFinite(row.ram) && Number.isFinite(row.tcp);
 	const ROWS = operation === 'small-init' ? 2 : 55550;
 	if (variant === 'uplot' || variant === 'uplot-release' || variant === 'd3' || variant === 'd3-minmax' || variant === 'd3-svg' || variant === 'd3-svg-minmax' || variant === 'plotly' || variant === 'plotly-svg') {
 		if (input.length !== 4 || !input.every(values => values.length === ROWS && values.every(Number.isFinite)))
@@ -184,7 +185,7 @@ function validateInput({variant, input, operation}, packedInput) {
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite ECharts rows in an interleaved Float64Array.`);
 	}
 	else if (['flot', 'echarts-gl', 'apexcharts', 'apexcharts-sampled', 'zingchart', 'jscharting'].includes(variant)) {
-		if (input.length !== 3 || !input.every(values => values.length === ROWS && values.every(point => point.length === 2 && point.every(Number.isFinite))))
+		if (input.length !== 3 || !input.every(values => values.length === ROWS && values.every(point => point.length === 2 && Number.isFinite(point[0]) && Number.isFinite(point[1]))))
 			throw new Error(`Expected three Flot series of ${ROWS.toLocaleString("en-US")} finite [x, y] pairs.`);
 	}
 	else if (variant === 'lightweight') {
@@ -196,7 +197,7 @@ function validateInput({variant, input, operation}, packedInput) {
 			throw new Error(`Expected three Highcharts data tables of ${ROWS.toLocaleString("en-US")} finite x and y values.`);
 	}
 	else if (variant === 'amcharts' || variant === 'amcharts-sampled') {
-		if (input.length !== ROWS || !input.every(row => ['date', 'cpu', 'ram', 'tcp'].every(key => Number.isFinite(row[key]))))
+		if (input.length !== ROWS || !input.every(row => Number.isFinite(row.date) && finiteMetrics(row)))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite amCharts records.`);
 	}
 	else if (['lightningchart', 'scichart', 'bokeh', 'bokeh-canvas', 'd3fc', 'd3fc-canvas', 'deckgl', 'deckgl-webgpu'].includes(variant)) {
@@ -204,17 +205,16 @@ function validateInput({variant, input, operation}, packedInput) {
 			throw new Error(`Expected four ${variant} columns of ${ROWS.toLocaleString("en-US")} finite values.`);
 	}
 	else if (['agcharts', 'vega', 'g2', 'g2-webgl', 'observable-plot', 'unovis', 'vchart', 'elastic', 'recharts', 'muicharts', 'financialcharts', 'visx', 'visx-canvas'].includes(variant)) {
-		if (input.length !== ROWS || !input.every(row => ['time', 'cpu', 'ram', 'tcp'].every(key => Number.isFinite(row[key]))))
+		if (input.length !== ROWS || !input.every(row => Number.isFinite(row.time) && finiteMetrics(row)))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} finite ${variant} records.`);
 	}
 	else if (variant === 'billboard' || variant === 'c3') {
 		if (input.length !== 4 || !input.every((column, index) => column.length === ROWS + 1 &&
-			column[0] === ['time', 'cpu', 'ram', 'tcp'][index] && column.slice(1).every(Number.isFinite)))
+			column[0] === ['time', 'cpu', 'ram', 'tcp'][index] && column.every((value, i) => i === 0 || Number.isFinite(value))))
 			throw new Error(`Expected four named Billboard columns with ${ROWS.toLocaleString("en-US")} finite values.`);
 	}
 	else if (variant === 'syncfusion' || variant === 'devextreme' || variant === 'devextreme-sampled') {
-		if (input.length !== ROWS || !input.every(row => row.time instanceof Date && Number.isFinite(+row.time) &&
-			['cpu', 'ram', 'tcp'].every(key => Number.isFinite(row[key]))))
+		if (input.length !== ROWS || !input.every(row => row.time instanceof Date && Number.isFinite(+row.time) && finiteMetrics(row)))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} ${variant} records with Date timestamps and three finite values.`);
 	}
 	else if (variant === 'kendo') {
@@ -224,7 +224,7 @@ function validateInput({variant, input, operation}, packedInput) {
 	}
 	else if (variant === 'googlecharts') {
 		if (input.length !== ROWS || !input.every(row => row.length === 4 && row[0] instanceof Date &&
-			Number.isFinite(+row[0]) && row.slice(1).every(Number.isFinite)))
+			Number.isFinite(+row[0]) && Number.isFinite(row[1]) && Number.isFinite(row[2]) && Number.isFinite(row[3])))
 			throw new Error(`Expected ${ROWS.toLocaleString("en-US")} Google Charts rows with Date timestamps and three finite values.`);
 	}
 	else if (['dygraphs', 'anychart', 'anychart-sampled', 'fusiontime', 'fusiontime-sampled'].includes(variant)) {

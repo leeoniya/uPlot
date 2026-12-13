@@ -1,9 +1,7 @@
 import {WIDTH, HEIGHT, SERIES, assertSeries} from './common.mjs';
 export {updateChart} from '../dygraphs.mjs';
 
-export function prepData(frame) {
-	return frame.x.map((x, i) => [x, ...frame.ys.map(values => values[i])]);
-}
+export {prepArrayRows as prepData} from './common.mjs';
 
 export function makeChart(input, host, wait) {
 	const chart = new Dygraph(host, input, {

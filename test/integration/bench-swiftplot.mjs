@@ -93,7 +93,14 @@ describe('SwiftPlot benchmark adapters', () => {
 
 	it('updates the five dashboard lines and rejects stale native marks', async t => {
 		const {host, plots} = vendor(t);
-		const [small, full] = [2, 300].map(rows => dashboard.prepData(dashboardData(rows)[0]));
+		const [small, full] = [2, 300].map(rows => {
+			const frame = dashboardData(rows)[0];
+			const input = dashboard.prepData(frame);
+			assert.deepEqual(input, frame);
+			assert.notEqual(input.x, frame.x);
+			input.ys.forEach((y, i) => assert.notEqual(y, frame.ys[i]));
+			return input;
+		});
 		const chart = await dashboard.makeChart(small, host);
 		assert.equal(dashboard.validateChart(chart, small, {rows: 2}), true);
 		const [plot] = plots, stale = plot.options.marks;

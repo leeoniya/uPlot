@@ -37,7 +37,6 @@ export async function makeChartWithOptions(input, host, wait, {type = 'scattergl
 			responsive: false, plotGlPixelRatio: devicePixelRatio,
 		});
 		const chart = await (webgl ? render(host, create) : create());
-		if (webgl) requireWebGL(chart);
 		if (wait) wait.textContent = 'Done!';
 		return chart;
 	}
@@ -53,7 +52,6 @@ export async function updateChart(chart, input, host, wait) {
 	if (type === 'scattergl') {
 		collect(chart);
 		await render(chart, update);
-		requireWebGL(chart);
 	}
 	else await update();
 	if (wait) wait.textContent = 'Done!';

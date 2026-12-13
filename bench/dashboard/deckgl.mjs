@@ -1,22 +1,26 @@
 import {SERIES} from './common.mjs';
-import {handle, live, trackGL, ready, destroy, failedCreation, done, pixelRatio, countSeries} from './custom-common.mjs';
+import {handle, live, trackGL, ready, destroy, failedCreation, done, countSeries} from './custom-common.mjs';
 import {frame, domains, canvas, PLOT_WIDTH, PLOT_HEIGHT} from './custom-d3-frame.mjs';
 
 export const prepData = frame => ({x: [...frame.x], ys: frame.ys.map(ys => [...ys])});
 
 function layers(chart, input) {
 	domains(chart, input);
-	return SERIES.map(({id, color}, i) => {
-		const path = new Float64Array(input.x.length * 2);
-		for (let j = 0; j < input.x.length; j++) {
-			path[2 * j] = chart.x(input.x[j]);
-			path[2 * j + 1] = chart.y(input.ys[i][j]);
+	const paths = input.ys.map(() => new Float64Array(input.x.length * 2));
+	for (let j = 0; j < input.x.length; j++) {
+		const x = chart.x(input.x[j]);
+		for (let s = 0; s < paths.length; s++) {
+			paths[s][2 * j] = x;
+			paths[s][2 * j + 1] = chart.y(input.ys[s][j]);
 		}
+	}
+	return SERIES.map(({id, color}, i) => {
+		const path = paths[i];
 		const c = d3.color(color);
 		return new deck.PathLayer({
 			id: `${chart.element.id}-${id}`, data: [path], getPath: path => path,
 			positionFormat: 'XY', coordinateSystem: deck.COORDINATE_SYSTEM.CARTESIAN,
-			getColor: [c.r, c.g, c.b, 255], widthUnits: 'pixels', getWidth: 1 / pixelRatio(), widthMinPixels: 0,
+			getColor: [c.r, c.g, c.b, 255], widthUnits: 'pixels', getWidth: 1 / chart.ratio, widthMinPixels: 0,
 			pickable: false, parameters: {depthCompare: 'always', depthWriteEnabled: false},
 		});
 	});
@@ -48,7 +52,7 @@ export async function makeChart(input, host, wait) {
 			return () => { chart.onRender = null; };
 		}, () => {
 			chart.instance = new deck.Deck({
-				canvas: node, gl, width: PLOT_WIDTH, height: PLOT_HEIGHT, useDevicePixels: pixelRatio(),
+				canvas: node, gl, width: PLOT_WIDTH, height: PLOT_HEIGHT, useDevicePixels: chart.ratio,
 				views: new deck.OrthographicView({id: `${chart.element.id}-view`, flipY: true}),
 				viewState: {target: [PLOT_WIDTH / 2, PLOT_HEIGHT / 2, 0], zoom: 0},
 				controller: false, layers: layers(chart, input), onError: chart.fail,

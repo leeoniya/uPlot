@@ -1,9 +1,10 @@
-import {colors, eachRow, labels} from './server-events.mjs';
+import {colors, eachRow, labels, rowCount} from './server-events.mjs';
 
 export function prepData(packed) {
-	const x = [], ys = [[], [], []];
-	eachRow(packed, (time, cpu, ram, tcp) => {
-		x.push(time); ys[0].push(cpu); ys[1].push(ram); ys[2].push(tcp);
+	const count = rowCount(packed);
+	const x = new Array(count), ys = [new Array(count), new Array(count), new Array(count)];
+	eachRow(packed, (time, cpu, ram, tcp, i) => {
+		x[i] = time; ys[0][i] = cpu; ys[1][i] = ram; ys[2][i] = tcp;
 	});
 	return ys.map((y, i) => ({type: 'scatter', mode: 'lines', name: labels[i], x, y,
 		yaxis: i === 2 ? 'y2' : 'y', line: {color: colors[i], widthPx: 1}}));

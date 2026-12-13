@@ -1,10 +1,8 @@
-import {WIDTH, HEIGHT, SERIES, prepRows, assertSeries} from './common.mjs';
+import {WIDTH, HEIGHT, SERIES, assertSeries} from './common.mjs';
 import {destroyChart} from '../devextreme.mjs';
 export {updateChart, destroyChart} from '../devextreme.mjs';
 
-export function prepData(frame) {
-	return prepRows(frame).map(row => ({...row, time: new Date(row.time)}));
-}
+export {prepDateRows as prepData} from './common.mjs';
 
 export function makeChart(input, host, wait) {
 	return makeChartWithOptions(input, host, wait);

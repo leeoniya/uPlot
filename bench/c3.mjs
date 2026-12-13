@@ -1,9 +1,15 @@
-import {eachRow} from './server-events.mjs';
+import {eachRow, rowCount} from './server-events.mjs';
 
 export function prepData(packed) {
-	const columns = [['time'], ['cpu'], ['ram'], ['tcp']];
-	eachRow(packed, (time, cpu, ram, tcp) => {
-		columns[0].push(time); columns[1].push(cpu); columns[2].push(ram); columns[3].push(tcp);
+	const length = rowCount(packed) + 1;
+	const columns = ['time', 'cpu', 'ram', 'tcp'].map(name => {
+		const column = new Array(length);
+		column[0] = name;
+		return column;
+	});
+	eachRow(packed, (time, cpu, ram, tcp, row) => {
+		const i = row + 1;
+		columns[0][i] = time; columns[1][i] = cpu; columns[2][i] = ram; columns[3][i] = tcp;
 	});
 	return columns;
 }

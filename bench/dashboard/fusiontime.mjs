@@ -2,7 +2,7 @@ import {WIDTH, HEIGHT, SERIES, assertSeries} from './common.mjs';
 import {destroyChart} from '../fusiontime.mjs';
 export {updateChart, destroyChart} from '../fusiontime.mjs';
 
-export const prepData = frame => frame.x.map((x, i) => [x, ...frame.ys.map(values => values[i])]);
+export {prepArrayRows as prepData} from './common.mjs';
 
 export function makeChart(input, host, wait) {
 	return makeChartWithOptions(input, host, wait);

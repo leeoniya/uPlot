@@ -1,9 +1,11 @@
-import {chartHeading, colors, eachRow, keys, labels} from './server-events.mjs';
+import {chartHeading, colors, eachRow, keys, labels, rowCount} from './server-events.mjs';
 
 export function prepData(packed) {
-	const items = [];
-	eachRow(packed, (x, cpu, ram, tcp) => {
-		items.push({x, y: cpu, group: 'cpu'}, {x, y: ram, group: 'ram'}, {x, y: tcp, group: 'tcp'});
+	const items = new Array(3 * rowCount(packed));
+	eachRow(packed, (x, cpu, ram, tcp, i) => {
+		items[3 * i] = {x, y: cpu, group: 'cpu'};
+		items[3 * i + 1] = {x, y: ram, group: 'ram'};
+		items[3 * i + 2] = {x, y: tcp, group: 'tcp'};
 	});
 	return items;
 }

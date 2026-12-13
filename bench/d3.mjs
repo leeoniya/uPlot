@@ -324,7 +324,9 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer = "can
 	function setData(input) {
 		[xs, cpu, ram, tcp] = input;
 		xScale.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
-		pctScale.domain(xs.length ? [Math.min(d3.min(cpu), d3.min(ram)), Math.max(d3.max(cpu), d3.max(ram))] : [0, 1]).nice();
+		const [cpuMin, cpuMax] = d3.extent(cpu);
+		const [ramMin, ramMax] = d3.extent(ram);
+		pctScale.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : [0, 1]).nice();
 		mbScale.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
 		series = [[cpu, pctScale, "red"], [ram, pctScale, "blue"], [tcp, mbScale, "green"]];
 	}

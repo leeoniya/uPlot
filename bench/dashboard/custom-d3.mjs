@@ -4,10 +4,10 @@ import {frame, domains, canvas, PLOT_WIDTH, PLOT_HEIGHT} from './custom-d3-frame
 
 export const prepData = input => ({x: [...input.x], ys: input.ys.map(ys => [...ys])});
 
-const pxRound = (value, ratio = pixelRatio()) => (Math.round(value * ratio) + 0.5) / ratio;
+const pxRound = (value, ratio) => (Math.round(value * ratio) + 0.5) / ratio;
 
 // Preserve first/min/max/last in each device-pixel column, including gap boundaries.
-export function minmax(path, xs, ys, xScale, yScale, ratio) {
+export function minmax(path, xs, ys, xScale, yScale, ratio = pixelRatio()) {
 	const px = value => pxRound(value, ratio);
 	let column, first, min, max, last, active = false, length = 0;
 	const flush = () => {
@@ -45,12 +45,13 @@ export function family({renderer = 'canvas', useMinMax = false, fc: useFC = fals
 		Object.assign(chart, {renderer, useMinMax, series: []});
 		try {
 			frame(chart);
+			const {ratio} = chart;
 			if (renderer === 'svg') {
 				const clip = `${chart.element.id}-clip`;
 				chart.svg.append('defs').append('clipPath').attr('id', clip).append('rect')
 					.attr('width', PLOT_WIDTH).attr('height', PLOT_HEIGHT);
 				chart.paths = chart.axes.append('g').attr('clip-path', `url(#${clip})`).selectAll('path')
-					.data(SERIES).join('path').attr('fill', 'none').attr('stroke', s => s.color).attr('stroke-width', 1 / pixelRatio());
+					.data(SERIES).join('path').attr('fill', 'none').attr('stroke', s => s.color).attr('stroke-width', 1 / ratio);
 			}
 			else {
 				const node = canvas(chart);
@@ -62,25 +63,26 @@ export function family({renderer = 'canvas', useMinMax = false, fc: useFC = fals
 					chart.context.viewport(0, 0, node.width, node.height);
 					chart.context.clearColor(0, 0, 0, 0);
 				}
-				else chart.context.scale(pixelRatio(), pixelRatio());
+				else chart.context.scale(ratio, ratio);
 			}
-			for (const {color} of SERIES) {
-				let line;
-				if (useFC) {
-					if (!globalThis.fc) throw new Error('Dashboard requires d3fc@15.2.13.');
-					if (renderer === 'canvas') line = fc.seriesCanvasLine().decorate(ctx => { ctx.strokeStyle = color; ctx.lineWidth = 1 / pixelRatio(); });
+			if (useFC) {
+				if (!globalThis.fc) throw new Error('Dashboard requires d3fc@15.2.13.');
+				for (const {color} of SERIES) {
+					let line;
+					if (renderer === 'canvas') line = fc.seriesCanvasLine().decorate(ctx => { ctx.strokeStyle = color; ctx.lineWidth = 1 / ratio; });
 					else {
 						const c = d3.color(color);
 						const stroke = fc.webglStrokeColor().value([c.r / 255, c.g / 255, c.b / 255, 1]);
-						line = fc.seriesWebglLine().pixelRatio(pixelRatio()).lineWidth(1 / pixelRatio())
+						line = fc.seriesWebglLine().pixelRatio(ratio).lineWidth(1 / ratio)
 							.scaleMapper(scale => ({scale, webglScale: fc.webglScaleLinear().domain(scale.range())}))
 							.decorate(program => stroke(program));
 					}
 					line.context(chart.context).xScale(chart.x).yScale(chart.y).mainValue(v => v);
+					chart.series.push(line);
 				}
-				else line = d3.line().defined(v => v != null).y(v => pxRound(chart.y(v)));
-				chart.series.push(line);
 			}
+			else if (!useMinMax)
+				chart.series = SERIES.map(() => d3.line().defined(v => v != null).y(v => pxRound(chart.y(v), ratio)));
 			updateChart(chart, input, host, wait);
 			return chart;
 		}
@@ -91,22 +93,22 @@ export function family({renderer = 'canvas', useMinMax = false, fc: useFC = fals
 		live(chart);
 		try {
 			domains(chart, input);
+			const {ratio} = chart;
 			const bound = input.ys.map(values => ({x: input.x, values}));
 			if (renderer === 'svg') chart.paths.data(bound);
 			else d3.select(chart.canvas).datum(bound);
 			if (renderer === 'webgl') chart.context.clear(chart.context.COLOR_BUFFER_BIT);
 			else if (renderer === 'canvas') chart.context.clearRect(0, 0, PLOT_WIDTH, PLOT_HEIGHT);
 			const draw = (data, i, path) => {
-				const line = chart.series[i];
-				if (useFC) line.crossValue((_, j) => data.x[j])(data.values);
-				else if (useMinMax) minmax(path, data.x, data.values, chart.x, chart.y, pixelRatio());
-				else line.x((_, j) => pxRound(chart.x(data.x[j]))).context(path)(data.values);
+				if (useFC) chart.series[i].crossValue((_, j) => data.x[j])(data.values);
+				else if (useMinMax) minmax(path, data.x, data.values, chart.x, chart.y, ratio);
+				else chart.series[i].x((_, j) => pxRound(chart.x(data.x[j]), ratio)).context(path)(data.values);
 			};
 			if (renderer === 'svg') chart.paths.attr('d', (data, i) => {
 				const path = d3.path(); draw(data, i, path); return path.toString();
 			});
 			else d3.select(chart.canvas).datum().forEach((data, i) => {
-				if (!useFC) { chart.context.beginPath(); chart.context.strokeStyle = SERIES[i].color; chart.context.lineWidth = 1 / pixelRatio(); }
+				if (!useFC) { chart.context.beginPath(); chart.context.strokeStyle = SERIES[i].color; chart.context.lineWidth = 1 / ratio; }
 				draw(data, i, chart.context);
 				if (!useFC) chart.context.stroke();
 			});
@@ -120,7 +122,7 @@ export function family({renderer = 'canvas', useMinMax = false, fc: useFC = fals
 		live(chart);
 		// D3 and d3fc are immediate renderers: inspect the actual bound draw arguments.
 		const bound = renderer === 'svg' ? chart.paths.data() : d3.select(chart.canvas).datum();
-		countSeries(chart.series, rows, (_, i) => bound[i]?.values.length);
+		if (useFC || !useMinMax) countSeries(chart.series, rows, (_, i) => bound[i]?.values.length);
 		countSeries(bound, rows, data => data.x.length);
 		bound.forEach((data, i) => valuesEqual(data.values.length, j => data.x[j], j => data.values[j], input.x, input.ys[i]));
 		return true;

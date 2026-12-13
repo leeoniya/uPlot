@@ -62,12 +62,17 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 	};
 
 	try {
-		const x = d3.scaleTime().domain(data.x.length ? d3.extent(data.x) : [0, 1]).range([0, plotWidth]);
-		const pct = d3.scaleLinear().domain(data.x.length ? [
-			Math.min(d3.min(data.cpu), d3.min(data.ram)),
-			Math.max(d3.max(data.cpu), d3.max(data.ram)),
-		] : [0, 1]).nice().range([plotHeight, 0]);
-		const mb = d3.scaleLinear().domain(data.x.length ? d3.extent(data.tcp) : [0, 1]).nice().range([plotHeight, 0]);
+		const x = d3.scaleTime().range([0, plotWidth]);
+		const pct = d3.scaleLinear().range([plotHeight, 0]);
+		const mb = d3.scaleLinear().range([plotHeight, 0]);
+		function setDomains({x: xs, cpu, ram, tcp}) {
+			const [cpuMin, cpuMax] = d3.extent(cpu);
+			const [ramMin, ramMax] = d3.extent(ram);
+			x.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
+			pct.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : [0, 1]).nice();
+			mb.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
+		}
+		setDomains(data);
 		const colors = ['red', 'blue', 'green'];
 		let values = [data.cpu, data.ram, data.tcp];
 		const scales = [pct, pct, mb];
@@ -195,9 +200,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 		updates.set(chart, input => {
 			data = input;
 			values = [data.cpu, data.ram, data.tcp];
-			x.domain(data.x.length ? d3.extent(data.x) : [0, 1]);
-			pct.domain(data.x.length ? [Math.min(d3.min(data.cpu), d3.min(data.ram)), Math.max(d3.max(data.cpu), d3.max(data.ram))] : [0, 1]).nice();
-			mb.domain(data.x.length ? d3.extent(data.tcp) : [0, 1]).nice();
+			setDomains(data);
 			redraw();
 		});
 

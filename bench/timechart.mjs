@@ -1,13 +1,14 @@
-import {colors, eachRow, sharedLabels, tcpFactor} from './server-events.mjs';
+import {colors, eachRow, rowCount, sharedLabels, tcpFactor} from './server-events.mjs';
 
 export function prepData(packed) {
 	const baseTime = packed[packed[0] + 1] * 60000;
-	const series = sharedLabels.map((name, i) => ({name, color: colors[i], data: []}));
-	eachRow(packed, (time, cpu, ram, tcp) => {
+	const count = rowCount(packed);
+	const series = sharedLabels.map((name, i) => ({name, color: colors[i], data: new Array(count)}));
+	eachRow(packed, (time, cpu, ram, tcp, i) => {
 		const x = time - baseTime;
-		series[0].data.push({x, y: cpu});
-		series[1].data.push({x, y: ram});
-		series[2].data.push({x, y: tcp * tcpFactor});
+		series[0].data[i] = {x, y: cpu};
+		series[1].data[i] = {x, y: ram};
+		series[2].data[i] = {x, y: tcp * tcpFactor};
 	});
 	return {baseTime, series};
 }
@@ -32,7 +33,10 @@ export async function updateChart({chart}, {series}, host, wait) {
 	for (const [i, s] of series.entries()) {
 		const data = chart.options.series[i].data;
 		data.splice(0, data.length);
-		for (const point of s.data) data.push(point);
+		// Keep TimeChart's tracked push, but stay below the engine's argument limit.
+		const batchSize = 8192;
+		for (let start = 0; start < s.data.length; start += batchSize)
+			data.push(...s.data.slice(start, start + batchSize));
 	}
 	chart.update();
 	await frame();

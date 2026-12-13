@@ -1,12 +1,13 @@
-import {colors, eachRow, labels} from './server-events.mjs';
+import {colors, eachRow, labels, rowCount} from './server-events.mjs';
 import {destroyReact, title, waitForLines} from './framework-runtime.mjs';
 import {mountLifecycleReact, updateReact, resizeReact} from './lifecycle-frameworks.mjs';
 
 export function prepData(packed) {
-	const series = [[], [], []];
-	eachRow(packed, (time, cpu, ram, tcp) => {
+	const count = rowCount(packed);
+	const series = [new Array(count), new Array(count), new Array(count)];
+	eachRow(packed, (time, cpu, ram, tcp, i) => {
 		const x = new Date(time);
-		series[0].push({x, y: cpu}); series[1].push({x, y: ram}); series[2].push({x, y: tcp});
+		series[0][i] = {x, y: cpu}; series[1][i] = {x, y: ram}; series[2][i] = {x, y: tcp};
 	});
 	return series;
 }
@@ -48,6 +49,7 @@ export function makeCanvasChart(data, host, wait) {
 	}, wait);
 }
 export function makeChart(data, host, wait) {
-	return mountLifecycleReact(data, host, build, (chart, data, size, previous) => waitForLines(chart, 'g.benchmark-line path', previous), wait);
+	const lineSelector = 'g.benchmark-line path';
+	return mountLifecycleReact(data, host, build, (chart, data, size, previous) => waitForLines(chart, lineSelector, previous), wait, {lineSelector});
 }
 export {destroyReact as destroyChart, updateReact as updateChart, resizeReact as resizeChart};

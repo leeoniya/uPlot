@@ -8,7 +8,6 @@ export function handle(host, name, legend = true) {
 	const element = host.ownerDocument.createElement('div');
 	do { element.id = `dashboard-custom-${++nextId}`; } while (host.ownerDocument.getElementById(element.id));
 	Object.assign(element.style, {position: 'relative', width: `${WIDTH}px`, height: `${HEIGHT}px`, overflow: 'hidden'});
-	host.append(element);
 	const chart = {name, element, destroyed: false, error: null, cleanups: []};
 	let rejectFailure;
 	chart.failure = new Promise((_, reject) => { rejectFailure = reject; });
@@ -34,6 +33,7 @@ export function handle(host, name, legend = true) {
 	Object.assign(plot.style, {position: 'relative', width: `${WIDTH}px`, height: `${HEIGHT - (legend ? 24 : 0)}px`});
 	plot.id = `${element.id}-plot`;
 	element.append(plot);
+	host.append(element);
 	return chart;
 }
 

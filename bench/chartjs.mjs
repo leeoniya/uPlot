@@ -139,6 +139,16 @@ export function resizeChart(chart, {width, height}, host, wait) {
 	if (wait) wait.textContent = 'Done!';
 }
 
+function lowerBoundX(points, x) {
+	let lo = 0, hi = points.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (points[mid].x < x) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo;
+}
+
 export function getHoverPlan(chart, input, host) {
 	const canvas = chart.canvas;
 	const rect = canvas.getBoundingClientRect();
@@ -149,19 +159,14 @@ export function getHoverPlan(chart, input, host) {
 	const tolerance = (length - 1) / span;
 	const sourceIndex = (seriesIndex, point) => {
 		const points = input[seriesIndex];
-		let lo = 0, hi = length;
-		while (lo < hi) {
-			const mid = (lo + hi) >>> 1;
-			if (points[mid].x < point.x) lo = mid + 1;
-			else hi = mid;
-		}
-		if (points[lo] === point) return lo;
+		const index = lowerBoundX(points, point.x);
+		if (points[index] === point) return index;
 		// Min/max clones extrema at the bucket's average x. Locate only the
 		// hovered bucket instead of allocating a full-input identity map.
 		const first = points[0].x, range = points[length - 1].x - first;
 		const bucket = x => Math.floor((x - first) / range * chart.width);
 		const bin = bucket(point.x);
-		lo = 0; hi = length;
+		let lo = 0, hi = length;
 		while (lo < hi) {
 			const mid = (lo + hi) >>> 1;
 			if (bucket(points[mid].x) < bin) lo = mid + 1;
@@ -175,9 +180,12 @@ export function getHoverPlan(chart, input, host) {
 		// Min/max decimation can replace x with a bucket average. Aim at the
 		// nearest rendered point, but retain the original requested row.
 		const points = chart.data.datasets[seriesIndex].data;
-		let nearest = 0;
-		for (let i = 1; i < points.length; i++)
-			if (Math.abs(points[i].x - input[seriesIndex][index].x) < Math.abs(points[nearest].x - input[seriesIndex][index].x)) nearest = i;
+		const x = input[seriesIndex][index].x;
+		let nearest = lowerBoundX(points, x);
+		if (nearest > 0 && (nearest === points.length || x - points[nearest - 1].x <= points[nearest].x - x)) {
+			// Equal distances favor the earlier point. Two extrema can share its x.
+			nearest = lowerBoundX(points, points[nearest - 1].x);
+		}
 		const point = points[nearest];
 		const yScale = chart.scales[seriesIndex === 2 ? 'y2' : 'y'];
 		return {x: rect.left + xScale.getPixelForValue(point.x) * sx, y: rect.top + yScale.getPixelForValue(point.y) * sy};

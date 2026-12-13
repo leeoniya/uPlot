@@ -1,6 +1,6 @@
 import {WIDTH, HEIGHT, SERIES} from './common.mjs';
 
-export const prepData = frame => ({x: Float64Array.from(frame.x), ys: frame.ys.map(y => Float64Array.from(y))});
+export const prepData = ({x, ys}) => ({x: [...x], ys: ys.map(y => [...y])});
 
 function marks({x, ys}) {
 	return SERIES.map(({id, label, color}, i) => benchmarkSwiftplot.line({key: id, label, color, x, y: ys[i]}));

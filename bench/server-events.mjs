@@ -16,12 +16,14 @@ export function chartHeading(host, names = labels) {
 	host.append(heading);
 }
 
+export const rowCount = packed => (packed.length - packed[0] - 1) / packed[0];
+
 // Write directly into the library's public input format, without an intermediate dataset.
 export function eachRow(packed, visit) {
 	const fields = packed[0];
-	for (let i = fields + 1; i < packed.length; i += fields) {
+	for (let i = fields + 1, j = 0; i < packed.length; i += fields, j++) {
 		const used = packed[i + 5];
 		visit(packed[i] * 60000, Math.round((100 - packed[i + 1]) * 1000) / 1000,
-			Math.round(100 * used / (used + packed[i + 6]) * 100) / 100, packed[i + 3]);
+			Math.round(100 * used / (used + packed[i + 6]) * 100) / 100, packed[i + 3], j);
 	}
 }

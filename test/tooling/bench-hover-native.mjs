@@ -303,6 +303,20 @@ describe('native benchmark hover plans', () => {
 		});
 	}
 
+	it('Chart.js: exact-x and midpoint ties target the first rendered extremum', () => {
+		const f = chartjsFixture();
+		// Target row 1000 either hits the duplicate x or lies halfway to row 1002.
+		for (const [xRow, firstRow] of [[1000, 1002], [998, 997]]) {
+			const first = {x: xs[xRow], y: f.input[0][firstRow].y};
+			const second = {x: first.x, y: f.input[0][firstRow + 1].y};
+			f.chart.data.datasets[0].data = [f.input[0][0], first, second, f.input[0][1002], f.input[0].at(-1)];
+			const plan = chartjs.getHoverPlan(f.chart, f.input, f.host), target = plan.targets[0];
+			assert.deepEqual(target, {index: 1000, seriesIndex: 0, x: rect.left + xPixel(first.x), y: rect.top + yPixel(first.y, 0)});
+			f.select(target, 1);
+			assert.equal(plan.verify(target)?.index, firstRow);
+		}
+	});
+
 	it('Chart.js: maps cloned min/max extrema to original rows, not decimated indices', () => {
 		const f = chartjsFixture();
 		const originalIndex = 1002;

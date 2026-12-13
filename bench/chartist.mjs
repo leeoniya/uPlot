@@ -1,10 +1,11 @@
-import {chartHeading, eachRow, keys} from './server-events.mjs';
+import {chartHeading, eachRow, keys, rowCount} from './server-events.mjs';
 import {calendarLabel} from './framework-runtime.mjs';
 
 export function prepData(packed) {
-	const series = keys.map(name => ({name, data: []}));
-	eachRow(packed, (x, cpu, ram, tcp) => {
-		series[0].data.push({x, y: cpu}); series[1].data.push({x, y: ram}); series[2].data.push({x, y: tcp});
+	const count = rowCount(packed);
+	const series = keys.map(name => ({name, data: new Array(count)}));
+	eachRow(packed, (x, cpu, ram, tcp, i) => {
+		series[0].data[i] = {x, y: cpu}; series[1].data[i] = {x, y: ram}; series[2].data[i] = {x, y: tcp};
 	});
 	return {series};
 }

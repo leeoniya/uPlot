@@ -2,7 +2,8 @@ import {prepRows, requireFramework, destroyReact, waitForLines, calendarLabel, t
 
 import {mountLifecycleReact, updateReact as updateChart, resizeReact as resizeChart} from './lifecycle-frameworks.mjs';
 
-const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, '.benchmark-line', previousPaths) : undefined;
+const lineSelector = '.benchmark-line';
+const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, lineSelector, previousPaths) : undefined;
 
 function makeChart(initialData, host, wait) {
 	const options = {
@@ -29,7 +30,7 @@ function makeChart(initialData, host, wait) {
 		return React.createElement(React.Fragment, null, title(React),
 			React.createElement(LineChart, {...options, width, height: height - 40, dataset: data}));
 	}
-	return mountLifecycleReact(initialData, host, buildChart, ready, wait);
+	return mountLifecycleReact(initialData, host, buildChart, ready, wait, {lineSelector});
 }
 
 export {prepRows as prepData, makeChart, makeChart as makeLifecycleChart, destroyReact as destroyChart, updateChart, resizeChart};

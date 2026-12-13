@@ -41,10 +41,11 @@ function buildChart(data, React, chart, {width, height}) {
 		));
 }
 
-const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, '.recharts-line-curve', previousPaths) : undefined;
+const lineSelector = '.recharts-line-curve';
+const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForLines(chart, lineSelector, previousPaths) : undefined;
 
 function makeChart(data, host, wait) {
-	return mountLifecycleReact(data, host, buildChart, ready, wait);
+	return mountLifecycleReact(data, host, buildChart, ready, wait, {lineSelector});
 }
 
 function getHoverPlan(chart, input, host) {

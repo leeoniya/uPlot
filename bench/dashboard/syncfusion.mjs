@@ -1,10 +1,8 @@
-import {WIDTH, HEIGHT, SERIES, prepRows, assertSeries} from './common.mjs';
+import {WIDTH, HEIGHT, SERIES, assertSeries} from './common.mjs';
 import {destroyChart} from '../syncfusion.mjs';
 export {updateChart, destroyChart} from '../syncfusion.mjs';
 
-export function prepData(frame) {
-	return prepRows(frame).map(row => ({...row, time: new Date(row.time)}));
-}
+export {prepDateRows as prepData} from './common.mjs';
 
 export async function makeChart(input, host, wait) {
 	let chart;

@@ -1,9 +1,14 @@
-import {WIDTH, HEIGHT, SERIES, prepPairs, assertSeries} from './common.mjs';
+import {WIDTH, HEIGHT, SERIES, assertSeries} from './common.mjs';
 import {destroyChart} from '../kendo.mjs';
 export {updateChart, destroyChart} from '../kendo.mjs';
 
-export function prepData(frame) {
-	return prepPairs(frame).map(points => points.map(([x, y]) => [new Date(x), y]));
+export function prepData({x, ys}) {
+	const series = ys.map(() => new Array(x.length));
+	for (let i = 0; i < x.length; i++) {
+		const date = new Date(x[i]);
+		for (let s = 0; s < ys.length; s++) series[s][i] = [date, ys[s][i]];
+	}
+	return series;
 }
 
 export async function makeChart(input, host, wait) {

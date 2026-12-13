@@ -4,11 +4,11 @@ const updates = new WeakMap();
 
 // A state update beneath mountReact's existing error boundary preserves both
 // the React root and the native chart component. No root.render/unmount cycle.
-export function mountLifecycleReact(initialData, host, build, ready, wait, {width = 1920, height = 600} = {}) {
+export function mountLifecycleReact(initialData, host, build, ready, wait, {width = 1920, height = 600, lineSelector} = {}) {
 	return mountReact(host, (React, chart) => {
 		function LifecycleChart() {
 			const [state, setState] = React.useState({data: initialData, width, height});
-			updates.set(chart, {state, setState, ready});
+			updates.set(chart, {state, setState, ready, lineSelector});
 			return build(state.data, React, chart, state);
 		}
 		return React.createElement(LifecycleChart);
@@ -31,10 +31,13 @@ export async function resizeReact(chart, {width, height}, host, wait) {
 	if (!current || !chart.root) throw new Error('React lifecycle chart is not live.');
 	chart.readySignal.throwIfAborted();
 	const changed = width !== current.state.width || height !== current.state.height;
-	// Existing paths can survive a vendor's deferred layout commit. A resize is
-	// ready only when those paths contain geometry from the new dimensions.
-	const previousPaths = changed ? new Map([...chart.element.querySelectorAll('path')]
-		.map(path => [path, path.getAttribute('d')])) : undefined;
+	// Only snapshot lines whose old geometry could satisfy the post-commit check.
+	let previousPaths;
+	if (changed && current.lineSelector && current.state.data.length) {
+		previousPaths = new Map();
+		for (const path of chart.element.querySelectorAll(current.lineSelector))
+			previousPaths.set(path, path.getAttribute('d'));
+	}
 	const next = {...current.state, width, height};
 	chart.flushSync(() => {
 		Object.assign(chart.element.style, {width: `${width}px`, height: `${height}px`});

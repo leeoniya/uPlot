@@ -20,12 +20,26 @@ export function dashboardData(rows = ROWS) {
 	});
 }
 
-export const prepRows = frame => frame.x.map((time, i) => ({time,
-	...Object.fromEntries(SERIES.map(({id}, s) => [id, frame.ys[s][i]])),
-}));
-export const prepColumns = frame => ({x: [...frame.x],
-	...Object.fromEntries(SERIES.map(({id}, s) => [id, [...frame.ys[s]]])),
-});
+function namedRow(time, ys, i) {
+	const row = {time};
+	for (let s = 0; s < ys.length; s++) row[SERIES[s].id] = ys[s][i];
+	return row;
+}
+export const prepRows = ({x, ys}) => x.map((time, i) => namedRow(time, ys, i));
+export const prepDateRows = ({x, ys}) => x.map((time, i) => namedRow(new Date(time), ys, i));
+export function prepArrayRows({x, ys}) {
+	return x.map((time, i) => {
+		const row = new Array(1 + ys.length);
+		row[0] = time;
+		for (let s = 0; s < ys.length; s++) row[s + 1] = ys[s][i];
+		return row;
+	});
+}
+export function prepColumns({x, ys}) {
+	const columns = {x: [...x]};
+	for (let s = 0; s < ys.length; s++) columns[SERIES[s].id] = [...ys[s]];
+	return columns;
+}
 export const prepPairs = frame => frame.ys.map(values => frame.x.map((x, i) => [x, values[i]]));
 export const prepPoints = frame => frame.ys.map(values => frame.x.map((x, i) => ({x, y: values[i]})));
 export const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
