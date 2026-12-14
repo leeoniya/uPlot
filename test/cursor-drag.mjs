@@ -317,6 +317,11 @@ describe('mouse-driven drag selection', () => {
 			assert.equal(source.u.cursor._lock, false);
 			assert.equal(target.u.cursor._lock, false);
 			assert.equal(target.u.root.classList.contains('u-locked'), false);
+
+			click();
+			assert.equal(source.u.cursor._lock, true);
+			assert.equal(target.u.cursor._lock, true);
+			assert.equal(target.u.root.classList.contains('u-locked'), true);
 		}
 		finally { source.destroy(); target.destroy(); }
 	});

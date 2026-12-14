@@ -5570,7 +5570,7 @@ function uPlot(opts, data, then) {
 			}
 			hideSelect();
 		} else if (cursor.lock) {
-			cursor._lock = !cursor._lock;
+			cursor._lock = src != null && src.cursor.lock ? src.cursor._lock : !cursor._lock;
 			root.classList.toggle("u-locked", cursor._lock);
 			updateCursor(src, true, e != null);
 		}
