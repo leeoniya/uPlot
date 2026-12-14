@@ -25,25 +25,24 @@
 				xs.map((t, i) => vals[Math.floor(Math.random() * vals.length)]),
 			];
 
+			const sync = uPlot.sync("cursor-bind");
 			let annotating = false;
 
 			const opts = {
 				width: 1920,
-				height: 600,
-				title: "Cursor Bind (try Ctrl + drag)",
+				height: 300,
+				title: "Cursor Bind (Ctrl + drag to annotate, click to clear)",
 				cursor: {
+					sync: {key: sync.key},
 					bind: {
 						mousedown: (u, targ, handler) => {
 							return e => {
 								if (e.button == 0) {
 									handler(e);
 
-									if (e.ctrlKey) {
-										annotating = true;
-
-										// switch select region to annotation color
-										u.root.querySelector(".u-select").classList.add("u-annotate");
-									}
+									annotating = e.ctrlKey;
+									for (let plot of sync.plots)
+										plot.root.querySelector(".u-select").classList.toggle("u-annotate", annotating);
 								}
 							}
 						},
@@ -51,15 +50,16 @@
 							return e => {
 								if (e.button == 0) {
 									if (annotating) {
-										// tmp disable drag.setRange
-										const _setRange = u.cursor.drag.setRange;
-										u.cursor.drag.setRange = false;
+										// The handler publishes mouseup to the other plot synchronously.
+										const ranges = sync.plots.map(plot => plot.cursor.drag.setRange);
+										for (let plot of sync.plots)
+											plot.cursor.drag.setRange = false;
 
-										// fire original handler
-										handler(e);
-
-										// revert drag.setRange
-										u.cursor.drag.setRange = _setRange;
+										try {
+											handler(e);
+										} finally {
+											sync.plots.forEach((plot, i) => plot.cursor.drag.setRange = ranges[i]);
+										}
 									}
 									else
 										handler(e);
@@ -72,8 +72,12 @@
 					init: [
 						u => {
 							// should only fire when not dragging
-							u.over.addEventListener('click', e => {
-								console.log('click!');
+							u.over.addEventListener('click', () => {
+								annotating = false;
+								for (let plot of sync.plots) {
+									plot.setSelect({left: 0, top: 0, width: 0, height: 0}, false);
+									plot.root.querySelector(".u-select").classList.remove("u-annotate");
+								}
 							});
 						}
 					],
@@ -81,9 +85,6 @@
 						u => {
 							if (annotating) {
 								let note = prompt("Annotation Text");
-
-								// revert select region to default color
-							//	u.root.querySelector(".u-select").classList.remove("u-annotate");
 
 								annotating = false;
 							}
@@ -113,6 +114,7 @@
 			};
 
 			let u = new uPlot(opts, data, document.body);
+			let u2 = new uPlot({...opts, title: "Synced cursor"}, [xs, data[2], data[3], data[1]], document.body);
 		</script>
 	</body>
 </html>
