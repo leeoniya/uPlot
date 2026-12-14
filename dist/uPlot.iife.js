@@ -4161,12 +4161,13 @@ var uPlot = (function() {
 			}
 			if (pendScales[xScaleKey] != null) {
 				resetYSeries(false);
-				for (let k in scales) {
-					if (mode == 2 || k == xScaleKey) continue;
-					if (!pendScales[xScaleKey].redraw) redrawDirty.add(k);
-					let psc = pendScales[k];
-					if (redrawDirty.has(k) && (scales[k].distr == 4 || psc != null && !isFullyExplicit(psc.min, psc.max))) resetScaleSeries(k);
+				if (mode == 1 && !pendScales[xScaleKey].redraw) {
+					for (let k in scales) if (k != xScaleKey) redrawDirty.add(k);
 				}
+			}
+			for (let k of redrawDirty) {
+				let psc = pendScales[k];
+				if (scales[k].distr == 4 || psc != null && !isFullyExplicit(psc.min, psc.max)) resetScaleSeries(k);
 			}
 			let wipScales = {};
 			for (let k in pendScales) {
@@ -5175,7 +5176,8 @@ var uPlot = (function() {
 			shouldSetCursor = false;
 			rawMouseLeft1 = mouseLeft1;
 			rawMouseTop1 = mouseTop1;
-			[mouseLeft1, mouseTop1] = cursor.move(self, mouseLeft1, mouseTop1);
+			if (mouseLeft1 < 0 && mouseTop1 < 0) mouseLeft1 = mouseTop1 = -10;
+			else [mouseLeft1, mouseTop1] = cursor.move(self, mouseLeft1, mouseTop1);
 			cursor.left = mouseLeft1;
 			cursor.top = mouseTop1;
 			if (showCursor) {
@@ -5192,15 +5194,13 @@ var uPlot = (function() {
 			let yDim = scaleX.ori == 1 ? plotWidCss : plotHgtCss;
 			if (cursorHidden) {
 				idx = cursor.idx = null;
+				activeIdxs.fill(null);
 				for (let i = 0; i < series.length; i++) {
 					let pt = cursorPts[i];
 					pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 				}
 				if (cursorOnePt) cursorPtSeries = null;
-				if (live || cursorDists != null) {
-					activeIdxs.fill(idx);
-					shouldSetLegend = true;
-				}
+				if (live || cursorDists != null) shouldSetLegend = true;
 			} else {
 				let mouseXPos, valAtPosX, xPos;
 				if (mode == 1) {
@@ -5518,7 +5518,6 @@ var uPlot = (function() {
 			}
 			if (hideCursor && !cursor._lock) {
 				mouseLeft1 = mouseTop1 = -10;
-				activeIdxs.fill(null);
 				updateCursor(null, true, true);
 			}
 			if (mouseOwner == self.uid) mouseOwner = null;
@@ -5555,7 +5554,6 @@ var uPlot = (function() {
 			}
 			mouseLeft1 = -10;
 			mouseTop1 = -10;
-			activeIdxs.fill(null);
 			updateCursor(null, true, true);
 			if (_dragging) dragging = _dragging;
 		}

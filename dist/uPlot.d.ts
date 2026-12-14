@@ -87,6 +87,7 @@ declare class uPlot {
 	 * Sets the scale bounds and redraws. Two explicit bounds bypass scale.range().
 	 * Ordinal X bounds are index coordinates. Valid explicit bounds stay exact even for fractional values.
 	 * uPlot calculates each null bound under the scale.scan and scale.range policy and keeps any explicit bound.
+
 	 */
 	setRange(scaleKey: string, min: number | null, max: number | null): void;
 
@@ -96,7 +97,7 @@ declare class uPlot {
 	 */
 	setScale(scaleKey: string, limits: { min: number | null; max: number | null }): void;
 
-	/** sets the cursor position (relative to plotting area) */
+	/** Sets the cursor position relative to the plot. Two negative coordinates hide the cursor and clear its indices without calling cursor.move. */
 	setCursor(opts: {left: number, top: number}, fireHook?: boolean, publish?: boolean): void;
 
 	/** Refreshes the live component and reselects the stats legend from cached values. {} leaves indices unchanged. */

@@ -1788,19 +1788,20 @@ export default function uPlot(opts, data, then) {
 		if (pendScales[xScaleKey] != null) {
 			resetYSeries(false);
 
-			for (let k in scales) {
-				// Mode 2 scans full facets, independent of the displayed X window.
-				if (mode == 2 || k == xScaleKey)
-					continue;
-
-				// Asinh needs current-window statistics even when explicit bounds or auto suppress Y ranging.
-				if (!pendScales[xScaleKey].redraw)
-					redrawDirty.add(k);
-
-				let psc = pendScales[k];
-				if (redrawDirty.has(k) && (scales[k].distr == 4 || psc != null && !isFullyExplicit(psc.min, psc.max)))
-					resetScaleSeries(k);
+			// Mode 2 scans full facets, independent of the displayed X window.
+			if (mode == 1 && !pendScales[xScaleKey].redraw) {
+				for (let k in scales) {
+					if (k != xScaleKey) redrawDirty.add(k);
+				}
 			}
+		}
+
+		// A later Y-only reset can consume a dirty window. Clear all needed caches before any
+		// range callback runs: a callback can read extrema from more than one scale.
+		for (let k of redrawDirty) {
+			let psc = pendScales[k];
+			if (scales[k].distr == 4 || psc != null && !isFullyExplicit(psc.min, psc.max))
+				resetScaleSeries(k);
 		}
 
 		let wipScales = {};
@@ -3402,7 +3403,11 @@ export default function uPlot(opts, data, then) {
 		rawMouseLeft1 = mouseLeft1;
 		rawMouseTop1 = mouseTop1;
 
-		[mouseLeft1, mouseTop1] = cursor.move(self, mouseLeft1, mouseTop1);
+		// A negative pair is a hide request, not a position to snap or round to the plot edge.
+		if (mouseLeft1 < 0 && mouseTop1 < 0)
+			mouseLeft1 = mouseTop1 = -10;
+		else
+			[mouseLeft1, mouseTop1] = cursor.move(self, mouseLeft1, mouseTop1);
 
 		cursor.left = mouseLeft1;
 		cursor.top = mouseTop1;
@@ -3430,20 +3435,18 @@ export default function uPlot(opts, data, then) {
 		// if cursor hidden, hide points & clear legend vals
 		if (cursorHidden) {
 			idx = cursor.idx = null;
+			activeIdxs.fill(null);
 
 			for (let i = 0; i < series.length; i++) {
 				let pt = cursorPts[i];
 				pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 			}
 
-
 			if (cursorOnePt)
 				cursorPtSeries = null;
 
-			if (live || cursorDists != null) {
-				activeIdxs.fill(idx);
+			if (live || cursorDists != null)
 				shouldSetLegend = true;
-			}
 		}
 		else {
 		//	let pctY = 1 - (y / rect.height);
@@ -3980,7 +3983,6 @@ export default function uPlot(opts, data, then) {
 
 		if (hideCursor && !cursor._lock) {
 			mouseLeft1 = mouseTop1 = -10;
-			activeIdxs.fill(null);
 			updateCursor(null, true, true);
 		}
 
@@ -4038,10 +4040,6 @@ export default function uPlot(opts, data, then) {
 
 		mouseLeft1 = -10;
 		mouseTop1 = -10;
-
-		activeIdxs.fill(null);
-
-		// passing a non-null timestamp to force sync/mousemove event
 		updateCursor(null, true, true);
 
 		if (_dragging)

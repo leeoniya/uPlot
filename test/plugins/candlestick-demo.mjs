@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
-import { createCharts, createDemo, dataUrl, initialRange, parseCsv } from '../../demos/candlestick.js';
+import * as demo from '../../demos/candlestick.js';
+
+const {createCharts, createDemo, createDemoSwitcher, dataUrl, initialRange, parseCsv} = demo;
+const tradingModes = ['TradingView', 'MetaTrader'];
 
 const start = Date.parse('2021-07-14T01:08:00Z') / 1e3;
 const fields = {time: 0, open: 1, high: 2, low: 3, close: 4, volume: 5, sma: 6, bolup: 7, boldn: 8};
@@ -17,7 +20,8 @@ function fixture(factor = 1) {
 }
 
 const texts = (root, selector) => [...root.querySelectorAll(selector)].map(el => el.textContent);
-const xRange = u => [u.scales.x.min, u.scales.x.max];
+const range = (u, key) => [u.scales[key].min, u.scales[key].max];
+const xRange = u => range(u, 'x');
 const initialBounds = [start - 15, start + 1395];
 const band = u => u.under.firstElementChild;
 function assertBand(u, interval = 30) {
@@ -29,25 +33,73 @@ function assertBand(u, interval = 30) {
 	assert.equal(band(u).style.width, Math.max(1, Math.round(right - left)) + 'px');
 }
 
-function mouseFor(u) {
-	let previous;
-	return (type, left, top = 80, target = u.over) => {
-		const event = new MouseEvent(type, {
-			bubbles: true, cancelable: true, button: 0,
-			buttons: type === 'mouseup' || type === 'dblclick' ? 0 : 1,
-			detail: type === 'dblclick' ? 2 : 0,
-			clientX: left, clientY: top,
-		});
-		// mount() supplies a zero-origin overlay; Happy DOM needs explicit movement.
-		Object.defineProperties(event, {
-			movementX: {value: previous == null ? 0 : left - previous[0]},
-			movementY: {value: previous == null ? 0 : top - previous[1]},
-		});
-		previous = [left, top];
-		target.dispatchEvent(event);
-		return event;
-	};
+function pointer(target, type, clientX, clientY, options) {
+	const event = new window.PointerEvent(type, {
+		bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 7, isPrimary: true,
+		button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX, clientY, ...options,
+	});
+	target.dispatchEvent(event);
+	return event;
 }
+
+
+const nextFrame = u => new Promise(resolve => u.over.ownerDocument.defaultView.requestAnimationFrame(resolve));
+
+function primaryDrag(u, left, right) {
+	for (const [phase, clientX] of [['down', left], ['move', right], ['up', right]]) {
+		const pe = pointer(u.over, 'pointer' + phase, clientX, 80);
+		if (phase === 'down') {
+			assert.equal(pe.defaultPrevented, false, 'plain primary drag permits the native mousedown');
+			assert.equal(u.over.hasPointerCapture(pe.pointerId), false);
+		}
+		// Happy DOM does not synthesize compatibility mouse events or their movement.
+		const mouse = new MouseEvent('mouse' + phase, {
+			bubbles: true, cancelable: true, buttons: phase === 'up' ? 0 : 1, clientX, clientY: 80,
+		});
+		Object.defineProperty(mouse, 'movementX', {value: phase === 'move' ? right - left : 0});
+		(phase === 'up' ? document : u.over).dispatchEvent(mouse);
+		if (phase === 'move') {
+					assert.ok(u.select.width > 0, 'even a tiny within-column drag creates a selection');
+					assert.equal(u.cursor.idx, u.posToIdx(right), 'native selection keeps hover at the pointer');
+				}
+	}
+}
+
+function doubleClick(u, el = u.over) {
+	el.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true, detail: 2, clientX: u.bbox.width / u.pxRatio / 2, clientY: 80}));
+}
+
+function mockRect(u, left = 0, top = 0) {
+	u.over.getBoundingClientRect = () => new DOMRect(left, top, u.bbox.width / u.pxRatio, u.bbox.height / u.pxRatio);
+	u.syncRect();
+}
+
+// dx and dy are fractions of the plot, independent of axis sizes and pixel ratio.
+function drag(u, surface, dx, dy, button = 0) {
+	const {width, height} = u.over.getBoundingClientRect();
+	const axis = surface === 'plot' ? null : u.axes.find(a => a.show && a.scale === surface);
+	const el = surface === 'plot' ? u.over : axis._el;
+	const x = axis?.side === 3 ? -2 : axis?.side === 1 ? width + 2 : width / 2;
+	const y = axis?.side === 2 ? height + 2 : height / 4;
+	const buttons = button === 1 ? 4 : 1;
+	const down = pointer(el, 'pointerdown', x, y, {button, buttons});
+	pointer(el, 'pointermove', x + dx * width, y + dy * height, {buttons});
+	pointer(el, 'pointerup', x + dx * width, y + dy * height, {button});
+	return down.defaultPrevented;
+}
+
+function wheel(u, deltaX, deltaY, ctrlKey = false) {
+	const {left, top, width, height} = u.over.getBoundingClientRect();
+	const event = new window.WheelEvent('wheel', {bubbles: true, cancelable: true, deltaX, deltaY});
+	// Happy DOM does not supply mouse coordinates or modifiers on WheelEvent.
+	Object.assign(event, {clientX: left + width * .75, clientY: top + height / 2, ctrlKey});
+	u.over.dispatchEvent(event);
+	return event.defaultPrevented;
+}
+
+const span = ([min, max]) => max - min;
+const at = ([min, max], fraction) => min + (max - min) * fraction;
+const vertical = u => [range(u, 'y'), range(u, 'volume')];
 
 describe('candlestick demo behavior', () => {
 	let root, plots;
@@ -58,18 +110,68 @@ describe('candlestick demo behavior', () => {
 	function destroyPlots() {
 		for (const u of plots.splice(0)) u.destroy();
 	}
+	function assertSharedX(expected, charts = plots) {
+		for (const peer of charts) assert.deepEqual(xRange(peer), expected);
+	}
+	async function setSharedX(min, max, charts = plots) {
+		for (const u of charts) u.setRange('x', min, max);
+		await Promise.resolve();
+	}
 	afterEach(() => {
 		try { destroyPlots(); }
 		finally { root.remove(); }
 	});
-	function mount(parsed = fixture(), target = root) {
-		const created = createCharts(parsed, target);
+	function mount(parsed = fixture(), mode) {
+		const created = createCharts(parsed, root, mode);
 		plots.push(...created);
-		for (const u of created) {
-			u.over.getBoundingClientRect = () => ({left: 0, top: 0, width: u.bbox.width / u.pxRatio, height: u.bbox.height / u.pxRatio});
-			u.syncRect();
-		}
+		for (const u of created) mockRect(u);
 		return created;
+	}
+
+	async function mountHover(t, mode) {
+		// Put all four mock plot rectangles inside the viewport so native tooltips can show.
+		t.mock.getter(document.documentElement, 'clientWidth', () => 1920);
+		t.mock.getter(document.documentElement, 'clientHeight', () => 1080);
+		const [, u] = mount(fixture(), mode);
+		u.setPxRatio(2);
+		await setSharedX(null, null);
+		mockRect(u, 40, 60);
+		const {left, top, width, height} = u.rect;
+		const x = width / 4, y = height / 2; // Center of fixture candle 1.
+		function hover(x, y, idx) {
+			u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + x, clientY: u.rect.top + y}));
+			assertHover(u, x, y, idx);
+		}
+		hover(x, y, 1);
+
+		const pub = t.mock.method(uPlot.sync(u.cursor.sync.key), 'pub').mock;
+		const hooks = plots.map(() => 0);
+		plots.forEach((p, i) => p.hooks.setCursor.push(() => hooks[i]++));
+		function assertClearedOnce() {
+			const moves = pub.calls.map(c => c.arguments).filter(([type]) => type === 'mousemove');
+			assert.deepEqual(moves.map(([, src, x, y, , , idx]) => [src === u, x, y, idx]), [[true, -10, -10, null]], 'one native clear from the source');
+			assert.deepEqual(hooks, [1, 1, 1, 1], 'only the clear fires setCursor');
+			assertHover(u, -10, -10, null);
+		}
+		const send = (type, x, y, options, el = u.over) => pointer(el, type, left + x, top + y, options);
+		return {u, x, y, send, hover, assertClearedOnce};
+	}
+
+	function assertHover(source, x, y, idx) {
+		assert.deepEqual([source.cursor.left, source.cursor.top], [x, y], 'source cursor in plot CSS pixels');
+		for (const u of plots) {
+			const tip = u.over.querySelector('.u-tooltip');
+			assert.equal(u.cursor.idx, idx, u.root.querySelector('.u-title').textContent);
+			assert.equal(tip.style.display, idx === null ? 'none' : '');
+			if (idx === null) {
+				assert.deepEqual([u.cursor.left, u.cursor.top], [-10, -10]);
+				assert.equal(band(u).style.display, 'none');
+			}
+			else {
+				assert.equal(tip.querySelector('thead').textContent, u.series[0].value(u, u.data[0][idx]));
+				assertBand(u);
+			}
+		}
 	}
 
 	async function load(target = root) {
@@ -91,7 +193,7 @@ describe('candlestick demo behavior', () => {
 		});
 	}
 
-	it('loads the local 2101-row CSV through the page module and wires range controls', async () => {
+	it('loads the local CSV and applies the page range controls to the selected preset', async t => {
 		const page = new URL('../../demos/candlestick.html', import.meta.url);
 		const template = document.createElement('template');
 		template.innerHTML = (await readFile(page, 'utf8')).match(/<body>([^]*?)<\/body>/)[1];
@@ -102,29 +204,37 @@ describe('candlestick demo behavior', () => {
 		assert.equal(dataUrl, 'data/ohlc_dogecoin.csv');
 		// Execute the real page body; the shared loader reads the local CSV under Node/Bun.
 		const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-		await new AsyncFunction('initialRange', 'createDemo', 'document', source)(initialRange, load, root);
-		await Promise.resolve();
-		assert.equal(plots.length, 4);
-		const data = plots[0].data;
+		let switcher, setMode;
+		await new AsyncFunction('initialRange', 'createDemoSwitcher', 'document', source)(initialRange, async target => {
+			switcher = await createDemoSwitcher(target);
+			t.after(() => switcher.destroy());
+			setMode = t.mock.method(switcher, 'setMode');
+			return switcher;
+		}, root);
+		assert.ok(switcher, 'the page initialized the switcher');
+		assert.equal(switcher.charts.length, 4);
+		const data = switcher.charts[0].data;
 		assert.deepEqual(data.map(column => column.length), Array(9).fill(2101));
 		assert.deepEqual(data.map(column => column[0]), [1626195600, .19986, .20009, .19983, .20004, 286630.4, .1999668, .2002845, .1996492]);
 		assert.ok(data[0].slice(1).every((time, i) => time - data[0][i] === 30));
 		assert.equal(root.querySelector('#status').textContent, `${(2101).toLocaleString()} samples, 30 seconds apart.`);
 		assert.deepEqual(initialRange, [start - 1.58, start + 1394.094], 'exported timestamps stay unsnapped');
-		for (const u of plots) assert.deepEqual(xRange(u), initialBounds);
-		const requests = plots.map(u => {
-			const calls = [], setRange = u.setRange;
-			u.setRange = (...args) => { calls.push(args); return setRange(...args); };
-			return calls;
-		});
-		for (const [id, range] of [['all', [data[0][0] - 15, data[0].at(-1) + 15]], ['reset', initialBounds]]) {
-			const button = root.querySelector('#' + id);
-			assert.equal(button.disabled, false);
-			button.click();
+		assertSharedX(initialBounds, switcher.charts);
+		const radios = [...root.querySelectorAll('input[type="radio"][name="navigation"]')];
+		assert.deepEqual(radios.map(el => el.value).sort(), ['uPlot', ...tradingModes].sort());
+		assert.deepEqual(radios.filter(el => el.checked).map(el => el.value), ['uPlot']);
+		for (const mode of [...tradingModes, 'uPlot']) {
+			const previous = switcher.charts[0];
+			radios.find(el => el.value === mode).click();
 			await Promise.resolve();
-			for (const [i, u] of plots.entries()) {
-				assert.deepEqual(xRange(u), range);
-				assert.deepEqual(requests[i].at(-1), ['x', ...(id === 'all' ? [null, null] : range)]);
+			assert.deepEqual(setMode.mock.calls.at(-1)?.arguments, [mode]);
+			assert.ok(switcher.charts[0] !== previous);
+			for (const [id, bounds] of [['all', [data[0][0] - 15, data[0].at(-1) + 15]], ['reset', initialBounds]]) {
+				const button = root.querySelector('#' + id);
+				assert.equal(button.disabled, false);
+				button.click();
+				await Promise.resolve();
+				assertSharedX(bounds, switcher.charts);
 			}
 		}
 	});
@@ -248,14 +358,12 @@ describe('candlestick demo behavior', () => {
 				await Promise.resolve();
 				for (const u of plots) assert.deepEqual(xRange(u), full);
 
-				const source = plots[0], mouse = mouseFor(source);
+				const source = plots[0];
 				const left = source.valToPos(start + .9 * interval, 'x'), right = source.valToPos(start + 1.1 * interval, 'x');
-				mouse('mousedown', left);
-				mouse('mousemove', right);
-				mouse('mouseup', right, 80, document);
+				primaryDrag(source, left, right);
 				await Promise.resolve();
 				for (const u of plots) assert.deepEqual(xRange(u), [start + .5 * interval, start + 1.5 * interval]);
-				mouse('dblclick', source.bbox.width / source.pxRatio / 2);
+				doubleClick(source);
 				await Promise.resolve();
 				for (const u of plots) assert.deepEqual(xRange(u), full);
 			}
@@ -263,7 +371,7 @@ describe('candlestick demo behavior', () => {
 	}
 
 	for (const ratio of [1, 1.5, 2, 3, 4]) {
-		it(`synchronizes snapped mouse drags and native double-click reset at DPR ${ratio}`, async () => {
+		it(`synchronizes snapped primary drags and native double-click reset at DPR ${ratio}`, async () => {
 			mount();
 			for (const u of plots) u.setPxRatio(ratio);
 			for (const width of [450, 900]) {
@@ -278,17 +386,14 @@ describe('candlestick demo behavior', () => {
 					[4, 94, [-15, 105]], [94, 4, [-15, 105]],
 					[29, 31, [15, 45]], [31, 29, [15, 45]],
 				].entries()) {
-					const source = plots[i], mouse = mouseFor(source);
+					const source = plots[i];
 					const left = source.valToPos(start + from, 'x'), right = source.valToPos(start + to, 'x');
-					mouse('mousedown', left);
-					mouse('mousemove', right);
-					assert.ok(source.select.width > 0, 'even a tiny within-column drag creates a selection');
-					mouse('mouseup', right, 80, document);
+					primaryDrag(source, left, right);
 					await Promise.resolve();
 					for (const u of plots)
 						assert.deepEqual(xRange(u), expected.map(value => start + value), `width ${width}, source ${i}`);
 					for (let repeat = 0; repeat < 2; repeat++) {
-						mouse('dblclick', source.bbox.width / source.pxRatio / 2);
+						doubleClick(source);
 						await Promise.resolve();
 						for (const u of plots) assert.deepEqual(xRange(u), [start - 15, start + 165]);
 					}
@@ -296,6 +401,295 @@ describe('candlestick demo behavior', () => {
 			}
 		});
 	}
+
+	async function assertAutoPan(u, button) {
+		const to = [start - 45, start + 75];
+		await setSharedX(...to);
+		const fit = vertical(u);
+		await setSharedX(start + 15, start + 135);
+		for (const [i, bounds] of vertical(u).entries()) assert.notDeepEqual(bounds, fit[i]);
+		assert.ok(drag(u, 'plot', .5, .25, button));
+		await Promise.resolve();
+		assertSharedX(to);
+		assert.deepEqual(vertical(u), fit, 'both vertical axes fit the newly visible candles');
+	}
+
+	it('uPlot pans only X with the middle button and leaves wheel and axis gestures unclaimed', async () => {
+		const [u] = mount();
+		await assertAutoPan(u, 1);
+		const panned = xRange(u);
+
+		u.setRange('y', 500, 600);
+		u.setRange('volume', 20, 40);
+		await Promise.resolve();
+		for (const [i, scale] of ['x', 'y', 'volume'].entries()) {
+			assert.equal(drag(u, scale, .125, .25), false);
+			doubleClick(u, u.axes[i]._el);
+		}
+		assert.equal(wheel(u, 0, 60), false, 'the page can scroll');
+		await nextFrame(u);
+		assertSharedX(panned);
+		assert.deepEqual(vertical(u), [[500, 600], [20, 40]]);
+	});
+
+	for (const mode of tradingModes) {
+		it(`${mode} plot drag pans manual price but never volume`, async () => {
+			const [u, peer, , volumeOnly] = mount(fixture(), mode);
+			await assertAutoPan(u, 0);
+			// Keep all candles visible below to distinguish a manual pan from an auto-fit.
+			await setSharedX(...initialBounds);
+			const peerY = range(peer, 'y');
+			async function pan(manualPrice) {
+				await Promise.resolve();
+				const x = xRange(u), [price, volume] = vertical(u);
+				assert.ok(drag(u, 'plot', 1 / 32, .25));
+				await Promise.resolve();
+				assertSharedX(x.map(v => v - span(x) / 32));
+				assert.deepEqual(range(u, 'y'), manualPrice ? price.map(v => v + span(price) / 4) : price);
+				assert.deepEqual(range(u, 'volume'), volume);
+				assert.deepEqual(range(peer, 'y'), peerY);
+			}
+			drag(u, 'y', 0, .25);
+			await pan(true);
+			drag(u, 'volume', 0, .25);
+			await pan(true);
+			doubleClick(u, u.axes[1]._el);
+			await pan(false);
+
+			drag(volumeOnly, 'volume', 0, .25);
+			await Promise.resolve();
+			const volume = range(volumeOnly, 'volume'), x = xRange(volumeOnly);
+			assert.ok(drag(volumeOnly, 'plot', 0, .25));
+			await Promise.resolve();
+			assert.deepEqual(range(volumeOnly, 'volume'), volume);
+			assertSharedX(x);
+		});
+		it(`${mode} zooms and resets individual axes without clearing other manual ranges`, async () => {
+			const [u, peer] = mount(fixture(), mode);
+			await setSharedX(null, null);
+			const full = xRange(u), [fullY, fullVolume] = vertical(u);
+			await setSharedX(start - 15, start + 45);
+			const narrow = xRange(u), [visibleY, visibleVolume] = vertical(u);
+			assert.notDeepEqual(visibleY, fullY, 'visible and full fits must be distinguishable');
+			for (const [plot, key] of [[u, 'y'], [u, 'volume'], [peer, 'y'], [plots[3], 'volume']]) {
+				const before = range(plot, key);
+				const others = () => plots.flatMap(p => p.axes.filter(a => a.show && !(plot === p && a.scale === key)).map(a => range(p, a.scale)));
+				const untouched = others();
+				assert.ok(drag(plot, key, 0, .25));
+				await Promise.resolve();
+				const after = range(plot, key), anchor = mode === 'TradingView' && key === 'y' ? .5 : 0;
+				assert.notEqual(span(after), span(before));
+				assert.equal(at(after, anchor), at(before, anchor));
+				if (key === 'volume')
+					assert.equal(at(after, .5), at(before, .75), 'the grabbed volume follows the pointer to mid-axis');
+				assert.deepEqual(others(), untouched);
+			}
+			const [manualPrice, manualVolume] = vertical(u), manualPeer = range(peer, 'y');
+			doubleClick(u);
+			await Promise.resolve();
+			assertSharedX(narrow);
+			assert.deepEqual(vertical(u), [manualPrice, manualVolume]);
+			doubleClick(u, u.axes[1]._el);
+			await Promise.resolve();
+			assert.deepEqual(vertical(u), [visibleY, manualVolume], 'refit price to the current window only');
+
+			assert.ok(drag(peer, 'x', -.25, 0));
+			await Promise.resolve();
+			const zoomed = xRange(peer);
+			if (mode === 'TradingView') {
+				assert.ok(span(zoomed) < span(narrow), 'dragging the time axis left zooms in');
+				assert.equal(zoomed[1], narrow[1], 'the right edge stays fixed');
+			}
+			else {
+				assert.equal(span(zoomed), span(narrow) * 1.25, 'a quarter-width drag left adds a quarter of the original span');
+				assert.equal(zoomed[0], narrow[0], 'the left edge stays fixed');
+			}
+			assertSharedX(zoomed);
+			assert.deepEqual(range(u, 'volume'), manualVolume);
+			doubleClick(u, u.axes[0]._el);
+			await Promise.resolve();
+			assertSharedX(full);
+			assert.deepEqual(vertical(u), [fullY, manualVolume], 'price stays auto and volume stays manual');
+			assert.deepEqual(range(peer, 'y'), manualPeer, 'synced X reset preserves peer manual price');
+			doubleClick(u, u.axes[2]._el);
+			await Promise.resolve();
+			assert.deepEqual(range(u, 'volume'), fullVolume);
+			assert.notDeepEqual(fullVolume, visibleVolume);
+		});
+
+		it(`${mode} clears linked hover on accepted axis down without following the axis drag`, async t => {
+			const {u, x, send, assertClearedOnce} = await mountHover(t, mode);
+			const before = xRange(u);
+			const axis = (type, left) => send(type, left, u.rect.height + 2, undefined, u.axes[0]._el);
+			assert.ok(axis('pointerdown', x).defaultPrevented);
+			assertClearedOnce();
+			axis('pointermove', x / 2);
+			await nextFrame(u);
+			assert.notDeepEqual(xRange(u), before);
+			assertSharedX(xRange(u));
+			axis('pointerup', x / 2);
+			await nextFrame(u);
+			assertClearedOnce();
+		});
+
+		for (const actions of [['pan', 'zoom'], ['zoom', 'pan']]) {
+			it(`${mode} clears linked hover once through stationary wheel ${actions.join(' then ')}`, async t => {
+				const {u, x, y, hover, assertClearedOnce} = await mountHover(t, mode);
+				const tv = mode === 'TradingView', anchor = tv ? .75 : 0;
+				assert.equal(wheel(u, 0, 0), false);
+				assertHover(u, x, y, 1);
+				for (const action of actions) {
+					const before = xRange(u), delta = u.rect.width / 16;
+					// The wheel's X differs from the last hovered candle (and from center).
+					const emit = action === 'pan' ? () => wheel(u, tv ? delta : 0, tv ? -1 : delta)
+						: () => wheel(u, tv ? 5 : 0, -60, !tv);
+					assert.ok(emit());
+					assertClearedOnce();
+					assert.ok(emit());
+					await nextFrame(u);
+					const bounds = xRange(u);
+					if (action === 'pan') assert.deepEqual(bounds, before.map(v => v + span(before) / 8));
+					else {
+						assert.ok(Math.abs(span(bounds) - span(before) * .8 ** 2) < 1e-6);
+						assert.ok(Math.abs(at(bounds, anchor) - at(before, anchor)) < 1e-6);
+					}
+					assertSharedX(bounds);
+					assertClearedOnce();
+				}
+				hover(2 * x, y, u.posToIdx(2 * x));
+			});
+		}
+	}
+
+	for (const mode of ['uPlot', ...tradingModes]) {
+		it(`${mode} clears linked hover on plot down and draws once per moved pan frame`, async t => {
+			const {u, x, y, send, hover, assertClearedOnce} = await mountHover(t, mode);
+			const before = xRange(u), price = range(u, 'y'), dx = u.rect.width / 4;
+			const native = mode === 'uPlot', button = native ? 1 : 0, buttons = native ? 4 : 1;
+			const batch = plots.map(chart => t.mock.method(chart, 'batch'));
+			const draws = plots.map(() => 0);
+			plots.forEach((p, i) => p.hooks.draw.push(() => draws[i]++));
+
+			if (native) {
+				assert.equal(wheel(u, 0, 60), false);
+				assert.equal(drag(u, 'x', -.25, 0), false);
+			}
+			// In uPlot mode primary down belongs to native selection, not the pan binding.
+			assert.equal(send('pointerdown', x, y, {button: 1 - button, buttons: native ? 1 : 4}).defaultPrevented, false);
+			send('pointerup', x, y, {button: 1 - button});
+			assertHover(u, x, y, 1);
+			assert.ok(send('pointerdown', x, y, {button, buttons}).defaultPrevented);
+			assertClearedOnce();
+			for (const top of [y + 20, u.rect.height + 10, y - 20]) {
+				send('pointermove', x, top, {buttons});
+				await nextFrame(u);
+				assertSharedX(before);
+				assert.deepEqual(range(u, 'y'), price);
+				assertClearedOnce();
+			}
+
+			function checkMove(step) {
+				assertSharedX(before.map(v => v - step * span(before) / 4));
+				assert.deepEqual(draws, [1, 1, 1, 1], 'one draw per chart');
+				draws.fill(0);
+				assertClearedOnce();
+			}
+			for (const step of [1, 2, 1]) {
+				send('pointermove', x + (step - .25) * dx, y, {buttons});
+				send('pointermove', x + step * dx, y - 20, {buttons});
+				await nextFrame(u);
+				checkMove(step);
+			}
+			const releaseCheckpoint = nextFrame(u);
+			send('pointermove', x + 1.5 * dx, y, {buttons});
+			send('pointerup', x + 2 * dx, y + 20, {button});
+			await releaseCheckpoint;
+			checkMove(2);
+			assert.deepEqual(batch.map(fn => fn.mock.callCount()), [0, 0, 0, 0], 'linked plot drag must not use .batch()');
+			hover(Math.round(u.valToPos(start + 60, 'x')), y, 2);
+		});
+	}
+
+	for (const mode of ['uPlot', 'MetaTrader']) {
+		it(`${mode} zooms with focused +/-${mode === 'uPlot' ? ' and pans with arrows or Shift+arrow' : ' anchored at the minimum'}`, async () => {
+			const [, u] = mount(fixture(), mode);
+			await setSharedX(null, null);
+			const key = (key, mods = {}) => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', {bubbles: true, cancelable: true, key, ...mods}));
+			root.appendChild(document.createElement('button')).focus();
+			assert.ok(key('+'));
+			const control = u.over.closest('[tabindex]');
+			control.focus();
+			assert.equal(document.activeElement, control);
+			assert.ok(key('+', {ctrlKey: true}));
+			await Promise.resolve();
+			assertSharedX([start - 15, start + 165]);
+			for (const k of ['+', '-']) {
+				const before = xRange(u);
+				assert.equal(key(k, {shiftKey: k === '+'}), false);
+				await Promise.resolve();
+				const after = xRange(u);
+				assert.ok(k === '+' ? span(after) < span(before) : span(after) > span(before));
+				if (mode === 'MetaTrader') assert.equal(after[0], before[0]);
+				assertSharedX(after);
+			}
+			if (mode === 'uPlot') {
+				for (const [arrow, sign] of [['ArrowLeft', -1], ['ArrowRight', 1]]) {
+					for (const [shiftKey, fraction] of [[false, .1], [true, .5]]) {
+						const before = xRange(u);
+						assert.equal(key(arrow, {shiftKey}), false);
+						await Promise.resolve();
+						assertSharedX(before.map(v => v + sign * fraction * span(before)));
+					}
+				}
+			}
+		});
+	}
+
+	it('rebuilds only the charts and hosts, retaining data, shared X and overlays but not manual Y', async () => {
+		const switcher = await createDemoSwitcher(root);
+		const data = switcher.charts[0].data, overlays = [fields.sma, fields.bolup, fields.boldn];
+		const bounds = [start + 7.25, start + 122.75]; // A switch must not snap an explicit range.
+		function track(charts) {
+			const hosts = charts.map(u => u.root.parentElement), destroyed = [];
+			for (const u of charts) u.hooks.destroy.push(() => destroyed.push(u));
+			return () => {
+				assert.equal(new Set(destroyed).size, 4, 'all four charts were destroyed');
+				assert.ok(hosts.every(host => !root.contains(host)), 'old wrappers were removed');
+			};
+		}
+		let checkRemoved = track(switcher.charts);
+		try {
+			const combined = switcher.charts[0];
+			combined.setSeries(fields.sma, {show: false});
+			combined.setSeries(fields.boldn, {show: false});
+			await setSharedX(...bounds, switcher.charts);
+			const fit = vertical(combined);
+			for (const mode of [...tradingModes, 'uPlot']) {
+				await switcher.setMode(mode);
+				checkRemoved();
+				const charts = switcher.charts;
+				assert.equal(charts.length, 4);
+				for (const u of charts) {
+					assert.ok(root.contains(u.root));
+					assert.ok(u.data === data, 'reuse parsed data rather than reparse the CSV');
+				}
+				assertSharedX(bounds, charts);
+				assert.deepEqual(overlays.map(si => charts[0].series[si].show), [false, true, false]);
+				assert.deepEqual(vertical(charts[0]), fit, 'fit both vertical scales in the retained window');
+				checkRemoved = track(charts);
+				if (mode !== 'uPlot') {
+					mockRect(charts[0]);
+					for (const key of ['y', 'volume']) {
+						assert.ok(drag(charts[0], key, 0, .25));
+						await Promise.resolve(); // Each physical drag ends in a separate input task.
+					}
+					for (const [i, manual] of vertical(charts[0]).entries()) assert.notDeepEqual(manual, fit[i]);
+				}
+			}
+		}
+		finally { switcher.destroy(); }
+		checkRemoved();
+	});
 
 	it('parses fresh chart data from cached CSV text on each render', async () => {
 		const first = await load();

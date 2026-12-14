@@ -7,6 +7,9 @@
 	<meta name="color-scheme" content="light">
 	<link rel="stylesheet" href="../src/uPlot.css">
 	<style>
+		#mode-picker { margin: 0; border: 0; padding: 0; }
+		#mode-picker legend { float: left; margin-right: .5em; }
+		#mode-picker label { display: inline-block; margin-right: .5em; }
 		#charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 		#charts > div { min-width: 0; }
 		@media (max-width: 900px) { #charts { grid-template-columns: minmax(0, 1fr); } }
@@ -14,9 +17,18 @@
 </head>
 <body>
 	<h1>Dogecoin: Candlesticks, Hollow Candles &amp; OHLC</h1>
-	<p>This demo adapts the data and renderer from the <a href="https://play.grafana.org/d/candlestick/candlestick?from=2021-07-14T01:07:58.420Z&amp;to=2021-07-14T01:31:14.094Z&amp;timezone=utc">Grafana candlestick demo</a>. It uses native uPlot axes, tooltips, and overlays.</p>
+	<p>This demo uses native uPlot axes, tooltips, and overlays.</p>
 	<p>Filled candles compare close to open. Hollow candles compare close to the previous close for color, and leave the body hollow when close is at least open.</p>
-	<p>Hover to compare values. Drag horizontally to zoom all charts to whole columns. Double-click to show all data. Times are UTC.</p>
+	<p>All charts share the time range (UTC). Each chart has its own price or volume range. Hover over a column to compare values.</p>
+	<fieldset id="mode-picker" aria-describedby="mode-help" disabled>
+		<legend>Pan &amp; Zoom:</legend>
+		<label><input type="radio" name="navigation" value="uPlot" checked> uPlot</label>
+		<label><input type="radio" name="navigation" value="TradingView"> TradingView</label>
+		<label><input type="radio" name="navigation" value="MetaTrader"> MetaTrader</label>
+	</fieldset>
+	<p id="mode-help" role="status"></p>
+	<p>Changing presets keeps the time range and overlay visibility. Each vertical axis returns to automatic scaling.</p>
+	<p>Press <kbd>Tab</kbd> to focus a plot. Use <kbd>←</kbd> or <kbd>→</kbd> to pan through time. Hold <kbd>Shift</kbd> for a larger step. Press <kbd>+</kbd> or <kbd>-</kbd> to zoom in time.</p>
 	<p>
 		<button id="reset" disabled>Reset to initial range</button>
 		<button id="all" disabled>Show all data</button>
@@ -24,17 +36,35 @@
 	</p>
 	<main id="charts"></main>
 	<script type="module">
-		import { initialRange, createDemo } from './candlestick.js';
+		import { initialRange, createDemoSwitcher } from './candlestick.js';
 
 		const status = document.querySelector('#status');
+		const picker = document.querySelector('#mode-picker');
+		const help = document.querySelector('#mode-help');
+
+		const resetAxes = 'Double-click a vertical axis to fit the visible data, or the time axis to show all data.';
+		const helpByMode = {
+			uPlot: 'Drag with the primary button to zoom to a selection. The selection snaps to whole columns. Double-click the plot to show all data. Drag with the middle button to pan through time. The wheel scrolls the page.',
+			TradingView: `Drag the plot to pan through time. Scroll vertically to zoom time at the cursor or horizontally to pan. Drag the time axis to zoom with its right edge fixed. Drag a vertical axis to zoom it manually. Vertical plot drags pan a manually scaled price axis, but never volume. ${resetAxes}`,
+			MetaTrader: `Drag the plot or use the wheel to pan through time. Hold Ctrl and scroll to zoom time. Drag the time axis to zoom with its left edge fixed. Drag a vertical axis to zoom it manually with its minimum fixed. Vertical plot drags pan a manually scaled price axis, but never volume. ${resetAxes}`,
+		};
+		function describeMode(mode) {
+			help.textContent = `${mode}: ${helpByMode[mode]}`;
+		}
+		describeMode('uPlot');
+
 		try {
-			const charts = await createDemo(document.querySelector('#charts'));
-			const data = charts[0].data;
+			const demo = await createDemoSwitcher(document.querySelector('#charts'));
+			const data = demo.charts[0].data;
 			const reset = document.querySelector('#reset');
 			const all = document.querySelector('#all');
-			reset.onclick = () => charts.forEach(u => u.setRange('x', ...u.scales.x.range(u, ...initialRange)));
-			all.onclick = () => charts.forEach(u => u.setRange('x', null, null));
-			reset.disabled = all.disabled = false;
+			picker.addEventListener('change', ({target}) => {
+				demo.setMode(target.value);
+				describeMode(target.value);
+			});
+			reset.onclick = () => demo.charts.forEach(u => u.setRange('x', ...u.scales.x.range(u, ...initialRange)));
+			all.onclick = () => demo.charts.forEach(u => u.setRange('x', null, null));
+			picker.disabled = reset.disabled = all.disabled = false;
 			status.textContent = `${data[0].length.toLocaleString()} samples, 30 seconds apart.`;
 		}
 		catch (error) {

@@ -1,6 +1,7 @@
 import uPlot from '../src/uPlot.js';
 import { closestIdx } from '../src/utils.js';
 import { candlestickPlugin } from './lib/candlestickPlugin.js';
+import { panZoomPlugin } from './lib/panZoomPlugin.js';
 import { readText } from './demoResources.js';
 import { plotStep } from './renderDemo.js';
 
@@ -69,7 +70,7 @@ function columnHighlightPlugin() {
 
 	function update(u, force = false) {
 		const idx = u.cursor.left < 0 || u.cursor.top < 0 ? null : u.cursor.idx;
-		if (idx === prevIdx && !force)
+		if (idx === prevIdx && (!force || idx == null))
 			return;
 		prevIdx = idx;
 		const time = u.data[0][idx];
@@ -94,9 +95,70 @@ function columnHighlightPlugin() {
 	};
 }
 
-export function createCharts({data, fields}, target) {
+const presets = ['uPlot', 'TradingView', 'MetaTrader'];
+let nextGroup = 0;
+
+function timeKeys(anchor) {
+	return [
+		{key: '+', scales: ['x'], action: 'zoom', anchor, factor: .8},
+		{key: '-', scales: ['x'], action: 'zoom', anchor, factor: 1.25},
+		{key: 'ArrowLeft', scales: ['x'], action: 'pan', step: -.1},
+		{key: 'ArrowRight', scales: ['x'], action: 'pan', step: .1},
+		{key: 'ArrowLeft', mod: 'shift', scales: ['x'], action: 'pan', step: -.5},
+		{key: 'ArrowRight', mod: 'shift', scales: ['x'], action: 'pan', step: .5},
+	];
+}
+
+function navigation(preset, vertical, manual) {
+	const tv = preset === 'TradingView';
+	const peers = u => uPlot.sync(u.cursor.sync.key).plots;
+
+	const opts = {
+		keys: timeKeys(preset === 'MetaTrader' ? 'min' : 'center'),
+		onChange(u, ranges, gesture) {
+			if (gesture === 'axisDrag' && !ranges.x) {
+				for (const key of vertical) {
+					if (ranges[key]) manual.add(key);
+				}
+			}
+			if (ranges.x) {
+				const [min, max] = ranges.x;
+				for (const peer of peers(u)) {
+					if (peer !== u) peer.setRange('x', min, max);
+				}
+			}
+		},
+	};
+	if (preset === 'uPlot') return panZoomPlugin(opts);
+
+	const x = ['x'];
+	return panZoomPlugin({
+		...opts,
+		plotDrag: [{button: 0, scales: ['x', 'y'], action: 'pan', when: (u, key) => key === 'x' || manual.has(key)}],
+		axisDrag: [
+			{scales: x, action: 'zoom', anchor: tv ? 'max' : 'min', zoomMode: tv ? 'grab' : 'delta'},
+			{scales: ['y'], action: 'zoom', anchor: tv ? 'center' : 'min'},
+			{scales: ['volume'], action: 'zoom', anchor: 'min', zoomMode: 'grab'},
+		],
+		axisDblClick: [
+			{scales: x, action: u => { for (const peer of peers(u)) peer.setRange('x', null, null); }},
+			{scales: vertical, action: (u, key) => { manual.delete(key); u.setRange(key, null, null); }},
+		],
+		wheel: tv ? [
+			{delta: 'y', scales: x, action: 'zoom', anchor: 'cursor'},
+			{delta: 'x', scales: x, action: 'pan'},
+		] : [
+			{scales: x, action: 'pan'},
+			{mod: 'ctrl', scales: x, action: 'zoom', anchor: 'min'},
+		],
+	});
+}
+
+export function createCharts({data, fields}, target, preset = 'uPlot', {range, visible, syncKey = 'dogecoin-' + nextGroup++} = {}) {
+	if (!presets.includes(preset)) throw new RangeError(`Unknown navigation preset: ${preset}`);
+	const native = preset === 'uPlot';
 	const xRange = (u, min, max) => columnRange(u.data[0], min, max);
-	const [xMin, xMax] = columnRange(data[0], ...initialRange);
+	const [xMin, xMax] = range ?? columnRange(data[0], ...initialRange);
 	const fmtPrice = new Intl.NumberFormat('en-US', {
 		style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 7,
 	}).format;
@@ -115,9 +177,11 @@ export function createCharts({data, fields}, target) {
 		{title: 'Volume Only, Alt Colors, 100% Opacity', mode: 'volume', upColor: '#e0b400', volumeAlpha: 1},
 	];
 
-	return variants.map(variant => {
+	return variants.map((variant, i) => {
 		const price = variant.mode != 'volume';
 		const volume = variant.mode != 'candles';
+		const vertical = price ? (volume ? ['y', 'volume'] : ['y']) : ['volume'];
+		const manual = new Set();
 		const host = target.appendChild(document.createElement('div'));
 		const series = Object.keys(fields).map(name => ({
 			label: name[0].toUpperCase() + name.slice(1),
@@ -134,7 +198,7 @@ export function createCharts({data, fields}, target) {
 			value: (u, value) => value == null ? '' : uPlot.fmtNum(value),
 		});
 		for (const si of overlays)
-			Object.assign(series[si], {show: !!variant.overlays, stroke: '#3274d9', width: 1, dash: [10, 10]});
+			Object.assign(series[si], {show: visible?.[i][si] ?? !!variant.overlays, stroke: '#3274d9', width: 1, dash: [10, 10]});
 		Object.assign(series[fields.sma], {label: 'SMA', stroke: '#ff780a', width: 5, dash: [0, 20], cap: 'round'});
 		series[fields.bolup].label = 'Bollinger upper';
 		Object.assign(series[fields.boldn], {label: 'Bollinger lower', stroke: '#e0b400'});
@@ -155,19 +219,26 @@ export function createCharts({data, fields}, target) {
 			height: 420,
 			tzDate,
 			series,
-			plugins: [candlestickPlugin({fields, ...variant}), columnHighlightPlugin()],
+			plugins: [
+				candlestickPlugin({fields, ...variant}),
+				columnHighlightPlugin(),
+				navigation(preset, vertical, manual),
+			],
 			legend: {show: !!variant.overlays, live: false, filter: (u, si) => overlays.includes(si)},
 			tooltip: {show: true, markers: {show: false}, filter: (u, si) => u.series[si].show},
+			select: {show: native},
 			cursor: {
 				x: false, y: false, points: {show: false},
-				drag: {x: true, y: false, setRange: (u, key, min, max) => key == 'x' ? xRange(u, min, max) : [min, max]},
-				sync: {key: 'dogecoin', scales: ['x', null]},
+				drag: native ? {x: true, y: false, setRange: (u, key, min, max) => key == 'x' ? xRange(u, min, max) : [min, max]}
+					: {x: false, y: false, setRange: false},
+				...(!native && {bind: {mousedown: () => null, dblclick: () => null}}),
+				sync: {key: syncKey, scales: ['x', null]},
 			},
 			scales: {
 				x: {min: xMin, max: xMax, range: xRange},
-				y: {axis: 1},
+				y: {axis: 1, auto: () => !manual.has('y')},
 				volume: {
-					axis: 2,
+					axis: 2, auto: () => !manual.has('volume'),
 					range: price ? (u, min, max) => [0, Math.max(1, max ?? 0) * 7] : [0, null],
 				},
 			},
@@ -189,8 +260,41 @@ export function createCharts({data, fields}, target) {
 	});
 }
 
+async function loadData() {
+	return parseCsv(await readText(dataUrl));
+}
+
 export async function createDemo(target = document.body) {
-	return createCharts(parseCsv(await readText(dataUrl)), target);
+	return createCharts(await loadData(), target);
+}
+
+export async function createDemoSwitcher(target) {
+	const parsed = await loadData();
+	let preset = 'uPlot';
+	let charts = createCharts(parsed, target, preset);
+
+	function destroy() {
+		for (const u of charts) {
+			const host = u.root.parentElement;
+			u.destroy();
+			host.remove();
+		}
+		charts = [];
+	}
+
+	return {
+		get charts() { return charts; },
+		setMode(next) {
+			if (next === preset || !charts.length) return;
+			if (!presets.includes(next)) throw new RangeError(`Unknown navigation preset: ${next}`);
+			const {min, max} = charts[0].scales.x;
+			const view = {range: [min, max], visible: charts.map(u => u.series.map(s => s.show)), syncKey: charts[0].cursor.sync.key};
+			destroy();
+			charts = createCharts(parsed, target, next, view);
+			preset = next;
+		},
+		destroy,
+	};
 }
 
 export default [{

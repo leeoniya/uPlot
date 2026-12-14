@@ -5,7 +5,7 @@ import uPlot from '../src/uPlot.js';
 
 const data = [[0, 16.05, 50, 73.2, 100], [0, 66.63, 50, 90, 100]];
 
-async function plot({ one = false, pxRatio = 1, pxAlign = 1, pointWidth = 1, ori = 0, dir = 1, mode = 1, axisSize = 37, bbox, legendLive = true } = {}) {
+async function plot({ one = false, pxRatio = 1, pxAlign = 1, pointWidth = 1, ori = 0, dir = 1, mode = 1, axisSize = 37, bbox, legendLive = true, cursorOpts = {} } = {}) {
 	let xSide, ySide, xPos;
 	if (ori == 0) {
 		xSide = 2;
@@ -43,6 +43,7 @@ async function plot({ one = false, pxRatio = 1, pxAlign = 1, pointWidth = 1, ori
 			focus: { prox: one ? Infinity : -1 },
 			points: { one, bbox },
 			dataIdx,
+			...cursorOpts,
 		},
 		scales: {
 			x: { time: false, ori, dir, range: [0, 100] },
@@ -119,6 +120,55 @@ function assertAligned(u, idx, si = 1) {
 	for (let i = 0; i < 2; i++)
 		assert.ok(Math.abs(actual[i] - expected[i]) < 1e-9, `${i == 0 ? 'x' : 'y'} center: DOM ${actual[i]}, canvas ${expected[i]}`);
 }
+
+describe('programmatic cursor hide', () => {
+	function assertVisible(u, visible) {
+		for (const part of ['x', 'y', 'pt'])
+			assert.equal(!u.over.querySelector(`.u-cursor-${part}`).classList.contains('u-off'), visible, `cursor ${part} visibility`);
+	}
+
+	for (const synced of [false, true]) {
+		it(`hides despite cursor.move clamping on the ${synced ? 'synced peer' : 'source'}`, async t => {
+			const sync = { key: 'cursor-hide' };
+			const move = (_, left, top) => [Math.max(24, left), Math.max(18, top)];
+			const u = await plot({ cursorOpts: { sync, move } });
+			t.after(() => u.destroy());
+			const source = synced ? await plot({ cursorOpts: { sync } }) : u;
+			if (synced)
+				t.after(() => source.destroy());
+
+			const seen = [];
+			u.hooks.setCursor = [({ cursor }) => seen.push([cursor.idx, ...cursor.idxs])];
+			for (const [pos, hideAt] of [[2, -10], [0, -0.25]]) {
+				seen.length = 0;
+				source.setCursor({ left: pos, top: pos }, true, true);
+				assert.deepEqual([u.cursor.left, u.cursor.top], [24, 18]);
+				assertVisible(u, true);
+				source.setCursor({ left: hideAt, top: hideAt }, true, true);
+				assert.ok(u.cursor.left < 0 && u.cursor.top < 0, 'clamping must not turn a hide into a hover');
+				assertVisible(u, false);
+				assert.deepEqual(seen, [[1, 1, 1], [null, null, null]]);
+			}
+		});
+	}
+
+	for (const pos of [-10, -0.25]) {
+		it(`restores the same point after hiding at (${pos}, ${pos}) without live tracking`, async t => {
+			const u = await plot({ legendLive: false });
+			t.after(() => u.destroy());
+			const seen = [];
+			u.hooks.setCursor = [({ cursor }) => seen.push([cursor.idx, ...cursor.idxs])];
+			hover(u, 1);
+			assertVisible(u, true);
+			u.setCursor({ left: pos, top: pos });
+			assert.ok(u.cursor.left < 0 && u.cursor.top < 0);
+			assertVisible(u, false);
+			hover(u, 1);
+			assertVisible(u, true);
+			assert.deepEqual(seen, [[1, 1, 1], [null, null, null], [1, 1, 1]]);
+		});
+	}
+});
 
 describe('shared cursor point ownership', () => {
 	const values = [[0, 1, 2, 3, 4], [20, 20, 20, 20, null], [0, 60, null, 60, 60]];

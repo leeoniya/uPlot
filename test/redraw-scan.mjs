@@ -119,6 +119,29 @@ function coalesce(u, redrawFirst, request) {
 }
 
 describe('redraw scan cache', () => {
+	it('refits a manual Y to the current X window without a second X request', async t => {
+		const {u, state, reset} = makePlot(1);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		let auto = false;
+		u.scales.y.auto = () => auto;
+		reset();
+		u.setRange('x', 1, 3);
+		await Promise.resolve();
+		assert.deepEqual(bounds(u.scales.y), [10, 200]);
+		assert.equal(state.scans.y, 0);
+
+		auto = true;
+		u.setRange('y', null, null);
+		await Promise.resolve();
+		assert.deepEqual(bounds(u.scales.y), [10, 30]);
+		assert.ok(state.reads.y > 0);
+		reset();
+		u.setRange('y', null, null);
+		await Promise.resolve();
+		assert.equal(state.reads.y, 0);
+	});
+
 	for (const mode of [1, 2]) {
 		for (const redraw of redraws) {
 			it(`mode ${mode}: ${redraw.name} refreshes paths and callbacks without rescanning`, async () => {

@@ -5,7 +5,7 @@
 	<title>Draggable y scales</title>
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 
-	<link rel="stylesheet" href="../dist/uPlot.min.css">
+	<link rel="stylesheet" href="../src/uPlot.css">
 	<style>
 		.u-axis:hover {
 			cursor: move;
@@ -14,58 +14,23 @@
 </head>
 <body>
 	<script type="module">
-		import uPlot from "../dist/uPlot.esm.js";
+		import uPlot from '../src/uPlot.js';
+		import { panZoomPlugin } from './lib/panZoomPlugin.js';
 
 		const opts = {
-			title: 'Draggable x & y scales (hold shift to grow/contract)',
+			title: 'Drag an axis to pan. Hold Shift before dragging to zoom.',
 			width: 1200,
 			height: 600,
-			hooks: {
-				init: [
-					u => {
-						let axisEls = u.root.querySelectorAll('.u-axis');
-
-						for (let i = 0; i < axisEls.length; i++) {
-							let el = axisEls[i];
-
-							el.addEventListener('mousedown', e => {
-								let y0 = e.clientY;
-								let x0 = e.clientX;
-
-								let scaleKey = u.axes[i].scale;
-								let scale = u.scales[scaleKey];
-								let { min, max } = scale;
-								let dim = i == 0 ? u.bbox.width : u.bbox.height;
-								let unitsPerPx = (max - min) / (dim / uPlot.pxRatio);
-								let anchorPct = 0.5;
-
-								if (i != 0) {
-									let anchor = u.posToVal(y0 - u.over.getBoundingClientRect().top, scaleKey);
-									anchorPct = (anchor - min) / (max - min);
-								}
-
-								let mousemove = e => {
-									let d = i == 0 ?  x0 - e.clientX : e.clientY - y0
-									let shiftyBy = d * unitsPerPx;
-
-									u.setScale(scaleKey, {
-										min: e.shiftKey ? min - 2 * shiftyBy * anchorPct : min + shiftyBy,
-										max: e.shiftKey ? max + 2 * shiftyBy * (1 - anchorPct) : max + shiftyBy,
-									});
-								};
-
-								let mouseup = e => {
-									document.removeEventListener('mousemove', mousemove);
-									document.removeEventListener('mousemove', mouseup);
-								};
-
-								document.addEventListener('mousemove', mousemove);
-								document.addEventListener('mouseup', mouseup);
-							});
-						}
-					},
-				]
-			},
+			plugins: [
+				panZoomPlugin({
+					plotDrag: [],
+					axisDrag: [
+						{scales: ['x', 'meter', 'km/h'], action: 'pan'},
+						{scales: ['x'], mod: 'shift', action: 'zoom', anchor: 'center', factor: 2},
+						{scales: ['meter', 'km/h'], mod: 'shift', action: 'zoom', anchor: 'cursor', factor: 2},
+					],
+				}),
+			],
 			scales: {
 				x: {
 					time: false,
@@ -120,7 +85,7 @@
 			[6, 8, 3, 7, 9],
 		];
 
-		let u = new uPlot(opts, data, document.body)
+		let u = new uPlot(opts, data, document.body);
 	</script>
 </body>
 </html>
