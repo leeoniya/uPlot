@@ -270,11 +270,13 @@ function assertNoZeroMetadata(f) {
 			assert.ok(s._paths == null || !Object.hasOwn(s._paths, key), 'paths need no ' + key);
 	}
 }
-function assertOrdinaryBudget(m, grouped = true, targetStroke = true, extraOps = {}) {
+function assertOrdinaryBudget(m, { grouped = true, targetStroke = true, fillOnly = false, extraOps = {} } = {}) {
 	const saves = grouped ? (targetStroke ? 4 : 3) : 2;
+	// A fill-only target reuses its contour; skipping a stroke at paint time saves no build work.
+	const buildPaths = (fillOnly ? 3 : 4) + (grouped ? 1 : 0);
 	assert.equal(m.allocations.beforeDraw, 0);
-	assert.equal(m.allocations.build, m.builds.length == 0 ? 0 : grouped ? 5 : 4,
-		'only stroke/fill pairs and the ordinary lower band edge allocate');
+	assert.equal(m.allocations.build, m.builds.length == 0 ? 0 : buildPaths,
+		'only series contours, required fill copies, and the lower band clip allocate');
 	assert.equal(m.allocations.draw, saves, 'only ordinary bounds clips allocate during drawing');
 	assert.deepEqual(operationTotals(m), {
 		clearRect: 1, save: saves, restore: saves, clip: saves + (grouped ? 1 : 0),
@@ -347,10 +349,10 @@ describe('stack reverse stroke order cost', { concurrency: false }, () => {
 					const am = await measure(a, true), rm = await measure(r, true);
 					assert.ok(am.reads[2].build > 0, 'unstacked builders read their raw geometry');
 					assertSameCost(am, rm);
-					assertOrdinaryBudget(am, grouped);
+					assertOrdinaryBudget(am, { grouped });
 					assert.deepEqual(operations(am), operations(rm), 'no change to paint order, geometry, clips, or styles');
 					assert.deepEqual(paintOrder(a, am, 'stroke'), [1, 2]);
-					assertOrdinaryBudget(await assertCached(a, r, true, grouped ? 1 : 0), grouped);
+					assertOrdinaryBudget(await assertCached(a, r, true, grouped ? 1 : 0), { grouped });
 				});
 			});
 		}
@@ -359,6 +361,7 @@ describe('stack reverse stroke order cost', { concurrency: false }, () => {
 			{ name: 'zero width', strokeWidth: 0 },
 			{ name: 'rounded zero width', strokeWidth: 0.0002 },
 			{ name: 'null stroke', stroke: null },
+			{ name: 'stroke callback returning null', stroke: () => null },
 			{ name: 'no stroke path', decorate: p => { p.stroke = null; } },
 			{ name: 'custom null stroke', decorate: p => { p._stroke = null; } },
 			{ name: 'empty stroke Map', decorate: p => { p.stroke = new Map(); } },
@@ -368,8 +371,9 @@ describe('stack reverse stroke order cost', { concurrency: false }, () => {
 					const am = await measure(a, true), rm = await measure(r, true);
 					assert.equal(totalReads(am), 0);
 					assertSameCost(am, rm);
-					assertOrdinaryBudget(am, true, false);
-					assertOrdinaryBudget(await assertCached(a, r), true, false);
+					const budget = { targetStroke: false, fillOnly: variant.stroke === null };
+					assertOrdinaryBudget(am, budget);
+					assertOrdinaryBudget(await assertCached(a, r), budget);
 				});
 			});
 		}
@@ -410,8 +414,10 @@ describe('stack reverse stroke order cost', { concurrency: false }, () => {
 					assert.equal(changed.builds.length, 0);
 					assert.deepEqual(changed.allocations, reference.allocations);
 					assert.equal(operationTotals(changed).clip, operationTotals(reference).clip);
-					assertOrdinaryBudget(await assertCached(a, r), true, width > 0,
-											width == 1 || width == 7 ? { lineWidth: 2, translate: 4 } : {});
+					assertOrdinaryBudget(await assertCached(a, r), {
+						targetStroke: width > 0,
+						extraOps: width == 1 || width == 7 ? { lineWidth: 2, translate: 4 } : {},
+					});
 					assert.equal(a.u.series[2]._paths, cached);
 					assert.deepEqual(geometry(a), original);
 				}
