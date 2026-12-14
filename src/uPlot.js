@@ -3297,8 +3297,9 @@ export default function uPlot(opts, data, then) {
 
 	function setCursorPointPos(pt, si, left, top, width, height) {
 		let s = series[si];
+		let idx = activeIdxs[si];
 
-		if (cursor.left < 0 || s == null || !s.show) {
+		if (cursor.left < 0 || s == null || !s.show || (stackedSeries[si] && self.data[si]?.[idx] === 0)) {
 			elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 			return;
 		}
@@ -3311,7 +3312,6 @@ export default function uPlot(opts, data, then) {
 			return;
 		}
 
-		let idx = activeIdxs[si];
 		let sx, sy, xVal, yVal;
 
 		if (mode == 1) {

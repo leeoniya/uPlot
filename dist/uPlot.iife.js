@@ -5097,7 +5097,8 @@ var uPlot = (function() {
 		const cursorPointBBox = (s) => s.points.bbox ?? points.bbox;
 		function setCursorPointPos(pt, si, left, top, width, height) {
 			let s = series[si];
-			if (cursor.left < 0 || s == null || !s.show) {
+			let idx = activeIdxs[si];
+			if (cursor.left < 0 || s == null || !s.show || stackedSeries[si] && self.data[si]?.[idx] === 0) {
 				elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 				return;
 			}
@@ -5106,7 +5107,6 @@ var uPlot = (function() {
 				elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
 				return;
 			}
-			let idx = activeIdxs[si];
 			let sx, sy, xVal, yVal;
 			if (mode == 1) {
 				sx = scaleX;

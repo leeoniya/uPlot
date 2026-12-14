@@ -298,7 +298,7 @@ describe('integrated stacking', () => {
 
 		it(`refreshes stationary stack cursor markers with fixed bounds (percent: ${percent})`, async () => {
 			const limit = percent ? 1 : 10;
-			const data = [[0, 1, 2], [1, 1, 1], [3, 3, 3], [2, 2, 2]];
+			const data = [[0, 1, 2], [1, 1, 1], [0, 3, 3], [2, 2, 2]];
 			const u = new uPlot({
 				width: 400, height: 300, pxRatio: 1, pxAlign: 0, padding: [0, 0, 0, 0], axes: [],
 				stack: {groups: [{series: [1, 2, 3], dir: 1}], percent},
@@ -317,6 +317,11 @@ describe('integrated stacking', () => {
 
 			try {
 				await frame();
+				u.setCursor({left: u.valToPos(0, 'x'), top: 150});
+				const pts = u.over.querySelectorAll('.u-cursor-pt');
+				assert.deepEqual(Array.from(pts, pt => pt.classList.contains('u-off')), [false, true, false]);
+				assert.equal(u.legend.values[2]._, 0);
+
 				u.setCursor({left: u.valToPos(1, 'x'), top: 150});
 				check(percent ? 4 / 6 : 4);
 				u.setSeries(1, {show: false});
