@@ -298,6 +298,29 @@ describe('mouse-driven drag selection', () => {
 		finally { source.destroy(); target.destroy(); }
 	});
 
+	it('#1120 unlocks both cursors after resubscribing a plot that missed the lock', async () => {
+		const group = uPlot.sync('cursor-lock');
+		const source = await plot({}, 1, false, undefined, group.key, {}, { lock: true });
+		const target = await plot({}, 1, false, undefined, group.key, {}, { lock: true });
+		function click() {
+			source.mouse('mousedown', 100, 100);
+			source.mouse('mouseup', 100, 100, document);
+		}
+		try {
+			group.unsub(target.u);
+			click();
+			assert.equal(source.u.cursor._lock, true);
+			assert.equal(target.u.cursor._lock, false);
+
+			group.sub(target.u);
+			click();
+			assert.equal(source.u.cursor._lock, false);
+			assert.equal(target.u.cursor._lock, false);
+			assert.equal(target.u.root.classList.contains('u-locked'), false);
+		}
+		finally { source.destroy(); target.destroy(); }
+	});
+
 	it('keeps named sync groups distinct from private groups and inherited property names', () => {
 		const named = uPlot.sync('null');
 		assert.notEqual(uPlot.sync(null), named);
