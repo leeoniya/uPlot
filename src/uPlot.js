@@ -2059,42 +2059,81 @@ export default function uPlot(opts, data, then) {
 		let {
 			stroke,
 			fill,
-			clip: gapsClip,
+			clip,
 			flags,
 
 			_stroke: strokeStyle = s._stroke,
 			_fill:   fillStyle   = s._fill,
 		} = s._paths;
 
-		// Mask paths, not styles: Map paths carry their own styles.
-		if (!(draw & BAND_CLIP_STROKE))
-			stroke = null;
-		if (!(draw & BAND_CLIP_FILL))
-			fill = null;
-
 		let width = roundDec(s.width * pxRatio, 3);
 		let offset = pxOffset(width, s.pxAlign);
 
-		if (!(width > 0) || !hasPaint(stroke, strokeStyle))
+		// Mask paths, not styles: Map paths carry their own styles.
+		let drawFill = draw & BAND_CLIP_FILL;
+		if (!(draw & BAND_CLIP_STROKE) || !(width > 0) || !hasPaint(stroke, strokeStyle))
 			stroke = null;
 
-		if (!_points) {
-			fillStroke(si, strokeStyle, width, s.dash, s.cap, fillStyle, stroke, fill, flags, gapsClip, draw, offset);
-			return;
-		}
+		if (_points)
+			fillStyle ??= width > 0 ? "#fff" : strokeStyle;
 
-		if (fillStyle == null)
-			fillStyle = width > 0 ? "#fff" : strokeStyle;
-
-		if (stroke == null && !hasPaint(fill, fillStyle))
+		if (!drawFill && stroke == null)
 			return;
 
-		offset != 0 && ctx.translate(offset, offset);
+		let { dash, cap } = s;
 
-		// the points pathbuilder's gapsClip is its boundsClip, since points dont need gaps clipping, and bounds depend on point size
-		strokeFill(strokeStyle, width, s.dash, s.cap, fillStyle, stroke, fill, flags, gapsClip);
+		// Points supply their own bounds clip. Series share one across all their bands.
+		let boundsClip = _points ? clip : null;
+		let gapsClip = _points ? null : clip;
+		let painted = false;
+		let bi = !_points && flags != 0 ? firstBand[si] ?? -1 : -1;
 
-		offset != 0 && ctx.translate(-offset, -offset);
+		// With no owner or zero flags, paint once without band clipping.
+		do {
+			let b = bi == -1 ? null : bands[bi];
+			let bandClip = null;
+
+			let sj = b?.series[1];
+			if (sj != null) {
+				let lower = series[sj];
+				let lowerClip = lower._paths?.band;
+				if (isArr(lowerClip))
+					lowerClip = b.dir == 1 ? lowerClip[0] : lowerClip[1];
+
+				// Reuse the lower-data check in the stroke pass.
+				if (drawFill)
+					bandHasData[bi] = lower.show && lowerClip != null && hasData(data[sj], i0, i1);
+
+				// Band owners have separate fill and stroke passes.
+				if (bandHasData[bi] && (draw & flags))
+					bandClip = lowerClip;
+			}
+
+			let _fillStyle = fillStyle;
+			if (b && drawFill)
+				_fillStyle = sj == null || bandHasData[bi] ? b.fill(self, bi) || fillStyle : null;
+
+			let gapsClip2 = bandClip && series[sj]._paths.clip;
+
+			let fillPath = drawFill && hasPaint(fill, _fillStyle) ? fill : null;
+			if (stroke == null && fillPath == null)
+				continue;
+
+			if (!painted) {
+				painted = true;
+				if (!_points) {
+					boundsClip = new Path2D();
+					boundsClip.rect(plotLft - width / 2, plotTop - width / 2, plotWid + width, plotHgt + width);
+				}
+				offset != 0 && ctx.translate(offset, offset);
+			}
+
+			let isolatedSi = !_points && (sj == null || bandClip) ? si : null;
+			strokeFill(strokeStyle, width, dash, cap, _fillStyle, stroke, fillPath, flags,
+				boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, b, offset);
+		} while (bi != -1 && (bi = nextBand[bi]) != -1);
+
+		painted && offset != 0 && ctx.translate(-offset, -offset);
 	}
 
 	function isolatedFillPaths(si, band, offset) {
@@ -2144,67 +2183,12 @@ export default function uPlot(opts, data, then) {
 		});
 	}
 
-	function fillStroke(si, strokeStyle, lineWidth, lineDash, lineCap, fillStyle, strokePath, fillPath, flags, gapsClip, draw, offset) {
-		let drawFill = draw & BAND_CLIP_FILL;
-		if (!drawFill && strokePath == null)
-			return;
-
-		let boundsClip = null;
-		let bi = flags != 0 ? firstBand[si] ?? -1 : -1;
-
-		// With no owner or zero flags, paint once without band clipping.
-		do {
-			let b = bi == -1 ? null : bands[bi];
-			let bandClip = null;
-
-			let sj = b?.series[1];
-			if (sj != null) {
-				let lower = series[sj];
-				let clip = lower._paths?.band;
-				if (isArr(clip))
-					clip = b.dir == 1 ? clip[0] : clip[1];
-
-				// Reuse the lower-data check in the stroke pass.
-				if (drawFill)
-					bandHasData[bi] = lower.show && clip != null && hasData(data[sj], i0, i1);
-
-				// Band owners have separate fill and stroke passes.
-				if (bandHasData[bi] && (draw & flags))
-					bandClip = clip;
-			}
-
-			let _fillStyle = fillStyle;
-			if (b && drawFill)
-				_fillStyle = sj == null || bandHasData[bi] ? b.fill(self, bi) || fillStyle : null;
-
-			let gapsClip2 = bandClip && series[sj]._paths.clip;
-
-			if (strokePath == null && !hasPaint(fillPath, _fillStyle))
-				continue;
-
-			if (boundsClip == null) {
-				boundsClip = new Path2D();
-				boundsClip.rect(plotLft - lineWidth / 2, plotTop - lineWidth / 2, plotWid + lineWidth, plotHgt + lineWidth);
-				offset != 0 && ctx.translate(offset, offset);
-			}
-
-			let isolatedSi = sj == null || bandClip ? si : null;
-			strokeFill(strokeStyle, lineWidth, lineDash, lineCap, _fillStyle, strokePath, fillPath, flags, boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, b, offset);
-		} while (bi != -1 && (bi = nextBand[bi]) != -1);
-
-		boundsClip != null && offset != 0 && ctx.translate(-offset, -offset);
-	}
-
 	const CLIP_FILL_STROKE = BAND_CLIP_FILL | BAND_CLIP_STROKE;
 
 	function strokeFill(strokeStyle, lineWidth, lineDash, lineCap, fillStyle, strokePath, fillPath, flags, boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, band, offset) {
-		let canFill = hasPaint(fillPath, fillStyle);
-		let canStroke = lineWidth > 0 && hasPaint(strokePath, strokeStyle);
-
-		if (!canFill && !canStroke)
-			return;
-
-		if (canStroke)
+		// drawPath already masked out inactive paints, including empty Maps.
+		let canFill = fillPath != null;
+		if (strokePath != null)
 			setCtxStroke(strokeStyle, lineWidth, lineDash, lineCap);
 		if (canFill) {
 			let fill = fillStyle ?? transparent;
@@ -2242,8 +2226,8 @@ export default function uPlot(opts, data, then) {
 			(flags & BAND_CLIP_FILL) && gapsClip2 && ctx.clip(gapsClip2);
 		}
 
-		canFill && doFill(fillPath);
-		canStroke && doStroke(strokeStyle, strokePath);
+		canFill && paintPath(fillPath, true);
+		strokePath != null && paintPath(strokePath, false);
 
 		if (boundsClip) {
 			ctx.restore();
@@ -2252,32 +2236,31 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	function doStroke(strokeStyle, strokePath) {
-		if (strokePath instanceof Map) {
-			strokePath.forEach((strokePath, strokeStyle) => {
-				ctx.strokeStyle = ctxStroke = strokeStyle;
-				if (isArr(strokePath))
-					strokePath.forEach(path => ctx.stroke(path));
-				else
-					ctx.stroke(strokePath);
-			});
-		}
-		else
-			ctx.stroke(strokePath);
+	function doFill(path) {
+		ctx.fill(path);
 	}
 
-	function doFill(fillPath) {
-		if (fillPath instanceof Map) {
-			fillPath.forEach((fillPath, fillStyle) => {
-				ctx.fillStyle = ctxFill = fillStyle;
-				if (isArr(fillPath))
-					fillPath.forEach(path => ctx.fill(path));
+	function doStroke(path) {
+		ctx.stroke(path);
+	}
+
+	function paintPath(path, fill) {
+		const paint = fill ? doFill : doStroke;
+		if (path instanceof Map) {
+			path.forEach((paths, style) => {
+				if (fill)
+					ctx.fillStyle = ctxFill = style;
 				else
-					ctx.fill(fillPath);
+					ctx.strokeStyle = ctxStroke = style;
+
+				if (isArr(paths))
+					paths.forEach(paint);
+				else
+					paint(paths);
 			});
 		}
 		else
-			ctx.fill(fillPath);
+			paint(path);
 	}
 
 	function drawOrthoLines(lines, axisIdx, offs, filts, ori, pos0, len) {

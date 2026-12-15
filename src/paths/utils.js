@@ -1,4 +1,4 @@
-import { round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
+import { nonNullIdxs, round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
 import { gaps as defaultGaps } from '../opts.js';
 
 export const BAND_CLIP_FILL   = 1 << 0;
@@ -79,37 +79,6 @@ export function seriesFillTo(self, seriesIdx, dataMin, dataMax, bandFillDir) {
 	);
 }
 
-export function clipBandLine(self, seriesIdx, idx0, idx1, strokePath) {
-	let clipDir = self.series[seriesIdx]._bandClip;
-	if (!clipDir)
-		return null;
-	return orient(self, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
-		let pxRound = series.pxRound;
-
-		const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
-		if (dir == -1)
-			[idx0, idx1] = [idx1, idx0];
-
-		// path start
-		let x0 = pxRound(valToPosX(dataX[idx0], scaleX, xDim, xOff));
-		let y0 = pxRound(valToPosY(dataY[idx0], scaleY, yDim, yOff));
-		// path end x
-		let x1 = pxRound(valToPosX(dataX[idx1], scaleX, xDim, xOff));
-
-		function clipTo(limit) {
-			let yLimit = pxRound(valToPosY(limit, scaleY, yDim, yOff));
-			let clip = new Path2D(strokePath);
-			lineTo(clip, x1, yLimit);
-			lineTo(clip, x0, yLimit);
-			lineTo(clip, x0, y0);
-			return clip;
-		}
-
-		// Opposing owners need both clips in [negative, positive] order.
-		return clipDir == 3 ? [clipTo(scaleY.min), clipTo(scaleY.max)] : clipTo(clipDir == 2 ? scaleY.max : scaleY.min);
-	});
-}
-
 export function clipGaps(gaps, ori, plotLft, plotTop, plotWid, plotHgt) {
 	let clip = null;
 
@@ -158,8 +127,8 @@ export function needsFill(series) {
 	return series._bandFill || series.fill != null && series.fill !== retNull;
 }
 
-export function fillPath(self, seriesIdx, paths, pixelForY, lineTo, x0, x1) {
-	let series = self.series[seriesIdx];
+export function fillPath(line, pixelForY, lineTo, x0, x1) {
+	const {u, si, series, paths} = line;
 	let fill = paths.stroke;
 	// Only the fill may take ownership: strokes and lower band clips need the open contour.
 	if (fill != null && series.stroke === retNull && !series._bandClip)
@@ -167,22 +136,72 @@ export function fillPath(self, seriesIdx, paths, pixelForY, lineTo, x0, x1) {
 	else
 		fill = new Path2D(fill);
 	paths.fill = fill;
-	let base = paths._base = pixelForY(series.fillTo(self, seriesIdx, series.min, series.max, series._bandFill ?? 0));
+	let base = paths._base = pixelForY(series.fillTo(u, si, series.min, series.max, series._bandFill ?? 0));
 	lineTo(fill, x1, base);
 	lineTo(fill, x0, base);
 	return fill;
 }
 
-export function linePaths(stroke, series, align, idx0, idx1) {
-	// null: custom gap policy; EMPTY_ARR: eligible, but no isolated samples.
-	const _isolated = align == 0 && series.gaps === defaultGaps ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
-	return {stroke, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
+// Builders emit geometry in drawing order; gap callbacks receive ascending data indices.
+export function lineBuilder(opts, draw) {
+	return (u, si, idx0, idx1) => {
+		return orient(u, si, (series, xs, ys, sx, sy, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect, arc, bezierCurveTo) => {
+			[idx0, idx1] = nonNullIdxs(ys, idx0, idx1);
+			if (idx0 == -1)
+				return null;
+
+			const pxRound = series.pxRound;
+			const align = opts?.alignGaps ?? series.alignGaps ?? 0;
+			const pixelForX = val => pxRound(valToPosX(val, sx, xDim, xOff));
+			const pixelForY = val => pxRound(valToPosY(val, sy, yDim, yOff));
+			const dir = sx.dir * (sx.ori == 0 ? 1 : -1);
+			const first = dir == 1 ? idx0 : idx1;
+			const last = dir == 1 ? idx1 : idx0;
+
+			// null: custom gap policy; EMPTY_ARR: eligible, but no isolated samples.
+			const _isolated = align == 0 && series.gaps === defaultGaps ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
+			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
+
+			const line = {u, si, series, paths, xs, ys, first, last, dir, align, sx, xDim, xOff};
+			const splitAtGaps = draw(line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo);
+
+			if (!series.spanGaps) {
+				paths.gaps = series.gaps(u, si, idx0, idx1, paths.gaps ?? []);
+				// A linear stroke split into separate runs needs no gap clip.
+				if (!splitAtGaps)
+					paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);
+			}
+
+			const clipDir = series._bandClip;
+			if (clipDir) {
+				// Use the data endpoints, not the extended ends of a stepped fill.
+				const x0 = pixelForX(xs[first]);
+				const y0 = pixelForY(ys[first]);
+				const x1 = pixelForX(xs[last]);
+
+				function clipTo(limit) {
+					let y = pixelForY(limit);
+					let clip = new Path2D(paths.stroke);
+					lineTo(clip, x1, y);
+					lineTo(clip, x0, y);
+					lineTo(clip, x0, y0);
+					return clip;
+				}
+
+				// Opposing owners need both clips in [negative, positive] order.
+				paths.band = clipDir == 3 ? [clipTo(sy.min), clipTo(sy.max)] : clipTo(clipDir == 2 ? sy.max : sy.min);
+			}
+
+			return paths;
+		});
+	};
 }
 
-export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align, paths, cuts, start) {
-	const gaps = [];
-	let run = dir == 1 ? idx0 : idx1;
-	const stop = (dir == 1 ? idx1 : idx0) + dir;
+export function findGaps(line, pixelForX, cuts, start) {
+	const {paths, xs, ys, first, last, dir, align} = line;
+	const gaps = paths.gaps = [];
+	let run = first;
+	const stop = last + dir;
 	let isolated;
 
 	for (let i = start ?? run; ; i = run) {
@@ -221,10 +240,6 @@ export function findGaps(xs, ys, idx0, idx1, dir, pixelForX, align, paths, cuts,
 	}
 
 	return gaps;
-}
-
-export function pointPos(val, scale, dim, off, valToPos, pxRound) {
-	return pxRound(valToPos(val, scale, dim, off));
 }
 
 export function pxOffset(width, pxAlign) {

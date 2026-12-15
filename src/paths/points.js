@@ -1,4 +1,4 @@
-import { orient, pointPos, rectH, pxOffset, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './utils.js';
+import { orient, rectH, pxOffset, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './utils.js';
 import { clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
 import { cacheDisp, cacheColors, colorAt, colorPaths, dispReader } from './disp.js';
 
@@ -26,12 +26,13 @@ export function points(opts) {
 			const horizontal = scaleX.ori == 0;
 			const drawShape = points.shape == 2 ? square : circle;
 			const width = roundDec(points.width * pxRatio, 3);
-			const sizes = disp?.size == null ? null : cacheDisp(u, seriesIdx, disp.size);
+			const sizeFacet = disp?.size;
+			const sizes = sizeFacet == null ? null : cacheDisp(u, seriesIdx, sizeFacet);
 			const fills = batch ? null : cacheColors(u, seriesIdx, disp?.fill);
 			const strokes = batch || width <= 0 ? null : cacheColors(u, seriesIdx, disp?.stroke);
-			const sizeValue = dispReader(disp?.size?.kind);
-			const sizeScale = disp?.size?.scale == null ? null : u.scales[disp.size.scale];
-			const sizeRange = sizeScale == null ? null : disp.size.range;
+			const sizeValue = dispReader(sizeFacet?.kind);
+			const sizeScale = sizeFacet?.scale == null ? null : u.scales[sizeFacet.scale];
+			const sizeRange = sizeScale == null ? null : sizeFacet.range;
 			if (sizeScale != null && (sizeScale.min == null || sizeScale.max == null))
 				return null;
 			const sizeSpan = sizeRange == null ? 0 : sizeRange[1] - sizeRange[0];
@@ -79,8 +80,8 @@ export function points(opts) {
 					yVal < scaleY.min || yVal > scaleY.max))
 					return;
 
-				let x = pointPos(xVal, scaleX, xDim, xOff, valToPosX, pxRound);
-				let y = pointPos(yVal, scaleY, yDim, yOff, valToPosY, pxRound);
+				let x = pxRound(valToPosX(xVal, scaleX, xDim, xOff));
+				let y = pxRound(valToPosY(yVal, scaleY, yDim, yOff));
 
 				// Compare mapped centers to avoid extrapolating nonlinear inverse transforms.
 				if (sizeRange != null && (x < xMin || x > xMax || y < yMin || y > yMax))

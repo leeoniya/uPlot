@@ -1,102 +1,79 @@
-import { EMPTY_OBJ, nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, findGaps } from './utils.js';
+import { EMPTY_OBJ } from '../utils.js';
+import { lineBuilder, needsFill, fillPath, findGaps } from './utils.js';
 
 // BUG: align: -1 behaves like align: 1 when scale.dir: -1
 export function stepped(opts = EMPTY_OBJ) {
 	const align = opts.align ?? 1;
-	// whether to draw ascenders/descenders at null/gap bondaries
+	// whether to draw ascenders/descenders at null/gap boundaries
 	const ascDesc = opts.ascDesc ?? false;
 	const extend = opts.extend ?? false;
 
-	return (u, seriesIdx, idx0, idx1) => {
-		let { pxRatio } = u;
+	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
+		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff } = line;
 
-		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
-			[idx0, idx1] = nonNullIdxs(dataY, idx0, idx1);
+		const { pxRatio } = u;
+		const stroke = paths.stroke = new Path2D();
+		let hasGap = false;
 
-			if (idx0 == -1)
-				return null;
+		let prevYPos  = pixelForY(ys[first]);
+		let firstXPos = pixelForX(xs[first]);
+		let prevXPos = firstXPos;
 
-			let pxRound = series.pxRound;
+		let firstXPosExt = firstXPos;
 
-			let alignGaps = opts.alignGaps ?? series.alignGaps ?? 0;
+		if (extend && align == -1) {
+			firstXPosExt = xOff;
+			lineTo(stroke, firstXPosExt, prevYPos);
+		}
 
-			let pixelForX = val => pxRound(valToPosX(val, scaleX, xDim, xOff));
-			let pixelForY = val => pxRound(valToPosY(val, scaleY, yDim, yOff));
+		lineTo(stroke, firstXPos, prevYPos);
 
-			const _paths = linePaths(new Path2D(), series, alignGaps, idx0, idx1);
-			const stroke = _paths.stroke;
+		for (let i = first, stop = last + dir; i != stop; i += dir) {
+			let yVal1 = ys[i];
 
-			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
+			if (yVal1 == null) {
+				if (yVal1 === null)
+					hasGap = true;
 
-			let hasGap = false;
-
-			let prevYPos  = pixelForY(dataY[dir == 1 ? idx0 : idx1]);
-			let firstXPos = pixelForX(dataX[dir == 1 ? idx0 : idx1]);
-			let prevXPos = firstXPos;
-
-			let firstXPosExt = firstXPos;
-
-			if (extend && align == -1) {
-				firstXPosExt = xOff;
-				lineTo(stroke, firstXPosExt, prevYPos);
+				continue;
 			}
 
-			lineTo(stroke, firstXPos, prevYPos);
+			let x1 = pixelForX(xs[i]);
+			let y1 = pixelForY(yVal1);
 
-			for (let i = dir == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += dir) {
-				let yVal1 = dataY[i];
+			if (align == 1)
+				lineTo(stroke, x1, prevYPos);
+			else
+				lineTo(stroke, prevXPos, y1);
 
-				if (yVal1 == null) {
-					if (yVal1 === null)
-						hasGap = true;
+			lineTo(stroke, x1, y1);
 
-					continue;
-				}
+			prevYPos = y1;
+			prevXPos = x1;
+		}
 
-				let x1 = pixelForX(dataX[i]);
-				let y1 = pixelForY(yVal1);
+		let prevXPosExt = prevXPos;
 
-				if (align == 1)
-					lineTo(stroke, x1, prevYPos);
-				else
-					lineTo(stroke, prevXPos, y1);
+		if (extend && align == 1) {
+			prevXPosExt = xOff + xDim;
+			lineTo(stroke, prevXPosExt, prevYPos);
+		}
 
-				lineTo(stroke, x1, y1);
+		if (needsFill(series))
+			fillPath(line, pixelForY, lineTo, firstXPosExt, prevXPosExt);
 
-				prevYPos = y1;
-				prevXPos = x1;
+		if (hasGap && !series.spanGaps) {
+			let gaps = findGaps(line, pixelForX);
+
+			// expand/contract clips for ascenders/descenders
+			let halfStroke = (series.width * pxRatio) / 2;
+			let startsOffset = (ascDesc || align ==  1) ?  halfStroke : -halfStroke;
+			let endsOffset   = (ascDesc || align == -1) ? -halfStroke :  halfStroke;
+
+			for (let i = 0; i < gaps.length; i++) {
+				gaps[i][0] += startsOffset;
+				gaps[i][1] += endsOffset;
 			}
-
-			let prevXPosExt = prevXPos;
-
-			if (extend && align == 1) {
-				prevXPosExt = xOff + xDim;
-				lineTo(stroke, prevXPosExt, prevYPos);
-			}
-
-			if (needsFill(series))
-				fillPath(u, seriesIdx, _paths, pixelForY, lineTo, firstXPosExt, prevXPosExt);
-
-			if (!series.spanGaps) {
-				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths) : [];
-
-				// expand/contract clips for ascenders/descenders
-				let halfStroke = (series.width * pxRatio) / 2;
-				let startsOffset = (ascDesc || align ==  1) ?  halfStroke : -halfStroke;
-				let endsOffset   = (ascDesc || align == -1) ? -halfStroke :  halfStroke;
-
-				for (let i = 0; i < gaps.length; i++) {
-					gaps[i][0] += startsOffset;
-					gaps[i][1] += endsOffset;
-				}
-
-				_paths.gaps = gaps = series.gaps(u, seriesIdx, idx0, idx1, gaps);
-				_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
-			}
-
-			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke);
-			return _paths;
-		});
-	};
+		}
+	});
 }
