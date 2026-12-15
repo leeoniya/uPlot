@@ -343,6 +343,58 @@ describe('single-pass layout', () => {
 		}
 	});
 
+	for (const live of [false, true]) {
+		it(`mounts a ${live ? 'live' : 'stats'} legend but waits for both dimensions before layout`, async () => {
+			const events = [];
+			const lifecycle = [];
+			const { u, bitmap, sizes } = plot({
+				width: 0, height: 0,
+				cache: { data: false },
+				axes: [axis(events, 2, 30), axis(events, 3, 60)],
+				series: [{}, { label: 'Sample', stroke: 'blue', value(self, value, si) {
+					lifecycle.push('format');
+					return live ? value ?? 'pending' : self.data[si].at(-1);
+				} }],
+				legend: {
+					live, mode: 'table', valueSrc: 'value',
+					mount(self, el) {
+						lifecycle.push(`mount:${self.status}`);
+						assert.equal(el.parentNode, self.root);
+						assert.deepEqual(self.series[1].idxs, [0, 2]);
+						assert.equal(el.querySelector('tbody tr:last-child td').textContent, live ? 'pending' : '100');
+					},
+				},
+				hooks: {
+					draw: [self => lifecycle.push(`draw:${self.status}:${self.data[1].length}`)],
+					ready: [self => lifecycle.push(`ready:${self.status}`)],
+				},
+			});
+			try {
+				assert.ok(u.root.querySelector('canvas'), 'the canvas exists synchronously');
+				await Promise.resolve();
+				assert.deepEqual(lifecycle, ['format', 'mount:0']);
+				u.setSize({ width: 600, height: 0 });
+				await Promise.resolve();
+				await Promise.resolve();
+				assert.equal(u.status, 0);
+				assert.deepEqual(u.bbox, { left: 0, top: 0, width: 0, height: 0 });
+				assert.deepEqual(events, []);
+				assert.deepEqual(sizes, []);
+				assertBitmap(bitmap, [], []);
+				assert.deepEqual(lifecycle, ['format', 'mount:0']);
+				u.setSize({ width: 600, height: 400 });
+				await Promise.resolve();
+				await Promise.resolve();
+				layoutCheck(u, events);
+				assertBitmap(bitmap, [600], [400]);
+				assert.deepEqual(sizes, [u.bbox]);
+				assert.deepEqual(lifecycle, ['format', 'mount:0', 'draw:0:3', 'ready:1']);
+				assert.equal(u.data[1].length, 0, 'cache cleanup waits for the first draw');
+			}
+			finally { u.destroy(); }
+		});
+	}
+
 	it('orders initial hooks around layout and initializes even a default-size bitmap once', async () => {
 		const events = [];
 		const hook = name => self => events.push({ type: 'hook', name, status: self.status, bbox: { ...self.bbox } });

@@ -429,10 +429,8 @@ describe('legend mode and side layout', () => {
 					},
 				},
 				hooks: {
-					draw: [self => {
-						if (rects != null)
-							return;
-						assert.equal(legendNode(self), null, 'initial drawing precedes the first legend render');
+					init: [self => {
+						assert.equal(legendNode(self), null, 'init precedes the first legend render');
 						rects = trackOverlayRect(self, () => legendNode(self) != null);
 						self.syncRect();
 						assert.equal(self.rect === rects.before, true);

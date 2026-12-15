@@ -743,7 +743,7 @@ export default function uPlot(opts, data, then) {
 
 	let legendView, tooltipView, tooltipPosition;
 	const hasLegendView = showLegend || showTooltip;
-	let shouldRenderLegend = hasLegendView;
+	let shouldRenderLegend = false;
 	let shouldRefreshStats = showStats;
 	let shouldRenderStats = showStats;
 	let shouldSetLegendColumns = false;
@@ -882,7 +882,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 		selectLegend(true, true);
-		legendView.setColumns(multi ? legend.values[1] : hasValues ? {_: 0} : null, multi);
+		legendView?.setColumns(legend.values[1], multi);
 		shouldRenderStats = shouldRenderLegend = true;
 	}
 
@@ -2519,17 +2519,35 @@ export default function uPlot(opts, data, then) {
 	let destroyed = false;
 	let queuedCommit = false;
 
+	function makeLegend(tip) {
+		const stats = !tip && showStats;
+		shouldRenderLegend = true;
+		return createLegend(self, tip ? over : root, {
+			tooltip: tip,
+			interactive: !tip,
+			legend: tip ? {...tooltip, live: true, mount: tooltipPosition.mount} : legend,
+			series,
+			columns: stats ? legend.values[1] : legendCols,
+			multi: stats ? multiValStats : multiValLegend,
+			mode,
+			cursorFocus,
+			bind: cursor.bind,
+			emit: handleLegendEvent,
+		});
+	}
+
 	function syncLegend(position = false) {
-		if (ready && !destroyed && shouldRenderLegend && !shouldSelectLegend) {
+		// The initial stats table need not wait for the tooltip's cursor selection.
+		if (shouldRenderLegend && !destroyed && (!shouldSelectLegend || !ready && shouldRenderStats)) {
 			shouldRenderLegend = false;
-			if (showLegend && (!showStats || shouldRenderStats)) {
+			if (legendView && (!showStats || shouldRenderStats)) {
 				shouldRenderStats = false;
 				legendView.render(legend.values, focusedSeries);
 				// Legend dimensions can move the overlay within the grid.
 				syncRect(true);
+				position = true;
 			}
 			tooltipView?.render(tooltip.values, focusedSeries);
-			position = true;
 		}
 		if (position)
 			tooltipPosition?.update();
@@ -2580,14 +2598,15 @@ export default function uPlot(opts, data, then) {
 		let height = round(fullHgtCss * pxRatio);
 		canToCssX = fullWidCss / width;
 		canToCssY = fullHgtCss / height;
-		let reset = !ready || can.width != width || can.height != height;
+		let resizeX = !ready || can.width != width;
+		let resizeY = !ready || can.height != height;
 
-		if (!ready || can.width != width)
+		if (resizeX)
 			can.width = width;
-		if (!ready || can.height != height)
+		if (resizeY)
 			can.height = height;
 
-		if (reset)
+		if (resizeX || resizeY)
 			resetCtxCache();
 	}
 
@@ -2701,6 +2720,10 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
+	function hasPendingData() {
+		return stackDirty.size > 0 || shouldSetScales || shouldRefreshStats || shouldSetLegendColumns;
+	}
+
 	function _commit() {
 	//	log("_commit()", arguments);
 
@@ -2721,20 +2744,44 @@ export default function uPlot(opts, data, then) {
 			viaAutoScaleX = false;
 		}
 
-		if (shouldLayout) {
-			let changedY = updateLayout();
-			shouldLayout = false;
-			for (let k of changedY)
-				fire("setScale", k);
-			shouldRefreshStats ||= showStats && changedY.length > 0;
-		}
-
 		if (shouldSetLegendColumns) {
 			setLegendColumns();
 			shouldSetLegend = true;
 		}
 		if (shouldRefreshStats)
 			refreshStats();
+
+		let initialLive = false;
+		if (!ready) {
+			initialLive = showLegend && !showStats;
+			if (initialLive) {
+				if (shouldSetLegend)
+					updateLegendValues();
+				shouldSetLegend = false;
+				selectLegend();
+			}
+			// A synchronous setSize() from legend.mount joins this commit.
+			if (showLegend) {
+				legendView ??= makeLegend(false);
+				syncLegend();
+			}
+
+			// Process data changes from mount without requeuing layout while waiting for a size.
+			let pending = hasPendingData();
+			if (destroyed || pending || fullWidCss <= 0 || fullHgtCss <= 0) {
+				queuedCommit = false;
+				if (pending)
+					commit();
+				return;
+			}
+		}
+
+		if (shouldLayout) {
+			let changedY = updateLayout();
+			shouldLayout = false;
+			for (let k of changedY)
+				fire("setScale", k);
+		}
 
 		let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
 		if (didDraw) {
@@ -2752,22 +2799,31 @@ export default function uPlot(opts, data, then) {
 		// Cursor and legend hooks can request a follow-up after drawing has finished.
 		queuedCommit = false;
 
-		if (shouldSetCursor && (showCursor || needsCursorData()))
+		// Don't clear the values prepared before layout or set explicitly in mount.
+		let initialHidden = initialLive && shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
+		let update = shouldSetCursor && (showCursor || needsCursorData());
+		if (update && !initialHidden)
 			updateCursor(null, true, false);
 		else if (FEAT_LEGEND && shouldSetLegend && (showLive || hasLegendSelection()))
 			setLegend();
 		else {
+			if (initialHidden) {
+				shouldSetCursor = false;
+				syncCursorLines();
+			}
 			const selectionChanged = selectLegend() && hasLegendSelection();
 			syncLegend(true);
-			if (selectionChanged)
+			if (initialHidden || selectionChanged)
 				fire("setLegend");
+			if (update)
+				fire("setCursor");
 		}
 
 		if (rect == null)
 			tooltipPosition?.update();
 
 		// Late hooks can request work after its phase has already finished.
-		if (stackDirty.size > 0 || shouldSetScales || shouldLayout || shouldRefreshStats || shouldSetLegendColumns)
+		if (shouldLayout || hasPendingData())
 			commit();
 
 		if (!usePathCache)
@@ -2777,14 +2833,18 @@ export default function uPlot(opts, data, then) {
 		if (!useDataCache && didDraw && !queuedCommit)
 			clearDataCache();
 
-		if (!ready && !queuedCommit) {
+		if (!ready && !queuedCommit && didDraw && !destroyed) {
+			// The tooltip needs the final overlay geometry, unlike the regular legend.
 			ready = true;
-			self.status = 1;
-
-			// Mount and ready callbacks can schedule a follow-up commit.
-			syncLegend();
-			if (!destroyed)
+			if (showTooltip) {
+				tooltipPosition = createTooltip(self, tooltip, () => rect);
+				tooltipView = makeLegend(true);
+				syncLegend();
+			}
+			if (!destroyed) {
+				self.status = 1;
 				fire("ready");
+			}
 		}
 	}
 
@@ -4018,33 +4078,6 @@ export default function uPlot(opts, data, then) {
 	}
 
 	series.forEach(initSeries);
-
-	if (showLegend) {
-		legendView = createLegend(self, root, {
-			legend,
-			side: legend.side,
-			series,
-			columns: showStats ? null : legendCols,
-			multi: showStats ? multiValStats : multiValLegend,
-			mode,
-			cursorFocus,
-			bind: cursor.bind,
-			emit: handleLegendEvent,
-		});
-	}
-
-	if (showTooltip) {
-		tooltipPosition = createTooltip(self, tooltip, () => rect);
-		tooltipView = createLegend(self, over, {
-			tooltip: true,
-			legend: {...tooltip, live: true, mount: tooltipPosition.mount},
-			series,
-			columns: legendCols,
-			multi: multiValLegend,
-			mode,
-			interactive: false,
-		});
-	}
 
 	series.forEach((s, i) => { fire("addSeries", i); });
 

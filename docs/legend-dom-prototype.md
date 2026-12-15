@@ -53,7 +53,7 @@ Core still prepares the complete legend values array.
 `legend.mode` selects `'inline'` or `'table'` independently of value formatting.
 The default `null` retains layout inference from `series.values`.
 Scalar tables retain the eligible X row and do not show an internal column-key header.
-Multi-value legends retain their named headers. Nonlive legends contain labels without value cells.
+Multi-value legends retain their named headers. A non-live legend without `valueSrc` shows only labels.
 
 `legend.side` selects top (`0`), right (`1`), bottom (`2`, default), or left (`3`).
 Both layout options apply at initialization.
@@ -74,10 +74,9 @@ A row that leaves the selected subset loses its instance. If it returns, the ren
 
 Caller-supplied HTMLElement labels retain their identity, input state, and external listeners.
 Row destruction detaches these labels so the metadata cache does not retain discarded rows and value cells.
-The table mount callback runs once, after the initial table is complete and attached.
-This mount occurs after pending initial commits finish, with initialized data and layout.
-Core sets its internal ready state to `true` and `status` to `1` before the mount, then calls the `ready` hook.
-Core does not render the legend during constructor setup.
+uPlot calls `legend.mount` once, after it attaches the populated table to `u.root` and before the first plot layout.
+The callback can measure the table and call `setSize()` for the [initial layout](README.md#initial-size-and-legend).
+`u.status` stays `0` through the first draw. uPlot sets it to `1` just before the `ready` hook.
 
 ## Synchronous updates and structural refresh
 

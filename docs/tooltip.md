@@ -71,6 +71,19 @@ DOM order and table-header relationships remain series-oriented, rather than vis
 Changing a table to CSS Grid can affect [accessibility in some browsers](https://developer.mozilla.org/en-US/docs/Web/CSS/display#accessibility). Browser and screen-reader combinations still require verification.
 The `mode` and `transpose` settings select the initial layout, not a runtime layout switch.
 
+## Initial legend contents
+
+At `legend.mount(u, el)`, the regular legend is already in `u.root`:
+
+- A stats legend shows the results of `filter`, `sort`, and `limit` after uPlot calculates the stats.
+- A labels-only legend applies the same selection without value callbacks.
+- A live legend shows its initial values or placeholders.
+
+The callback runs once, before the [first plot layout](README.md#initial-size-and-legend), even at zero size.
+Stats callbacks can use `u.data` and the X range. They cannot rely on final axis geometry or Y bounds that depend on layout.
+
+This timing applies only to the regular legend. After the first draw, `tooltip.mount(u, el)` receives the tooltip table in `u.over`.
+
 ## Live values and stats
 
 The live legend or tooltip uses the cursor index for each series.
@@ -78,8 +91,8 @@ In mode 2, `series.value(u, rawValue, seriesIdx, idx)` receives the selected Y v
 A numeric `idx` can select a `null` Y value. If the cursor leaves the plot or misses the series, both `idx` and `rawValue` are `null`.
 
 With an explicit `valueSrc`, the non-live legend calls `series.value(u, null, seriesIdx, null)` or `series.values(u, seriesIdx, null)`.
-It refreshes after initialization, `setData`, `setSeries`, `setScale`, `addSeries`, and `delSeries`.
-These refreshes run during the next commit, after scale resolution. Batches combine pending refreshes.
+After `setData`, `setSeries`, `setRange`, `setScale`, `addSeries`, or `delSeries`, uPlot refreshes the stats at the next commit.
+Batches combine pending refreshes.
 Ordinary cursor movement and internal cursor-focus changes do not recalculate stats.
 
 The legend and tooltip can use different column names. Each multi-value component derives columns from the first Y series.

@@ -112,12 +112,14 @@ An external pager can use `count` and `range` without access to DOM rows.
 
 Selection does not depend on `legend.show`.
 Core updates selection before the associated `setLegend` and `setCursor` hooks observe it.
-The initial legend mount follows completion of selection, data, layout, and pending initial commits.
-Core sets its internal ready state to `true` and `status` to `1` before that mount, then calls the `ready` hook.
-Core does not render the legend during constructor setup.
-Cursor updates and explicit `setLegend` calls complete values and selection before the synchronous DOM update.
-After initialization, the associated `setLegend` and `setCursor` hooks observe the completed DOM.
-During initialization, these hooks can run before the initial mount.
+
+If the regular legend is visible, uPlot appends it to `u.root` and calls `legend.mount(u, el)` once.
+At mount, a stats legend reflects `filter`, `sort`, and `limit`. A live legend shows initial values or placeholders.
+For every initial size, the callback runs before the first plot layout and canvas bitmap resize.
+`u.status` stays `0` through the first draw. uPlot sets it to `1` just before the `ready` hook.
+
+After `ready`, cursor updates and explicit `setLegend` calls complete values and selection before the synchronous DOM update.
+The associated `setLegend` and `setCursor` hooks observe the completed DOM.
 Mutation methods can leave selection pending until the next normal update.
 
 `legend.values`, `legend.idxs`, and cursor indices retain their original series indexing.
@@ -224,7 +226,7 @@ Neither option implies the other. A right-side table requires both options.
 The title spans the layout. Left and right legends align with the top of the chart wrapper, including axes.
 Their default horizontal separation is 16px.
 
-Every chart root uses one fixed grid, including the default bottom layout:
+The default CSS uses the same grid for all legend positions:
 
 ```text
 title  title  title
@@ -239,11 +241,10 @@ The root no longer has a `data-legend-side` attribute.
 A direct canvas occupies the plot area when the chart has no separate wrapper.
 
 Chart `width` and `height` exclude the legend and title.
-A side legend increases the component's outer size instead of reducing the chart dimensions.
-Applications control available space, overflow, and maximum legend dimensions through CSS.
-There is no automatic legend measurement or canvas resize.
-A custom `legend.mount` callback can move the legend outside this layout.
-Placement styles apply only to the root's direct children.
+By default, a side legend adds to the outer width. uPlot does not subtract the legend size from the plot.
+`legend.mount` can move the legend or measure the available space. A synchronous `u.setSize()` call here sets the size for the same commit.
+With `width: 0, height: 0`, layout and `ready` wait for a positive width and height.
+[Initial Size and Legend](../README.md#initial-size-and-legend) shows how CSS can reserve space for live values.
 
 Every legend render invalidates the cached overlay rectangle because grid dimensions can move the plot, including with bottom placement.
 The next pointer event or `u.rect` access refreshes it. Rendering does not read geometry eagerly.
@@ -469,7 +470,7 @@ These bundle measurements do not measure runtime cost or browser layout.
 
 With all stages omitted, the legend keeps its current membership and order.
 Series toggles, isolation, focus, custom labels, markers, and destruction retain their existing behavior.
-The initial mount occurs after pending initial commits finish, before the `ready` hook.
+
 Standalone structural changes require an explicit refresh or a normal commit, including for visible legends.
 Rows continue to bind events to their original series, not their selected position.
 
@@ -618,7 +619,7 @@ The validation checklist covers these contracts:
 - `addSeries(); setData(newData, false); setLegend({})` resolves structural work without a canvas commit.
 - Visibility and focus mutations share one selection pass at the existing commit, including with focus alpha equal to one.
 - That commit completes the DOM update without a later legend frame.
-- Initial mount observes initialized data and layout, with ready state and `status` true, before the `ready` hook.
+- `legend.mount` sees the selected rows before plot layout, with `u.status === 0`, even at zero size.
 - Explicit `setLegend` index overrides leave physical cursor distances unchanged.
 - Core buffer reuse preserves the readonly contract, and copied snapshots retain their values.
 - Cursor movement at one X index updates a proximity filter without unnecessary formatting.

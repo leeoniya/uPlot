@@ -12,13 +12,13 @@ declare class uPlot {
 	/** chart root. With dom.uplot: false, context loss can replace this canvas. */
 	readonly root: HTMLElement;
 
-	/** status */
+	/** Status stays 0 through the first draw. uPlot sets it to 1 just before the ready hook. */
 	readonly status: 0 | 1;
 
-	/** width of the plotting area + axes in CSS pixels */
+	/** Width of the plot and axes in CSS pixels. Excludes the title and legend. */
 	readonly width: number;
 
-	/** height of the plotting area + axes in CSS pixels (excludes title & legend height) */
+	/** Height of the plot and axes in CSS pixels. Excludes the title and legend. */
 	readonly height: number;
 
 	/** requested devicePixelRatio */
@@ -125,7 +125,8 @@ declare class uPlot {
 	/** sets visually selected region without triggering setScale (zoom). (default fireHook = true) */
 	setSelect(opts: {left?: number, top?: number, width?: number, height?: number}, fireHook?: boolean): void;
 
-	/** sets the width & height of the plotting area + axes (excludes title & legend height) */
+	/** Sets the size of the plot and axes in CSS pixels, without the title or legend.
+	 * A synchronous call in legend.mount takes effect in the same commit. */
 	setSize(opts: { width: number; height: number }): void;
 
 	/** temporarily sets a user-defined devicePixelRatio that's different from window.devicePixelRatio */
@@ -364,7 +365,8 @@ declare namespace uPlot {
 		transpose?: boolean;
 		/** Formatter source. Non-live legends show labels only when omitted.
 		 * Live legends and tooltips infer series[1].values or fall back to series.value.
-		 * 'values' requires a values callback on each Y series. */
+		 * 'values' requires a values callback on each Y series.
+		 * Stats can use the data and X range, but not final axis geometry or layout-dependent Y bounds. */
 		valueSrc?: 'value' | 'values';
 		/** initial position outside chart width/height: 0 top, 1 right, 2 bottom (default), 3 left */
 		side?: 0 | 1 | 2 | 3;
@@ -387,7 +389,10 @@ declare namespace uPlot {
 		/** series indicators */
 		markers?: Legend.Markers;
 
-		/** callback for moving the legend elsewhere. e.g. external DOM container */
+		/** For a visible legend, uPlot calls legend.mount once with the populated legend in self.root.
+		 * For any initial size, this precedes the first plot layout and canvas bitmap resize. self.status is 0.
+		 * The callback can move the legend or call self.setSize() synchronously.
+		 * tooltip.mount has separate timing and receives the tooltip in self.over. */
 		mount?: (self: uPlot, el: HTMLElement) => void;
 
 		/** current index (readback-only, not for init) */
@@ -503,10 +508,11 @@ declare namespace uPlot {
 		/** className to add to chart root */
 		class?: string;
 
-		/** width of plotting area + axes in CSS pixels */
+		/** Width of the plot and axes in CSS pixels. Excludes the title and legend.
+		 * With width: 0 and height: 0, the legend still mounts. Layout and ready wait for two positive dimensions from setSize(). */
 		width: number;
 
-		/** height of plotting area + axes in CSS pixels (excludes title & legend height) */
+		/** Height of the plot and axes in CSS pixels. Excludes the title and legend. */
 		height: number;
 
 		/** initial devicePixelRatio, if different than window.devicePixelRatio */
@@ -1264,10 +1270,10 @@ declare namespace uPlot {
 		/** Legend label. The tooltip deep-clones HTMLElement labels without their event listeners. */
 		label?: string | HTMLElement;
 
-		/** inline-legend value formatter. can be an fmtDate formatting string when scale.time: true */
+		/** Scalar formatter for the legend or tooltip. For time scales, value can also be an fmtDate format string. */
 		value?: Series.Value;
 
-		/** table-legend multi-values formatter */
+		/** Formatter for named values in the legend or tooltip. Stats use a null index. */
 		values?: Series.Values;
 
 		paths?: Series.PathBuilder;
@@ -1585,7 +1591,7 @@ declare namespace uPlot {
 			/** fires after everything is drawn */
 			draw?:       (self: uPlot) => void;
 
-			/** fires after the chart is fully initialized and in the DOM */
+			/** Fires once after the first draw, with self.status === 1. */
 			ready?:      (self: uPlot) => void;
 
 			/** fires after the chart is destroyed */

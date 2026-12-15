@@ -313,7 +313,7 @@ for (const table of [false, true]) {
 			});
 		}
 
-		it('renders mount-callback setters synchronously and retains their followup chart commit', async () => {
+		it('applies synchronous mount setters before the first layout and draw', async () => {
 			const frames = trackFrames();
 			const work = { draws: 0, mounts: 0 };
 			const order = [];
@@ -321,7 +321,8 @@ for (const table of [false, true]) {
 				const u = await plot({ mount(self, element) {
 					work.mounts++;
 					order.push('mount');
-					assert.equal(self.status, 1);
+					assert.equal(self.status, 0);
+					assert.equal(self.bbox.width, 0);
 					assert.equal(element.querySelectorAll('tbody tr').length, table ? 2 : 3);
 					self.setLegend({ idx: 1 });
 					assertValues(row(self, 1), 20);
@@ -332,15 +333,24 @@ for (const table of [false, true]) {
 					assertValues(row(self, 1), 30);
 					self.setSize({ width: 620, height: 420 });
 				}, hooks: {
-					draw: [() => { work.draws++; order.push('draw'); }],
+					setSize: [self => {
+						order.push('size');
+						const canvas = self.root.querySelector('canvas');
+						assert.deepEqual([canvas.width, canvas.height], [620, 420]);
+					}],
+					draw: [self => {
+						work.draws++;
+						order.push('draw');
+						assert.equal(self.status, 0);
+					}],
 					ready: [self => {
 						order.push('ready');
 						assertValues(row(self, 1), 30);
 					}],
 				} });
 				await Promise.resolve();
-				assert.deepEqual(work, { draws: 2, mounts: 1 });
-				assert.deepEqual(order, ['draw', 'mount', 'ready', 'draw']);
+				assert.deepEqual(work, { draws: 1, mounts: 1 });
+				assert.deepEqual(order, ['mount', 'size', 'draw', 'ready']);
 				assert.equal(u.width, 620);
 				assert.equal(frames.queued.length, 0);
 				assert.equal(frames.pending.size, 0);
@@ -348,6 +358,25 @@ for (const table of [false, true]) {
 			finally {
 				frames.restore();
 			}
+		});
+
+		it('stops initialization if the mount callback destroys the chart', async () => {
+			const events = [];
+			const u = await plot({
+				mount(self) {
+					events.push('mount');
+					self.destroy();
+				},
+				hooks: {
+					setSize: [() => events.push('size')],
+					draw: [() => events.push('draw')],
+					ready: [() => events.push('ready')],
+					destroy: [() => events.push('destroy')],
+				},
+			});
+			assert.deepEqual(events, ['mount', 'destroy']);
+			assert.equal(u.root.isConnected, false);
+			assert.equal(u.status, 0);
 		});
 
 		for (const mounted of [false, true]) {
@@ -380,10 +409,9 @@ for (const table of [false, true]) {
 					assert.equal(drawData.length, 1, 'the hook runs after the initiating commit draws');
 					self.setSeries(2, { focus: true });
 					assert.deepEqual(self.legend.order, [1, 2], 'focus-dependent selection waits for the followup commit');
-					assert.equal(mounts, mounted ? 1 : 0);
+					assert.equal(mounts, 1);
 					assert.equal(ready, mounted ? 1 : 0);
-					if (!mounted)
-						assert.equal(self.root.querySelector('.u-legend'), null);
+					assert.equal(self.root.querySelector('.u-legend'), legendElement);
 				};
 				const u = await plot({
 					cursor: { focus: { prox: -1 } },
@@ -392,10 +420,9 @@ for (const table of [false, true]) {
 						mounts++;
 						legendElement = element;
 						lifecycle.push('mount');
-						assert.equal(self.status, 1);
+						assert.equal(self.status, 0);
 						assert.equal(ready, 0);
-						if (!mounted)
-							assertSelection(self);
+						assert.deepEqual(self.legend.order, [1, 2]);
 					},
 					hooks: {
 						draw: [self => {
@@ -414,7 +441,7 @@ for (const table of [false, true]) {
 				});
 				let beta;
 				if (mounted) {
-					assert.deepEqual(lifecycle, ['draw', 'mount', 'ready']);
+					assert.deepEqual(lifecycle, ['mount', 'draw', 'ready']);
 					beta = row(u, 2);
 					u.setCursor({ left: u.valToPos(1, 'x'), top: 20 });
 					drawData.length = 0;
@@ -429,8 +456,8 @@ for (const table of [false, true]) {
 					assert.equal(legendElement.querySelector('tbody').lastElementChild, beta);
 				assert.deepEqual(drawData, [[3, 3, 3], [3, 3, 3]], 'both the initiating draw and followup draw retain data');
 				assert.deepEqual(lifecycle, mounted
-					? ['draw', 'mount', 'ready', 'draw', 'focus', 'draw']
-					: ['draw', 'focus', 'draw', 'mount', 'ready']);
+					? ['mount', 'draw', 'ready', 'draw', 'focus', 'draw']
+					: ['mount', 'draw', 'focus', 'draw', 'ready']);
 				assert.equal(mounts, 1);
 				assert.equal(ready, 1);
 				assert.deepEqual(u.data.map(column => column.length), [3, 3, 3]);
@@ -1669,7 +1696,7 @@ for (const table of [false, true]) {
 					assert.equal(idx, null);
 					const values = mode == 1 ? self.data[si] : self.data[si]?.[1];
 					const sum = (values ?? []).reduce((sum, value) => sum + value, 0);
-					return `${sum}/${self.series[si].show}/${self.scales.y.max}`;
+					return `${sum}/${self.series[si].show}/${values?.at(-1)}`;
 				};
 				const format = table ? {
 					values: (self, si, idx) => ({ Value: stats(self, si, idx), Double: 'stats' }),
@@ -1687,12 +1714,12 @@ for (const table of [false, true]) {
 					assert.equal(rows.length, u.series.length - 1);
 					for (let si = 1; si < u.series.length; si++) {
 						const values = mode == 1 ? u.data[si] : u.data[si]?.[1];
-						const text = `${(values ?? []).reduce((sum, value) => sum + value, 0)}/${u.series[si].show}/${u.scales.y.max}`;
+						const text = `${(values ?? []).reduce((sum, value) => sum + value, 0)}/${u.series[si].show}/${values?.at(-1)}`;
 						assert.deepEqual([...rows[si - 1].querySelectorAll('td')].map(td => td.textContent), table ? [text, 'stats'] : [text]);
 						assert.equal(u.legend.values[si][table ? 'Value' : '_'], text);
 					}
 				};
-				assert.ok(calls.length >= 2, 'initial commit formats stats');
+				assert.deepEqual(calls, [[1, null], [2, null]], 'initial commit formats each series once');
 				assertStats();
 				const originalRows = [...u.root.querySelectorAll('tbody tr')];
 				for (const update of [
@@ -1836,7 +1863,7 @@ for (const table of [false, true]) {
 			assertValues(remounted, 40);
 		});
 
-		it('exposes initial series data in lifecycle hooks without requiring legend DOM', async () => {
+		it('mounts the legend after init and before the first draw', async () => {
 			const added = [];
 			const lifecycle = [];
 			const u = await plot({ hooks: {
@@ -1846,7 +1873,8 @@ for (const table of [false, true]) {
 					lifecycle.push(['init', u.series.map(s => s.label)]);
 				}],
 				draw: [u => {
-					assert.equal(u.root.querySelector('.u-legend'), null, 'the first draw precedes legend creation');
+					assert.equal(u.status, 0);
+					assert.equal(u.root.querySelectorAll('tbody tr').length, table ? 2 : 3);
 				}],
 				ready: [u => {
 					assert.equal(u.status, 1);

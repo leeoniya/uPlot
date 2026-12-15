@@ -4,6 +4,7 @@
 - [Data Format](#data-format)
 - [Data Modes: Aligned and Faceted](data-modes.md)
 - [Basics](#basics)
+- [Initial Size and Legend](#initial-size-and-legend)
 - [Numeric Formatting](#numeric-formatting)
 - [Date Formatting](#date-formatting)
 - [Optional DOM](#optional-dom)
@@ -108,13 +109,39 @@ let uplot = new uPlot(opts, data, document.body);
 ```
 
 - `id` and `class` are optional HTML attributes to set on the chart's container `<div>` (`uplot.root`).
-- `width` and `height` are required dimensions in plotting area, axes & ticks, but **excluding** `title` or `legend` dimensions (which can be variable based on user CSS).
-- The [resize demo](../demos/resize.html) overrides the inline dimensions of `.u-wrap` with CSS. The grid gives `.u-wrap` the space that remains after the title and legend. A `ResizeObserver` passes those dimensions to `setSize()`.
+- The required `width` and `height` options specify the size of the plot and axes in CSS pixels. They exclude the title and legend.
 - `spanGaps` can be set to `true` to connect `null` data points.
 - For a series to be rendered, it **must** be specified in the opts; simply having it in the data is insufficient.
 - All series' options are optional; `label` will default to "Value" and `stroke` will default to "black".
 - `width` is the series' line width in CSS pixels.
 - `stroke`, `width`, `fill`, and `dash` map directly to Canvas API's [ctx.strokeStyle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/strokeStyle), [ctx.lineWidth](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/lineWidth), [ctx.fillStyle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/fillStyle), and [ctx.setLineDash](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/setLineDash).
+
+---
+#### Initial Size and Legend
+
+If the regular legend is visible, uPlot appends the [populated legend](tooltip.md#initial-legend-contents) to `u.root` and calls `legend.mount(u, el)` once.
+For every initial size, this callback runs before the first plot layout and canvas bitmap resize.
+
+- **Measure at mount:** `legend.mount` can measure `el` or the space that CSS gives `.u-wrap`. A synchronous `u.setSize({width, height})` call in this callback takes effect in the same commit.
+- **Wait for a measurement:** With `width: 0, height: 0`, the legend still mounts. uPlot defers layout, bitmap resize, the first draw, and `ready` until `u.setSize()` supplies two positive dimensions. A `ResizeObserver` can pass the `contentRect` of `.u-wrap` to `u.setSize()`.
+
+`u.status` stays `0` from the start of initialization through the first draw. uPlot sets it to `1` just before the `ready` hook.
+
+Live values can be wider than their placeholders. This grid reserves `16rem` for a right-side legend (`legend.side: 1`) so value changes do not resize the plot.
+The `auto` rules override the inline dimensions of `.u-wrap` to prevent a resize loop. CSS controls the size that the observer measures.
+
+```css
+.uplot.my-chart {
+  width: 100%;
+  height: 360px;
+  grid-template-columns: max-content minmax(0, 1fr) 16rem;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.my-chart > .u-wrap { width: auto !important; height: auto !important; }
+```
+
+The [resize demo](../demos/resize.html) compares `ResizeObserver`, measurement at mount, and CSS Grid layouts.
+It pairs a live tooltip with right-side table legends that have zero, one, or two stats columns.
 
 ---
 #### Numeric Formatting
@@ -711,7 +738,7 @@ Padding callbacks and the `PaddingPhase` enum no longer exist. There are no publ
 
 For migration, replace padding callbacks with numbers or `[min, max]` bounds. The [axis autosize demo](../demos/axis-autosize.html) shows automatic sizing and tuple padding.
 
-**Layout commit:** `setSize()` updates `self.width` and `self.height` immediately. Until commit, `self.bbox`, coordinate transforms, and DOM geometry retain the previous completed layout. Before the initial commit, all `self.bbox` fields are zero. `batch()` completes its pending layout synchronously before it returns. A previously queued commit does not draw again after this flush.
+**Layout commit:** `setSize()` updates `self.width` and `self.height` immediately. Until commit, `self.bbox`, coordinate transforms, and DOM geometry retain the previous completed layout. All `self.bbox` fields stay zero until the [first plot layout](#initial-size-and-legend). `batch()` completes its pending layout synchronously before it returns. A previously queued commit does not draw again after this flush.
 
 `setPxRatio()` updates `self.pxRatio` immediately. Font scaling and path invalidation use the final requested ratio at commit. Cancelled ratio changes retain the existing fonts and paths unless another change invalidates them.
 

@@ -8,72 +8,144 @@
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
 		<style>
 			body {
-				margin: 0;
+				max-width: 1100px;
+				margin: 0 auto;
+				padding: 0 2vw;
+			}
+
+			/* The page sets each chart's bounds, independently of the canvas. */
+			.chart {
+				height: clamp(210px, 30vh, 360px);
+				margin: 2vh 0;
 			}
 
 			.uplot {
 				width: 100%;
-				height: 100vh;
 				grid-template-columns: max-content minmax(0, 1fr) max-content;
+			}
+
+			.u-title {
+				text-align: left;
+				font-size: clamp(15px, 2vw, 18px);
+				padding: 4px 8px;
+				background: #eef2f6;
+			}
+
+			/* Include the gap in the measured legend box. */
+			.u-legend.u-rgt {
+				margin: 0;
+				padding: 8px 0 0 8px;
+			}
+
+			@media (max-width: 480px) {
+				.u-legend th, .u-legend td {
+					padding-inline: 2px;
+				}
+			}
+
+			/* Only #3 lets the grid override uPlot's inline plot dimensions. */
+			#grid .uplot {
+				height: 100%;
 				grid-template-rows: auto auto minmax(0, 1fr) auto;
 			}
 
-			/* Let the grid size the plot instead of uPlot's inline dimensions. */
-			.u-wrap {
+			#grid .u-wrap {
 				width: auto !important;
 				height: auto !important;
 			}
 		</style>
 	</head>
 	<body>
+		<div class="chart" id="area"></div>
+		<div class="chart" id="mount"></div>
+		<div class="chart" id="grid"></div>
+
 		<script src="../dist/uPlot.iife.js"></script>
 		<script>
-			var loop = 1e2;
-
-			let data = [
-				Array(loop),
-				Array(loop),
-			];
-
-			for (var i = 0; i < loop; i++) {
-				let x = 2 * Math.PI * i / loop;
-				let y = Math.sin(x);
-
-				data[0][i] = x;
-				data[1][i] = y;
-			}
-
-			const opts = {
-				title: "Resize",
-				// ResizeObserver supplies the initial size before the first paint.
+			const xs = Array.from({length: 100}, (_, i) => 2 * Math.PI * i / 100);
+			const data = [xs, xs.map(Math.sin)];
+			const value = (u, v) => v?.toFixed(3);
+			const x = {label: "x", value};
+			const sine = {label: "sin(x)", stroke: "red", width: 2, value};
+			const legend = {side: 1, mode: "table", live: false};
+			const common = {
+				// Defer plot layout until we know the available space.
 				width: 0,
 				height: 0,
 				scales: {
-					x: {
-						time: false,
-					},
-					y: {
-						auto: false,
-						range: [-1.5, 1.5],
-					},
+					x: {time: false},
+					y: {axis: 1},
 				},
-				series: [
-					{
-						label: "x",
-					},
-					{
-						label: "sin(x)",
-						stroke: "red",
-					}
-				],
+				// Read the hovered sample, not the legend's series.values stats.
+				tooltip: {show: true, mode: "table", valueSrc: "value"},
 			};
 
-			const u = new uPlot(opts, data, document.body);
+			function observe(u, el, resize) {
+				const observer = new ResizeObserver(([{contentRect}]) => resize(contentRect));
+				observer.observe(el);
+				(u.hooks.destroy ??= []).push(() => observer.disconnect());
+			}
 
-			new ResizeObserver(([{contentRect}]) => {
-				if (contentRect.width && contentRect.height)
-					u.setSize(contentRect);
-			}).observe(u.root.querySelector(".u-wrap"));
+			const area = document.querySelector("#area");
+			const u1 = new uPlot({
+				...common,
+				title: "1. ResizeObserver on the container",
+				legend,
+				series: [x, sine],
+			}, data, area);
+
+			observe(u1, area, ({width, height}) => {
+				width -= u1.root.querySelector(".u-legend").getBoundingClientRect().width;
+				height -= u1.root.querySelector(".u-title").getBoundingClientRect().height;
+				if (width > 0 && height > 0)
+					u1.setSize({width, height});
+			});
+
+			const host = document.querySelector("#mount");
+			const u2 = new uPlot({
+				...common,
+				title: "2. Synchronous legend.mount()",
+				legend: {
+					...legend,
+					valueSrc: "values",
+					mount(u, el) {
+						function resize() {
+							// The legend's top left is the plot's top right.
+							const box = host.getBoundingClientRect();
+							const {left, top} = el.getBoundingClientRect();
+							const width = left - box.left;
+							const height = box.bottom - top;
+							if (width > 0 && height > 0)
+								u.setSize({width, height});
+						}
+
+						resize(); // Size the first layout synchronously.
+						observe(u, host, resize);
+					},
+				},
+				series: [x, {
+					...sine, stroke: "#1769be",
+					values: (u, i) => ({Last: u.data[i].at(-1).toFixed(3)}),
+				}],
+			}, data, host);
+
+			const u3 = new uPlot({
+				...common,
+				title: "3. ResizeObserver on grid-sized .u-wrap",
+				legend: {...legend, valueSrc: "values"},
+				series: [x, {
+					...sine, stroke: "#00816b",
+					values: (u, i) => ({
+						Min: Math.min(...u.data[i]).toFixed(2),
+						Max: Math.max(...u.data[i]).toFixed(2),
+					}),
+				}],
+			}, data, document.querySelector("#grid"));
+
+			observe(u3, u3.root.querySelector(".u-wrap"), rect => {
+				if (rect.width > 0 && rect.height > 0)
+					u3.setSize(rect);
+			});
 		</script>
 	</body>
 </html>

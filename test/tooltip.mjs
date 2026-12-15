@@ -103,6 +103,74 @@ describe('tooltip', () => {
 		u.setCursor({ left: u.valToPos(idx, 'x'), top: u.valToPos(data[si][idx], 'y') });
 	}
 
+	it('measures the selected stats table before layout and mounts the tooltip after drawing', async () => {
+		const events = [];
+		const { u } = await plot({
+			width: 0, height: 0,
+			series: multiSeries((self, si) => {
+				events.push(`stats:${si}`);
+				return { Last: self.data[si].at(-1) };
+			}),
+			legend: {
+				side: 1, mode: 'table', valueSrc: 'values',
+				filter: (self, si) => self.legend.values[si].Last > 0,
+				sort: (self, a, b) => self.legend.values[b].Last - self.legend.values[a].Last,
+				limit: () => [0, 1],
+				mount(self, el) {
+					events.push('mount');
+					assert.equal(self.status, 0);
+					assert.equal(self.bbox.width, 0);
+					assert.equal(el.parentNode, self.root);
+					assert.deepEqual(labels(el), ['Beta']);
+					assert.deepEqual(cells(el), [['60']]);
+					assert.equal(tooltip(self), null);
+					self.setSize({ width: 380, height: 240 });
+				},
+			},
+			tooltip: { valueSrc: 'value', mount: () => events.push('tooltip') },
+			hooks: {
+				setSize: [self => events.push(`size:${self.width}`)],
+				draw: [self => events.push(`draw:${self.status}`)],
+				ready: [self => events.push(`ready:${self.status}`)],
+			},
+		});
+		assert.deepEqual(events, ['stats:1', 'stats:2', 'mount', 'size:380', 'draw:0', 'tooltip', 'ready:1']);
+		hover(u);
+		assert.equal(u.tooltip.idx, 1);
+		assert.deepEqual(cells(stats(u)), [['60']]);
+	});
+
+	it('updates stats while waiting for a size and accepts cursor changes in tooltip.mount', async () => {
+		const events = [];
+		const { u } = await plot({
+			width: 0, height: 0,
+			legend: {
+				valueSrc: 'value',
+				mount(self) {
+					events.push('legend');
+					self.setData([data[0], [5, 10, 15], data[2]]);
+				},
+			},
+			tooltip: { mount(self, el) {
+				events.push('tooltip');
+				hover(self);
+				assert.equal(cells(el).at(-1)[0], 'v:50');
+			} },
+			hooks: { draw: [() => events.push('draw')], ready: [() => events.push('ready')] },
+		});
+		await commit();
+		assert.deepEqual(events, ['legend']);
+		assert.deepEqual(cells(stats(u)), [['sum:30'], ['sum:150']]);
+		assert.equal(tooltip(u), null);
+		u.setData(data);
+		await commit();
+		assert.deepEqual(cells(stats(u)), [['sum:60'], ['sum:150']]);
+		assert.deepEqual(events, ['legend']);
+		u.setSize({ width: 400, height: 300 });
+		await commit();
+		assert.deepEqual(events, ['legend', 'draw', 'tooltip', 'ready']);
+	});
+
 	for (const transpose of [false, true]) {
 		it(`allows interaction inside a locked tooltip and unlocks only on a plot click, transpose=${transpose}`, async () => {
 			const style = document.createElement('style');
