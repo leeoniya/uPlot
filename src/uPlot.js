@@ -54,6 +54,7 @@ import {
 	noop,
 	retArg0,
 	retArg1,
+	retNull,
 	retTrue,
 	EMPTY_OBJ,
 	EMPTY_ARR,
@@ -2026,7 +2027,8 @@ export default function uPlot(opts, data, then) {
 	function cacheStrokeFill(si, _points) {
 		let s = _points ? series[si].points : series[si];
 
-		s._stroke = s.stroke(self, si);
+		// Limit the area-color fallback to point rendering. The legend reads stroke options directly.
+		s._stroke = _points && s.stroke === retNull ? series[si]._fill : s.stroke(self, si);
 		s._fill   = s.fill(self, si);
 	}
 
