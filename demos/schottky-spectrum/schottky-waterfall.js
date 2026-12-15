@@ -1,4 +1,4 @@
-import uPlot from '../../dist/uPlot.esm.js';
+import uPlot from '../../src/uPlot.js';
 import imagePlugin from './image-plugin.js';
 import zoomPlugin from './zoom-plugin.js';
 import touchZoomPlugin from './touch-zoom-plugin.js';
