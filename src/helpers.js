@@ -170,11 +170,10 @@ export function applyCalculatedRange(wsc, psc, minMax, scale) {
 	let min = psc.min ?? minMax[0];
 	let max = psc.max ?? minMax[1];
 
-	if (min > max && isFullyExplicit(min, max) && (psc.min == null) != (psc.max == null))
-		({min, max} = scale);
-
-	wsc.min = min;
-	wsc.max = max;
+	let crossed = min > max && isFullyExplicit(min, max) && (psc.min == null) != (psc.max == null);
+	wsc.min = crossed ? scale.min : min;
+	wsc.max = crossed ? scale.max : max;
+	return !crossed;
 }
 
 // dim is logical (getClientBoundingRect) pixels, not canvas pixels

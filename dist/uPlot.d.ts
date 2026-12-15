@@ -84,10 +84,10 @@ declare class uPlot {
 	setData(data?: uPlot.DataInput | null, resetScales?: boolean): void;
 
 	/**
-	 * Sets the scale bounds and redraws. Two explicit bounds bypass scale.range().
+	 * Sets the scale bounds and redraws. Two explicit bounds bypass scale.range() and lock the range.
+	 * Visibility changes and X zoom preserve locked Y bounds. A full X reset refits Y if its auto policy allows it.
 	 * Ordinal X bounds are index coordinates. Valid explicit bounds stay exact even for fractional values.
-	 * uPlot calculates each null bound under the scale.scan and scale.range policy and keeps any explicit bound.
-
+	 * Either null bound unlocks the scale. uPlot calculates each null bound and keeps the explicit side for that request.
 	 */
 	setRange(scaleKey: string, min: number | null, max: number | null): void;
 
@@ -857,7 +857,7 @@ declare namespace uPlot {
 		/** is this scale temporal, with series' data in UNIX timestamps? */
 		time?: boolean;
 
-		/** automatically recalculates this scale's range (default: true) */
+		/** Allows automatic recalculation on X changes and resets. X zoom preserves explicit Y bounds. (default: true) */
 		auto?: Scale.Auto;
 
 		/**

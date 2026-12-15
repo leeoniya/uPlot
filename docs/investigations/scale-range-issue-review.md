@@ -187,7 +187,7 @@ A fully concrete `range: [1, 10]` defaults to `scan: false` and keeps the normal
 A Y drag applies concrete bounds and bypasses `scale.range()`.
 Double-click restores X and static Y without a Y scan.
 
-With these defaults, X-only zoom, default `setData()`, and default `redraw()` also restore static Y.
+With these defaults, `setData()` and a full public X reset also restore static Y. X-only zoom, visibility changes, and `redraw()` preserve manual Y bounds.
 Concrete X/Y bounds in the same batch remain explicit.
 Explicit `auto: true`, `auto: false`, and callbacks remain effective, as do boolean and custom scan overrides.
 
@@ -196,7 +196,7 @@ Its regression now requires both scales to reset.
 
 ### Optional reset-sensitive callback
 
-This configuration preserves manual Y during explicit X changes, default `redraw()`, and public null/null X reset:
+To preserve manual Y even during a public null/null X reset, use this configuration:
 
 ```js
 y: {

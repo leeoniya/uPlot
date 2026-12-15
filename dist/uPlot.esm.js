@@ -3026,9 +3026,10 @@ const isFullyImplicit = (min, max) => min == null && max == null;
 function applyCalculatedRange(wsc, psc, minMax, scale) {
 	let min = psc.min ?? minMax[0];
 	let max = psc.max ?? minMax[1];
-	if (min > max && isFullyExplicit(min, max) && psc.min == null != (psc.max == null)) ({min, max} = scale);
-	wsc.min = min;
-	wsc.max = max;
+	let crossed = min > max && isFullyExplicit(min, max) && psc.min == null != (psc.max == null);
+	wsc.min = crossed ? scale.min : min;
+	wsc.max = crossed ? scale.max : max;
+	return !crossed;
 }
 function findIncr(minVal, maxVal, incrs, dim, minSpace) {
 	let minIncr = max(abs(minVal), abs(maxVal)) * (Number.EPSILON / 2);
@@ -4065,7 +4066,7 @@ function uPlot(opts, data, then) {
 		if (xScaleDistr == 2) shouldLayout = true;
 		if (_resetScales !== false) {
 			if (scaleX.auto(self, viaAutoScaleX)) autoScaleX();
-			else setRange(xScaleKey, scaleX.min, scaleX.max);
+			else reuseX(false);
 			refreshDataCursorAndLegend();
 			commit();
 		}
@@ -4103,16 +4104,27 @@ function uPlot(opts, data, then) {
 		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
 			scales[key]._rawY = minMax;
 			shouldLayout = true;
-		} else applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key]);
+		} else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key])) return;
+		scales[key]._lock = false;
 	}
 	const AUTOSCALE = {
 		min: null,
 		max: null
 	};
+	function invalidateScale(key) {
+		let sc = scales[key];
+		let pending = pendScales[key];
+		if (sc.from == null && !sc._lock && (pending == null || pending.redraw)) {
+			pendScales[key] = AUTOSCALE;
+			shouldSetScales = true;
+		}
+	}
 	function setScales() {
+		let xRequest = pendScales[xScaleKey];
+		let resetX = xRequest != null && xRequest !== AUTOSCALE && !xRequest.redraw && isFullyImplicit(xRequest.min, xRequest.max);
 		for (let k in scales) {
 			let sc = scales[k];
-			if (sc.from == null && pendScales[k] == null && (sc.min == null || pendScales[xScaleKey] != null && sc.auto(self, viaAutoScaleX))) pendScales[k] = AUTOSCALE;
+			if (sc.from == null && pendScales[k] == null && (sc.min == null || pendScales[xScaleKey] != null && sc.auto(self, viaAutoScaleX) && (!sc._lock || resetX))) pendScales[k] = AUTOSCALE;
 		}
 		let xUpdate = pendScales[xScaleKey];
 		let windowChanged = mode == 1 && xUpdate != null && !xUpdate.redraw;
@@ -4140,6 +4152,7 @@ function uPlot(opts, data, then) {
 					sc._rawY = null;
 				}
 				if (isFullyExplicit(psc.min, psc.max)) {
+					if (!psc.redraw) sc._lock = true;
 					wipScales[k] = psc;
 					continue;
 				}
@@ -4798,17 +4811,17 @@ function uPlot(opts, data, then) {
 		if (paths) resetYSeries(false);
 		if (data) clearDataCache();
 	};
+	function reuseX(ranged) {
+		pendScales[xScaleKey] ??= {
+			min: ranged ? null : scaleX.min,
+			max: ranged ? null : scaleX.max,
+			redraw: true
+		};
+		shouldSetScales = true;
+	}
 	self.redraw = (rebuildPaths, recalcAxes) => {
 		shouldLayout = shouldLayout || recalcAxes || false;
-		if (rebuildPaths !== false) {
-			let ranged = scaleX._rawY != null;
-			pendScales[xScaleKey] ??= {
-				min: ranged ? null : scaleX.min,
-				max: ranged ? null : scaleX.max,
-				redraw: true
-			};
-			shouldSetScales = true;
-		}
+		if (rebuildPaths !== false) reuseX(scaleX._rawY != null);
 		commit();
 	};
 	function setRange(key, min, max) {
@@ -4897,9 +4910,9 @@ function uPlot(opts, data, then) {
 			}
 		}
 		if (mode == 2) {
-			setRange(s.facets[0].scale, null, null);
-			setRange(s.facets[1].scale, null, null);
-		} else setRange(s.scale, null, null);
+			invalidateScale(s.facets[0].scale);
+			invalidateScale(s.facets[1].scale);
+		} else invalidateScale(s.scale);
 		commit();
 	}
 	function setSeries(i, opts, _fire, _pub) {

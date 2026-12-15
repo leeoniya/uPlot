@@ -68,7 +68,7 @@ For example, `{scales: ['x'], action: 'zoom', zoomMode: 'grab', anchor: 'max'}` 
 
 Spans and anchors use visual scale coordinates. For example, the center of a logarithmic range from `1` to `100` is `10`. A cursor anchor uses the pointerdown position for drag and each wheel event's position for wheel zoom. For keys, it uses the chart cursor or the center if the cursor is outside the plot.
 
-Scales outside the gesture keep their normal range policy. For example, a wheel pan on X alone lets uPlot fit an automatic Y scale to the new time range. To preserve Y during X navigation, use `y: {auto: (u, viaAutoScaleX) => viaAutoScaleX}`. An automatic X reset still recalculates Y.
+An X-only pan or zoom fits an automatic Y scale to the new window but preserves an explicit Y range. To keep Y fixed even before the first Y zoom, use `y: {auto: (u, viaAutoScaleX) => viaAutoScaleX}`. An automatic X reset still recalculates Y.
 
 ## Linked charts
 

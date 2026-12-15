@@ -1011,6 +1011,28 @@ describe('dragging outside the overlay', () => {
 });
 
 describe('double-click scale reset', () => {
+	it('#727 keeps a vertical zoom across horizontal drags until double-click', async t => {
+		const f = await plot({ x: true, y: true, uni: 15 }, 1, true);
+		t.after(() => f.destroy());
+		const { width: w, height: h } = f.box();
+		async function drag(x, y) {
+			f.mouse('mousedown', w / 4, h / 4);
+			f.mouse('mousemove', x, y);
+			f.mouse('mouseup', x, y, document);
+			await Promise.resolve();
+		}
+
+		await drag(w / 4, h / 2);
+		assert.deepEqual(ranges(f.u), { x: [0, 100], y: [50, 75] });
+		await drag(3 * w / 4, h / 4);
+		assert.deepEqual(ranges(f.u), { x: [25, 75], y: [50, 75] });
+		f.mouse('dblclick', w / 2, h / 2);
+		await Promise.resolve();
+		assert.deepEqual(ranges(f.u), { x: [0, 100], y: [0, 100] });
+		await drag(3 * w / 4, h / 4);
+		assert.deepEqual(ranges(f.u), { x: [25, 75], y: [25, 75] });
+	});
+
 	for (const pxRatio of [1, 2]) {
 		for (const { name, x, y } of modes) {
 			it(`restores full data ranges after ${name} zoom at DPR ${pxRatio}`, async () => {

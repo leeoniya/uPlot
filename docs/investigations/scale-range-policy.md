@@ -23,21 +23,49 @@ The public callback contract receives `(self, scaleKey, i0, i1)` and returns one
 `u.setRange(scaleKey, min, max)` sets scale bounds. Concrete bounds bypass `scale.range()`, while null bounds request calculation.
 `u.setScale(scaleKey, {min, max})` is the object-form API with the same bound rules.
 
+## Explicit range locks
+
+Two concrete bounds lock an independent scale. The lock applies to initial `min` and `max`, drag zoom, `setRange()`, and `setScale()`.
+The request locks the scale even if the bounds do not change. Calculated bounds do not acquire a lock.
+
+| Operation | Effect on a locked scale |
+| --- | --- |
+| Show or hide a series | Keep the range. In mode 2, evaluate each facet scale independently. |
+| Pan or zoom X | Keep explicit Y bounds. Unlocked Y scales still follow `auto`. |
+| Redraw, resize, or `setData(data, false)` | Keep the range and lock. |
+| Set two concrete bounds | Replace the range and keep the lock. |
+| Set either bound to `null` | Unlock that scale. Calculate the missing side or sides. |
+| Double-click or `setData()` with automatic X reset | Reset X. Recalculate and unlock each Y scale whose `auto` policy accepts the reset. |
+| `u.setRange('x', null, null)` | Reset X. Recalculate and unlock Y if `auto` accepts a request with `viaAutoScaleX` false. |
+
+A partial X request unlocks X without resetting a locked Y scale. A rejected request leaves both the range and its lock intact.
+Dependent scales still follow their parent. There is no public lock option.
+
+A visibility change invalidates an unlocked scale even if its `auto` callback rejects X zoom. This preserves custom scans such as [#823](../../demos/issues/issue-823-full-domain-scan.html).
+A pending range request takes precedence over visibility and redraw in either call order.
+
+To refit a previously zoomed Y scale to a new X window, request the Y calculation explicitly in the same update:
+
+```js
+u.setRange('x', start, end);
+u.setRange('y', null, null);
+```
+
 ## Static range arrays
 
 A fully concrete `range: [min, max]` array defaults to `scan: false`. It keeps the standard `auto: true` default.
 The array does not override an explicit `auto: false`, `auto: true`, or `auto` callback.
 It also respects explicit `scan: true`, `scan: false`, and custom scan callbacks.
 
-With the defaults, double-click restores a manually zoomed Y scale to its configured static range.
-A later X-only zoom, default `setData()`, or default `redraw()` also restores that static Y range.
-Concrete X and Y bounds in the same batch remain explicit. The static range does not replace the explicit Y bounds in that batch.
+A static `range` array supplies calculated bounds. It does not lock the scale.
+After a manual Y zoom, X-only zoom, visibility changes, and `redraw()` preserve the zoom.
+With the defaults, double-click, `setData()`, and a full public X reset restore the configured static range.
 
 With explicit `auto: false`, implicit recalculation does not restore the range. Explicit null bounds can still request recalculation.
 An `auto` callback controls scheduling by its return value, as it does for other ranges.
 With explicit `scan: true`, default `setData()` refreshes the static scale's extrema. Explicit `auto: false` disables this implicit refresh.
 
-This configuration preserves manual Y bounds during explicit X changes, default `redraw()`, and public null/null X reset:
+To preserve manual Y bounds even on a public null/null X reset, use this configuration:
 
 ```js
 y: {
@@ -68,7 +96,7 @@ These rules describe bound requests, not new support for partial X `scale.range`
 
 If one bound is `null`, `scale.range()` receives both extrema from `scale.scan`. uPlot uses the result only for the null bound.
 
-If the calculated side crosses the explicit side, uPlot rejects the update. The previous valid range remains active.
+If the calculated side crosses the explicit side, uPlot rejects the update. The previous valid range and its lock state remain active.
 
 
 ## Automatic and explicit X ranges
@@ -90,9 +118,9 @@ The following operations use explicit X bounds:
 - Public `setScale()` calls with two concrete bounds.
 - Public `setRange()` calls with two concrete bounds.
 - Cursor drag zoom.
-- Internal redraw operations that preserve the current X bounds.
 
 Explicit X bounds bypass `scale.range()`. This rule matches the Y-scale rule.
+A redraw can reuse concrete X bounds without locking X. The same applies to `setData()` when X autoscaling is off.
 
 With `cursor.drag.setRange: true` (the default), drag zoom snaps ordinal X bounds to integer indices.
 A callback receives `(self, scaleKey, min, max)` with ordered bounds for each changed independent scale.
@@ -147,13 +175,13 @@ u.setScale('y', {min: null, max: null});
 
 ## Redraw and extrema caches
 
-`redraw()` and `redraw(true, true)` rebuild series paths and retain the current X bounds. Automatic scale scheduling, scanner callbacks, and range callbacks still run.
+`redraw()` and `redraw(true, true)` rebuild series paths and retain the current X bounds. Unlocked automatic Y scales still run their scan and range callbacks.
 
 For unchanged data and a valid cache, the built-in Y scanner aggregates cached extrema without reading data values again. Custom scanners still control their own data access. Empty caches remain cache misses.
 
 A redraw does not replace an existing pending X request. Data updates, zooms, and automatic resets retain their normal invalidation behavior when they share a commit with redraw.
 
-An X request can leave a Y scale uncalculated because its bounds are explicit or its `auto` callback suppresses recalculation. The private `redrawDirty` set records these deferred invalidations without immediately discarding public extrema caches. A later redraw clears the affected caches before recalculating that scale. This preserves custom full-domain caches while automatic recalculation remains suppressed.
+An X request can leave a Y scale uncalculated because its bounds are explicit or its `auto` callback suppresses recalculation. The private `redrawDirty` set records these deferred invalidations without immediately discarding public extrema caches. The next calculation for that scale clears the affected caches before the scan. This preserves custom full-domain caches while automatic recalculation remains suppressed.
 
 `setData()` invalidates extrema even with `resetScales: false`. After an in-place data change, callers must still call `setData()`. Mutating data and calling only `redraw()` is unsupported.
 
@@ -206,11 +234,13 @@ Programmatic `setScale()` and `setRange()` calls with two concrete bounds bypass
 
 The main implementation is in `src/uPlot.js`.
 
-- Pending requests contain `{min, max}`. Internal redraw-only requests also carry `redraw: true`.
+- Pending requests contain `{min, max}`. `reuseX()` marks an internal window replay with `redraw: true`.
+- `invalidateScale()` queues the shared `AUTOSCALE` request for an unlocked scale. It can replace a replay but not an explicit request.
+- `setScales()` distinguishes a full X reset from an implicit invalidation. The private `_lock` flag records accepted explicit bounds across commits.
 - `redrawDirty` records deferred cache invalidation after X requests. Scale-specific or full extrema resets clear the corresponding entries.
 - `isFullyExplicit()` and `isFullyImplicit()` classify pending requests.
 - `applyCalculatedRange()` restores explicit sides and rejects crossed partial ranges.
-- `resetAutoScaleXIdxs()` resets aligned X indices before automatic X calculation.
+- `autoScaleX()` resets aligned X indices before automatic X calculation.
 - `setRange()` normalizes bounds and handles public and internal requests.
 - `setScale()` is the object-form wrapper around `setRange()`.
 - `scanScaleInternal()` performs pure or cache-aware scanning and returns one scale aggregate.
@@ -222,8 +252,7 @@ The public TypeScript contract is in `dist/uPlot.d.ts`.
 It includes `Scale.scan`, static `uPlot.scan`, `u.setRange()`, and `cursor.drag.setRange`.
 The declaration names the second `Scale.Auto` callback argument `resetScales`; runtime behavior and these documents use `viaAutoScaleX`.
 
-The static-range fix is present in generated JavaScript. Commit `e75c8b4` changed source, declarations, tests, and all generated bundles.
-The current working-tree bundles also contain later source changes, but those bundle files are unstaged. This state does not establish npm release availability.
+Commit `e75c8b4` added the static-range fix to the generated bundles. The explicit range locks described here are a later source change.
 
 ## Tests
 
@@ -244,7 +273,8 @@ The current working-tree bundles also contain later source changes, but those bu
 
 `test/scale-range-policy.mjs` covers the range policy:
 
-- Concrete X and Y bounds.
+- Concrete X and Y bounds, including explicit requests that match the current bounds.
+- Legend toggles after zoom in both modes (#755) and range requests before or after a visibility change.
 - Null and runtime-undefined bounds.
 - Partial bounds on each side.
 - Crossed partial ranges.
@@ -258,7 +288,7 @@ The current working-tree bundles also contain later source changes, but those bu
 
 [test/scale-static-range.mjs](../../test/scale-static-range.mjs) covers static ranges with 34 tests across both data modes:
 
-- Default static Y restoration after X zoom, `setData()`, `redraw()`, and double-click.
+- Manual Y zoom across X zoom and `redraw()`, and static Y restoration after `setData()` and double-click.
 - Concrete X/Y batches that preserve both explicit ranges.
 - Explicit `auto: true`, `auto: false`, and callback scheduling.
 - Callback preservation of manual Y during explicit X changes, redraw, and public null/null X reset.
@@ -269,14 +299,15 @@ The current working-tree bundles also contain later source changes, but those bu
 `test/scale-x-range.mjs` covers singleton X ranges, raw custom-ranger inputs, partial bounds, custom scans, and empty data.
 `test/scale-scan-cost.mjs` covers scan cost, sorted endpoints, and full-domain aligned X calculation.
 `test/redraw-scan.mjs` covers redraw cache reuse, callback refresh, deferred invalidation, pending requests, notified data changes, and ordinal bounds.
-`test/cursor-drag.mjs` covers drag-bound refinement, cancellation, synchronization, and callback scope.
+`test/range-y-multi.mjs` checks that one Y scale can stay locked while another refits. A reset restores tick-aware ranging.
+`test/cursor-drag.mjs` covers sequential Y and X drags with double-click reset (#727), drag-bound refinement, cancellation, synchronization, and callback scope.
 
 The existing asinh tests retain the static default threshold of `1`.
 `test/layout.mjs` covers the empty-data layout behavior.
 
-## Latest validation results
+## Earlier validation results
 
-Current working-tree validation reports:
+The original Policy B validation preceded explicit range locks:
 
 - Full Node suite (`npm test`): **1,011 passing**.
 - Focused five-file scale-range command: **74 passing**.

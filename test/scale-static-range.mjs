@@ -35,7 +35,8 @@ function zoom(u) {
 describe('static range defaults', () => {
 	for (const mode of [1, 2]) {
 		for (const action of ['X zoom', 'setData', 'redraw', 'double-click']) {
-			it(`mode ${mode}: ${action} restores static Y without scanning`, async () => {
+			const restores = action == 'setData' || action == 'double-click';
+			it(`mode ${mode}: ${action} ${restores ? 'restores static Y' : 'preserves explicit Y'} without scanning`, async () => {
 				const u = plot(mode);
 				try {
 					await tick();
@@ -54,7 +55,7 @@ describe('static range defaults', () => {
 						reset(u);
 
 					await tick();
-					assert.deepEqual(bounds(u, 'y'), [1, 10]);
+					assert.deepEqual(bounds(u, 'y'), restores ? [1, 10] : [2, 4]);
 					assert.deepEqual(extrema(u.series[1]), [null, null]);
 					if (mode == 2)
 						assert.deepEqual(extrema(u.series[1].facets[1]), [null, null]);

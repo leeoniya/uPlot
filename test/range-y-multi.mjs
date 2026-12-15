@@ -304,6 +304,31 @@ describe('axis-ranging chart POC: multiple Y scales', () => {
 		finally { u.destroy(); }
 	});
 
+	it('keeps one manual range while the other axis refits, then resumes tick-aware ranging on reset', async t => {
+		const f = makePlot({ shared: true });
+		const { u } = f;
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		u.setRange('y', 30, 90);
+		await Promise.resolve();
+
+		const extrema = [[38, 87], [1300, 4300]];
+		f.clear();
+		u.setRange('x', 2, 4);
+		u.setSeries(3, { show: false });
+		u.setSize({ width: 700, height: 525 });
+		await Promise.resolve();
+		assertScans(f, ['right'], extrema, [2, 4]);
+		assert.deepEqual(bounds(u, 'y'), [30, 90]);
+		assert.deepEqual(f.events.map(e => e.key), ['right']);
+
+		f.clear();
+		u.setRange('y', null, null);
+		await Promise.resolve();
+		assertScans(f, ['y'], extrema, [2, 4]);
+		assertLayout(f, extrema);
+	});
+
 	it('rescans only the affected scale for single-series and shared-scale visibility changes', async () => {
 		const f = makePlot({ shared: true });
 		const { u, keys } = f;

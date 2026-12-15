@@ -1617,7 +1617,7 @@ export default function uPlot(opts, data, then) {
 			if (scaleX.auto(self, viaAutoScaleX))
 				autoScaleX();
 			else
-				setRange(xScaleKey, scaleX.min, scaleX.max);
+				reuseX(false);
 
 			refreshDataCursorAndLegend();
 			commit();
@@ -1674,19 +1674,37 @@ export default function uPlot(opts, data, then) {
 			scales[key]._rawY = minMax;
 			shouldLayout = true;
 		}
-		else
-			applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key]);
+		else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key]))
+			return;
+
+		scales[key]._lock = false;
 	}
 
 	const AUTOSCALE = {min: null, max: null};
 
+	function invalidateScale(key) {
+		let sc = scales[key];
+		let pending = pendScales[key];
+
+		// Visibility can supersede a redraw, never a range request or a manual zoom.
+		if (sc.from == null && !sc._lock && (pending == null || pending.redraw)) {
+			pendScales[key] = AUTOSCALE;
+			shouldSetScales = true;
+		}
+	}
+
 	function setScales() {
 	//	log("setScales()", arguments);
+
+		// Only a full X reset can release a manual Y range, not a facet invalidation or redraw.
+		let xRequest = pendScales[xScaleKey];
+		let resetX = xRequest != null && xRequest !== AUTOSCALE && !xRequest.redraw && isFullyImplicit(xRequest.min, xRequest.max);
 
 		// Dependent scales follow their parent, not an independent auto policy.
 		for (let k in scales) {
 			let sc = scales[k];
-			if (sc.from == null && pendScales[k] == null && (sc.min == null || pendScales[xScaleKey] != null && sc.auto(self, viaAutoScaleX)))
+			if (sc.from == null && pendScales[k] == null && (sc.min == null ||
+				pendScales[xScaleKey] != null && sc.auto(self, viaAutoScaleX) && (!sc._lock || resetX)))
 				pendScales[k] = AUTOSCALE;
 		}
 
@@ -1734,6 +1752,8 @@ export default function uPlot(opts, data, then) {
 
 				// Explicit bounds need no working copy for scan or range callbacks.
 				if (isFullyExplicit(psc.min, psc.max)) {
+					if (!psc.redraw)
+						sc._lock = true;
 					wipScales[k] = psc;
 					continue;
 				}
@@ -2798,15 +2818,17 @@ export default function uPlot(opts, data, then) {
 			clearDataCache();
 	};
 
+	function reuseX(ranged) {
+		// Reuse the current window without acquiring a lock or replacing a real request.
+		pendScales[xScaleKey] ??= { min: ranged ? null : scaleX.min, max: ranged ? null : scaleX.max, redraw: true };
+		shouldSetScales = true;
+	}
+
 	self.redraw = (rebuildPaths, recalcAxes) => {
 		shouldLayout = shouldLayout || recalcAxes || false;
 
-		if (rebuildPaths !== false) {
-			// Preserve real pending requests and active tick-aware ranging.
-			let ranged = scaleX._rawY != null;
-			pendScales[xScaleKey] ??= { min: ranged ? null : scaleX.min, max: ranged ? null : scaleX.max, redraw: true };
-			shouldSetScales = true;
-		}
+		if (rebuildPaths !== false)
+			reuseX(scaleX._rawY != null);
 
 		commit();
 	};
@@ -2940,11 +2962,11 @@ export default function uPlot(opts, data, then) {
 		}
 
 		if (mode == 2) {
-			setRange(s.facets[0].scale, null, null);
-			setRange(s.facets[1].scale, null, null);
+			invalidateScale(s.facets[0].scale);
+			invalidateScale(s.facets[1].scale);
 		}
 		else
-			setRange(s.scale, null, null);
+			invalidateScale(s.scale);
 
 		commit();
 	}

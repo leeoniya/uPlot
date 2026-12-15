@@ -74,10 +74,10 @@ A separate global hook is necessary only if all concrete setters must share one 
 Issue 915 is fixed in source and generated bundles, and the GitHub issue is closed.
 Fully concrete range arrays default to `scan: false` and retain the normal `auto: true` default.
 Double-click restores a manually zoomed static Y range without a Y scan.
-Default X-only zoom, `setData()`, and `redraw()` also restore static Y. Concrete X/Y batches preserve both explicit ranges.
+Default `setData()` and a full public X reset also restore static Y. X-only zoom, visibility changes, and `redraw()` preserve manual Y bounds.
 Explicit `auto` and `scan` configuration remains effective.
 
-The optional callback preserves manual Y during explicit X changes, default redraw, and public null/null X reset:
+This optional callback preserves manual Y even during a public null/null X reset:
 
 ```js
 y: {

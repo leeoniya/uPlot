@@ -90,6 +90,107 @@ describe('scale range policy', () => {
 		}
 	});
 
+	describe('explicit range locks', () => {
+		const bounds = scale => [scale.min, scale.max];
+
+		for (const mode of [1, 2]) {
+			it(`#755 mode ${mode}: hiding and showing the last series preserves a manual zoom`, async t => {
+				const u = makePlot({mode, data: mode == 1 ? data : [null, data]});
+				t.after(() => u.destroy());
+				await nextCommit();
+				const {x, y} = u.scales;
+				const label = [...u.root.querySelectorAll('.u-label')].at(-1);
+				u.setRange('x', .25, 1.75);
+				u.setScale('y', {min: 12, max: 24});
+				await nextCommit();
+				for (const show of [false, true]) {
+					label.click();
+					await nextCommit();
+					assert.equal(u.series[1].show, show);
+					assert.deepEqual(bounds(x), [.25, 1.75]);
+					assert.deepEqual(bounds(y), [12, 24]);
+				}
+			});
+
+			it(`mode ${mode}: pending bounds take priority over visibility in either order`, async t => {
+				const u = makePlot({mode, data: mode == 1 ? data : [null, data]});
+				t.after(() => u.destroy());
+				await nextCommit();
+				for (const hideFirst of [false, true]) {
+					u.batch(() => {
+						if (hideFirst) u.setSeries(1, {show: false});
+						u.setRange('y', 12, 24);
+						if (!hideFirst) u.setSeries(1, {show: false});
+					});
+					assert.deepEqual(bounds(u.scales.y), [12, 24]);
+					u.setRange('y', null, null);
+					u.setSeries(1, {show: true});
+					await nextCommit();
+					assert.deepEqual(bounds(u.scales.y), [8, 32]);
+				}
+			});
+		}
+
+		for (const [min, max] of [[null, 40], [0, null], [null, null]]) {
+			it(`unlocks Y with [${min}, ${max}] even when the lock did not change its bounds`, async t => {
+				const u = makePlot({scales: {y: {range: paddedRange([])}}});
+				t.after(() => u.destroy());
+				await nextCommit();
+				const {y} = u.scales;
+				u.setRange('y', y.min, y.max);
+				await nextCommit();
+				u.setRange('x', 0, 1);
+				await nextCommit();
+				assert.deepEqual(bounds(y), [9, 31]);
+				u.setScale('y', {min, max});
+				await nextCommit();
+				assert.deepEqual(bounds(y), [min ?? 9, max ?? 21]);
+				u.setRange('x', 1, 2);
+				await nextCommit();
+				assert.deepEqual(bounds(y), [19, 31]);
+			});
+		}
+
+		it('retains the last accepted lock after rejected requests', async t => {
+			const u = makePlot({scales: {y: {min: 12, max: 24}}});
+			t.after(() => u.destroy());
+			await nextCommit();
+			u.setRange('y', null, 0);
+			await nextCommit();
+			u.setRange('x', 0, 1);
+			await nextCommit();
+			assert.deepEqual(bounds(u.scales.y), [12, 24]);
+			u.setRange('y', null, null);
+			await nextCommit();
+			u.setRange('y', 30, 10);
+			u.setRange('x', 1, 2);
+			await nextCommit();
+			assert.deepEqual(bounds(u.scales.y), [19, 31]);
+		});
+
+		it('mode 2: a redraw or reused X range does not lock X, and facet invalidation does not reset Y', async t => {
+			const u = new uPlot({
+				width: 400, height: 300, mode: 2,
+				scales: {x: {time: false, auto: false, scan: true}, y: {min: 11, max: 22}},
+				series: [{}, {}, {}],
+			}, [null, data, [[3, 4], [100, 200]]], document.body);
+			t.after(() => u.destroy());
+			await nextCommit();
+			const {x, y} = u.scales;
+			u.setData(u.data);
+			await nextCommit();
+			u.redraw();
+			await nextCommit();
+			for (const show of [false, true]) {
+				u.redraw();
+				u.setSeries(2, {show});
+				await nextCommit();
+				assert.deepEqual(bounds(x), show ? [0, 4] : [0, 2]);
+				assert.deepEqual(bounds(y), [11, 22]);
+			}
+		});
+	});
+
 	describe('X scale', () => {
 		it('ranges automatic bounds but not fully concrete public bounds', async () => {
 			const calls = [];

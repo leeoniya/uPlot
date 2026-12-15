@@ -129,11 +129,11 @@ The scan option itself does not schedule the scale.
 
 A fully concrete range array defaults to `scan: false`, not `auto: false`.
 With the normal `auto: true` default, double-click restores static Y after manual zoom.
-X-only zoom, default `setData()`, and default `redraw()` also restore static Y.
+Default `setData()` and a full public X reset also restore static Y. X-only zoom, visibility changes, and `redraw()` preserve manual Y bounds.
 Concrete X/Y bounds in the same batch remain explicit.
 Explicit `auto: true`, `auto: false`, and callbacks remain effective, as do boolean and custom scan overrides.
 
-This optional callback preserves manual Y during explicit X changes, default redraw, and public null/null X reset:
+This optional callback preserves manual Y even during a public null/null X reset:
 
 ```js
 y: {

@@ -122,12 +122,13 @@ The defaults give these results:
 - Initial setup applies the static range without a Y scan.
 - Manual Y zoom remains possible.
 - Concrete X/Y bounds in the same batch remain explicit.
-- Later X-only zoom, default `setData()`, default `redraw()`, and double-click restore static Y.
+- X-only zoom, visibility changes, and `redraw()` preserve manual Y bounds.
+- Default `setData()`, a full public X reset, and double-click restore static Y.
 
 Explicit `auto: true`, `auto: false`, and callbacks remain effective.
 Explicit `scan: true`, `scan: false`, and custom callbacks also remain effective.
 
-This optional callback preserves manual Y during explicit X changes, default redraw, and public null/null X reset:
+This optional callback preserves manual Y even during a public null/null X reset:
 
 ```js
 y: {
@@ -144,7 +145,7 @@ With explicit `auto: false`, implicit recalculation does not restore static Y. E
 
 [test/scale-static-range.mjs](../../test/scale-static-range.mjs) passes 34 tests across both data modes:
 
-- Default static Y resets after X zoom, `setData()`, `redraw()`, and double-click.
+- Manual Y zoom across X zoom and `redraw()`, and static Y restoration after `setData()` and double-click.
 - Concrete X/Y batches that preserve both explicit ranges.
 - Explicit `auto: true`, `auto: false`, and the reset-sensitive callback.
 - No Y scan for default static ranges or the callback configuration.

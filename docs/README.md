@@ -401,7 +401,20 @@ let opts = {
 
 `u.setRange(scaleKey, min, max)` and `u.setScale(scaleKey, {min, max})` use the same bounds.
 Two explicit bounds bypass `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
-If only one bound is `null`, the explicit bound stays exact.
+If only one bound is `null`, the explicit bound stays exact for that request.
+
+Two explicit bounds lock the scale, even if they match the current view. This also applies to initial `min` and `max` and to drag zoom.
+A legend toggle, a redraw, or a resize preserves the locked range. An X zoom still fits automatic Y scales but preserves a manual Y zoom.
+
+To resume automatic ranging on a scale, pass `null` for either bound. To fit Y to a new X window immediately, request both changes together:
+
+```js
+u.setRange('x', start, end);
+u.setRange('y', null, null);
+```
+
+By default, double-click, `u.setData(data)`, and `u.setRange('x', null, null)` reset both scales. A Y scale with `auto: false` requires its own reset.
+A static `range: [min, max]` supplies the reset bounds. It does not lock the scale.
 
 On ordinal X (`distr: 2`), explicit bounds are index coordinates, not X data values.
 Both methods keep valid fractional bounds even outside the data indices.

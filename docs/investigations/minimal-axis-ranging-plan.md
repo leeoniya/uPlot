@@ -292,10 +292,10 @@ In a mixed chart, an ordinary X hook can therefore observe previous tick-aware Y
 | --- | --- | --- |
 | X zoom | Resolves the visible window and refreshes affected automatic Y extrema | Ranges active Y scales, then selects ticks and measures axes |
 | `setData()` with default scale reset | Resets series extrema and refreshes required scales | Uses the new extrema, not previous rounded bounds |
-| Series visibility | Refreshes the affected scale aggregate | Recalculates ranges and visible axes |
+| Series visibility | Refreshes affected unlocked scales and preserves explicit bounds | Recalculates automatic ranges and visible axes |
 | `setSize()` | No data scan | Ordinary bounds remain unchanged. Tick-aware bounds use cached extrema and the new plot dimension |
 | `redraw(false, true)` | No data scan | Recalculates axes. Unchanged geometry and bounds retain series paths |
-| Concrete Y setter request | Clears the tick-aware cache and uses ordinary setter semantics | Restores ordinary tick selection, even when bounds are unchanged |
+| Concrete Y setter request | Locks the bounds and clears the tick-aware cache | Restores ordinary tick selection, even when bounds are unchanged |
 
 These rows describe the requested update without additional work requested by callbacks. Resize never feeds display bounds back into the raw-extrema cache.
 

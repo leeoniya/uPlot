@@ -236,7 +236,7 @@ describe('redraw scan cache', () => {
 			}
 		}
 
-		it(`mode ${mode}: X zoom with explicit Y refreshes the correct extrema on redraw, then reuses caches`, async () => {
+		it(`mode ${mode}: redraw retains explicit Y and defers the extrema refresh until Y reset`, async () => {
 			const f = makePlot(mode);
 			try {
 				await Promise.resolve();
@@ -250,6 +250,14 @@ describe('redraw scan cache', () => {
 				assert.deepEqual(bounds(f.u.scales.y), [-100, 400]);
 				assert.deepEqual(bounds(owner), [10, 200], 'explicit Y retains public caches during zoom');
 
+				f.reset();
+				f.u.redraw();
+				await Promise.resolve();
+				assert.equal(f.state.scans.y, 0);
+				assert.deepEqual(bounds(f.u.scales.y), [-100, 400]);
+				assert.deepEqual(bounds(owner), [10, 200]);
+
+				f.u.setRange('y', null, null);
 				const extrema = mode == 1 ? [10, 30] : [10, 200];
 				for (const rescanned of [mode == 1, false]) {
 					const oldPaths = f.reset();
