@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uPlot #1055: clear a synced selection without resetting zoom</title>
+<style>
+  body { margin: 16px; font: 14px system-ui, sans-serif; }
+  output { font-variant-numeric: tabular-nums; }
+  .u-annotate .u-select { background: rgba(255, 220, 0, 0.35); }
+</style>
+<script src="issue-build.js"></script>
+
+<body>
+<p><a href="https://github.com/leeoniya/uPlot/issues/1055">#1055</a>: Clear a synced selection without resetting zoom.</p>
+<ol>
+  <li>Drag across part of either chart to zoom both charts. Note the X ranges.</li>
+  <li>Hold Ctrl and drag to highlight the same interval in both charts.</li>
+  <li>Click once in the other chart. Both highlights disappear. The X ranges stay the same.</li>
+</ol>
+<p>Double-click either chart to reset both. See also the <a href="../cursor-bind.html">cursor bind demo</a>.</p>
+<div id="first"><b>Chart 1</b> · X range: <output></output></div>
+<div id="second"><b>Chart 2</b> · X range: <output></output></div>
+<script type="module">
+const uPlot = await loadIssueBuild('1.6.32');
+const sync = uPlot.sync('issue-1055');
+const empty = {left: 0, top: 0, width: 0, height: 0};
+const xs = Array.from({length: 30}, (_, i) => i + 1);
+const values = () => xs.map(() => Math.floor(Math.random() * 21) - 10);
+const data = [xs, values(), values(), values()];
+
+function mousedown(u, targ, handler) {
+  // The drag option was called setScale in 1.6.32.
+  const zoomKey = 'setRange' in u.cursor.drag ? 'setRange' : 'setScale';
+  return e => {
+    if (e.button != 0 || e.target != targ) return;
+
+    // Clear before uPlot records the starting selection on each chart.
+    for (const plot of sync.plots) {
+      plot.setSelect(empty, false);
+      plot.cursor.drag[zoomKey] = !e.ctrlKey;
+      plot.root.classList.toggle('u-annotate', e.ctrlKey);
+    }
+    handler(e);
+  };
+}
+
+function chart(selector, height) {
+  const host = document.querySelector(selector);
+  const range = host.querySelector('output');
+  new uPlot({
+    width: Math.min(1280, window.innerWidth - 32), height,
+    cursor: {sync: {key: sync.key}, bind: {mousedown}},
+    scales: {x: {time: false}},
+    series: [
+      {},
+      {stroke: 'red', fill: 'rgba(255,0,0,0.1)'},
+      {stroke: 'green', fill: 'rgba(0,255,0,0.1)'},
+      {stroke: 'blue', fill: 'rgba(0,0,255,0.1)'},
+    ],
+    hooks: {
+      setScale: [(u, key) => {
+        if (key == 'x') {
+          const {min, max} = u.scales.x;
+          range.textContent = `${min.toFixed(2)} – ${max.toFixed(2)}`;
+        }
+      }],
+    },
+  }, data, host);
+}
+
+chart('#first', 300);
+chart('#second', 150);
+</script>

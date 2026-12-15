@@ -59,19 +59,20 @@ async function loadDemo(filename) {
 
 	const [u] = plots;
 	// Happy DOM has no layout engine. Mouse coordinates use the applied overlay dimensions.
-	u.over.getBoundingClientRect = () => new DOMRect(100, 100,
-		parseFloat(u.over.style.width), parseFloat(u.over.style.height));
+	for (const { over } of plots)
+		over.getBoundingClientRect = () => new DOMRect(100, 100, parseFloat(over.style.width), parseFloat(over.style.height));
 
 	let previous = [0, 0];
-	function mouse(type, x, y, target = u.over) {
-		const rect = u.over.getBoundingClientRect();
+	function mouse(type, x, y, plot = u, ctrlKey = false) {
+		const rect = plot.over.getBoundingClientRect();
 		const clientX = rect.left + x * rect.width;
 		const clientY = rect.top + y * rect.height;
 		const event = new MouseEvent(type, {
 			bubbles: type != 'mouseenter',
 			cancelable: true,
 			button: 0,
-			buttons: type == 'mouseup' || type == 'dblclick' ? 0 : 1,
+			buttons: type == 'mousedown' || type == 'mousemove' ? 1 : 0,
+			ctrlKey,
 			clientX,
 			clientY,
 		});
@@ -80,6 +81,7 @@ async function loadDemo(filename) {
 			movementY: { value: clientY - previous[1] },
 		});
 		previous = [clientX, clientY];
+		const target = type == 'mouseup' ? document : plot.over;
 		target.dispatchEvent(event);
 	}
 
@@ -88,11 +90,17 @@ async function loadDemo(filename) {
 		plots,
 		fixture,
 		status: () => JSON.parse(fixture.querySelector('#status').textContent),
-		async drag(x0, y0, x1, y1) {
-			mouse('mouseenter', x0, y0);
-			mouse('mousedown', x0, y0);
-			mouse('mousemove', x1, y1);
-			mouse('mouseup', x1, y1, document);
+		async drag(x0, y0, x1, y1, {plot = u, ctrlKey = false} = {}) {
+			mouse('mouseenter', x0, y0, plot);
+			mouse('mousedown', x0, y0, plot, ctrlKey);
+			mouse('mousemove', x1, y1, plot, ctrlKey);
+			mouse('mouseup', x1, y1, plot, ctrlKey);
+			await settle();
+		},
+		async click(plot) {
+			mouse('mousedown', .5, .5, plot);
+			mouse('mouseup', .5, .5, plot);
+			mouse('click', .5, .5, plot);
 			await settle();
 		},
 		async reset() {
@@ -236,6 +244,38 @@ describe('standalone issue demos', () => {
 		f.fixture.querySelector('#reset').click();
 		await settle();
 		assert.deepEqual(bounds(), initial);
+	});
+
+	it('#1055 clears both highlights on a peer click and keeps both zoomed X ranges', async t => {
+		const f = await loadDemo('issue-1055-synced-selection.html');
+		t.after(() => f.destroy());
+		const [a, b] = f.plots;
+		const labels = () => Array.from(f.fixture.querySelectorAll('output'), el => el.textContent);
+		const initial = labels();
+		assert.deepEqual(initial, ['1.00 – 30.00', '1.00 – 30.00']);
+		for (const [plot, peer] of [[a, b], [b, a]]) {
+			await f.drag(.25, .5, .75, .5, {plot});
+			const zoom = ranges(plot).x;
+			assert.ok(zoom[0] > 1 && zoom[1] < 30);
+			const label = zoom.map(v => v.toFixed(2)).join(' – ');
+			assert.deepEqual(labels(), [label, label]);
+			await f.drag(.2, .5, .6, .5, {plot, ctrlKey: true});
+			assert.ok(Math.abs(plot.select.left - peer.select.left) <= 1);
+			assert.ok(Math.abs(plot.select.width - peer.select.width) <= 1);
+			for (const u of f.plots) {
+				assert.deepEqual(ranges(u).x, zoom);
+				assert.ok(u.select.width > 0 && u.select.height > 0);
+			}
+			await f.click(peer);
+			for (const u of f.plots) {
+				assert.deepEqual(ranges(u).x, zoom);
+				assert.equal(u.select.width, 0);
+				assert.equal(u.select.height, 0);
+			}
+			assert.deepEqual(labels(), [label, label]);
+			await f.reset();
+			assert.deepEqual(labels(), initial);
+		}
 	});
 
 	it('#1063 keeps the slider window and reveals the rise after setScale then redraw', async t => {
