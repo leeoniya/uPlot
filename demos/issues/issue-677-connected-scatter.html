@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uPlot #677: connected scatter plot</title>
+<link rel="stylesheet" href="../../dist/uPlot.min.css">
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  .u-title { height: 16px; font: bold 14px/22px Verdana, 'DejaVu Sans', sans-serif; }
+  p { margin: 12px 28px; }
+  #label {
+    position: absolute;
+    pointer-events: none;
+    white-space: nowrap;
+    font: bold 13px Verdana, 'DejaVu Sans', sans-serif;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid;
+    transform: translate(10px, calc(-100% - 18px));
+  }
+  #label::before {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 0;
+    height: 18px;
+    border-left: 1px solid;
+    transform-origin: top;
+    transform: skewX(-29deg);
+  }
+  #label.left { transform: translate(calc(-100% - 10px), calc(-100% - 18px)); }
+  #label.left::before { left: auto; right: 0; transform: skewX(29deg); }
+</style>
+<body>
+<div id="chart"></div>
+<div id="label" hidden></div>
+<p><a href="https://github.com/leeoniya/uPlot/issues/677">#677</a>:
+Hover a square to see its index and coordinates. The lines connect points in input order, even where X decreases.</p>
+<script type="module">
+import uPlot from '../../src/uPlot.js';
+import { scatterPlugin } from '../lib/scatterPlugin.js';
+
+// Coordinates reconstructed from the screenshot. Do not sort the last series by X.
+const datasets = [
+  [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+  [[0, 1, 2.5, 4, 4.7, 6, 7.5, 9, 10, 10.5, 12], [2.2, 3.2, 4.3, 5.3, 6.4, 7.6, 8.5, 5.4, 3.4, 5.3, 3.2]],
+  [[0, 1, 2.5, 4, 4.7, 6, 7.5, 9, 10, 8.5, 6.5], [3.2, 4.3, 5.3, 6.4, 7.6, 8.5, 5.4, 3.4, 7, 11, 10]],
+];
+
+const colors = ['#ff0000', '#ff5c00', '#ffb900'];
+const label = document.querySelector('#label');
+const fmt = v => v.toExponential(3).replace(/e([+-])(\d+)/, (_, sign, exp) => 'E' + sign + exp.padStart(2, '0'));
+
+function showLabel(u) {
+  const si = u.cursor.idxs.findIndex(i => i != null);
+  label.hidden = si < 1;
+  if (label.hidden) return;
+
+  const i = u.cursor.idxs[si];
+  const [xs, ys] = u.data[si];
+  const x = u.valToPos(xs[i], 'x');
+  label.textContent = `${i}: ${fmt(xs[i])}, ${fmt(ys[i])}`;
+  label.style.color = u.series[si].fill(u, si);
+  label.style.left = x + 'px';
+  label.style.top = u.valToPos(ys[i], 'y') + 'px';
+  label.classList.toggle('left', x + 10 + label.offsetWidth > u.bbox.width / u.pxRatio);
+}
+
+const range = {min: {pad: 0}, max: {pad: 0}};
+const axis = {
+  gap: 10, font: 'bold 14px Verdana, "DejaVu Sans", sans-serif',
+  grid: {stroke: 'black', width: 1, dash: [1, 3]},
+  ticks: {show: false},
+  border: {show: true, stroke: 'black', width: 1},
+};
+const width = Math.min(window.innerWidth, 1442);
+
+new uPlot({
+  title: 'Plot', mode: 2,
+  width, height: Math.max(320, Math.round(width * 0.574)),
+  padding: [9, 26, 0, 0],
+  scales: {x: {time: false, axis: 0, range}, y: {axis: 1, range}},
+  axes: [{...axis, size: 28, space: 150}, {...axis, ramp: 0.5}],
+  legend: {show: false},
+  cursor: {x: false, y: false, points: {show: false}},
+  // Draw all three lines first, then the squares over the same datasets.
+  series: [
+    null,
+    ...colors.map(stroke => ({stroke, width: 2.75})),
+    ...colors.map(fill => ({fill})),
+  ],
+  plugins: [scatterPlugin({
+    include: new Set([4, 5, 6]),
+    hover: true,
+    points: {shape: 2, size: 12, width: 0},
+  })],
+  hooks: {
+    ready: [u => {
+      u.over.append(label);
+      const [xs, ys] = datasets[2];
+      u.setCursor({left: u.valToPos(xs.at(-1), 'x'), top: u.valToPos(ys.at(-1), 'y')});
+    }],
+    setCursor: [showLabel],
+  },
+}, [null, ...datasets, ...datasets], document.querySelector('#chart'));
+</script>

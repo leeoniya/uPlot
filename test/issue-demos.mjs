@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
+import { scatterPlugin } from '../demos/lib/scatterPlugin.js';
 
 const demoDir = new URL('../demos/issues/', import.meta.url);
 const AsyncFunction = (async () => {}).constructor;
+const withoutImports = source => source.replace(/^import .+ from '[^']+';$/gm, '');
 const resetDemo = 'issue-924-programmatic-reset.html';
 const sliderDemo = 'issue-1063-scrollbar-set-scale.html';
 const facetDemo = 'issue-1107-mode2-set-scale.html';
@@ -46,7 +48,7 @@ async function loadDemo(filename) {
 		if (module && html.includes('src="issue-build.js"'))
 			await new AsyncFunction('loadIssueBuild', 'document', script)(() => Plot, doc);
 		else
-			new Function('uPlot', 'document', script)(Plot, doc);
+			new Function('uPlot', 'document', 'scatterPlugin', withoutImports(script))(Plot, doc, scatterPlugin);
 		await settle();
 		await new Promise(requestAnimationFrame);
 	}
@@ -142,7 +144,7 @@ describe('standalone issue demos', () => {
 			assert.ok(snippets.length > 0, filename);
 
 			for (const [, snippet] of snippets) {
-				assert.doesNotThrow(() => module ? new AsyncFunction(snippet) : new Function(snippet), filename);
+				assert.doesNotThrow(() => module ? new AsyncFunction(withoutImports(snippet)) : new Function(snippet), filename);
 				assert.ok(!snippet.includes('\t'), filename);
 				for (const line of snippet.split('\n'))
 					assert.equal(line.match(/^ */)[0].length % 2, 0, filename);
@@ -194,6 +196,29 @@ describe('standalone issue demos', () => {
 		assert.deepEqual(grouped._data[4], grouped.data[2]);
 	});
 
+	it('#677 draws scatter over lines in input order and identifies only hovered squares', async t => {
+		const f = await loadDemo('issue-677-connected-scatter.html');
+		t.after(() => f.destroy());
+		const { u } = f;
+		const label = f.fixture.querySelector('#label');
+		for (let si = 1; si <= 3; si++)
+			assert.equal(u.data[si], u.data[si + 3]);
+		const { _paths, pxRound } = u.series[3];
+		const vertices = _paths.stroke.log.flatMap(([, ...pts]) => pts);
+		assert.deepEqual(vertices.slice(-3), [[10, 7], [8.5, 11], [6.5, 10]].map(([x, y]) =>
+			[pxRound(u.valToPos(x, 'x', true)), pxRound(u.valToPos(y, 'y', true))]));
+		assert.equal(u.cursor.idxs[6], 10);
+		assert.equal(label.hidden, false);
+		assert.equal(label.textContent, '10: 6.500E+00, 1.000E+01');
+
+		const hover = (x, y) => u.setCursor({left: u.valToPos(x, 'x'), top: u.valToPos(y, 'y')});
+		hover(6, 7.6);
+		assert.equal(label.textContent, '5: 6.000E+00, 7.600E+00');
+		hover(6, 6);
+		assert.equal(label.textContent, '6: 6.000E+00, 6.000E+00');
+		hover(5.5, 5.5); // On the red line, between two squares.
+		assert.equal(label.hidden, true);
+	});
 
 	it('#924 resets X and an explicitly zoomed automatic Y scale from the reset button', async t => {
 		const f = await loadDemo(resetDemo);
