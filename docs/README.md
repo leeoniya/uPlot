@@ -109,6 +109,7 @@ let uplot = new uPlot(opts, data, document.body);
 
 - `id` and `class` are optional HTML attributes to set on the chart's container `<div>` (`uplot.root`).
 - `width` and `height` are required dimensions in plotting area, axes & ticks, but **excluding** `title` or `legend` dimensions (which can be variable based on user CSS).
+- For a responsive chart with a title or legend, observe a dedicated plot container rather than the chart root. The [resize demo](../demos/resize.html) mounts the legend separately and passes only the plot container dimensions to `setSize()`.
 - `spanGaps` can be set to `true` to connect `null` data points.
 - For a series to be rendered, it **must** be specified in the opts; simply having it in the data is insufficient.
 - All series' options are optional; `label` will default to "Value" and `stroke` will default to "black".
