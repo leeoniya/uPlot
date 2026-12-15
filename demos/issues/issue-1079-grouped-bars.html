@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uPlot #1079: grouped bars with two Y axes</title>
+<link rel="stylesheet" href="../../dist/uPlot.min.css">
+<style>
+  body { margin: 16px; font: 14px system-ui, sans-serif; }
+</style>
+
+<body>
+<p><a href="https://github.com/leeoniya/uPlot/issues/1079">#1079</a>:
+Read frequency on the left and coil radius on the right. On a shared scale, 0.02 rounds to zero pixels.</p>
+<script type="module">
+import uPlot from '../../src/uPlot.js';
+import { barChartPlugin } from '../lib/barChartPlugin.js';
+
+const data = [
+  ['torilux::op_0::conf_0', 'torilux::op_0::conf_1'],
+  [100000, 500000],
+  [0.02, 0.02],
+];
+
+const frequencyColor = '#1769aa';
+const radiusColor = '#b34a00';
+const range = {min: {soft: 0}};
+
+new uPlot({
+  width: Math.min(800, window.innerWidth - 32), height: 400,
+  scales: {
+    y: {axis: 1, range},
+    radius: {axis: 2, range},
+  },
+  axes: [
+    {label: 'Circuit Label', labelGap: 8},
+    {label: 'Frequency', stroke: frequencyColor},
+    {label: 'Coil Radius', scale: 'radius', side: 1, stroke: radiusColor, grid: {show: false}},
+  ],
+  legend: {live: false},
+  series: [
+    {label: 'Circuit Label'},
+    {label: 'frequency', fill: frequencyColor},
+    {label: 'coil_radius', scale: 'radius', fill: radiusColor},
+  ],
+  plugins: [barChartPlugin({showValues: true})],
+}, data, document.body);
+</script>

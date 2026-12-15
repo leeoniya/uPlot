@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
+import { barChartPlugin } from '../demos/lib/barChartPlugin.js';
 import { scatterPlugin } from '../demos/lib/scatterPlugin.js';
 
 const demoDir = new URL('../demos/issues/', import.meta.url);
@@ -48,7 +49,7 @@ async function loadDemo(filename) {
 		if (module && html.includes('src="issue-build.js"'))
 			await new AsyncFunction('loadIssueBuild', 'document', script)(() => Plot, doc);
 		else
-			new Function('uPlot', 'document', 'scatterPlugin', withoutImports(script))(Plot, doc, scatterPlugin);
+			new Function('uPlot', 'document', 'barChartPlugin', 'scatterPlugin', withoutImports(script))(Plot, doc, barChartPlugin, scatterPlugin);
 		await settle();
 		await new Promise(requestAnimationFrame);
 	}
@@ -290,6 +291,35 @@ describe('standalone issue demos', () => {
 		await settle();
 		assert.deepEqual(ranges(f.u).x, [100, 1099]);
 		assertTraceAt(f.u, 0.95, 1 / 3);
+	});
+
+	it('#1079 draws both groups with independent Y ticks and only the frequency grid', async t => {
+		const f = await loadDemo('issue-1079-grouped-bars.html');
+		t.after(() => f.destroy());
+		const { u } = f;
+		const [, left, right] = u.axes;
+		assert.ok(left.grid.show && !right.grid.show);
+		assert.equal(u.scales.radius.max, 0.04);
+		for (const i of [1, 2]) {
+			const axis = u.axes[i], series = u.series[i];
+			assert.equal(axis.scale, series.scale);
+			assert.equal(axis.stroke(u, i), series.fill(u, i));
+			const rects = series._paths.fill.log.find(([op]) => op == 'rect').slice(1);
+			assert.equal(rects.length, 2);
+			assert.ok(rects.every(([, , w, h]) => w > 0 && h > 0));
+		}
+		function assertEdgeTicks() {
+			for (const axis of [left, right]) {
+				assert.ok(axis.ticks.show && !axis.exact);
+				const { min, max } = u.scales[axis.scale];
+				assert.equal(min, 0);
+				assert.deepEqual([axis._splits[0], axis._splits.at(-1)], [min, max]);
+			}
+		}
+		assertEdgeTicks();
+		u.setSize({width: u.width, height: 280});
+		await settle();
+		assertEdgeTicks();
 	});
 
 	it('#1107 moves the mode-2 trace when the button changes its custom Y scale', async t => {
