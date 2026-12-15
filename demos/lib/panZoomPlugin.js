@@ -4,7 +4,7 @@ const valid = (min, max) => Number.isFinite(min) && Number.isFinite(max) && min 
 const clip = p => Math.max(0, Math.min(1, p));
 const hiddenCursor = {left: -10, top: -10};
 
-export function panZoomPlugin({plotDrag, axisDrag = [], axisDblClick = [], wheel = [], keys = [], onChange} = {}) {
+export function panZoomPlugin({plotDrag, plotWheel = [], axisDrag = [], axisWheel = [], axisDblClick = [], keys = [], onChange} = {}) {
 
 	function ready(u) {
 		const {over} = u;
@@ -37,7 +37,7 @@ export function panZoomPlugin({plotDrag, axisDrag = [], axisDblClick = [], wheel
 				}
 				if (targets.length === 0) continue;
 				const zoom = r.action === 'zoom';
-				const factor = r.factor ?? (zoom && (kind === 'wheel' || kind === 'keys') ? .8 : 1);
+				const factor = r.factor ?? (zoom && (kind === 'plotWheel' || kind === 'axisWheel' || kind === 'keys') ? .8 : 1);
 				const anchor = r.anchor ?? (kind === 'keys' ? 'center' : 'cursor');
 				const grab = r.zoomMode === 'grab';
 				compiled.push({targets, kind, zoom, grab, factor, when: r.when, delta: r.delta, bounded: r.bounds === 'initial', step: r.step ?? .1,
@@ -239,12 +239,15 @@ export function panZoomPlugin({plotDrag, axisDrag = [], axisDblClick = [], wheel
 		}
 
 		const xKey = u.mode === 2 ? u.series[1]?.facets[0].scale : u.series[0].scale;
+		let hasWheel = false;
 		bindDrag(over, compile(plotDrag ?? [{scales: [xKey], action: 'pan'}], 'plotDrag'));
+		bindWheel(over, compile(plotWheel, 'plotWheel'));
 		for (const axis of u.axes) {
 			// Some axes have no DOM rectangle, so DOM order is not axis order.
 			const el = axis._el;
 			if (el == null) continue;
 			bindDrag(el, compile(axisDrag, 'axisDrag', axis.scale));
+			if (axisWheel.length) bindWheel(el, compile(axisWheel, 'axisWheel', axis.scale), axis);
 			const action = axisDblClick.find(r => r.scales.includes(axis.scale))?.action;
 			if (action) el.addEventListener('dblclick', e => {
 				if (!axis._show || e.target !== el || e.button !== 0 || modMask(e) || e.defaultPrevented) return;
@@ -297,19 +300,41 @@ export function panZoomPlugin({plotDrag, axisDrag = [], axisDblClick = [], wheel
 			return handled;
 		}
 
-		const wheels = [];
-		for (const r of compile(wheel, 'wheel')) {
-			const pair = wheels[r.mod] ??= {};
-			if (r.delta == null || r.delta === 'x') pair.x ??= r;
-			if (r.delta == null || r.delta === 'y') pair.y ??= r;
+		function bindWheel(el, rules, axis) {
+			if (!rules.length) return;
+			hasWheel = true;
+			const wheels = [];
+			for (const r of rules) {
+				const pair = wheels[r.mod] ??= {};
+				if (r.delta == null || r.delta === 'x') pair.x ??= r;
+				if (r.delta == null || r.delta === 'y') pair.y ??= r;
+			}
+			el.addEventListener('wheel', e => {
+				if (drag != null || selecting || e.defaultPrevented) return;
+				if (axis && (!axis._show || e.target !== el)) return;
+				const pair = wheels[modMask(e)];
+				if (!pair) return;
+				const unit = e.deltaMode, dx = e.deltaX, dy = e.deltaY;
+				let rule, delta;
+				if (Math.abs(dx) > Math.abs(dy)) { rule = pair.x; delta = dx; }
+				else                             { rule = pair.y; delta = dy; }
+				if (!rule || !delta) return;
+				if (gesture !== rule.kind) flush();
+				if (frame == null) wheelRect = u.cursor.show ? u.rect : over.getBoundingClientRect();
+				if (discrete(rule, wheelRect, e, delta, unit)) {
+					e.preventDefault(); gesture = rule.kind; schedule();
+					clearHover();
+				}
+			}, {passive: false, signal: controller.signal});
 		}
+
 		const bindings = compile(keys, 'keys');
 		function stopSelection() {
 			selecting = false;
 			over.ownerDocument.removeEventListener('mouseup', stopSelection);
 			win.removeEventListener('blur', stopSelection);
 		}
-		if ((wheels.length || bindings.length) && u.cursor.show && (u.cursor.drag.x || u.cursor.drag.y)) {
+		if ((hasWheel || bindings.length) && u.cursor.show && (u.cursor.drag.x || u.cursor.drag.y)) {
 			// Do not change the viewport underneath a native selection. A claimed pointerdown emits no mousedown.
 			over.addEventListener('mousedown', e => {
 				if (e.button !== 0 || e.target !== over || drag != null) return;
@@ -319,21 +344,7 @@ export function panZoomPlugin({plotDrag, axisDrag = [], axisDblClick = [], wheel
 				win.addEventListener('blur', stopSelection);
 			}, listen);
 		}
-		if (wheels.length) over.addEventListener('wheel', e => {
-			if (drag != null || selecting || e.defaultPrevented) return;
-			const pair = wheels[modMask(e)];
-			if (!pair) return;
-			const unit = e.deltaMode, dx = e.deltaX, dy = e.deltaY;
-			let rule, delta;
-			if (Math.abs(dx) > Math.abs(dy)) { rule = pair.x; delta = dx; }
-			else                             { rule = pair.y; delta = dy; }
-			if (!rule || !delta) return;
-			if (frame == null) wheelRect = u.cursor.show ? u.rect : over.getBoundingClientRect();
-			if (discrete(rule, wheelRect, e, delta, unit)) {
-				e.preventDefault(); gesture = 'wheel'; schedule();
-				clearHover();
-			}
-		}, {passive: false, signal: controller.signal});
+
 
 		if (bindings.length) {
 			if (!over.hasAttribute('tabindex')) over.tabIndex = 0;

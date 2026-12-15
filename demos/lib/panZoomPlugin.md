@@ -13,7 +13,8 @@ const navigation = panZoomPlugin({
     {scales: ['price', 'volume'], mod: 'shift', action: 'zoom', anchor: 'cursor', factor: 2},
   ],
   axisDblClick: [{scales: ['price'], action: (u, key) => u.setRange(key, 0, 100)}],
-  wheel: [
+  axisWheel: [{scales: ['x', 'price', 'volume'], action: 'zoom', anchor: 'center'}],
+  plotWheel: [
     {delta: 'x', scales: ['x'], action: 'pan'},
     {delta: 'y', scales: ['x', 'price'], action: 'zoom', anchor: 'cursor', factor: 0.75, bounds: 'initial'},
   ],
@@ -32,7 +33,7 @@ Use the plugin in the chart's `plugins` array. Each input accepts one array of r
 
 | Field | Meaning |
 | --- | --- |
-| `scales` | Required array of scale keys. Plot, wheel, and key gestures can target multiple scales. Axis gestures target only the pressed axis. Pan and zoom rules skip missing and dependent scales. |
+| `scales` | Required array of scale keys. Plot and key gestures can target multiple scales. Axis gestures target only the axis under the pointer. Pan and zoom rules skip missing and dependent scales. |
 | `action` | `'pan'` shifts the visible range. `'zoom'` changes its span. For `axisDblClick`, use a callback instead: `action(u, scaleKey)`. |
 | `button` | Drag only. DOM mouse button number. The default is `1` (middle) for plot drag and `0` (primary) for axis drag. |
 | `when` | Drag only. At pointerdown, `when(u, scaleKey)` runs once per target scale of each candidate rule. A false result excludes that scale for the entire drag. |
@@ -49,7 +50,7 @@ The first matching rule wins. Drag rules match the button and modifiers at point
 
 An unmodified primary-button double-click on a visible axis runs the first `axisDblClick` action that lists its scale. The plugin commits any pending gesture and releases drag capture before the action runs. The action itself does not trigger the plugin's `onChange` callback. A double-click on the plot still uses uPlot's native reset.
 
-Wheel rules match both the exact modifier and the dominant delta direction. An earlier rule without `delta` takes precedence over a later direction-specific rule for the same modifier.
+`plotWheel` applies to the plot. `axisWheel` applies to visible axes and accepts the same rules. Both match the exact modifier and the dominant delta direction. An earlier rule without `delta` takes precedence over a later direction-specific rule for the same modifier.
 
 When the plugin accepts a plot drag, axis drag, or wheel event, it hides the unlocked chart cursor and tooltip. The next mousemove over a plot restores hover. Releasing the mouse button does not restore it. Wheel zoom still uses the wheel event’s position for a cursor anchor. Keyboard bindings and native drag selection do not clear hover.
 
@@ -67,11 +68,11 @@ For example, `{scales: ['x'], action: 'zoom', zoomMode: 'grab', anchor: 'max'}` 
 
 Spans and anchors use visual scale coordinates. For example, the center of a logarithmic range from `1` to `100` is `10`. A cursor anchor uses the pointerdown position for drag and each wheel event's position for wheel zoom. For keys, it uses the chart cursor or the center if the cursor is outside the plot.
 
-Unlisted scales keep their normal range policy. For example, a wheel pan on X alone lets uPlot fit an automatic Y scale to the new time range.
+Scales outside the gesture keep their normal range policy. For example, a wheel pan on X alone lets uPlot fit an automatic Y scale to the new time range. To preserve Y during X navigation, use `y: {auto: (u, viaAutoScaleX) => viaAutoScaleX}`. An automatic X reset still recalculates Y.
 
 ## Linked charts
 
-`onChange(u, ranges, gesture)` runs when the plugin requests new ranges, before uPlot draws. `ranges` maps each requested scale key to `[min, max]`. Use `ranges` inside the callback, because `u.scales` still describes the previous render. `gesture` is `'plotDrag'`, `'axisDrag'`, `'wheel'`, or `'keys'`. The plugin reuses the map and pairs. To retain a range after the callback, copy it.
+`onChange(u, ranges, gesture)` runs when the plugin requests new ranges, before uPlot draws. `ranges` maps each requested scale key to `[min, max]`. Use `ranges` inside the callback, because `u.scales` still describes the previous render. `gesture` is `'plotDrag'`, `'plotWheel'`, `'axisDrag'`, `'axisWheel'`, or `'keys'`. The plugin reuses the map and pairs. To retain a range after the callback, copy it.
 
 The plugin does not broadcast range changes to other charts. The [candlestick demo](../candlestick.js) forwards only `ranges.x` to its peers. Native cursor sync sends the hover clear to peers, so their tooltips and column highlights also disappear. The plugin does not publish cursor positions as the ranges change.
 

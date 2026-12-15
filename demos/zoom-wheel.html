@@ -8,7 +8,7 @@
 		<link rel="stylesheet" href="../src/uPlot.css">
 	</head>
 	<body>
-		<p>Scroll to zoom around the cursor. Drag with the middle mouse button to pan along X.</p>
+		<p>Scroll over the plot to zoom around the cursor. Scroll over an axis to zoom only that scale around its center. Drag with the middle mouse button to pan along X.</p>
 		<script type="module">
 			import uPlot from '../src/uPlot.js';
 			import { panZoomPlugin } from './lib/panZoomPlugin.js';
@@ -16,22 +16,21 @@
 			function makeChart() {
 				console.time('chart');
 
+				const zoom = {scales: ['x', 'y'], action: 'zoom', factor: 0.75, bounds: 'initial'};
 				let opts = {
 					title: "Wheel Zoom & Drag",
 					width: 600,
 					height: 400,
 					plugins: [
 						panZoomPlugin({
-							wheel: [{scales: ['x', 'y'], action: 'zoom', factor: 0.75, anchor: 'cursor', bounds: 'initial'}],
+							plotWheel: [zoom],
+							axisWheel: [{...zoom, anchor: 'center'}],
 						}),
 					],
 					scales: {
-						x: {
-							time: false,
-						},
-					//	y: {
-					//		auto: false,
-					//	}
+						x: {time: false},
+						// Keep Y fixed during X navigation, but fit it again on reset.
+						y: {auto: (u, viaAutoScaleX) => viaAutoScaleX},
 					},
 					series: [
 						{},

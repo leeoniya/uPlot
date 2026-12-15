@@ -144,7 +144,7 @@ function navigation(preset, vertical, manual) {
 			{scales: x, action: u => { for (const peer of peers(u)) peer.setRange('x', null, null); }},
 			{scales: vertical, action: (u, key) => { manual.delete(key); u.setRange(key, null, null); }},
 		],
-		wheel: tv ? [
+		plotWheel: tv ? [
 			{delta: 'y', scales: x, action: 'zoom', anchor: 'cursor'},
 			{delta: 'x', scales: x, action: 'pan'},
 		] : [

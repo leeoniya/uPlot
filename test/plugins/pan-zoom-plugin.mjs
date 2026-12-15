@@ -12,7 +12,7 @@ async function mount(t, rules = {}, xScale = {}, axes = [{scale: 'time', size: 2
 	let id = 0;
 	t.mock.method(win, 'requestAnimationFrame', fn => { frames.set(++id, fn); return id; });
 	t.mock.method(win, 'cancelAnimationFrame', id => frames.delete(id));
-	const changes = [];
+	const changes = [], gestures = [];
 	const u = new uPlot({
 		width: 240, height: 220, pxRatio: 2, padding: [0, 0, 0, 0], legend: {show: false},
 		series: [{scale: 'time'}, {scale: 'y'}],
@@ -22,8 +22,9 @@ async function mount(t, rules = {}, xScale = {}, axes = [{scale: 'time', size: 2
 			derived: {from: 'y', range: (u, min, max) => [min, max]},
 		},
 		axes,
-		plugins: [panZoomPlugin({...rules, onChange: (source, ranges) => {
+		plugins: [panZoomPlugin({...rules, onChange: (source, ranges, gesture) => {
 			assert.equal(source, u);
+			gestures.push(gesture);
 			changes.push(structuredClone(ranges));
 		}})],
 	}, [[xScale.min ?? 0, xScale.max ?? 100], [0, 100]], win.document.body);
@@ -45,11 +46,11 @@ async function mount(t, rules = {}, xScale = {}, axes = [{scale: 'time', size: 2
 			...xy(x, y), ...props,
 		}));
 	}
-	function wheel(deltaY, x = .5, y = .5, {deltaX = 0, deltaMode = 0, ...mods} = {}) {
+	function wheel(deltaY, x = .5, y = .5, {deltaX = 0, deltaMode = 0, ...mods} = {}, el = over) {
 		const e = new win.WheelEvent('wheel', {bubbles: true, cancelable: true, deltaY, deltaX, deltaMode});
 		// Happy DOM's WheelEvent does not inherit mouse coordinates or modifiers.
 		Object.assign(e, xy(x, y), {ctrlKey: false, shiftKey: false, metaKey: false, altKey: false}, mods);
-		return fire(over, e);
+		return fire(el, e);
 	}
 	function dblclick(el, props = {}) {
 		return fire(el, new win.MouseEvent('dblclick', {bubbles: true, cancelable: true, button: 0, ...props}));
@@ -77,7 +78,7 @@ async function mount(t, rules = {}, xScale = {}, axes = [{scale: 'time', size: 2
 		await drawn(...expected);
 		assert.deepEqual(changes, expected, 'one range map per gesture update');
 	}
-	return {u, pointer, wheel, dblclick, key, frame, frames, changes, drawCount, drawn, committed, rect, get requests() { return id; }};
+	return {u, pointer, wheel, dblclick, key, frame, frames, changes, gestures, drawCount, drawn, committed, rect, get requests() { return id; }};
 }
 
 function watchVisibleHover(t, u) {
@@ -145,7 +146,7 @@ it('filters drag targets once at pointerdown and tries the next rule when none q
 });
 
 it('composes wheel zooms around successive cursor positions, then clamps to the initial ranges', async t => {
-	const f = await mount(t, {wheel: [{scales: ['time', 'missing', 'derived', 'y'], action: 'zoom', anchor: 'cursor', factor: .5, bounds: 'initial'}]});
+	const f = await mount(t, {plotWheel: [{scales: ['time', 'missing', 'derived', 'y'], action: 'zoom', anchor: 'cursor', factor: .5, bounds: 'initial'}]});
 	const {wheel, frame, committed} = f;
 	assert.equal(wheel(-120, .125, .125), true);
 	assert.equal(wheel(-1, .25, .25), true);
@@ -167,7 +168,7 @@ it('composes wheel zooms around successive cursor positions, then clamps to the 
 for (const next of ['key', 'drag']) {
 	it(`composes a pending wheel with an immediate ${next} in one draw`, async t => {
 		const zoom = {scales: ['time', 'y'], action: 'zoom', anchor: 'min', factor: .5};
-		const f = await mount(t, {wheel: [zoom], keys: [{...zoom, key: 'z', scales: ['time'], factor: 2}]});
+		const f = await mount(t, {plotWheel: [zoom], keys: [{...zoom, key: 'z', scales: ['time'], factor: 2}]});
 		const wheeled = {time: [0, 50], y: [0, 50]};
 		assert.equal(f.wheel(-1), true);
 		assert.equal(f.frames.size, 1);
@@ -190,7 +191,7 @@ for (const next of ['key', 'drag']) {
 
 it('pans a reversed log scale by the wheel delta in CSS pixels times the first matching factor', async t => {
 	const rule = {scales: ['time'], action: 'pan', mod: 'alt', factor: 2};
-	const f = await mount(t, {wheel: [rule, {...rule, factor: 1}]}, {min: 1, max: 10000, distr: 3, dir: -1});
+	const f = await mount(t, {plotWheel: [rule, {...rule, factor: 1}]}, {min: 1, max: 10000, distr: 3, dir: -1});
 	assert.equal(f.wheel(5), false);
 	assert.equal(f.wheel(5, .5, .5, {altKey: true, ctrlKey: true}), false);
 	assert.equal(f.requests, 0);
@@ -205,7 +206,7 @@ it('pans a reversed log scale by the wheel delta in CSS pixels times the first m
 });
 
 it('pans by 16 CSS pixels per wheel line and one target dimension per page', async t => {
-	const f = await mount(t, {wheel: [{scales: ['time', 'y'], action: 'pan'}]}, {}, [{scale: 'time', size: 20}, {scale: 'y', size: 80}]);
+	const f = await mount(t, {plotWheel: [{scales: ['time', 'y'], action: 'pan'}]}, {}, [{scale: 'time', size: 20}, {scale: 'y', size: 80}]);
 	assert.equal(f.wheel(5, .5, .5, {deltaMode: 1}), true);
 	f.frame();
 	const line = {time: [50, 150], y: [-40, 60]}; // 80px on a 160px by 200px plot
@@ -218,7 +219,7 @@ it('pans by 16 CSS pixels per wheel line and one target dimension per page', asy
 it('uses the first wheel rule for the exact modifier and dominant direction, with ties going to Y', async t => {
 	const pan = {delta: 'x', scales: ['time'], action: 'pan'};
 	const zoom = {scales: ['y'], action: 'zoom', factor: .5, anchor: 'min'};
-	const f = await mount(t, {wheel: [pan, zoom, {...pan, delta: 'y'}, {...zoom, delta: 'y', mod: 'alt'}]});
+	const f = await mount(t, {plotWheel: [pan, zoom, {...pan, delta: 'y'}, {...zoom, delta: 'y', mod: 'alt'}]});
 	const cursor = watchVisibleHover(t, f.u);
 	assert.equal(f.wheel(-1, .5, .5, {deltaX: 2, altKey: true}), false);
 	assert.equal(f.wheel(0), false);
@@ -234,6 +235,43 @@ it('uses the first wheel rule for the exact modifier and dominant direction, wit
 	f.frame();
 	await f.committed(mixed, {y: [0, 100]});
 	assert.equal(cursor.callCount(), 1, 'subsequent wheels leave hidden hover alone');
+});
+
+it('axisWheel zooms only the visible axis under the pointer using the plot coordinates', async t => {
+	const zoom = {scales: ['time', 'y'], action: 'zoom', factor: .5, delta: 'y'};
+	const f = await mount(t, {axisWheel: [zoom]}, {}, [{scale: 'time', dom: false}, {scale: 'y', size: 40}, {scale: 'time', size: 20}]);
+	const [, y, x] = f.u.axes;
+	const cursor = watchVisibleHover(t, f.u);
+	assert.equal(f.wheel(-1), false);
+	assert.equal(f.wheel(-1, .25, 1.1, {deltaX: 2}, x._el), false);
+	assert.equal(f.wheel(-1, .25, 1.1, {shiftKey: true}, x._el), false);
+	assert.equal(f.wheel(-1, .25, 1.1, {}, x._el.appendChild(x._el.ownerDocument.createElement('span'))), false);
+	x._show = false;
+	assert.equal(f.wheel(-1, .25, 1.1, {}, x._el), false);
+	x._show = true;
+	assert.equal(f.requests, 0);
+	assert.equal(f.wheel(-1, .25, 1.1, {}, x._el), true);
+	assertClearedOnce(cursor);
+	f.frame();
+	const first = {time: [12.5, 62.5]};
+	await f.committed(first);
+	assert.equal(f.wheel(-1, -.1, .25, {}, y._el), true);
+	f.frame();
+	await f.committed(first, {y: [37.5, 87.5]});
+	assert.deepEqual(f.gestures, ['axisWheel', 'axisWheel']);
+});
+
+it('keeps pending plot and axis wheel gestures distinct and composes their ranges', async t => {
+	const zoom = {scales: ['time', 'y'], action: 'zoom', factor: .5, anchor: 'min'};
+	const f = await mount(t, {plotWheel: [zoom], axisWheel: [{scales: ['y'], action: 'zoom', anchor: 'min'}]});
+	const [x, y] = f.u.axes;
+	assert.equal(f.wheel(-1), true);
+	assert.equal(f.wheel(-1, .5, 1.1, {}, x._el), false);
+	assert.equal(f.wheel(-1, -.1, .5, {}, y._el), true);
+	f.frame();
+	await f.drawn({time: [0, 50], y: [0, 40]});
+	assert.deepEqual(f.changes, [{time: [0, 50], y: [0, 50]}, {y: [0, 40]}]);
+	assert.deepEqual(f.gestures, ['plotWheel', 'axisWheel']);
 });
 
 for (const [anchor, pct] of [['min', 0], ['max', 1], ['center', .5], ['cursor', .75]]) {
@@ -341,7 +379,7 @@ it('runs the axis action only on its visible rectangle and flushes pending input
 	const f = await mount(t, {
 		axisDblClick: [reset, {...reset, action: assert.fail}],
 		axisDrag: [{scales: ['y'], action: 'pan'}],
-		wheel: [{scales: ['y'], action: 'zoom', factor: .5, anchor: 'min'}],
+		plotWheel: [{scales: ['y'], action: 'zoom', factor: .5, anchor: 'min'}],
 	}, {}, [{scale: 'time', dom: false}, {scale: 'y', size: 40}, {scale: 'time', size: 20}]);
 	const {u, dblclick} = f, axis = u.axes[1]._el;
 	assert.equal(dblclick(u.over), false);
@@ -441,7 +479,7 @@ it('ends a claimed drag when the initiating button clears even if another button
 });
 
 it('coalesces large wheel and move bursts without reading plot geometry for every event', async t => {
-	const f = await mount(t, {wheel: [{scales: ['time'], action: 'pan'}]});
+	const f = await mount(t, {plotWheel: [{scales: ['time'], action: 'pan'}]});
 	const reads = t.mock.method(f.u.over, 'getBoundingClientRect').mock;
 	f.u.syncRect(true); // Start with a cold geometry cache; do not count fixture setup.
 	const n = 128;
@@ -473,7 +511,7 @@ it('coalesces large wheel and move bursts without reading plot geometry for ever
 
 it('preserves locked hover during handled wheel and drag gestures', async t => {
 	const pan = {scales: ['time'], action: 'pan'};
-	const f = await mount(t, {plotDrag: [{...pan, button: 0}], axisDrag: [pan], wheel: [pan]});
+	const f = await mount(t, {plotDrag: [{...pan, button: 0}], axisDrag: [pan], plotWheel: [pan]});
 	const cursor = watchVisibleHover(t, f.u);
 	f.u.cursor._lock = true;
 	assert.equal(f.wheel(1), true);
@@ -488,7 +526,7 @@ it('preserves locked hover during handled wheel and drag gestures', async t => {
 
 it('leaves wheel and keys unclaimed during native primary selection until the owning document gets mouseup', async t => {
 	const pan = {scales: ['time'], action: 'pan'};
-	const f = await mount(t, {wheel: [pan], keys: [{...pan, key: 'ArrowRight', step: .25}]});
+	const f = await mount(t, {plotWheel: [pan], keys: [{...pan, key: 'ArrowRight', step: .25}]});
 	const {over} = f.u, doc = over.ownerDocument;
 	function mouse(target, type, x, buttons) {
 		target.dispatchEvent(new doc.defaultView.MouseEvent(type, {
@@ -524,7 +562,7 @@ it('leaves wheel and keys unclaimed during native primary selection until the ow
 
 it('destroy discards a pending drag, releases capture and detaches input listeners', async t => {
 	const pan = {scales: ['time'], action: 'pan'};
-	const f = await mount(t, {plotDrag: [{...pan, button: 0}], axisDrag: [pan], wheel: [pan], keys: [{...pan, key: 'ArrowRight', step: .1}]});
+	const f = await mount(t, {plotDrag: [{...pan, button: 0}], axisDrag: [pan], plotWheel: [pan], axisWheel: [pan], keys: [{...pan, key: 'ArrowRight', step: .1}]});
 	const {u, pointer, wheel, key} = f;
 	const axis = u.axes[0]._el;
 	assert.equal(pointer('pointerdown', .25, .5, {pointerType: 'touch'}), false);
@@ -537,6 +575,7 @@ it('destroy discards a pending drag, releases capture and detaches input listene
 	assert.equal(pointer('pointerdown', .25, .5), false);
 	assert.equal(pointer('pointerdown', .25, .5, {}, axis), false);
 	assert.equal(wheel(1), false);
+	assert.equal(wheel(1, .5, 1.1, {}, axis), false);
 	assert.equal(key('ArrowRight'), false);
 	assert.equal(f.frames.size, 0);
 	await f.committed();
