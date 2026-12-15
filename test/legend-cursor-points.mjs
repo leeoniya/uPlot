@@ -238,6 +238,20 @@ describe('legend membership of cursor points', () => {
 		});
 	}
 
+	it('skips membership work when a restricted selection stays the same', async () => {
+		const u = await plot({ legend: { filter: (u, si) => si != 2 } });
+		expectMembership(u, [1, 3, 4]);
+		const spy = spyMembership(markers(u));
+		try {
+			move(u, 20, 0);
+			move(u, 40, 2);
+			u.setLegend({});
+			assert.deepEqual(spy.calls, []);
+		}
+		finally { spy.restore(); }
+		expectMembership(u, [1, 3, 4]);
+	});
+
 	it('refreshes membership after insertion and deletion even when selected numeric indices do not change', async () => {
 		const u = await plot({ legend: { filter: (u, si) => si == 2 } });
 		move(u, 40);

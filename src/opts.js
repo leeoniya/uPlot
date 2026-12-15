@@ -535,7 +535,6 @@ export const xSeriesOpts = {
 	// internal caches
 	min: inf,
 	max: -inf,
-	idxs: [],
 };
 
 export function makeNumAxisVals(format) {
@@ -838,7 +837,6 @@ export const ySeriesOpts = {
 	// internal caches
 	min: inf,
 	max: -inf,
-	idxs: [],
 
 	path: null,
 	clip: null,

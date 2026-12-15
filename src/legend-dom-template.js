@@ -33,7 +33,7 @@ function createValueCells(keys, timeHeader = false) {
 	};
 }
 
-// The adapter owns row order, table placement, legend.mount, and removal.
+// The adapter owns Y row order, table placement, legend.mount, and removal.
 // Rows prepare their metadata on creation and own only their contents.
 export function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi) {
 	const {legend, cursorFocus, bind, emit, interactive = true} = opts;
@@ -42,7 +42,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 	const rowMeta = new WeakMap();
 	const body = h('tbody');
 	const node = h('table', {className: DETAIL + ' ' + baseClass}, body);
-	let head, timeCells;
+	let head, timeCells, xRow;
 
 	function setColumns(nextKeys, nextMulti) {
 		keys = nextKeys;
@@ -50,7 +50,15 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 		inline = legend.mode == null ? !multi : legend.mode == 'inline';
 		const transpose = !inline && legend.transpose;
 		head?.remove();
-		timeCells = (opts.tooltip || transpose && legend.live) && !inline && !multi && opts.mode == 1 && self.scales[opts.series[0].scale].time ? createValueCells(keys, true) : null;
+		xRow?.destroy();
+		xRow?.node.remove();
+
+		// X stays in the header or ahead of the sortable Y rows until the columns change.
+		const showX = !multi && legend.live && opts.mode != 2;
+		timeCells = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time ? createValueCells(keys, true) : null;
+		xRow = showX && !timeCells ? createRow(0) : null;
+		if (xRow)
+			body.appendChild(xRow.node);
 		head = timeCells ? h('thead', null, h('tr', null, timeCells.nodes)) : multi ? h('thead', null,
 			h('tr', null,
 				h('th'),
@@ -165,15 +173,16 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 	return {
 		node,
 		body,
-		get timeHeader() { return timeCells != null; },
 		createRow,
 		setColumns,
 		update(data, focusedSeries) {
 			values = data;
-			timeCells?.update(data[0]);
 			focused = focusedSeries;
+			timeCells?.update(data[0]);
+			xRow?.update(0);
 		},
 		destroy() {
+			xRow?.destroy();
 			if (leave)
 				off(mouseleave, node, leave);
 			leave = null;

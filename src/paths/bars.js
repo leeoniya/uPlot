@@ -1,18 +1,18 @@
 import { abs, floor, min, max, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
 import { orient } from './utils.js';
-import { colorPaths, paintPaths, dispReader } from './disp.js';
+import { colorPaths, paintPaths, dispReader, arrayValue } from './disp.js';
 
 function percentToPos(pct, scale, dim, off) {
 	return off + pct * dim;
 }
 
-function findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, xValue) {
+function findColSpan(dataX, dataY, xValue) {
 	// Use the full domain for stable widths across zooms. Only undefined marks an alignment gap.
 	let prev = NaN, minDelta = inf, from, to;
 
 	for (let i = 0; i < dataY.length; i++) {
 		if (dataY[i] !== undefined) {
-			let x = xValue(dataX, i);
+			let x = xValue == null ? dataX[i] : xValue(dataX, i);
 			let delta = abs(x - prev);
 			if (delta < minDelta) {
 				minDelta = delta;
@@ -23,7 +23,7 @@ function findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, xValue) {
 		}
 	}
 
-	return minDelta == inf ? xDim : abs(valToPosX(to, scaleX, xDim, xOff) - valToPosX(from, scaleX, xDim, xOff));
+	return [from, to];
 }
 
 export function bars(opts) {
@@ -86,7 +86,7 @@ export function bars(opts) {
 
 			let { x0, size } = disp;
 			let xToPos = valToPosX;
-			let xValue = dispReader();
+			let xValue = arrayValue;
 
 			if (x0 != null && size != null) {
 				_align = 1;
@@ -105,7 +105,11 @@ export function bars(opts) {
 					barWid = valToPosX(width, scaleX, xDim, xOff) - valToPosX(0, scaleX, xDim, xOff); // assumes linear scale (delta from 0)
 			}
 
-			let colWid = findColWidth(dataX, dataY, xToPos, scaleX, xDim, xOff, xValue);
+			// Custom offsets can change on any draw. Raw spacing only changes with the data.
+			let [from, to] = barWid == null
+				? series._barSpan ??= findColSpan(dataX, dataY)
+				: findColSpan(dataX, dataY, xValue === arrayValue ? null : xValue);
+			let colWid = from === undefined ? xDim : abs(xToPos(to, scaleX, xDim, xOff) - xToPos(from, scaleX, xDim, xOff));
 			let fullGap = (barWid == null ? colWid * gapFactor : colWid - barWid) + extraGap;
 
 			// A minimum can keep a thin bar visible without restoring its outline.
@@ -137,8 +141,8 @@ export function bars(opts) {
 				single.stroke = null;
 			}
 
-			let yValue = dispReader();
-			let y0Value = dispReader();
+			let yValue = arrayValue;
+			let y0Value = arrayValue;
 			let hasY0 = dataY0 != null || band?.series[1] != null;
 
 			if (band != null) {

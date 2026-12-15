@@ -53,6 +53,29 @@ describe('bounded closest-index search', () => {
 });
 
 describe('explicit numeric zoom', () => {
+	it('keeps the visible X window on series with manual Y ranges', async t => {
+		const u = new uPlot({
+			width: 320, height: 160,
+			scales: { x: { time: false }, y: { auto: false, min: 0, max: 8 } },
+			series: [{}, {}],
+		}, [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]], document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		u.setRange('x', 1, 3);
+		await Promise.resolve();
+		assert.deepEqual(u.series[1].idxs, [1, 3]);
+		assert.deepEqual(bounds(u, 'y'), [0, 8]);
+		u.setRange('y', 2, 7);
+		await Promise.resolve();
+		assert.deepEqual(u.series[1].idxs, [1, 3]);
+		u.addSeries({});
+		assert.deepEqual(u.series[2].idxs, [1, 3]);
+		u.setData([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5], [2, 3, 4, 5, 6]]);
+		await Promise.resolve();
+		for (const s of u.series)
+			assert.deepEqual(s.idxs, [0, 4]);
+	});
+
 	it('commits tiny X and signed Y bounds and reuses the X window on setData', async () => {
 		const u = makePlot({
 			scale: { auto: false, min: 0, max: 4e-20 },

@@ -1,8 +1,4 @@
 import {
-	OFF,
-} from './domClasses.js';
-
-import {
 	change,
 	dppxchange,
 } from './strings.js';
@@ -64,50 +60,25 @@ export function placeDiv(cls, targ) {
 	return placeTag("div", cls, targ);
 }
 
-const xformCache = new WeakMap();
 
-export function elTrans(el, xPos, yPos, xMax, yMax, off) {
-	let xform = "translate(" + xPos + "px," + yPos + "px)";
-	let xformOld = xformCache.get(el);
+export function styleCursorPoint(pt, size, fill, stroke) {
+	let {box, el} = pt;
+	let centered = box == null;
+	let w = centered ? size : box.width;
+	let h = centered ? size : box.height;
 
-	if (xform != xformOld) {
-		el.style.transform = xform;
-		xformCache.set(el, xform);
+	if (pt.w !== w || pt.h !== h || pt.centered !== centered) {
+		pt.w = w;
+		pt.h = h;
+		pt.centered = centered;
+		el.style.height = h + "px";
+		el.style.width = w + "px";
+		el.style.marginLeft = centered ? -w/2 + "px" : 0;
+		el.style.marginTop = centered ? -h/2 + "px" : 0;
 	}
 
-	if (xform != xformOld || off != null) {
-		if (off ?? (xPos < 0 || yPos < 0 || xPos > xMax || yPos > yMax))
-			addClass(el, OFF);
-		else
-			remClass(el, OFF);
-	}
-}
-
-const colorCache = new WeakMap();
-
-export function elColor(el, background, borderColor) {
-	let newColor = background + borderColor;
-	let oldColor = colorCache.get(el);
-
-	if (newColor != oldColor) {
-		colorCache.set(el, newColor);
-		el.style.background = background;
-		el.style.borderColor = borderColor;
-	}
-}
-
-const sizeCache = new WeakMap();
-
-export function elSize(el, newWid, newHgt, centered) {
-	let prev = sizeCache.get(el);
-
-	if (prev == null || prev[0] !== newWid || prev[1] !== newHgt || prev[2] !== centered) {
-		sizeCache.set(el, [newWid, newHgt, centered]);
-		el.style.height = newHgt + "px";
-		el.style.width = newWid + "px";
-		el.style.marginLeft = centered ? -newWid/2 + "px" : 0;
-		el.style.marginTop = centered ? -newHgt/2 + "px" : 0;
-	}
+	if (pt.fill !== fill) el.style.background = pt.fill = fill;
+	if (pt.stroke !== stroke) el.style.borderColor = pt.stroke = stroke;
 }
 
 const evOpts = {passive: true};

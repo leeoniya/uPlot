@@ -84,6 +84,31 @@ describe('bar width limits and stroke suppression', () => {
 	}
 });
 
+it('reprojects full-domain spacing on zoom and refreshes it after same-array data changes', async t => {
+	const widths = [];
+	const paths = uPlot.paths.bars({size: [1], each: (u, si, di, left, top, width) => { widths[si] = width; }});
+	const bars = () => ({paths, width: 0, fill: 'red', points: {show: false}});
+	const columns = [[0, 1, 4, 8], [2, undefined, 3, 4], [2, null, 3, 4]];
+	const u = new uPlot({
+		width: 400, height: 200, pxRatio: 1, padding: [0, 0, 0, 0],
+		axes: [{show: false}, {show: false}],
+		scales: {x: {time: false, range: [0, 10]}, y: {range: [0, 5]}},
+		series: [{}, bars(), bars()],
+	}, columns, document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	assert.deepEqual(widths.slice(1), [160, 40]);
+	u.setRange('x', 4, 9);
+	await Promise.resolve();
+	assert.deepEqual(widths.slice(1), [320, 80]);
+	columns[0][1] = 2;
+	columns[1][1] = 1;
+	u.setData(columns, false);
+	u.redraw();
+	await Promise.resolve();
+	assert.deepEqual(widths.slice(1), [160, 160]);
+});
+
 it('reports overlapping outside edges for coincident borders at fractional DPR', async t => {
 	const boxes = [];
 	const paths = uPlot.paths.bars({size: [1], each: (u, si, di, ...box) => boxes.push(box)});

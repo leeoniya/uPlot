@@ -117,9 +117,7 @@ import {
 	setStylePx,
 	placeTag,
 	placeDiv,
-	elTrans,
-	elColor,
-	elSize,
+	styleCursorPoint,
 	on,
 	off,
 } from './dom.js';
@@ -560,12 +558,18 @@ export default function uPlot(opts, data, then) {
 
 	const drawOrder = (opts.drawOrder || ["axes", "series"]).map(key => drawOrderMap[key]);
 
+	// Scale bounds do not use the log clamp for nonpositive samples.
+	function scaleBound(sc, val) {
+		let d = sc.distr;
+		return d == 3 ? log10(val) : d == 4 ? asinh(val, sc._asinh) : d == 100 ? sc.fwd(val) : val;
+	}
+
 	function initValToPct(sc) {
 		const getVal = (
 			sc.distr == 3   ? val => log10(val > 0 ? val : sc.clamp(self, val, sc.min, sc.max, sc.key)) :
 			sc.distr == 4   ? val => asinh(val, sc._asinh) :
 			sc.distr == 100 ? val => sc.fwd(val) :
-			val => val
+			retArg0
 		);
 
 		return val => {
@@ -587,7 +591,6 @@ export default function uPlot(opts, data, then) {
 				initScale(scaleOpts.from);
 				// dependent scales inherit
 				sc = assign({}, scales[scaleOpts.from], scaleOpts, {key: scaleKey});
-				sc.valToPct = initValToPct(sc);
 				scales[scaleKey] = sc;
 			}
 			else {
@@ -639,10 +642,9 @@ export default function uPlot(opts, data, then) {
 
 				// caches for expensive ops like asinh() & log()
 				sc._min = sc._max = null;
-
-				sc.valToPct = initValToPct(sc);
 			}
 
+			sc.valToPct = initValToPct(sc);
 			let scan = sc.scan;
 			// Live scale _minAbs stores the fixed scan.minAbs cutoff. Dependent scales inherit it unless scan is overridden.
 			if (sc.from == null || scaleOpts.scan != null)
@@ -804,6 +806,8 @@ export default function uPlot(opts, data, then) {
 		if (!FEAT_LEGEND || !stats && !force && !shouldSelectLegend)
 			return false;
 
+		// A new marker can occupy the same numeric index after a series change.
+		const reselect = shouldSelectLegend;
 		if (!stats) {
 			shouldSelectLegend = false;
 			if (showStats && !live)
@@ -859,7 +863,8 @@ export default function uPlot(opts, data, then) {
 		view.count = count;
 		view.range[0] = start;
 		view.range[1] = end;
-		!stats && live && showCursor && syncCursorPointLegend(order);
+		if (!stats && live && showCursor && (changed || reselect))
+			syncCursorPointLegend(order);
 		return changed;
 	}
 	let NULL_LEGEND_VALUES = {};
@@ -1336,9 +1341,7 @@ export default function uPlot(opts, data, then) {
 	const cursorOnePt = points.one;
 
 	// series-intersection markers
-	let cursorPts = [];
-	// Only custom markers need CSS bounds between cursor updates.
-	const cursorPtBoxes = [];
+	const cursorPts = [];
 	let cursorPtSeries = null;
 	let cursorPtMembers = null;
 
@@ -1359,22 +1362,36 @@ export default function uPlot(opts, data, then) {
 		for (let i = 0; i < cursorPts.length; i++) {
 			let pt = cursorPts[i];
 			if (pt != null)
-				(restricted && !cursorPtMembers[cursorOnePt ? cursorPtSeries : i] ? addClass : remClass)(pt, LEGEND_EXCLUDE);
+				(restricted && !cursorPtMembers[cursorOnePt ? cursorPtSeries : i] ? addClass : remClass)(pt.el, LEGEND_EXCLUDE);
 		}
 
 		if (!restricted)
 			cursorPtMembers.length = 0;
 	}
 
+	function moveCursorEl(pt, x = -10, y = -10, off = x < 0 || y < 0 || x > plotWidCss || y > plotHgtCss) {
+		if (pt.x !== x || pt.y !== y) {
+			pt.x = x;
+			pt.y = y;
+			pt.el.style.transform = "translate(" + x + "px," + y + "px)";
+		}
+
+		if (pt.off !== off) {
+			pt.off = off;
+			(off ? addClass : remClass)(pt.el, OFF);
+		}
+	}
+
 	function initCursorPt(s, si) {
 		let show = points.show;
-		let pt = isFn(show) ? show(self, si) : null;
+		let el = isFn(show) ? show(self, si) : null;
 
-		if (pt != null) {
-			addClass(pt, CURSOR_PT);
-			addClass(pt, s.class);
-			elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
-			over.insertBefore(pt, cursorPts[si]);
+		if (el != null) {
+			let pt = {el, box: null};
+			addClass(el, CURSOR_PT);
+			addClass(el, s.class);
+			moveCursorEl(pt);
+			over.insertBefore(el, cursorPts[si]?.el);
 
 			return pt;
 		}
@@ -1384,7 +1401,9 @@ export default function uPlot(opts, data, then) {
 		// auto is a deprecated name for scan.
 		s.scan = s.scan ?? s.auto ?? (mode == 2 || i > 0);
 
-		if (mode == 2 && i > 0) {
+		if (mode == 1)
+			s.idxs = idxs;
+		else if (i > 0) {
 			// auto is a deprecated name for scan.
 			s.facets.forEach(f => { f.scan = f.scan ?? f.auto ?? true; });
 		}
@@ -1406,19 +1425,8 @@ export default function uPlot(opts, data, then) {
 		activeIdxs.splice(i, 0, null);
 		cursorDists?.splice(i, 0, inf);
 
-		if (showCursor) {
-			let pt = null;
-
-			if (cursorOnePt) {
-				if (i == 0)
-					pt = initCursorPt(s, i);
-			}
-			else if (i > 0)
-				pt = initCursorPt(s, i);
-
-			cursorPts.splice(i, 0, pt);
-			cursorPtBoxes.splice(i, 0, null);
-		}
+		if (showCursor && (!cursorOnePt || i == 0))
+			cursorPts.splice(i, 0, i > 0 || cursorOnePt ? initCursorPt(s, i) : null);
 
 		focusedSeries != null && setSeriesFocus(s, i);
 	}
@@ -1465,10 +1473,8 @@ export default function uPlot(opts, data, then) {
 		activeIdxs.splice(i, 1);
 		cursorDists?.splice(i, 1);
 
-		if (showCursor) {
-			cursorPts.splice(i, 1)[0]?.remove();
-			cursorPtBoxes.splice(i, 1);
-		}
+		if (showCursor)
+			cursorPts.splice(i, 1)[0]?.el.remove();
 
 		if (cursorPtSeries != null && cursorPtSeries >= i) {
 			cursorPtSeries = cursorPtSeries == i ? null : cursorPtSeries - 1;
@@ -1589,10 +1595,10 @@ export default function uPlot(opts, data, then) {
 
 	let dataLen;
 
-	// rendered data window
+	// All aligned series share one rendered X window.
+	const idxs = mode == 1 ? [] : null;
 	let i0 = null;
 	let i1 = null;
-	const idxs = mode == 1 ? series[0].idxs : null;
 
 	let data0 = null;
 
@@ -1693,22 +1699,12 @@ export default function uPlot(opts, data, then) {
 
 	self.setData = setData;
 
-	function resetAutoScaleXIdxs() {
-		if (mode == 1) {
-			if (dataLen > 0) {
-				i0 = idxs[0] = 0;
-				i1 = idxs[1] = dataLen - 1;
-			}
-			else {
-				i0 = idxs[0] = null;
-				i1 = idxs[1] = null;
-			}
-		}
-	}
-
 	function autoScaleX() {
 		viaAutoScaleX = true;
-		resetAutoScaleXIdxs();
+		if (mode == 1) {
+			i0 = idxs[0] = dataLen > 0 ? 0 : null;
+			i1 = idxs[1] = dataLen > 0 ? dataLen - 1 : null;
+		}
 		setRange(xScaleKey, null, null);
 	}
 
@@ -1760,20 +1756,11 @@ export default function uPlot(opts, data, then) {
 	function setScales() {
 	//	log("setScales()", arguments);
 
-		// implicitly add auto scales, and unranged scales
+		// Dependent scales follow their parent, not an independent auto policy.
 		for (let k in scales) {
 			let sc = scales[k];
-
-			if (pendScales[k] == null &&
-				(
-					// scales that have never been set (on init)
-					sc.min == null ||
-					// or auto scales when the x scale has a pending update
-					pendScales[xScaleKey] != null && sc.auto(self, viaAutoScaleX)
-				)
-			) {
+			if (sc.from == null && pendScales[k] == null && (sc.min == null || pendScales[xScaleKey] != null && sc.auto(self, viaAutoScaleX)))
 				pendScales[k] = AUTOSCALE;
-			}
 		}
 
 		let xUpdate = pendScales[xScaleKey];
@@ -1785,7 +1772,7 @@ export default function uPlot(opts, data, then) {
 		for (let k in scales) {
 			let sc = scales[k];
 
-			if (pendScales[k] == null && sc.from != null && pendScales[sc.from] != null)
+			if (sc.from != null && pendScales[sc.from] != null)
 				pendScales[k] = AUTOSCALE;
 
 			if (windowChanged ? k != xScaleKey : redrawDirty.has(k)) {
@@ -1812,18 +1799,20 @@ export default function uPlot(opts, data, then) {
 			let psc = pendScales[k];
 
 			if (psc != null) {
-				// Only the bounds and the adaptive threshold aggregate change during this pass.
-				let wsc = wipScales[k] = {...scales[k], _minAbs: undefined};
-				if (scales[k]._rawY != null) {
+				let sc = scales[k];
+				if (sc._rawY != null) {
 					shouldLayout = true;
-					scales[k]._rawY = null;
+					sc._rawY = null;
 				}
 
+				// Explicit bounds need no working copy for scan or range callbacks.
 				if (isFullyExplicit(psc.min, psc.max)) {
-					wsc.min = psc.min;
-					wsc.max = psc.max;
+					wipScales[k] = psc;
+					continue;
 				}
-				else if (dataLen == 0 && wsc.from == null) {
+
+				let wsc = wipScales[k] = {...sc, _minAbs: undefined};
+				if (dataLen == 0 && wsc.from == null) {
 					let minMax = wsc.scan(self, k, undefined, undefined, viaAutoScaleX);
 					applyScanRange(wsc, psc, minMax, k);
 				}
@@ -1835,44 +1824,28 @@ export default function uPlot(opts, data, then) {
 		}
 
 		if (dataLen > 0) {
-			// range the primary x-scale and set the rendered data window
-			if (mode == 1) {
-				series.forEach((s, i) => {
-					let k = s.scale;
-					let psc = pendScales[k];
+			if (mode == 1 && xUpdate != null) {
+				let wsc = wipScales[xScaleKey];
+				if (!isFullyExplicit(xUpdate.min, xUpdate.max)) {
+					let minMax = wsc.scan == scanAuto || wsc.scan == scanCached ? scanCachedX(self, xScaleKey) : wsc.scan(self, xScaleKey, undefined, undefined, viaAutoScaleX);
+					applyScanRange(wsc, xUpdate, minMax, xScaleKey);
+				}
 
-					if (psc == null)
-						return;
+				i0 = closestIdx(wsc.min, data[0]);
+				i1 = closestIdx(wsc.max, data[0]);
 
-					let wsc = wipScales[k];
+				// Contract out-of-view endpoints only if the indices are not adjacent.
+				if (i1 - i0 > 1) {
+					if (data[0][i0] < wsc.min)
+						i0++;
+					if (data[0][i1] > wsc.max)
+						i1--;
+				}
 
-					if (i == 0) {
-						if (!isFullyExplicit(psc.min, psc.max)) {
-							let minMax = wsc.scan == scanAuto || wsc.scan == scanCached ? scanCachedX(self, k) : wsc.scan(self, k, undefined, undefined, viaAutoScaleX);
-							wsc._minAbs = minMax[2];
-
-							applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], k), scales[k]);
-						}
-
-						i0 = closestIdx(wsc.min, data[0]);
-						i1 = closestIdx(wsc.max, data[0]);
-
-						// don't try to contract same or adjacent idxs
-						if (i1 - i0 > 1) {
-							// closest indices can be outside of view
-							if (data[0][i0] < wsc.min)
-								i0++;
-							if (data[0][i1] > wsc.max)
-								i1--;
-						}
-
-						s.min = data0[i0];
-						s.max = data0[i1];
-					}
-
-					s.idxs[0] = i0;
-					s.idxs[1] = i1;
-				});
+				idxs[0] = i0;
+				idxs[1] = i1;
+				series[0].min = data0[i0];
+				series[0].max = data0[i1];
 			}
 
 			// range independent scales
@@ -1933,8 +1906,8 @@ export default function uPlot(opts, data, then) {
 			}
 
 			if (changed[k]) {
-				sc._min = distr == 3 ? log10(sc.min) : distr == 4 ? asinh(sc.min, sc._asinh) : distr == 100 ? sc.fwd(sc.min) : sc.min;
-				sc._max = distr == 3 ? log10(sc.max) : distr == 4 ? asinh(sc.max, sc._asinh) : distr == 100 ? sc.fwd(sc.max) : sc.max;
+				sc._min = scaleBound(sc, sc.min);
+				sc._max = scaleBound(sc, sc.max);
 			}
 		}
 
@@ -2587,6 +2560,8 @@ export default function uPlot(opts, data, then) {
 			let s = series[i];
 			if (paths)
 				resetPaths(s);
+			if (all && s._barSpan)
+				s._barSpan = null;
 			if (all || key != null && s.scale == key || keys?.has(s.scale)) {
 				resetExtrema(s);
 				if (mode == 2)
@@ -2757,10 +2732,10 @@ export default function uPlot(opts, data, then) {
 				shouldSetCursor = shouldSetLegend = true;
 			}
 			else {
-				vCursor && elTrans(vCursor, round(cursor.left), 0, plotWidCss, plotHgtCss);
-				hCursor && elTrans(hCursor, 0, round(cursor.top), plotWidCss, plotHgtCss);
+				syncCursorLines();
 
-				for (let box of cursorPtBoxes) {
+				for (let pt of cursorPts) {
+					let box = pt?.box;
 					if (box != null) {
 						box.left *= pctWid;
 						box.top *= pctHgt;
@@ -2936,10 +2911,12 @@ export default function uPlot(opts, data, then) {
 
 //	INTERACTION
 
-	let xCursor;
-	let yCursor;
-	let vCursor;
-	let hCursor;
+	let vCursor, hCursor;
+
+	function syncCursorLines() {
+		vCursor && moveCursorEl(vCursor, round(cursor.left), 0);
+		hCursor && moveCursorEl(hCursor, 0, round(cursor.top));
+	}
 
 	// starting position before cursor.move
 	let rawMouseLeft0;
@@ -2967,20 +2944,10 @@ export default function uPlot(opts, data, then) {
 	let dragY = drag.y;
 
 	if (showCursor) {
-		if (cursor.x)
-			xCursor = placeDiv(CURSOR_X, over);
-		if (cursor.y)
-			yCursor = placeDiv(CURSOR_Y, over);
-
-		if (scaleX.ori == 0) {
-			vCursor = xCursor;
-			hCursor = yCursor;
-		}
-		else {
-			vCursor = yCursor;
-			hCursor = xCursor;
-		}
-
+		let x = cursor.x && {el: placeDiv(CURSOR_X, over)};
+		let y = cursor.y && {el: placeDiv(CURSOR_Y, over)};
+		vCursor = scaleX.ori == 0 ? x : y;
+		hCursor = scaleX.ori == 0 ? y : x;
 	}
 
 	mouseLeft1 = cursor.left;
@@ -3016,8 +2983,8 @@ export default function uPlot(opts, data, then) {
 		let s = series[i];
 
 		if (!s.show && showCursor && (!cursorOnePt || i == cursorPtSeries)) {
-			let pt = cursorOnePt ? cursorPts[0] : cursorPts[i];
-			pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
+			let pt = cursorPts[cursorOnePt ? 0 : i];
+			pt != null && moveCursorEl(pt);
 		}
 	}
 
@@ -3114,7 +3081,7 @@ export default function uPlot(opts, data, then) {
 		series[i].alpha = value;
 
 		if (showCursor && cursorPts[i] != null)
-			cursorPts[i].style.opacity = value;
+			cursorPts[i].el.style.opacity = value;
 
 	}
 
@@ -3294,14 +3261,13 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	const cursorPointBBox = s => s.points.bbox ?? points.bbox;
-
-	function setCursorPointPos(pt, si, box) {
+	function setCursorPointPos(pt, si) {
+		let box = pt.box;
 		let s = series[si];
 		let idx = activeIdxs[si];
 
 		if (cursor.left < 0 || s == null || !s.show || (stackedSeries[si] && self.data[si]?.[idx] === 0)) {
-			elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
+			moveCursorEl(pt);
 			return;
 		}
 
@@ -3310,7 +3276,7 @@ export default function uPlot(opts, data, then) {
 			let off = width <= 0 || height <= 0 || left + width <= 0 || top + height <= 0 || left >= plotWidCss || top >= plotHgtCss;
 
 			// Preserve exact CSS bounds and show rectangles that partially overlap the plot.
-			elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
+			moveCursorEl(pt, left, top, off);
 			return;
 		}
 
@@ -3331,7 +3297,7 @@ export default function uPlot(opts, data, then) {
 		}
 
 		if (idx == null || xVal == null || yVal == null) {
-			elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
+			moveCursorEl(pt);
 			return;
 		}
 
@@ -3359,28 +3325,23 @@ export default function uPlot(opts, data, then) {
 		}
 
 		// A painted center can extend past the plot edge after pixel alignment.
-		elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
+		moveCursorEl(pt, left, top, off);
 	}
 
-	function placeCursorPoint(slot, si, size, fill, stroke) {
-		let pt = cursorPts[slot];
-		if (pt != null) {
-			let box = cursorPtBoxes[slot];
-			elSize(pt, box == null ? size : box.width, box == null ? size : box.height, box == null);
-			elColor(pt, fill, stroke);
-			if (cursorOnePt) {
-				cursorPtSeries = si;
-				if (cursorPtMembers?.length)
-					(cursorPtMembers[si] ? remClass : addClass)(pt, LEGEND_EXCLUDE);
-			}
-			setCursorPointPos(pt, si, box);
+	function placeCursorPoint(pt, si, size, fill, stroke) {
+		styleCursorPoint(pt, size, fill, stroke);
+		if (cursorOnePt && cursorPtSeries != si) {
+			cursorPtSeries = si;
+			if (cursorPtMembers?.length)
+				(cursorPtMembers[si] ? remClass : addClass)(pt.el, LEGEND_EXCLUDE);
 		}
+		setCursorPointPos(pt, si);
 	}
 
 	function syncCursorPoints() {
 		cursorPts.forEach((pt, i) => {
 			if (pt != null)
-				setCursorPointPos(pt, cursorOnePt ? cursorPtSeries : i, cursorPtBoxes[i]);
+				setCursorPointPos(pt, cursorOnePt ? cursorPtSeries : i);
 		});
 	}
 
@@ -3402,10 +3363,8 @@ export default function uPlot(opts, data, then) {
 		cursor.left = mouseLeft1;
 		cursor.top = mouseTop1;
 
-		if (showCursor) {
-			vCursor && elTrans(vCursor, round(mouseLeft1), 0, plotWidCss, plotHgtCss);
-			hCursor && elTrans(hCursor, 0, round(mouseTop1), plotWidCss, plotHgtCss);
-		}
+		if (showCursor)
+			syncCursorLines();
 
 		let idx;
 
@@ -3427,10 +3386,8 @@ export default function uPlot(opts, data, then) {
 			idx = cursor.idx = null;
 			activeIdxs.fill(null);
 
-			for (let i = 0; i < series.length; i++) {
-				let pt = cursorPts[i];
-				pt != null && elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
-			}
+			for (let pt of cursorPts)
+				pt != null && moveCursorEl(pt);
 
 			if (cursorOnePt)
 				cursorPtSeries = null;
@@ -3489,21 +3446,21 @@ export default function uPlot(opts, data, then) {
 					}
 
 					// Custom bounds can change without a new data index or legend value.
-					let getBBox = cursorPointBBox(s);
+					let getBBox = s.points.bbox ?? points.bbox;
 					if (shouldSetLegend || cursorOnePt || getBBox != null) {
-						let slot = cursorOnePt ? 0 : i;
-						let owner = !cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null);
+						let pt = cursorPts[cursorOnePt ? 0 : i];
+						let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null));
 						let size;
 						if (getBBox == null) {
 							size = points.size(self, i);
 							if (owner)
-								cursorPtBoxes[slot] = null;
+								pt.box = null;
 						}
 						else {
 							// Callbacks can reuse one mutable box across series.
 							let b = getBBox(self, i);
 							if (owner) {
-								let box = cursorPtBoxes[slot] ??= {};
+								let box = pt.box ??= {};
 								box.left = b.left;
 								box.top = b.top;
 								box.width = b.width;
@@ -3512,9 +3469,11 @@ export default function uPlot(opts, data, then) {
 						}
 						let fill = points.fill(self, i);
 						let stroke = points.stroke(self, i);
+						if (!owner)
+							continue;
 						if (!cursorOnePt)
-							placeCursorPoint(i, i, size, fill, stroke);
-						else if (owner) {
+							placeCursorPoint(pt, i, size, fill, stroke);
+						else {
 							pointSeries = i;
 							ptSize = size;
 							ptFill = fill;
@@ -3524,11 +3483,12 @@ export default function uPlot(opts, data, then) {
 				}
 			}
 
-			if (cursorOnePt) {
+			if (cursorOnePt && cursorPts[0] != null) {
+				let pt = cursorPts[0];
 				if (pointSeries == null)
-					cursorPtBoxes[0] = null;
-				if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || cursorPtBoxes[0] != null)
-					placeCursorPoint(0, pointSeries, ptSize, ptFill, ptStroke);
+					pt.box = null;
+				if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || pt.box != null)
+					placeCursorPoint(pt, pointSeries, ptSize, ptFill, ptStroke);
 			}
 		}
 

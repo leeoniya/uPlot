@@ -9,12 +9,11 @@ function columnKeys(columns) {
 }
 
 export function createLegend(self, parent, opts) {
-	const {series, legend, mode} = opts;
+	const {series, legend} = opts;
 	const markersShow = legend.markers.show;
 	let keys = columnKeys(opts.columns);
 	let multi = opts.multi;
 
-	const orderWithX = [0];
 	let template, rows;
 	let destroyed = false;
 
@@ -42,15 +41,8 @@ export function createLegend(self, parent, opts) {
 				rows = createKeyedList(template.body, index => series[index], template.createRow);
 			}
 
-			let order = legend.order;
-			if (!multi && legend.live && mode != 2 && !template.timeHeader) {
-				for (let i = 0; i < order.length; i++)
-					orderWithX[i + 1] = order[i];
-				orderWithX.length = order.length + 1;
-				order = orderWithX;
-			}
 			template.update(data, focus);
-			rows.update(order);
+			rows.update(legend.order);
 
 			if (mount) {
 				parent.appendChild(template.node);

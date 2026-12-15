@@ -270,6 +270,68 @@ The focused Bun run reported 850 passes, 5 skips, and no failures in 20 files. T
 
 A separate issue also occurred with the original mouse plugin. During a live X update, a dependent scale can request an automatic range without its manual parent. `setScales()` then reads `base.min` from an absent parent in `wipScales`. The zoom tests use `auto: () => false` on the dependent scale so that only its parent controls it. This pass does not change the scale scheduler.
 
+## Seventh implementation pass: scales, legend, bars, and cursor markers
+
+The direct Bun build of `src/uPlot.js` lost 369 minified bytes and 70 bytes with gzip. Since `a9b0942d`, the core lost 2,021 minified bytes and 300 bytes with gzip. Node used gzip level 9.
+
+| Core ESM | Before (`a23118e7`) | After | Delta |
+| --- | ---: | ---: | ---: |
+| Minified | 85,399 | 85,030 | −369 |
+| Gzip | 37,173 | 37,103 | −70 |
+
+### Changes
+
+1. **Dependent scales.** Only the parent schedules a dependent scale. This fixes the crash from the sixth pass. An X update no longer requests a dependent Y range without its manual parent. The waterfall zoom test no longer needs `auto: () => false` on the dependent scale.
+2. **Scale transforms.** `scaleBound()` transforms both bounds. Point projection keeps its own function for each distribution. Only sample values need the log clamp for nonpositive numbers.
+3. **Aligned series.** Each chart now stores one X window for all aligned series. Previously, a series with a manual Y range kept stale indices after an X zoom. New series now see the current window immediately. The core no longer copies indices to each series. The `series[i].idxs` arrays now reference the same pair within the chart. A direct write affects all aligned series. The demos only read these indices. Mode 2 does not use this pair.
+4. **Legend updates.** A stable selection no longer repeats the membership check for each cursor marker. Series insertion and removal still refresh membership because the same index can refer to a different marker. The legend template places X in the header or before the sortable Y rows. Each update now uses `legend.order` directly.
+5. **Bar spacing.** Each bar series caches the closest eligible pair of X values across the full domain. Each draw projects the pair at the current scale and size. An `undefined` Y value marks an alignment gap. A `null` value still contributes to spacing. `setData()` clears the pair even for the same arrays. Custom offsets still need a scan on each draw because their values can change.
+6. **Temporary scale state.** With two explicit bounds, `setScales()` reuses the pending request instead of copying the scale. Automatic and partial ranges keep a full copy because callbacks can read other scale properties through `this`.
+7. **Cursor markers.** Each marker stores its position, visibility, dimensions, colors, and optional bounds. This replaces three global `WeakMap` objects and a separate array of boxes. The cursor creates a transform string only for new coordinates. It compares fill and stroke separately. A shared marker needs only one slot. The cursor still copies custom bounds because callbacks can reuse a mutable box.
+
+### Measurements
+
+All measurements ran serially. The isolated Node checks excluded browser rendering. The scale checks included path resets, fixed scan results, and no-op hooks. Each scale result is the median of five runs after two warmups.
+
+| Work in Node | Before | After |
+| --- | ---: | ---: |
+| 5,000 X updates, one fixed-Y series | 1.71 ms | 0.99 ms |
+| 5,000 X updates, 100 fixed-Y series | 8.54 ms | 2.35 ms |
+| 5,000 X updates, 1,000 fixed-Y series | 78.77 ms | 18.20 ms |
+| 5,000 X updates, 100 series on one automatic Y scale | 14.11 ms | 4.32 ms |
+| 5,000 Y-only updates, 100 series | 13.64 ms | 2.71 ms |
+| 5,000 Y-only updates, 1,000 series | 127.15 ms | 27.08 ms |
+| 10,000 stable filtered selections, 100 series | 13.64 ms | 5.72 ms |
+| 10,000 selections with membership changes, 100 series | 49.92 ms | 49.20 ms |
+| 20,000 bar layouts, 20 values, cache reset each time | 8.64 ms | 8.63 ms |
+| 20,000 bar layouts, 20 values, same data | 9.60 ms | 7.25 ms |
+| 250 bar layouts, 20,000 values, cache reset each time | 25.54 ms | 15.57 ms |
+| 250 bar layouts, 20,000 values, same data | 27.57 ms | 0.83 ms |
+| 250 bar layouts, 20,000 explicit array offsets | 29.13 ms | 24.78 ms |
+
+The large bar checks drew 100 values and used mock canvas operations. The accumulated geometry matched. The time for 500,000 point projections differed by at most 0.03 ms across linear, log, asinh, and custom scales.
+
+The cursor comparison used Bun charts and the test DOM. Each chart had 100 series. The final overlay markup matched in all five cases. These measurements preceded the last changes to cursor positioning, the shared X window, and the legend template. They do not measure browser frame times.
+
+| 500 cursor moves | Before | After |
+| --- | ---: | ---: |
+| Moving index | 351.44 ms | 322.38 ms |
+| Same index | 3.95 ms | 3.46 ms |
+| Custom bounds that change on each move | 1,636.57 ms | 1,532.98 ms |
+| One shared marker | 11.29 ms | 8.31 ms |
+| Stable filtered selection | 15.48 ms | 4.82 ms |
+
+### Alternatives not adopted
+
+- A guard skipped index copies for an unchanged X window. One shared pair also removes the copies on zoom and the special case for automatic X ranges.
+- An optional X prefix in `createKeyedList()` slowed lists without an X row. The template now owns the fixed X row and the time header.
+- A generic reader for all bar positions slowed small data replacements. Array positions use direct reads. Unary and indexed positions retain their specialized readers.
+- `Object.create(sc)` increased the time for 10,000 updates with eight automatic Y scales from 21.98 to 29.55 ms. Smaller records omitted properties that callbacks can read.
+
+### Checks
+
+New cases cover manual Y ranges, series insertion, data replacement, stable marker membership, and bar spacing after zoom and in-place edits. The final focused Bun run reported 1,946 passes, 4 skips, and no failures in 32 files. The full suite did not run.
+
 ## Order of work
 
 1. Start with smaller changes that preserve chart output and remove work.

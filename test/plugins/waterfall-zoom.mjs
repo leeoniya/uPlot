@@ -41,7 +41,7 @@ async function chart(t, plugin) {
 		scales: {
 			x: {time: false, range: () => [0, 100]},
 			y: {distr: 3, log: 2, range: () => [1, 256]},
-			extra: {from: 'y', auto: () => false, range: (u, min, max) => [min * 2, max * 2]},
+			extra: {from: 'y', range: (u, min, max) => [min * 2, max * 2]},
 		},
 		series: [{}, {}, {scale: 'extra'}], plugins: [plugin],
 	}, [[0, 50, 100], [1, 16, 256], [2, 32, 512]], document.body);

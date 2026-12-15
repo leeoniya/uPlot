@@ -1,6 +1,6 @@
 import { isArr, retArg0 } from '../utils.js';
 
-function arrayValue(values, i) {
+export function arrayValue(values, i) {
 	return values[i];
 }
 
