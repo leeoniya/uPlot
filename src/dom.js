@@ -60,6 +60,13 @@ export function placeDiv(cls, targ) {
 	return placeTag("div", cls, targ);
 }
 
+export function sizeCursorPoint(el, w, h = w, centered = true) {
+	setStylePx(el, 'width', w);
+	setStylePx(el, 'height', h);
+	let margin = centered ? -w/2 + 'px' : 0;
+	el.style.marginLeft = margin;
+	el.style.marginTop = margin;
+}
 
 export function styleCursorPoint(pt, size, fill, stroke) {
 	let {box, el} = pt;
@@ -71,10 +78,7 @@ export function styleCursorPoint(pt, size, fill, stroke) {
 		pt.w = w;
 		pt.h = h;
 		pt.centered = centered;
-		el.style.height = h + "px";
-		el.style.width = w + "px";
-		el.style.marginLeft = centered ? -w/2 + "px" : 0;
-		el.style.marginTop = centered ? -h/2 + "px" : 0;
+		sizeCursorPoint(el, w, h, centered);
 	}
 
 	if (pt.fill !== fill) el.style.background = pt.fill = fill;

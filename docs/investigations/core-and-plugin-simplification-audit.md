@@ -332,6 +332,52 @@ The cursor comparison used Bun charts and the test DOM. Each chart had 100 serie
 
 New cases cover manual Y ranges, series insertion, data replacement, stable marker membership, and bar spacing after zoom and in-place edits. The final focused Bun run reported 1,946 passes, 4 skips, and no failures in 32 files. The full suite did not run.
 
+## Eighth implementation pass: cursor, point visibility, and legend
+
+The direct Bun build of `src/uPlot.js` lost 612 minified bytes and 101 bytes with gzip. Since `a9b0942d`, the core lost 2,633 minified bytes and 401 bytes with gzip. Node used gzip level 9.
+
+| Core ESM | Before (`bef46a56`) | After | Delta |
+| --- | ---: | ---: | ---: |
+| Minified | 85,030 | 84,418 | −612 |
+| Gzip | 37,103 | 37,002 | −101 |
+
+### Changes
+
+1. **Cursor data.** The cursor compares the selected indices instead of reading both Y values from the current data. The old reads did not preserve a previous sample. A repeated `NaN` no longer forces a legend update at the same index. The cursor also no longer detects a write to that sample inside `dataIdx()`.
+2. **Point visibility.** The default mode 1 callback projects the two visible X endpoints once per draw. Each series still uses its own `points.space`. The chart stores one number, not an array of projections. Mode 2 and the path builders do not use this value.
+3. **Cursor markers.** The cursor reads Y for focus, distance tracking, or a shared marker. Marker creation and updates use the same size function. Custom style and bounds callbacks still run. A callback can change the bounds without a change to the index.
+4. **Legend and tooltip.** One flat array holds the previous column values for all series. A change to the series list resets this array before its next use. The tooltip uses the blank record for column names. It still copies the values because the stats callback can reuse the same record. The ordinary legend retains the original column record. This avoided a slowdown for callbacks that reuse a numeric record.
+5. **Drag and hover.** The cursor uses the chart orientation to map X and Y to the screen. Drag thresholds use raw movement. The selection uses the coordinates from `cursor.move()`. One search handles both directions across a gap. The default hover path skips the callback for an absent distance limit.
+6. **Data updates.** Data replacement and stack changes use the same cursor and legend flags. A chart with both stats and a tooltip requests one commit for those views.
+
+### Measurements
+
+The Node checks ran serially with a test DOM and a mock canvas. These times exclude browser painting. Each row shows the median of seven runs after two warmups. The hover checks used 100 series without cursor markers. The legend checks used 100 series and a filter that selected one row.
+
+| Work in Node | Before | After |
+| --- | ---: | ---: |
+| 1,800 cached redraws, 100 series with default points | 41.60 ms | 31.49 ms |
+| 180 cached redraws, 1,000 series with default points | 43.17 ms | 33.73 ms |
+| 2,300 cursor moves, default hover | 33.73 ms | 28.49 ms |
+| 2,300 cursor moves across gaps | 48.28 ms | 43.16 ms |
+| 2,300 cursor moves, fixed distance limit | 37.05 ms | 33.63 ms |
+| 2,300 cursor moves across gaps, callback distance limit | 54.68 ms | 51.43 ms |
+| 1,200 legend updates, scalar values | 9.85 ms | 4.92 ms |
+| 1,200 legend updates, reused records with numbers and text | 7.55 ms | 6.81 ms |
+| 1,200 tooltip updates, reused records with numbers and text | 41.62 ms | 39.47 ms |
+
+Chart creation order affected the redraw times, even with two copies of the original code. The 1,000-series result reversed in one run with the new chart first. The projection counts did not vary. For 1,000 series, the count fell from 2,000 to 2 per draw. One series still needed 2 projections. With points off, both versions needed none. The marker timings varied too much to establish a general speed increase.
+
+### Alternatives not adopted
+
+- **Path invalidation.** A flag reduced the path resets per series from two to one for `setData()`. It added 79 minified bytes. Longer runs in both orders showed little difference. Scale callbacks can also repopulate extrema between resets, so the core still resets extrema separately.
+- **Scale index.** A lazy index added 190 minified bytes. For 1,000 aligned series on 20 Y scales, 201 cached scan passes fell from 25.61 to 5.65 ms. One Y scale showed no gain. Series insertion and removal need index invalidation. Direct changes to series or facet scale keys can leave stale entries. A single loop for both modes also slowed some data updates. The core still reads scale membership directly.
+- **Marker callbacks.** A guard for the three default style callbacks cost 107 minified bytes. A general guard can suppress custom callbacks for series without a visible marker.
+
+### Checks
+
+All 14,028 hover comparisons matched the original indices across gaps, bias settings, distance limits, axis directions, and orientations. New tests cover point spacing after resize and zoom, and a variable hover limit across a gap. The focused Bun run reported 1,859 passes, 1 skip, and no failures in 33 files. The full suite did not run.
+
 ## Order of work
 
 1. Start with smaller changes that preserve chart output and remove work.

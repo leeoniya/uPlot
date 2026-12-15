@@ -86,6 +86,27 @@ describe('cache categories', () => {
 		});
 	}
 
+	it('applies each series’ point spacing after resize and X zoom', async t => {
+		const visible = [];
+		const points = space => ({ space, filter: (u, i, show) => { visible[i - 1] = show; } });
+		const u = new uPlot({
+			width: 400, height: 200, padding: [0, 0, 0, 0],
+			axes: [{ show: false }, { show: false }],
+			legend: { show: false }, cursor: { show: false },
+			scales: { x: { time: false } },
+			series: [{}, { points: points(75) }, { points: points(150) }],
+		}, [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5], [5, 4, 3, 2, 1]], document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.deepEqual(visible, [true, false]);
+		u.setSize({ width: 200, height: 200 });
+		await Promise.resolve();
+		assert.deepEqual(visible, [false, false]);
+		u.setScale('x', { min: 1, max: 2 });
+		await Promise.resolve();
+		assert.deepEqual(visible, [true, true]);
+	});
+
 	it('refreshes point geometry and filters on a redraw that reuses line paths', async () => {
 		const { u } = makePlot();
 		try {

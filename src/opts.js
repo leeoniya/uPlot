@@ -36,14 +36,13 @@ import {
 
 import {
 	hexBlack,
-	WIDTH,
-	HEIGHT,
 	LEGEND_DISP,
 } from './strings.js';
 
 import {
 	placeDiv,
 	setStylePx,
+	sizeCursorPoint,
 } from './dom.js';
 
 import { floorSOP, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
@@ -362,12 +361,7 @@ function cursorPointShow(self, si) {
 	let pt = placeDiv();
 
 	let size = o.size(self, si);
-	setStylePx(pt, WIDTH, size);
-	setStylePx(pt, HEIGHT, size);
-
-	let mar = size / -2;
-	setStylePx(pt, "marginLeft", mar);
-	setStylePx(pt, "marginTop", mar);
+	sizeCursorPoint(pt, size);
 
 	let width = o.width(self, si, size);
 	width && setStylePx(pt, "borderWidth", width);
@@ -778,13 +772,11 @@ export function ptDia(width, mult) {
 function seriesPointsShow(self, si) {
 	let { scale, idxs } = self.series[0];
 	let xData = self._data[0];
-	let p0 = self.valToPos(xData[idxs[0]], scale, true);
-	let p1 = self.valToPos(xData[idxs[1]], scale, true);
-	let dim = abs(p1 - p0);
-
-	let s = self.series[si];
-//	const dia = ptDia(s.width, self.pxRatio);
-	let maxPts = dim / (s.points.space * self.pxRatio);
+	let dim = self._pointsSpan ??= abs(
+		self.valToPos(xData[idxs[0]], scale, true) -
+		self.valToPos(xData[idxs[1]], scale, true)
+	);
+	let maxPts = dim / (self.series[si].points.space * self.pxRatio);
 	return idxs[1] - idxs[0] <= maxPts;
 }
 

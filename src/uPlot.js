@@ -190,7 +190,7 @@ import { bars     } from './paths/bars.js';
 import { monotoneCubic     as spline  } from './paths/monotoneCubic.js';
 import { catmullRomCentrip as spline2 } from './paths/catmullRomCentrip.js';
 
-import { addGap, clipGaps, moveToH, moveToV, arcH, arcV, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './paths/utils.js';
+import { addGap, clipGaps, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './paths/utils.js';
 
 import {
 	seriesIdxMatcher,
@@ -548,9 +548,11 @@ export default function uPlot(opts, data, then) {
 		axes: drawAxesGrid,
 		series: () => {
 			if (dataLen > 0) {
-				if (bandGroupsDirty) {
+				if (bandGroupsDirty)
 					prepareBands();
-				}
+
+				// Only the default aligned point visibility callback uses this span.
+				self._pointsSpan = null;
 				drawSeries();
 			}
 		},
@@ -677,48 +679,10 @@ export default function uPlot(opts, data, then) {
 
 	const xScaleDistr = scaleX.distr;
 
-	let valToPosX, valToPosY, moveTo, arc, xDimCan, xOffCan, yDimCan, yOffCan, xDimCss, xOffCss, yDimCss, yOffCss, updOriDims;
-
-	if (scaleX.ori == 0) {
-		addClass(root, ORI_HZ);
-		valToPosX = getHPos;
-		valToPosY = getVPos;
-		moveTo    = moveToH;
-		arc       = arcH;
-		/*
-		updOriDims = () => {
-			xDimCan = plotWid;
-			xOffCan = plotLft;
-			yDimCan = plotHgt;
-			yOffCan = plotTop;
-
-			xDimCss = plotWidCss;
-			xOffCss = plotLftCss;
-			yDimCss = plotHgtCss;
-			yOffCss = plotTopCss;
-		};
-		*/
-	}
-	else {
-		addClass(root, ORI_VT);
-		valToPosX = getVPos;
-		valToPosY = getHPos;
-		moveTo    = moveToV;
-		arc       = arcV;
-		/*
-		updOriDims = () => {
-			xDimCan = plotHgt;
-			xOffCan = plotTop;
-			yDimCan = plotWid;
-			yOffCan = plotLft;
-
-			xDimCss = plotHgtCss;
-			xOffCss = plotTopCss;
-			yDimCss = plotWidCss;
-			yOffCss = plotLftCss;
-		};
-		*/
-	}
+	const xIsH = scaleX.ori == 0;
+	const valToPosX = xIsH ? getHPos : getVPos;
+	const valToPosY = xIsH ? getVPos : getHPos;
+	addClass(root, xIsH ? ORI_HZ : ORI_VT);
 
 	const pendScales = {};
 	const redrawDirty = new Set();
@@ -777,12 +741,13 @@ export default function uPlot(opts, data, then) {
 	}
 
 	let legendView, tooltipView, tooltipPosition;
-	let shouldRenderLegend = showLegend || showTooltip;
+	const hasLegendView = showLegend || showTooltip;
+	let shouldRenderLegend = hasLegendView;
 	let shouldRefreshStats = showStats;
 	let shouldRenderStats = showStats;
 	let shouldSetLegendColumns = false;
 	let multiValStats = false;
-	let legendCols;
+	let legendCols, blankValues;
 	let multiValLegend = false;
 	const legendValuesPrev = [];
 	let legendCandidates = null;
@@ -853,7 +818,7 @@ export default function uPlot(opts, data, then) {
 			order[j] = index;
 		}
 		order.length = end - start;
-		if (changed && (showLegend || showTooltip)) {
+		if (changed && hasLegendView) {
 			shouldRenderLegend = true;
 			if (stats)
 				shouldRenderStats = true;
@@ -867,25 +832,23 @@ export default function uPlot(opts, data, then) {
 			syncCursorPointLegend(order);
 		return changed;
 	}
-	let NULL_LEGEND_VALUES = {};
-
-	function usesMultiValues(view) {
-		return view.valueSrc == null ? series[1]?.values != null : view.valueSrc == 'values';
-	}
 
 	function setLegendColumns() {
 		shouldSetLegendColumns = false;
-		const multi = usesMultiValues(liveLegend);
+		const src = liveLegend.valueSrc;
+		const multi = src == null ? series[1]?.values != null : src == 'values';
 		if (multiValLegend != multi)
 			liveLegend.values.fill(null);
 		multiValLegend = multi;
-		legendCols = multi ? series[1]?.values(self, 1, 0) : {_: 0};
-		// The callback may reuse its record for both live and stats values.
-		if (showTooltip && multiValLegend)
-			legendCols = assign({}, legendCols);
-		NULL_LEGEND_VALUES = {};
-		for (let k in legendCols)
-			NULL_LEGEND_VALUES[k] = LEGEND_DISP;
+		legendCols = multi ? series[1]?.values(self, 1, 0) : {_: LEGEND_DISP};
+		if (multi) {
+			blankValues = {};
+			for (let k in legendCols)
+				blankValues[k] = LEGEND_DISP;
+			// Stats can reuse the callback record. The tooltip needs only its column names.
+			if (showTooltip)
+				legendCols = blankValues;
+		}
 		legendValuesPrev.length = 0;
 		(showTooltip ? tooltipView : legendView)?.setColumns(legendCols, multiValLegend);
 	}
@@ -1086,10 +1049,14 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
+	function needsCursorData() {
+		return cursorDists != null || hasLegendSelection();
+	}
+
 	function refreshScaleCursorAndLegend() {
-		if ((showCursor || cursorDists != null || hasLegendSelection()) && cursor.left >= 0)
+		if (cursor.left >= 0 && (showCursor || needsCursorData()))
 			shouldSetCursor = shouldSetLegend = true;
-		shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+		shouldSelectLegend ||= hasLegendSelection();
 	}
 
 	function rangeYScales(ori, dim, changedY) {
@@ -1204,7 +1171,7 @@ export default function uPlot(opts, data, then) {
 			syncCursorPoints();
 
 		if (resized || plotChanged || axesChanged) {
-			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+			shouldSelectLegend ||= hasLegendSelection();
 			applyLayout(plotChanged, axesChanged);
 			fire("setSize");
 		}
@@ -1246,78 +1213,41 @@ export default function uPlot(opts, data, then) {
 
 		let skip = hov.skip = new Set(hov.skip ?? []);
 		skip.add(void 0); // alignment artifacts
+		let hasProx = hov.prox != null;
 		let prox = hov.prox = fnOrSelf(hov.prox);
 		let bias = hov.bias ??= 0;
+
+		function nextIdx(values, idx, dir) {
+			while (dir < 0 ? --idx >= i0 : ++idx <= i1) {
+				if (!skip.has(values[idx]))
+					return idx;
+			}
+			return null;
+		}
 
 		cursor.dataIdx = (self, seriesIdx, cursorIdx, valAtPosX) => {
 			if (seriesIdx == 0)
 				return cursorIdx;
 
-			let idx2 = cursorIdx;
-
-			let _prox = prox(self, seriesIdx, cursorIdx, valAtPosX) ?? inf;
-			let withProx = _prox >= 0 && _prox < inf;
-			let xDim = scaleX.ori == 0 ? plotWidCss : plotHgtCss;
+			let limit = hasProx ? prox(self, seriesIdx, cursorIdx, valAtPosX) ?? inf : inf;
+			let withProx = limit >= 0 && limit < inf;
+			let xDim = xIsH ? plotWidCss : plotHgtCss;
 			let cursorLft = cursor.left;
-
 			let xValues = data[0];
 			let yValues = data[seriesIdx];
 
-			if (skip.has(yValues[cursorIdx])) {
-				idx2 = null;
+			if (!skip.has(yValues[cursorIdx]))
+				return withProx && abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0)) > limit ? null : cursorIdx;
 
-				let nonNullLft = null,
-					nonNullRgt = null,
-					j;
+			let left  = bias == 0 || bias == -1 ? nextIdx(yValues, cursorIdx, -1) : null;
+			let right = bias == 0 || bias ==  1 ? nextIdx(yValues, cursorIdx,  1) : null;
 
-				if (bias == 0 || bias == -1) {
-					j = cursorIdx;
-					while (nonNullLft == null && --j >= i0) {
-						if (!skip.has(yValues[j]))
-							nonNullLft = j;
-					}
-				}
+			if (!withProx)
+				return right == null || left != null && cursorIdx - left <= right - cursorIdx ? left : right;
 
-				if (bias == 0 || bias == 1) {
-					j = cursorIdx;
-					while (nonNullRgt == null && ++j <= i1) {
-						if (!skip.has(yValues[j]))
-							nonNullRgt = j;
-					}
-				}
-
-				if (nonNullLft != null || nonNullRgt != null) {
-					if (withProx) {
-						let lftPos = nonNullLft == null ? -inf : valToPosX(xValues[nonNullLft], scaleX, xDim, 0);
-						let rgtPos = nonNullRgt == null ?  inf : valToPosX(xValues[nonNullRgt], scaleX, xDim, 0);
-
-						let lftDelta = cursorLft - lftPos;
-						let rgtDelta = rgtPos - cursorLft;
-
-						if (lftDelta <= rgtDelta) {
-							if (lftDelta <= _prox)
-								idx2 = nonNullLft;
-						} else {
-							if (rgtDelta <= _prox)
-								idx2 = nonNullRgt;
-						}
-					}
-					else {
-						idx2 =
-							nonNullRgt == null ? nonNullLft :
-							nonNullLft == null ? nonNullRgt :
-							cursorIdx - nonNullLft <= nonNullRgt - cursorIdx ? nonNullLft : nonNullRgt;
-					}
-				}
-			}
-			else if (withProx) {
-				let dist = abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0));
-
-				if (dist > _prox)
-					idx2 = null;
-			}
-
-			return idx2;
+			let dl = left == null ? inf : cursorLft - valToPosX(xValues[left], scaleX, xDim, 0);
+			let dr = right == null ? inf : valToPosX(xValues[right], scaleX, xDim, 0) - cursorLft;
+			return dl <= dr ? (dl <= limit ? left : null) : (dr <= limit ? right : null);
 		};
 	}
 
@@ -1433,7 +1363,7 @@ export default function uPlot(opts, data, then) {
 
 	function refreshLegendSeries() {
 		shouldSelectLegend = true;
-		shouldRenderLegend = showLegend || showTooltip;
+		shouldRenderLegend = hasLegendView;
 		shouldSetLegendColumns = live;
 		shouldRefreshStats = showStats;
 		(showStats || showTooltip) && commit();
@@ -1449,7 +1379,7 @@ export default function uPlot(opts, data, then) {
 		invalidateBandGroups();
 		FEAT_LEGEND && legend.values.splice(si, 0, null);
 		showTooltip && tooltip.values.splice(si, 0, null);
-		multiValLegend && legendValuesPrev.splice(si, 0, null);
+
 		initSeries(series[si], si);
 		if (cursorPtSeries != null && cursorPtSeries >= si) {
 			cursorPtSeries++;
@@ -1468,7 +1398,7 @@ export default function uPlot(opts, data, then) {
 
 		FEAT_LEGEND && legend.values.splice(i, 1);
 		showTooltip && tooltip.values.splice(i, 1);
-		multiValLegend && legendValuesPrev.splice(i, 1);
+
 		refreshLegendSeries();
 		activeIdxs.splice(i, 1);
 		cursorDists?.splice(i, 1);
@@ -1637,9 +1567,13 @@ export default function uPlot(opts, data, then) {
 
 		if (stackDirty.size > 0) {
 			stackDirty.clear();
-			shouldSetCursor = shouldSetCursor || cursor.left >= 0;
-			shouldSetLegend = true;
+			refreshDataCursorAndLegend();
 		}
+	}
+
+	function refreshDataCursorAndLegend() {
+		shouldSetCursor ||= cursor.left >= 0;
+		shouldSetLegend = true;
 	}
 
 	function setData(_data, _resetScales) {
@@ -1663,18 +1597,14 @@ export default function uPlot(opts, data, then) {
 
 		resetYSeries(true);
 
-		if (cursorDists != null || hasLegendSelection()) {
-			shouldSetCursor = shouldSetCursor || cursor.left >= 0;
-			shouldSetLegend = shouldSelectLegend = true;
-		}
+		let reselect = needsCursorData();
+		shouldSelectLegend ||= reselect;
+		if (reselect || showTooltip)
+			refreshDataCursorAndLegend();
 
 		shouldRefreshStats = showStats;
-		showStats && commit();
-		if (showTooltip) {
-			shouldSetCursor = shouldSetCursor || cursor.left >= 0;
-			shouldSetLegend = true;
+		if (showStats || showTooltip)
 			commit();
-		}
 
 		fire("setData");
 
@@ -1684,15 +1614,12 @@ export default function uPlot(opts, data, then) {
 			shouldLayout = true;
 
 		if (_resetScales !== false) {
-			let xsc = scaleX;
-
-			if (xsc.auto(self, viaAutoScaleX))
+			if (scaleX.auto(self, viaAutoScaleX))
 				autoScaleX();
 			else
-				setRange(xScaleKey, xsc.min, xsc.max);
+				setRange(xScaleKey, scaleX.min, scaleX.max);
 
-			shouldSetCursor = shouldSetCursor || cursor.left >= 0;
-			shouldSetLegend = true;
+			refreshDataCursorAndLegend();
 			commit();
 		}
 	}
@@ -2722,11 +2649,11 @@ export default function uPlot(opts, data, then) {
 		let pctWid = plotWidCss / prevWidth;
 		let pctHgt = plotHgtCss / prevHeight;
 
-		if ((showCursor || cursorDists != null || hasLegendSelection()) && !shouldSetCursor && cursor.left >= 0) {
+		if (!shouldSetCursor && cursor.left >= 0 && (showCursor || needsCursorData())) {
 			cursor.left *= pctWid;
 			cursor.top  *= pctHgt;
 
-			if (cursorDists != null || hasLegendSelection()) {
+			if (needsCursorData()) {
 				mouseLeft1 = cursor.left;
 				mouseTop1 = cursor.top;
 				shouldSetCursor = shouldSetLegend = true;
@@ -2780,7 +2707,7 @@ export default function uPlot(opts, data, then) {
 			shouldLayout = false;
 			for (let k of changedY)
 				fire("setScale", k);
-			shouldRefreshStats = shouldRefreshStats || showStats && changedY.length > 0;
+			shouldRefreshStats ||= showStats && changedY.length > 0;
 		}
 
 		if (shouldSetLegendColumns) {
@@ -2806,7 +2733,7 @@ export default function uPlot(opts, data, then) {
 		// Cursor and legend hooks can request a follow-up after drawing has finished.
 		queuedCommit = false;
 
-		if ((showCursor || cursorDists != null || hasLegendSelection()) && shouldSetCursor)
+		if (shouldSetCursor && (showCursor || needsCursorData()))
 			updateCursor(null, true, false);
 		else if (FEAT_LEGEND && shouldSetLegend && (showLive || hasLegendSelection()))
 			setLegend();
@@ -2946,8 +2873,8 @@ export default function uPlot(opts, data, then) {
 	if (showCursor) {
 		let x = cursor.x && {el: placeDiv(CURSOR_X, over)};
 		let y = cursor.y && {el: placeDiv(CURSOR_Y, over)};
-		vCursor = scaleX.ori == 0 ? x : y;
-		hCursor = scaleX.ori == 0 ? y : x;
+		vCursor = xIsH ? x : y;
+		hCursor = xIsH ? y : x;
 	}
 
 	mouseLeft1 = cursor.left;
@@ -2991,24 +2918,25 @@ export default function uPlot(opts, data, then) {
 	function setSeriesShow(i, show) {
 		let s = series[i];
 		let showChanged = s.show != show;
-		if ((showLegend || showTooltip) && showChanged) {
-			shouldRenderLegend = true;
-			shouldRenderStats = showStats;
-		}
 		s.show = show;
 		hideCursorPoint(i);
 		if (showChanged) {
-			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
+			if (hasLegendView) {
+				shouldRenderLegend = true;
+				shouldRenderStats = showStats;
+			}
+			let reselect = hasLegendSelection();
+			shouldSelectLegend ||= reselect;
 			if (cursorDists != null && !show)
 				cursorDists[i] = inf;
-			if (cursorOnePt || cursorDists != null || hasLegendSelection())
+			if (cursorOnePt || cursorDists != null || reselect)
 				shouldSetCursor = cursor.left >= 0;
-		}
 
-		if (showChanged && stackedSeries[i]) {
-			stackDirty.add(s.scale);
-			if (stackedSeries[i].dir != 0)
-				stackBandsDirty = true;
+			if (stackedSeries[i]) {
+				stackDirty.add(s.scale);
+				if (stackedSeries[i].dir != 0)
+					stackBandsDirty = true;
+			}
 		}
 
 		if (mode == 2) {
@@ -3104,8 +3032,8 @@ export default function uPlot(opts, data, then) {
 
 			focusedSeries = focused;
 			series.forEach(setSeriesFocus);
-			shouldSelectLegend = shouldSelectLegend || hasLegendSelection();
-			shouldRenderLegend = showLegend || showTooltip;
+			shouldSelectLegend ||= hasLegendSelection();
+			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
 			if (focus.alpha != 1 || focus.promote)
 				commit();
@@ -3185,8 +3113,8 @@ export default function uPlot(opts, data, then) {
 		setStylePx(selectDiv, HEIGHT, select.height = dim);
 	}
 
-	let setSelX = scaleX.ori == 0 ? setSelH : setSelV;
-	let setSelY = scaleX.ori == 1 ? setSelH : setSelV;
+	const setSelX = xIsH ? setSelH : setSelV;
+	const setSelY = xIsH ? setSelV : setSelH;
 
 	function projectDrag(src, srcKey, key, horizontal, setSel) {
 		let sel = src.select;
@@ -3212,15 +3140,8 @@ export default function uPlot(opts, data, then) {
 				liveLegend.idx = activeIdxs[0];
 		}
 
-		if (showLive) {
-			let changed = false;
-			for (let sidx = 0; sidx < series.length; sidx++) {
-				if (sidx > 0 || mode == 1 && !multiValLegend)
-					changed = setLegendValues(sidx, activeIdxs[sidx]) || changed;
-			}
-
-			shouldRenderLegend = shouldRenderLegend || changed;
-		}
+		if (showLive)
+			updateLegendValues();
 
 		// Also restore identity order once if callers removed all selection callbacks.
 		selectLegend(hasLegendSelection() || opts != null && legendCandidates != null);
@@ -3234,31 +3155,32 @@ export default function uPlot(opts, data, then) {
 
 	self.setLegend = setLegend;
 
-	function setLegendValues(sidx, idx) {
-		let s = series[sidx];
+	function updateLegendValues() {
+		let changed = false;
+		let j = 0;
+		for (let i = mode == 1 && !multiValLegend ? 0 : 1; i < series.length; i++) {
+			let s = series[i];
+			let idx = activeIdxs[i];
 
-		if (multiValLegend) {
-			let vals = s.values(self, sidx, idx) ?? NULL_LEGEND_VALUES;
-			liveLegend.values[sidx] = showTooltip ? assign({}, vals) : vals;
-			// Callers can mutate and return the same record, so retain a separate column snapshot.
-			let prev = legendValuesPrev[sidx] ??= [];
-			let changed = false;
-			let i = 0;
-			for (let key in legendCols) {
-				let val = vals[key];
-				changed = val !== prev[i] || changed;
-				prev[i++] = val;
+			if (multiValLegend) {
+				let vals = s.values(self, i, idx) ?? blankValues;
+				liveLegend.values[i] = showTooltip ? assign({}, vals) : vals;
+				// Callbacks can reuse records. Snapshot the fixed columns in series order.
+				for (let key in legendCols) {
+					let val = vals[key];
+					changed ||= val !== legendValuesPrev[j];
+					legendValuesPrev[j++] = val;
+				}
 			}
-			return changed;
+			else {
+				let src = self.data[i];
+				let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], i, idx) ?? LEGEND_DISP;
+				let vals = liveLegend.values[i] ??= {};
+				changed ||= val !== vals._;
+				vals._ = val;
+			}
 		}
-		else {
-			let src = self.data[sidx];
-			let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], sidx, idx) ?? LEGEND_DISP;
-			let vals = liveLegend.values[sidx] ??= {};
-			let changed = val !== vals._;
-			vals._ = val;
-			return changed;
-		}
+		shouldRenderLegend ||= changed;
 	}
 
 	function setCursorPointPos(pt, si) {
@@ -3377,9 +3299,8 @@ export default function uPlot(opts, data, then) {
 		let cursorHidden = mouseLeft1 < 0 || dataLen == 0 || noDataInRange;
 		cursorDists?.fill(inf);
 
-		let horiz = scaleX.ori == 0;
-		let xDim = horiz ? plotWidCss : plotHgtCss;
-		let yDim = horiz ? plotHgtCss : plotWidCss;
+		let xDim = xIsH ? plotWidCss : plotHgtCss;
+		let yDim = xIsH ? plotHgtCss : plotWidCss;
 
 		// if cursor hidden, hide points & clear legend vals
 		if (cursorHidden) {
@@ -3398,34 +3319,31 @@ export default function uPlot(opts, data, then) {
 		else {
 			let valAtPosX;
 			if (mode == 1) {
-				valAtPosX = posToVal(horiz ? mouseLeft1 : mouseTop1, xScaleKey);
+				valAtPosX = posToVal(xIsH ? mouseLeft1 : mouseTop1, xScaleKey);
 				idx = cursor.idx = closestIdx(valAtPosX, data[0], i0, i1);
 			}
 
-			let mouseYPos = horiz ? mouseTop1 : mouseLeft1;
+			let mouseYPos = xIsH ? mouseTop1 : mouseLeft1;
 			let biasScale, mouseYVal;
 			let measure = cursorFocus || cursorDists != null;
+			let needY = measure || cursorOnePt;
+
 			let pointSeries = null, ptSize = 0, ptFill = '', ptStroke = '';
 
 			for (let i = mode == 2 ? 1 : 0; i < series.length; i++) {
 				let s = series[i];
 
-				let idx1  = activeIdxs[i];
-				let yVal1 = idx1 == null ? null : (mode == 1 ? data[i][idx1] : data[i][1][idx1]);
-
-				let idx2  = (s.dataIdx == null ? cursor : s).dataIdx(self, i, idx, valAtPosX);
-				let yVal2 = idx2 == null ? null : (mode == 1 ? data[i][idx2] : data[i][1][idx2]);
-
-				shouldSetLegend = shouldSetLegend || yVal2 != yVal1 || idx2 != idx1;
-
-				activeIdxs[i] = idx2;
+				let dataIdx = (s.dataIdx == null ? cursor : s).dataIdx(self, i, idx, valAtPosX);
+				shouldSetLegend ||= dataIdx != activeIdxs[i];
+				activeIdxs[i] = dataIdx;
 
 				if (i > 0 && s.show) {
-					if (measure && yVal2 != null) {
+					let yVal = needY && dataIdx != null ? (mode == 1 ? data[i] : data[i][1])[dataIdx] : null;
+					if (measure && yVal != null) {
 						let key = mode == 1 ? s.scale : s.facets[1].scale;
 						let sy = scales[key];
-						let yPos = valToPosY(yVal2, sy, yDim, 0);
-						let dist = abs(focus.dist(self, i, idx2, yPos, mouseYPos));
+						let yPos = valToPosY(yVal, sy, yDim, 0);
+						let dist = abs(focus.dist(self, i, dataIdx, yPos, mouseYPos));
 						if (cursorDists != null)
 							cursorDists[i] = dist >= 0 ? dist : inf;
 
@@ -3437,8 +3355,8 @@ export default function uPlot(opts, data, then) {
 								biasScale = sy;
 								mouseYVal = posToVal(mouseYPos, key);
 							}
-							if (bias == 0 || (mouseYVal >= 0) == (yVal2 >= 0) &&
-								(bias == 1 ? abs(yVal2) >= abs(mouseYVal) : abs(yVal2) <= abs(mouseYVal))) {
+							if (bias == 0 || (mouseYVal >= 0) == (yVal >= 0) &&
+								(bias == 1 ? abs(yVal) >= abs(mouseYVal) : abs(yVal) <= abs(mouseYVal))) {
 								closestDist = dist;
 								closestSeries = i;
 							}
@@ -3449,7 +3367,8 @@ export default function uPlot(opts, data, then) {
 					let getBBox = s.points.bbox ?? points.bbox;
 					if (shouldSetLegend || cursorOnePt || getBBox != null) {
 						let pt = cursorPts[cursorOnePt ? 0 : i];
-						let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null));
+						let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal != null));
+
 						let size;
 						if (getBBox == null) {
 							size = points.size(self, i);
@@ -3522,14 +3441,11 @@ export default function uPlot(opts, data, then) {
 					hideSelect();
 			}
 			else {
-				let rawDX = abs(rawMouseLeft1 - rawMouseLeft0);
-				let rawDY = abs(rawMouseTop1 - rawMouseTop0);
-
-				if (scaleX.ori == 1) {
-					let _rawDX = rawDX;
-					rawDX = rawDY;
-					rawDY = _rawDX;
-				}
+				// Thresholds use raw movement. The selection uses cursor.move() coordinates.
+				let dx = abs(rawMouseLeft1 - rawMouseLeft0);
+				let dy = abs(rawMouseTop1 - rawMouseTop0);
+				let rawDX = xIsH ? dx : dy;
+				let rawDY = xIsH ? dy : dx;
 
 				dragX = drag.x && rawDX >= drag.dist;
 				dragY = drag.y && rawDY >= drag.dist;
@@ -3555,45 +3471,17 @@ export default function uPlot(opts, data, then) {
 					// if omni with no uni then both dragX / dragY should be true if either is true
 					dragX = dragY = true;
 
-				let p0, p1;
+				let dragH = xIsH ? dragX : dragY;
+				let dragV = xIsH ? dragY : dragX;
+				if (dragH)
+					setSelH(min(mouseLeft0, mouseLeft1), abs(mouseLeft1 - mouseLeft0));
+				else
+					setSelH(0, dragV ? plotWidCss : 0);
 
-				if (dragX) {
-					if (scaleX.ori == 0) {
-						p0 = mouseLeft0;
-						p1 = mouseLeft1;
-					}
-					else {
-						p0 = mouseTop0;
-						p1 = mouseTop1;
-					}
-
-					setSelX(min(p0, p1), abs(p1 - p0));
-
-					if (!dragY)
-						setSelY(0, yDim);
-				}
-
-				if (dragY) {
-					if (scaleX.ori == 1) {
-						p0 = mouseLeft0;
-						p1 = mouseLeft1;
-					}
-					else {
-						p0 = mouseTop0;
-						p1 = mouseTop1;
-					}
-
-					setSelY(min(p0, p1), abs(p1 - p0));
-
-					if (!dragX)
-						setSelX(0, xDim);
-				}
-
-				// the drag didn't pass the dist requirement
-				if (!dragX && !dragY) {
-					setSelX(0, 0);
-					setSelY(0, 0);
-				}
+				if (dragV)
+					setSelV(min(mouseTop0, mouseTop1), abs(mouseTop1 - mouseTop0));
+				else
+					setSelV(0, dragH ? plotHgtCss : 0);
 			}
 		}
 
@@ -3619,8 +3507,8 @@ export default function uPlot(opts, data, then) {
 			if (syncKey != null) {
 				let [xSyncKey, ySyncKey] = syncOpts.scales;
 
-				syncOpts.values[0] = xSyncKey != null ? posToVal(scaleX.ori == 0 ? mouseLeft1 : mouseTop1, xSyncKey) : null;
-				syncOpts.values[1] = ySyncKey != null ? posToVal(scaleX.ori == 1 ? mouseLeft1 : mouseTop1, ySyncKey) : null;
+				syncOpts.values[0] = xSyncKey != null ? posToVal(xIsH ? mouseLeft1 : mouseTop1, xSyncKey) : null;
+				syncOpts.values[1] = ySyncKey != null ? posToVal(xIsH ? mouseTop1 : mouseLeft1, ySyncKey) : null;
 			}
 
 			pubSync(mousemove, self, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, idx);
@@ -3709,8 +3597,8 @@ export default function uPlot(opts, data, then) {
 
 			let rotSrc = syncOptsSrc._rotated;
 
-			let xDim = scaleX.ori == 0 ? plotWidCss : plotHgtCss,
-				yDim = scaleX.ori == 1 ? plotWidCss : plotHgtCss,
+			let xDim = xIsH ? plotWidCss : plotHgtCss,
+				yDim = xIsH ? plotHgtCss : plotWidCss,
 				_xDim = rotSrc ? _h : _w,
 				_yDim = rotSrc ? _w : _h,
 				_xPos = rotSrc ? _t : _l,
@@ -3726,7 +3614,7 @@ export default function uPlot(opts, data, then) {
 			else
 				_t = yDim * (_yPos/_yDim);
 
-			if (scaleX.ori == 1) {
+			if (!xIsH) {
 				let __l = _l;
 				_l = _t;
 				_t = __l;
@@ -3842,22 +3730,10 @@ export default function uPlot(opts, data, then) {
 		hasSelect && chgSelect && setSelect(select);
 
 		if (drag.setRange && hasSelect && chgSelect) {
-		//	if (syncKey != null) {
-		//		dragX = drag.x;
-		//		dragY = drag.y;
-		//	}
-
-			let xOff = left,
-				xDim = width,
-				yOff = top,
-				yDim = height;
-
-			if (scaleX.ori == 1) {
-				xOff = top,
-				xDim = height,
-				yOff = left,
-				yDim = width;
-			}
+			let xOff = xIsH ? left : top;
+			let xDim = xIsH ? width : height;
+			let yOff = xIsH ? top : left;
+			let yDim = xIsH ? height : width;
 
 			if (dragX) {
 				setDragRange(xScaleKey,
@@ -3921,16 +3797,8 @@ export default function uPlot(opts, data, then) {
 			let snapV = true;
 			let snapProx = 10;
 
-			let dragH, dragV;
-
-			if (scaleX.ori == 0) {
-				dragH = dragX;
-				dragV = dragY;
-			}
-			else {
-				dragH = dragY;
-				dragV = dragX;
-			}
+			let dragH = xIsH ? dragX : dragY;
+			let dragV = xIsH ? dragY : dragX;
 
 			if (dragH && dragV) {
 				// maybe omni corner snap
@@ -4057,7 +3925,7 @@ export default function uPlot(opts, data, then) {
 		syncOpts.match.push(seriesIdxMatcher);
 
 	// Physical orientation is independent of axis order and nullable sync keys.
-	syncOpts._rotated = scaleX.ori == 1;
+	syncOpts._rotated = !xIsH;
 	cursor.sync = syncOpts;
 
 	const syncKey = syncOpts.key;

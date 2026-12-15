@@ -121,6 +121,21 @@ function assertAligned(u, idx, si = 1) {
 		assert.ok(Math.abs(actual[i] - expected[i]) < 1e-9, `${i == 0 ? 'x' : 'y'} center: DOM ${actual[i]}, canvas ${expected[i]}`);
 }
 
+it('uses the current hover distance limit when choosing a neighbor across a gap', async t => {
+	let limit;
+	const u = await plot({ cursorOpts: { hover: { skip: [50], prox: () => limit } } });
+	t.after(() => u.destroy());
+
+	hover(u, 2);
+	assert.equal(u.cursor.idxs[1], 1, 'equal index distances favor the left neighbor');
+	limit = u.valToPos(data[0][3], 'x') - u.valToPos(data[0][2], 'x') + 1;
+	hover(u, 2);
+	assert.equal(u.cursor.idxs[1], 3, 'the right neighbor is closer in pixels');
+	limit = 1;
+	hover(u, 2);
+	assert.equal(u.cursor.idxs[1], null);
+});
+
 describe('programmatic cursor hide', () => {
 	function assertVisible(u, visible) {
 		for (const part of ['x', 'y', 'pt'])
