@@ -279,17 +279,13 @@ function snapNumY(self, dataMin, dataMax) {
 	return dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, rangePad, true);
 }
 
-function snapLogY(self, dataMin, dataMax, scale) {
+function snapLog(self, dataMin, dataMax, scale) {
 	return dataMin == null ? nullNullTuple : rangeLog(dataMin, dataMax, self.scales[scale].log, true);
 }
 
-const snapLogX = snapLogY;
-
-function snapAsinhY(self, dataMin, dataMax, scale) {
+function snapAsinh(self, dataMin, dataMax, scale) {
 	return dataMin == null ? nullNullTuple : rangeAsinh(dataMin, dataMax, self.scales[scale].log, true);
 }
-
-const snapAsinhX = snapAsinhY;
 
 function pxRatioFont(font, pxRatio) {
 	let fontSize, fontSizeCss;
@@ -629,9 +625,11 @@ export default function uPlot(opts, data, then) {
 					}
 				}
 
-				sc.range = fnOrSelf(rn || (isTime ? snapTimeX : scaleKey == xScaleKey ?
-					(sc.distr == 3 ? snapLogX : sc.distr == 4 ? snapAsinhX : snapNumX) :
-					(sc.distr == 3 ? snapLogY : sc.distr == 4 ? snapAsinhY : snapNumY)
+				sc.range = fnOrSelf(rn || (
+					isTime ? snapTimeX :
+					sc.distr == 3 ? snapLog :
+					sc.distr == 4 ? snapAsinh :
+					scaleKey == xScaleKey ? snapNumX : snapNumY
 				));
 
 				if (scaleOpts.asinh == null && (rangeIsArr || sc.auto === false))
@@ -1423,6 +1421,10 @@ export default function uPlot(opts, data, then) {
 	const axisSizeHint = 50;
 	const sidesWithAxes = [false, false, false, false];
 
+	function initAxisStroke(lines) {
+		lines.stroke = fnOrSelf(lines.stroke);
+	}
+
 	function initAxis(axis, i) {
 		axis._show = axis.show;
 
@@ -1437,11 +1439,13 @@ export default function uPlot(opts, data, then) {
 				sc = scales[axis.scale];
 			}
 
+			let { distr, log } = sc;
+
 			// Experimental opt-in; custom and fixed range policies remain authoritative.
 			let cfg = opts.scales?.[axis.scale];
 			// Caches whether the selected axis and scale support tick-aware ranging, not the axis index.
 			sc._axisY = sc._axisY || (sc.axis === i && (mode == 2 || axis.scale != xScaleKey) &&
-				sc.ori == isVt && sc.distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null &&
+				sc.ori == isVt && distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null &&
 				sc.from == null && !Object.values(scales).some(s => s.from == axis.scale) &&
 				axis.incrs == null && axis.splits == null && (!isVt || opts.axes?.[i]?.space == null));
 
@@ -1456,18 +1460,18 @@ export default function uPlot(opts, data, then) {
 			axis.rotate = fnOrSelf(axis.rotate);
 
 
-			let logExp = axis._log = sc.distr == 3 && axis.logExp && (sc.log == 2 ? log2 : log10);
+			let logExp = axis._log = distr == 3 && axis.logExp && (log == 2 ? log2 : log10);
 
-			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (sc.log == 2 ? binIncrs : log10ExpIncrs) :
-				sc.distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
-			axis.splits = fnOrSelf(axis.splits || (isTime && sc.distr == 1 ?
+			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (log == 2 ? binIncrs : log10ExpIncrs) :
+				distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
+			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ?
 				(_timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate)) :
-				sc.distr == 3 ? logAxisSplits : sc.distr == 4 ? asinhAxisSplits : numAxisSplits));
+				distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
 
-			axis.stroke        = fnOrSelf(axis.stroke);
-			axis.grid.stroke   = fnOrSelf(axis.grid.stroke);
-			axis.ticks.stroke  = fnOrSelf(axis.ticks.stroke);
-			axis.border.stroke = fnOrSelf(axis.border.stroke);
+			initAxisStroke(axis);
+			initAxisStroke(axis.grid);
+			initAxisStroke(axis.ticks);
+			initAxisStroke(axis.border);
 
 			let av = axis.values;
 
@@ -1486,7 +1490,7 @@ export default function uPlot(opts, data, then) {
 				) : av || _numAxisVals
 			);
 
-			let filterBase = !logExp && (sc.distr == 3 || sc.distr == 4) ? sc.log : null;
+			let filterBase = !logExp && (distr == 3 || distr == 4) ? log : null;
 			axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
 
 			axis.font      = pxRatioFont(axis.font, pxRatio);
@@ -2276,41 +2280,36 @@ export default function uPlot(opts, data, then) {
 			ctx.fill(fillPath);
 	}
 
-	function drawOrthoLines(offs, filts, ori, side, pos0, len, width, stroke, dash, cap) {
-		let offset = (width % 2) / 2;
+	function drawOrthoLines(lines, axisIdx, offs, filts, ori, pos0, len) {
+		let width = roundDec(lines.width * pxRatio, 3);
+		let stroke = lines.stroke(self, axisIdx);
+		let offset = pxAlign == 1 ? (width % 2) / 2 : 0;
 
-		pxAlign == 1 && offset != 0 && ctx.translate(offset, offset);
+		if (offset != 0)
+			ctx.translate(offset, offset);
 
-		setCtxStroke(stroke, width, dash, cap);
-
+		setCtxStroke(stroke, width, lines.dash, lines.cap);
 		ctx.beginPath();
 
-		let x0, y0, x1, y1, pos1 = pos0 + (side == 0 || side == 3 ? -len : len);
-
-		if (ori == 0) {
-			y0 = pos0;
-			y1 = pos1;
-		}
-		else {
-			x0 = pos0;
-			x1 = pos1;
-		}
-
+		let pos1 = pos0 + len;
 		for (let i = 0; i < offs.length; i++) {
 			if (filts[i] != null) {
-				if (ori == 0)
-					x0 = x1 = offs[i];
-				else
-					y0 = y1 = offs[i];
-
-				ctx.moveTo(x0, y0);
-				ctx.lineTo(x1, y1);
+				let off = offs[i];
+				if (ori == 0) {
+					ctx.moveTo(off, pos0);
+					ctx.lineTo(off, pos1);
+				}
+				else {
+					ctx.moveTo(pos0, off);
+					ctx.lineTo(pos1, off);
+				}
 			}
 		}
 
 		ctx.stroke();
 
-		pxAlign == 1 && offset != 0 && ctx.translate(-offset, -offset);
+		if (offset != 0)
+			ctx.translate(-offset, -offset);
 	}
 
 	function drawAxesGrid() {
@@ -2438,54 +2437,17 @@ export default function uPlot(opts, data, then) {
 				}
 			}
 
-			// ticks
-			if (ticks.show) {
-				drawOrthoLines(
-					canOffs,
-					ticks.filter(self, splits, i, _space, _incr),
-					ori,
-					side,
-					basePos,
-					tickSize,
-					roundDec(ticks.width * pxRatio, 3),
-					ticks.stroke(self, i),
-					ticks.dash,
-					ticks.cap,
-				);
-			}
+			if (ticks.show)
+				drawOrthoLines(ticks, i, canOffs, ticks.filter(self, splits, i, _space, _incr), ori, basePos, tickSize * shiftDir);
 
-			// grid
 			let grid = axis.grid;
-
 			if (grid.show) {
-				drawOrthoLines(
-					canOffs,
-					grid.filter(self, splits, i, _space, _incr),
-					ori,
-					ori == 0 ? 2 : 1,
-					ori == 0 ? plotTop : plotLft,
-					ori == 0 ? plotHgt : plotWid,
-					roundDec(grid.width * pxRatio, 3),
-					grid.stroke(self, i),
-					grid.dash,
-					grid.cap,
-				);
+				drawOrthoLines(grid, i, canOffs, grid.filter(self, splits, i, _space, _incr), ori,
+					ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid);
 			}
 
-			if (border.show) {
-				drawOrthoLines(
-					[basePos],
-					[1],
-					ori == 0 ? 1 : 0,
-					ori == 0 ? 1 : 2,
-					ori == 1 ? plotTop : plotLft,
-					ori == 1 ? plotHgt : plotWid,
-					roundDec(border.width * pxRatio, 3),
-					border.stroke(self, i),
-					border.dash,
-					border.cap,
-				);
-			}
+			if (border.show)
+				drawOrthoLines(border, i, [basePos], [1], 1 - ori, plotOff, plotDim);
 		}
 
 		fire("drawAxes");

@@ -516,6 +516,15 @@ export const xAxisOpts = {
 	rotate: 0,
 };
 
+export const yAxisOpts = {
+	...xAxisOpts,
+	scale: "y",
+	space: 30,
+	ramp: 1,
+	exact: false,
+	side: 3,
+};
+
 export const numSeriesLabel = "Value";
 export const timeSeriesLabel = "Time";
 
@@ -662,106 +671,67 @@ export function asinhAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, fo
 	return negSplits.reverse().map(v => -v).concat(zero, posSplits);
 }
 
-const _filt = (splits, distr, digits, keepMod, logFn) => {
-	let asinh = distr == 4;
-	let last = splits.length - 1;
-	// Share the asinh skip phase across signs, counting powers rather than base-10 mantissas.
-	let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits[last])))) : null;
+function makeLogAxisValsFilt(base) {
+	const logFn = base == 10 ? log10 : log2;
 
-	return splits.map((v, i) => {
-		if (asinh && v == 0)
-			return v;
-		let digit = v.toExponential()[v < 0 ? 1 : 0];
-		return (digits == null || digits.includes(digit)) &&
-			(mag == null ? last - i : mag - round(logFn(abs(v)))) % keepMod == 0 ? v : null;
-	});
-};
+	return (self, splits, axisIdx, foundSpace, foundIncr) => {
+		let axis = self.axes[axisIdx];
+		let scaleKey = axis.scale;
+		let sc = self.scales[scaleKey];
+		let asinh = sc.distr == 4;
+		let linthresh = asinh ? sc._asinh : 1;
 
-export function log10AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
-	let axis = self.axes[axisIdx];
-	let scaleKey = axis.scale;
-	let sc = self.scales[scaleKey];
+		if (asinh && sc.min >= -linthresh && sc.max <= linthresh)
+			return splits;
 
-	if (sc.distr == 4 && sc.min >= -sc._asinh && sc.max <= sc._asinh)
-		return splits;
+		let valToPos = self.valToPos;
+		let minSpace = axis._space;
+		let digits = null;
+		let magSpace = inf;
 
-//	if (sc.distr == 3 && sc.log == 2)
-//		return splits;
+		if (base == 2)
+			magSpace = abs(valToPos(linthresh, scaleKey) - valToPos(2 * linthresh, scaleKey));
+		else {
+			let _10 = valToPos(10 * linthresh, scaleKey);
+			digits = (
+				abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? null :
+				abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? '12357' :
+				abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? '125' :
+				'1'
+			);
 
-	let valToPos = self.valToPos;
+			if (digits == '1')
+				magSpace = abs(valToPos(linthresh, scaleKey) - _10);
+		}
 
-	let minSpace = axis._space;
-	let linthresh = sc.distr == 4 ? sc._asinh : 1;
-
-	let _10 = valToPos(10 * linthresh, scaleKey);
-
-	let digits = (
-		abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? null :
-		abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? '12357' :
-		abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? '125' :
-		'1'
-	);
-
-	if (digits == '1') {
-		let magSpace = abs(valToPos(linthresh, scaleKey) - _10);
-
+		let keepMod = 1;
 		if (magSpace < minSpace)
-			return _filt(splits, sc.distr, digits, ceil(minSpace / magSpace), log10);
-	}
+			keepMod = ceil(minSpace / magSpace);
+		else if (base == 2)
+			return splits;
 
-	return _filt(splits, sc.distr, digits, 1);
+		let last = splits.length - 1;
+		// Share the asinh skip phase across signs, counting powers rather than base-10 mantissas.
+		let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits[last])))) : null;
+
+		return splits.map((v, i) => {
+			if (asinh && v == 0)
+				return v;
+			if (keepMod > 1 && (mag == null ? last - i : mag - round(logFn(abs(v)))) % keepMod != 0)
+				return null;
+			return digits == null || digits.includes(abs(v).toExponential()[0]) ? v : null;
+		});
+	};
 }
 
-export function log2AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
-	let axis = self.axes[axisIdx];
-	let scaleKey = axis.scale;
-	let sc = self.scales[scaleKey];
-
-	if (sc.distr == 4 && sc.min >= -sc._asinh && sc.max <= sc._asinh)
-		return splits;
-
-	let minSpace = axis._space;
-	let valToPos = self.valToPos;
-	let linthresh = sc.distr == 4 ? sc._asinh : 1;
-
-	let magSpace = abs(valToPos(linthresh, scaleKey) - valToPos(2 * linthresh, scaleKey));
-
-	if (magSpace < minSpace)
-		return _filt(splits, sc.distr, null, ceil(minSpace / magSpace), log2);
-
-	return splits;
-}
+export const log10AxisValsFilt = makeLogAxisValsFilt(10);
+export const log2AxisValsFilt = makeLogAxisValsFilt(2);
 
 export function makeNumSeriesVal(format) {
 	return (self, val, seriesIdx, dataIdx) => dataIdx == null ? LEGEND_DISP : val == null ? "" : format(val);
 }
 
 export const numSeriesVal = makeNumSeriesVal(fmtNum);
-
-export const yAxisOpts = {
-	show: true,
-	dom: true,
-	scale: "y",
-	stroke: hexBlack,
-	space: 30,
-	ramp: 1,
-	exact: false,
-	nice,
-	gap: 5,
-	alignTo: 1,
-	labelFont,
-	side: 3,
-//	class: "y-vals",
-//	incrs: numIncrs,
-//	values: (vals, space) => vals,
-//	filter: retArg1,
-	grid,
-	ticks,
-	border,
-	font,
-	lineGap,
-	rotate: 0,
-};
 
 // takes stroke width
 export function ptDia(width, mult) {

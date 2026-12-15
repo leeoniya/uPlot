@@ -1034,7 +1034,8 @@ describe('band-local drawing', () => {
 
 				if (mode == 'stroke-only') {
 					const start = u.ctx.log.length;
-					drawOrthoLines([10, 20], [true, true], 0, 2, 0, 30, 6, 'green', [5, 1], 'round');
+					const lines = { width: 6, stroke: () => 'green', dash: [5, 1], cap: 'round' };
+					drawOrthoLines(lines, 0, [10, 20], [true, true], 0, 0, 30);
 					assert.deepEqual(operations(start), [
 						['strokeStyle', 'green'], ['lineWidth', 6], ['lineCap', 'round'],
 						['setLineDash', [[5, 1]]], ['stroke', []],

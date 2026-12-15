@@ -1211,29 +1211,34 @@ var uPlot = (function() {
 	const ticks = assign({}, grid, { size: 10 });
 	const border = assign({}, axisLines, { show: false });
 	const font = "12px system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Noto Sans\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"";
-	const labelFont = "bold " + font;
-	const lineGap = 1.5;
-	const nice = {
-		dst: true,
-		first: false
-	};
 	const xAxisOpts = {
 		show: true,
 		dom: true,
 		scale: "x",
 		stroke: hexBlack,
 		space: 50,
-		nice,
+		nice: {
+			dst: true,
+			first: false
+		},
 		gap: 5,
 		alignTo: 1,
-		labelFont,
+		labelFont: "bold " + font,
 		side: 2,
 		grid,
 		ticks,
 		border,
 		font,
-		lineGap,
+		lineGap: 1.5,
 		rotate: 0
+	};
+	const yAxisOpts = {
+		...xAxisOpts,
+		scale: "y",
+		space: 30,
+		ramp: 1,
+		exact: false,
+		side: 3
 	};
 	const xSeriesOpts = {
 		show: true,
@@ -1324,68 +1329,43 @@ var uPlot = (function() {
 		let zero = scaleMax >= 0 && scaleMin <= 0 ? [0] : [];
 		return (scaleMin <= -linthresh ? logAxisSplits(self, axisIdx, max(linthresh, -scaleMax), -scaleMin, foundIncr, foundSpace, forceMin) : []).reverse().map((v) => -v).concat(zero, posSplits);
 	}
-	const _filt = (splits, distr, digits, keepMod, logFn) => {
-		let asinh = distr == 4;
-		let last = splits.length - 1;
-		let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits[last])))) : null;
-		return splits.map((v, i) => {
-			if (asinh && v == 0) return v;
-			let digit = v.toExponential()[v < 0 ? 1 : 0];
-			return (digits == null || digits.includes(digit)) && (mag == null ? last - i : mag - round(logFn(abs(v)))) % keepMod == 0 ? v : null;
-		});
-	};
-	function log10AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
-		let axis = self.axes[axisIdx];
-		let scaleKey = axis.scale;
-		let sc = self.scales[scaleKey];
-		if (sc.distr == 4 && sc.min >= -sc._asinh && sc.max <= sc._asinh) return splits;
-		let valToPos = self.valToPos;
-		let minSpace = axis._space;
-		let linthresh = sc.distr == 4 ? sc._asinh : 1;
-		let _10 = valToPos(10 * linthresh, scaleKey);
-		let digits = abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? null : abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? "12357" : abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? "125" : "1";
-		if (digits == "1") {
-			let magSpace = abs(valToPos(linthresh, scaleKey) - _10);
-			if (magSpace < minSpace) return _filt(splits, sc.distr, digits, ceil(minSpace / magSpace), log10);
-		}
-		return _filt(splits, sc.distr, digits, 1);
+	function makeLogAxisValsFilt(base) {
+		const logFn = base == 10 ? log10 : log2;
+		return (self, splits, axisIdx, foundSpace, foundIncr) => {
+			let axis = self.axes[axisIdx];
+			let scaleKey = axis.scale;
+			let sc = self.scales[scaleKey];
+			let asinh = sc.distr == 4;
+			let linthresh = asinh ? sc._asinh : 1;
+			if (asinh && sc.min >= -linthresh && sc.max <= linthresh) return splits;
+			let valToPos = self.valToPos;
+			let minSpace = axis._space;
+			let digits = null;
+			let magSpace = inf;
+			if (base == 2) magSpace = abs(valToPos(linthresh, scaleKey) - valToPos(2 * linthresh, scaleKey));
+			else {
+				let _10 = valToPos(10 * linthresh, scaleKey);
+				digits = abs(valToPos(9 * linthresh, scaleKey) - _10) >= minSpace ? null : abs(valToPos(7 * linthresh, scaleKey) - _10) >= minSpace ? "12357" : abs(valToPos(5 * linthresh, scaleKey) - _10) >= minSpace ? "125" : "1";
+				if (digits == "1") magSpace = abs(valToPos(linthresh, scaleKey) - _10);
+			}
+			let keepMod = 1;
+			if (magSpace < minSpace) keepMod = ceil(minSpace / magSpace);
+			else if (base == 2) return splits;
+			let last = splits.length - 1;
+			let mag = asinh && keepMod > 1 ? floor(logFn(max(abs(splits[0]), abs(splits[last])))) : null;
+			return splits.map((v, i) => {
+				if (asinh && v == 0) return v;
+				if (keepMod > 1 && (mag == null ? last - i : mag - round(logFn(abs(v)))) % keepMod != 0) return null;
+				return digits == null || digits.includes(abs(v).toExponential()[0]) ? v : null;
+			});
+		};
 	}
-	function log2AxisValsFilt(self, splits, axisIdx, foundSpace, foundIncr) {
-		let axis = self.axes[axisIdx];
-		let scaleKey = axis.scale;
-		let sc = self.scales[scaleKey];
-		if (sc.distr == 4 && sc.min >= -sc._asinh && sc.max <= sc._asinh) return splits;
-		let minSpace = axis._space;
-		let valToPos = self.valToPos;
-		let linthresh = sc.distr == 4 ? sc._asinh : 1;
-		let magSpace = abs(valToPos(linthresh, scaleKey) - valToPos(2 * linthresh, scaleKey));
-		if (magSpace < minSpace) return _filt(splits, sc.distr, null, ceil(minSpace / magSpace), log2);
-		return splits;
-	}
+	const log10AxisValsFilt = makeLogAxisValsFilt(10);
+	const log2AxisValsFilt = makeLogAxisValsFilt(2);
 	function makeNumSeriesVal(format) {
 		return (self, val, seriesIdx, dataIdx) => dataIdx == null ? "--" : val == null ? "" : format(val);
 	}
 	const numSeriesVal = makeNumSeriesVal(fmtNum);
-	const yAxisOpts = {
-		show: true,
-		dom: true,
-		scale: "y",
-		stroke: hexBlack,
-		space: 30,
-		ramp: 1,
-		exact: false,
-		nice,
-		gap: 5,
-		alignTo: 1,
-		labelFont,
-		side: 3,
-		grid,
-		ticks,
-		border,
-		font,
-		lineGap,
-		rotate: 0
-	};
 	function ptDia(width, mult) {
 		return roundDec((3 + (width || 1) * 2) * mult, 3);
 	}
@@ -3076,14 +3056,12 @@ var uPlot = (function() {
 	function snapNumY(self, dataMin, dataMax) {
 		return dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, rangePad, true);
 	}
-	function snapLogY(self, dataMin, dataMax, scale) {
+	function snapLog(self, dataMin, dataMax, scale) {
 		return dataMin == null ? nullNullTuple : rangeLog(dataMin, dataMax, self.scales[scale].log, true);
 	}
-	const snapLogX = snapLogY;
-	function snapAsinhY(self, dataMin, dataMax, scale) {
+	function snapAsinh(self, dataMin, dataMax, scale) {
 		return dataMin == null ? nullNullTuple : rangeAsinh(dataMin, dataMax, self.scales[scale].log, true);
 	}
-	const snapAsinhX = snapAsinhY;
 	function pxRatioFont(font, pxRatio) {
 		let fontSize, fontSizeCss;
 		font = font.replace(/(\d*\.?\d+)px\b/, (m, p1) => (fontSize = round((fontSizeCss = +p1) * pxRatio)) + "px");
@@ -3307,7 +3285,7 @@ var uPlot = (function() {
 							rn = (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg);
 						}
 					}
-					sc.range = fnOrSelf(rn || (isTime ? snapTimeX : scaleKey == xScaleKey ? sc.distr == 3 ? snapLogX : sc.distr == 4 ? snapAsinhX : snapNumX : sc.distr == 3 ? snapLogY : sc.distr == 4 ? snapAsinhY : snapNumY));
+					sc.range = fnOrSelf(rn || (isTime ? snapTimeX : sc.distr == 3 ? snapLog : sc.distr == 4 ? snapAsinh : scaleKey == xScaleKey ? snapNumX : snapNumY));
 					if (scaleOpts.asinh == null && (rangeIsArr || sc.auto === false)) sc.asinh = 1;
 					sc.auto = fnOrSelf(sc.auto);
 					sc._policyY = rangeYPolicy;
@@ -3889,6 +3867,9 @@ var uPlot = (function() {
 			false,
 			false
 		];
+		function initAxisStroke(lines) {
+			lines.stroke = fnOrSelf(lines.stroke);
+		}
 		function initAxis(axis, i) {
 			axis._show = axis.show;
 			if (axis.show) {
@@ -3898,24 +3879,25 @@ var uPlot = (function() {
 					axis.scale = isVt ? series[1].scale : xScaleKey;
 					sc = scales[axis.scale];
 				}
+				let { distr, log } = sc;
 				let cfg = opts.scales?.[axis.scale];
-				sc._axisY = sc._axisY || sc.axis === i && (mode == 2 || axis.scale != xScaleKey) && sc.ori == isVt && sc.distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null && sc.from == null && !Object.values(scales).some((s) => s.from == axis.scale) && axis.incrs == null && axis.splits == null && (!isVt || opts.axes?.[i]?.space == null);
+				sc._axisY = sc._axisY || sc.axis === i && (mode == 2 || axis.scale != xScaleKey) && sc.ori == isVt && distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null && sc.from == null && !Object.values(scales).some((s) => s.from == axis.scale) && axis.incrs == null && axis.splits == null && (!isVt || opts.axes?.[i]?.space == null);
 				let isTime = sc.time;
 				let size = axis.size ?? (isVt ? autoAxisSize : axisSizeHint);
 				axis._sizeHint = isFn(size) ? axisSizeHint : size;
 				axis.size = fnOrSelf(size);
 				axis.space = fnOrSelf(axis.space);
 				axis.rotate = fnOrSelf(axis.rotate);
-				let logExp = axis._log = sc.distr == 3 && axis.logExp && (sc.log == 2 ? log2 : log10);
-				axis.incrs = fnOrSelf(axis.incrs || (logExp ? sc.log == 2 ? binIncrs : log10ExpIncrs : sc.distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : numIncrs));
-				axis.splits = fnOrSelf(axis.splits || (isTime && sc.distr == 1 ? _timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) : sc.distr == 3 ? logAxisSplits : sc.distr == 4 ? asinhAxisSplits : numAxisSplits));
-				axis.stroke = fnOrSelf(axis.stroke);
-				axis.grid.stroke = fnOrSelf(axis.grid.stroke);
-				axis.ticks.stroke = fnOrSelf(axis.ticks.stroke);
-				axis.border.stroke = fnOrSelf(axis.border.stroke);
+				let logExp = axis._log = distr == 3 && axis.logExp && (log == 2 ? log2 : log10);
+				axis.incrs = fnOrSelf(axis.incrs || (logExp ? log == 2 ? binIncrs : log10ExpIncrs : distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : numIncrs));
+				axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ? _timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) : distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
+				initAxisStroke(axis);
+				initAxisStroke(axis.grid);
+				initAxisStroke(axis.ticks);
+				initAxisStroke(axis.border);
 				let av = axis.values;
 				axis.values = isArr(av) && !isArr(av[0]) ? fnOrSelf(av) : isTime ? isArr(av) ? timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) : isStr(av) ? timeAxisVal(_tzDate, _fmtDate(av)) : av || (_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate))) : av || _numAxisVals;
-				let filterBase = !logExp && (sc.distr == 3 || sc.distr == 4) ? sc.log : null;
+				let filterBase = !logExp && (distr == 3 || distr == 4) ? log : null;
 				axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
 				axis.font = pxRatioFont(axis.font, pxRatio$1);
 				axis.labelFont = pxRatioFont(axis.labelFont, pxRatio$1);
@@ -4426,27 +4408,26 @@ var uPlot = (function() {
 			});
 			else ctx.fill(fillPath);
 		}
-		function drawOrthoLines(offs, filts, ori, side, pos0, len, width, stroke, dash, cap) {
-			let offset = width % 2 / 2;
-			pxAlign == 1 && offset != 0 && ctx.translate(offset, offset);
-			setCtxStroke(stroke, width, dash, cap);
+		function drawOrthoLines(lines, axisIdx, offs, filts, ori, pos0, len) {
+			let width = roundDec(lines.width * pxRatio$1, 3);
+			let stroke = lines.stroke(self, axisIdx);
+			let offset = pxAlign == 1 ? width % 2 / 2 : 0;
+			if (offset != 0) ctx.translate(offset, offset);
+			setCtxStroke(stroke, width, lines.dash, lines.cap);
 			ctx.beginPath();
-			let x0, y0, x1, y1, pos1 = pos0 + (side == 0 || side == 3 ? -len : len);
-			if (ori == 0) {
-				y0 = pos0;
-				y1 = pos1;
-			} else {
-				x0 = pos0;
-				x1 = pos1;
-			}
+			let pos1 = pos0 + len;
 			for (let i = 0; i < offs.length; i++) if (filts[i] != null) {
-				if (ori == 0) x0 = x1 = offs[i];
-				else y0 = y1 = offs[i];
-				ctx.moveTo(x0, y0);
-				ctx.lineTo(x1, y1);
+				let off = offs[i];
+				if (ori == 0) {
+					ctx.moveTo(off, pos0);
+					ctx.lineTo(off, pos1);
+				} else {
+					ctx.moveTo(pos0, off);
+					ctx.lineTo(pos1, off);
+				}
 			}
 			ctx.stroke();
-			pxAlign == 1 && offset != 0 && ctx.translate(-offset, -offset);
+			if (offset != 0) ctx.translate(-offset, -offset);
 		}
 		function drawAxesGrid() {
 			for (let i = 0; i < axes.length; i++) {
@@ -4515,10 +4496,10 @@ var uPlot = (function() {
 						}
 					}
 				}
-				if (ticks.show) drawOrthoLines(canOffs, ticks.filter(self, splits, i, _space, _incr), ori, side, basePos, tickSize, roundDec(ticks.width * pxRatio$1, 3), ticks.stroke(self, i), ticks.dash, ticks.cap);
+				if (ticks.show) drawOrthoLines(ticks, i, canOffs, ticks.filter(self, splits, i, _space, _incr), ori, basePos, tickSize * shiftDir);
 				let grid = axis.grid;
-				if (grid.show) drawOrthoLines(canOffs, grid.filter(self, splits, i, _space, _incr), ori, ori == 0 ? 2 : 1, ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid, roundDec(grid.width * pxRatio$1, 3), grid.stroke(self, i), grid.dash, grid.cap);
-				if (border.show) drawOrthoLines([basePos], [1], ori == 0 ? 1 : 0, ori == 0 ? 1 : 2, ori == 1 ? plotTop : plotLft, ori == 1 ? plotHgt : plotWid, roundDec(border.width * pxRatio$1, 3), border.stroke(self, i), border.dash, border.cap);
+				if (grid.show) drawOrthoLines(grid, i, canOffs, grid.filter(self, splits, i, _space, _incr), ori, ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid);
+				if (border.show) drawOrthoLines(border, i, [basePos], [1], 1 - ori, plotOff, plotDim);
 			}
 			fire("drawAxes");
 		}
