@@ -5,7 +5,7 @@ import uPlot from '../src/uPlot.js';
 
 const data = [[0, 16.05, 50, 73.2, 100], [0, 66.63, 50, 90, 100]];
 
-async function plot({ one = false, pxRatio = 1, pxAlign = 1, pointWidth = 1, ori = 0, dir = 1, mode = 1, axisSize = 37, bbox, legendLive = true, cursorOpts = {} } = {}) {
+async function plot({ one = false, pxRatio = 1, pxAlign = 1, pointWidth = 1, ori = 0, dir = 1, mode = 1, axisSize = 37, bbox, legendLive = true, cursorOpts = {}, seriesOpts = { stroke: 'green' } } = {}) {
 	let xSide, ySide, xPos;
 	if (ori == 0) {
 		xSide = 2;
@@ -50,7 +50,7 @@ async function plot({ one = false, pxRatio = 1, pxAlign = 1, pointWidth = 1, ori
 			y: { ori: 1 - ori, dir, range: [0, 100] },
 		},
 		axes: [{ side: xSide, size: 23 }, { side: ySide, size: axisSize }],
-		series: [{}, { stroke: 'green', width: 3, pxAlign, points: {
+		series: [{}, { ...seriesOpts, width: 3, pxAlign, points: {
 			show: true, size: 7, width: pointWidth,
 			filter,
 		} }],
@@ -120,6 +120,18 @@ function assertAligned(u, idx, si = 1) {
 	for (let i = 0; i < 2; i++)
 		assert.ok(Math.abs(actual[i] - expected[i]) < 1e-9, `${i == 0 ? 'x' : 'y'} center: DOM ${actual[i]}, canvas ${expected[i]}`);
 }
+
+it('uses the area color for points and hover markers on a fill-only series', async t => {
+	const u = await plot({ seriesOpts: { fill: 'red' } });
+	t.after(() => u.destroy());
+
+	hover(u, 2);
+	const point = u.over.querySelector('.u-cursor-pt');
+	const path = u.series[1].points._paths.stroke;
+	assert.ok(u.ctx.log.some(([name, ...calls]) => name == 'stroke' && calls.some(([drawn]) => drawn === path)), 'point outline was drawn');
+	assert.equal(point.style.borderColor, 'red');
+	assert.equal(point.style.background, 'red');
+});
 
 it('uses the current hover distance limit when choosing a neighbor across a gap', async t => {
 	let limit;
