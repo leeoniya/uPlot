@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>uPlot #489: stacked and grouped bars with lines</title>
+<link rel="stylesheet" href="../../dist/uPlot.min.css">
+<script src="../../dist/uPlot.iife.js"></script>
+
+<body>
+<p><a href="https://github.com/leeoniya/uPlot/issues/489">#489</a>:
+Click Class F Shares in either legend to hide or restore the orange bars.</p>
+<script type="module">
+const time = [
+  1553817600, 1556578800, 1559257200, 1561676400, 1572480000, 1574985600, 1577750400, 1580428800,
+  1582848000, 1585609200, 1588201200, 1590706800, 1593471600, 1596150000, 1598828400, 1601420400,
+];
+const a = [68132, 12102, 23457, null, null, null, null, null, null, null, null, null, null, null, null, null];
+const f = [31404, 32061, 36870, 138926, 29621, 27995, 25200, 33596, 36822, 24411, 34831, 37553, 38109, 146347, 79291, 57954];
+
+const halfMonth = 15 * 86400;
+
+for (const stacked of [true, false]) {
+  // In the grouped chart, each bar occupies one side of the timestamp.
+  const bars = align => uPlot.paths.bars(stacked
+    ? {size: [0.75, 50]}
+    : {align, size: [0.4, 25]});
+
+  // L and Z repeat A and F. Only the cumulative line needs zero for missing contributions.
+  const data = [time, a, f, stacked ? a.map(v => v ?? 0) : a, f];
+
+  new uPlot({
+    title: stacked ? 'Stacked bars and cumulative lines' : 'Grouped bars and raw values',
+    width: 773, height: 386.5,
+    scales: {x: {range: (u, min, max) => [min - halfMonth, max + halfMonth]}},
+    axes: [
+      {space: 70, grid: {show: false}, stroke: '#555b51', gap: 8},
+      {stroke: '#555b51'},
+    ],
+    // dir: 0 stacks all four series without clipping the lines to the bar paths.
+    stack: stacked ? {groups: [{series: [1, 2, 3, 4], dir: 0}]} : undefined,
+    series: [
+      {},
+      {label: 'Class A Shares', stroke: '#fc8764', fill: '#fc8764', paths: bars(-1), points: {show: false}},
+      {label: 'Class F Shares', stroke: '#ffb561', fill: '#ffb561', paths: bars(1), points: {show: false}},
+      {label: 'Class L Shares', stroke: '#ff6b6b', width: 3},
+      {label: 'Class Z Shares', stroke: '#7cd6fd', width: 3},
+    ],
+  }, data, document.body);
+}
+</script>

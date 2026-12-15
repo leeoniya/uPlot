@@ -27,16 +27,23 @@ async function loadDemo(filename) {
 	fixture.innerHTML = body;
 	document.body.append(fixture);
 
-	let u;
+	const plots = [];
 	const Plot = new Proxy(uPlot, {
 		construct(target, args) {
-			return u = Reflect.construct(target, args);
+			const plot = Reflect.construct(target, args);
+			plots.push(plot);
+			return plot;
 		},
 	});
 
+	function destroy() {
+		plots.forEach(plot => plot.destroy());
+		fixture.remove();
+	}
+
 	try {
 		const doc = { body: fixture, querySelector: selector => fixture.querySelector(selector) };
-		if (module)
+		if (module && html.includes('src="issue-build.js"'))
 			await new AsyncFunction('loadIssueBuild', 'document', script)(() => Plot, doc);
 		else
 			new Function('uPlot', 'document', script)(Plot, doc);
@@ -44,11 +51,11 @@ async function loadDemo(filename) {
 		await new Promise(requestAnimationFrame);
 	}
 	catch (error) {
-		u?.destroy();
-		fixture.remove();
+		destroy();
 		throw error;
 	}
 
+	const [u] = plots;
 	// Happy DOM has no layout engine. Mouse coordinates use the applied overlay dimensions.
 	u.over.getBoundingClientRect = () => new DOMRect(100, 100,
 		parseFloat(u.over.style.width), parseFloat(u.over.style.height));
@@ -76,6 +83,7 @@ async function loadDemo(filename) {
 
 	return {
 		u,
+		plots,
 		fixture,
 		status: () => JSON.parse(fixture.querySelector('#status').textContent),
 		async drag(x0, y0, x1, y1) {
@@ -89,16 +97,13 @@ async function loadDemo(filename) {
 			mouse('dblclick', 0.5, 0.5);
 			await settle();
 		},
-		async toggle(label) {
-			const item = [...u.root.querySelectorAll('.u-label')].find(el => el.textContent == label);
+		async toggle(label, plot = u) {
+			const item = [...plot.root.querySelectorAll('.u-label')].find(el => el.textContent == label);
 			assert.ok(item, label);
 			item.click();
 			await settle();
 		},
-		destroy() {
-			u.destroy();
-			fixture.remove();
-		},
+		destroy,
 	};
 }
 
@@ -130,7 +135,7 @@ describe('standalone issue demos', () => {
 	it('keeps example snippets valid and indented with two spaces', () => {
 		for (const filename of readdirSync(demoDir).filter(name => name.endsWith('.html'))) {
 			const html = readFileSync(new URL(filename, demoDir), 'utf8');
-			// The minimal CDN repros use the runnable script itself as the example.
+			// The minimal demos use the runnable script itself as the example.
 			const module = html.includes('<script type="module">');
 			const pattern = module ? /<script type="module">([\s\S]*?)<\/script>/g : /<pre><code>([\s\S]*?)<\/code><\/pre>/g;
 			const snippets = [...html.matchAll(pattern)];
@@ -168,6 +173,27 @@ describe('standalone issue demos', () => {
 			assert.equal(location.href, local ? releaseUrl : localUrl);
 		}
 	});
+
+	it('#489 draws grouped bars that touch at each shared timestamp', async t => {
+		const f = await loadDemo('issue-489-stacked-bars-lines.html');
+		t.after(() => f.destroy());
+		const [, grouped] = f.plots;
+		const rects = si => grouped.series[si]._paths.fill.log.find(([op]) => op === 'rect').slice(1);
+		const left = rects(1), right = rects(2);
+		assert.equal(left.length, 3);
+		assert.equal(right.length, 16);
+		left.forEach(([x, , width], i) => {
+			const center = grouped.valToPos(grouped.data[0][i], 'x', true);
+			assert.ok(x + width <= center && center <= right[i][0]);
+			// Each centered stroke extends half its width beyond the rectangle.
+			assert.equal(right[i][0] - (x + width), grouped.series[1].width * grouped.pxRatio);
+		});
+		await f.toggle('Class F Shares', grouped);
+		assert.deepEqual(rects(1), left);
+		assert.deepEqual(grouped._data[3], grouped.data[1]);
+		assert.deepEqual(grouped._data[4], grouped.data[2]);
+	});
+
 
 	it('#924 resets X and an explicitly zoomed automatic Y scale from the reset button', async t => {
 		const f = await loadDemo(resetDemo);
