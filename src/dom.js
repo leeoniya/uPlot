@@ -29,16 +29,9 @@ function setPxRatio() {
 	}
 }
 
-export function addClass(el, c) {
-	if (c != null) {
-		let cl = el.classList;
-		!cl.contains(c) && cl.add(c);
-	}
-}
-
-export function remClass(el, c) {
-	let cl = el.classList;
-	cl.contains(c) && cl.remove(c);
+export function setClass(el, cls, enabled = true) {
+	if (cls != null)
+		el.classList.toggle(cls, enabled);
 }
 
 export function setStylePx(el, name, value) {
@@ -48,8 +41,7 @@ export function setStylePx(el, name, value) {
 export function placeTag(tag, cls, targ, refEl) {
 	let el = doc.createElement(tag);
 
-	if (cls != null)
-		addClass(el, cls);
+	setClass(el, cls);
 
 	targ?.insertBefore(el, refEl);
 

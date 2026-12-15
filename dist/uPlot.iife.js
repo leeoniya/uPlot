@@ -576,22 +576,15 @@ var uPlot = (function() {
 			win.dispatchEvent(new CustomEvent(dppxchange));
 		}
 	}
-	function addClass(el, c) {
-		if (c != null) {
-			let cl = el.classList;
-			!cl.contains(c) && cl.add(c);
-		}
-	}
-	function remClass(el, c) {
-		let cl = el.classList;
-		cl.contains(c) && cl.remove(c);
+	function setClass(el, cls, enabled = true) {
+		if (cls != null) el.classList.toggle(cls, enabled);
 	}
 	function setStylePx(el, name, value) {
 		el.style[name] = value + "px";
 	}
 	function placeTag(tag, cls, targ, refEl) {
 		let el = doc.createElement(tag);
-		if (cls != null) addClass(el, cls);
+		setClass(el, cls);
 		targ?.insertBefore(el, refEl);
 		return el;
 	}
@@ -2998,6 +2991,12 @@ var uPlot = (function() {
 			axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
 		});
 	}
+	const emptySelect = {
+		width: 0,
+		height: 0,
+		left: 0,
+		top: 0
+	};
 	const cursorPlots = /* @__PURE__ */ new Set();
 	let mouseOwner = null;
 	function invalidateRects() {
@@ -3010,14 +3009,13 @@ var uPlot = (function() {
 			uPlot.pxRatio = pxRatio;
 		});
 	}
-	function setDefaults(d, xo, yo, initY) {
-		return (initY ? [d[0], d[1]].concat(d.slice(2)) : [d[0]].concat(d.slice(1))).map((o, i) => setDefault(o, i, xo, yo));
-	}
-	function setDefaults2(d, xyo) {
-		return d.map((o, i) => i == 0 ? {} : assign({}, xyo, o));
-	}
-	function setDefault(o, i, xo, yo) {
-		return assign({}, i == 0 ? xo : yo, o);
+	function setDefaults(opts, x, y, required) {
+		const defs = opts.map((o, i) => {
+			const defaults = i == 0 ? x : y;
+			return defaults == null ? {} : assign({}, defaults, o);
+		});
+		for (let i = 0; i < required; i++) defs[i] ??= assign({}, i == 0 ? x : y);
+		return defs;
 	}
 	const emptyColumn = () => [];
 	const emptyFacets = (facets) => facets == null ? facets : facets.map(emptyColumn);
@@ -3169,15 +3167,15 @@ var uPlot = (function() {
 		const domRoot = opts.dom?.uplot !== false;
 		let root = self.root = domRoot ? placeTag("div") : can;
 		if (opts.id != null) root.id = opts.id;
-		addClass(root, UPLOT);
-		addClass(root, opts.class);
+		setClass(root, UPLOT);
+		setClass(root, opts.class);
 		if (domRoot && opts.title) {
 			let title = placeDiv(TITLE, root);
 			title.textContent = opts.title;
 		}
 		const hasLegend = opts.legend?.show ?? legendOpts.show;
 		let wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
-		if (domRoot && wrap == root) addClass(wrap, WRAP);
+		if (domRoot && wrap == root) setClass(wrap, WRAP);
 		const under = self.under = domRoot && opts.dom?.under !== false ? placeDiv(UNDER, wrap) : null;
 		if (domRoot) wrap.appendChild(can);
 		const over = self.over = domRoot && opts.dom?.over !== false ? placeDiv(OVER, wrap) : null;
@@ -3194,8 +3192,10 @@ var uPlot = (function() {
 			}
 			return [dataMin, dataMax];
 		}
-		const series = self.series = mode == 1 ? setDefaults(opts.series || [], xSeriesOpts, ySeriesOpts, false) : setDefaults2(opts.series || [null], xySeriesOpts);
-		const axes = self.axes = setDefaults(opts.axes || [], xAxisOpts, yAxisOpts, true);
+		const xOpts = mode == 1 ? xSeriesOpts : null;
+		const yOpts = mode == 1 ? ySeriesOpts : xySeriesOpts;
+		const series = self.series = setDefaults(opts.series || EMPTY_ARR, xOpts, yOpts, mode == 1 ? 1 : 0);
+		const axes = self.axes = setDefaults(opts.axes || EMPTY_ARR, xAxisOpts, yAxisOpts, 2);
 		const scales = self.scales = {};
 		const stackGroups = mode == 1 ? opts.stack?.groups || EMPTY_ARR : EMPTY_ARR;
 		const hasStack = stackGroups.length > 0;
@@ -3299,7 +3299,7 @@ var uPlot = (function() {
 		const xIsH = scaleX.ori == 0;
 		const valToPosX = xIsH ? getHPos : getVPos;
 		const valToPosY = xIsH ? getVPos : getHPos;
-		addClass(root, xIsH ? ORI_HZ : ORI_VT);
+		setClass(root, xIsH ? ORI_HZ : ORI_VT);
 		const pendScales = {};
 		const redrawDirty = /* @__PURE__ */ new Set();
 		for (let k in scales) {
@@ -3455,7 +3455,7 @@ var uPlot = (function() {
 		function handleLegendEvent(type, s, e) {
 			let seriesIdx = s == null ? null : series.indexOf(s);
 			if (cursor._lock || seriesIdx == -1) return;
-			setCursorEvent(e);
+			cursor.event = e;
 			if (type == "click") {
 				if ((e.ctrlKey || e.metaKey) != legend.isolate) {
 					let isolate = series.some((s, i) => i > 0 && i != seriesIdx && s.show);
@@ -3466,32 +3466,28 @@ var uPlot = (function() {
 			} else if (type == "focus") setSeries(seriesIdx, FOCUS_TRUE, true, syncOpts.setSeries);
 			else if (focusedSeries != null) setSeries(null, FOCUS_TRUE, true, syncOpts.setSeries);
 		}
-		const mouseListeners = /* @__PURE__ */ new Map();
-		let globalMouseMove = false;
+		let globalMouseMove, globalMouseUp;
 		function stopGlobalMouseMove() {
 			if (globalMouseMove) {
-				offMouse(mousemove, plotDoc);
-				globalMouseMove = false;
+				off(mousemove, plotDoc, globalMouseMove);
+				globalMouseMove = null;
+			}
+		}
+		function stopGlobalMouseUp() {
+			if (globalMouseUp) {
+				off(mouseup, plotDoc, globalMouseUp);
+				globalMouseUp = null;
 			}
 		}
 		function onMouse(ev, targ, fn, onlyTarg = true) {
-			const targListeners = mouseListeners.get(targ) || {};
 			const listener = cursor.bind[ev](self, targ, fn, onlyTarg);
 			if (listener != null) {
-				on(ev, targ, targListeners[ev] = function(e) {
+				function handle(e) {
 					if (mouseOwner == null || mouseOwner == self.uid) return listener.call(this, e);
-				});
-				mouseListeners.set(targ, targListeners);
+				}
+				on(ev, targ, handle);
+				return handle;
 			}
-			return listener != null;
-		}
-		function offMouse(ev, targ, fn) {
-			const targListeners = mouseListeners.get(targ) || {};
-			for (let k in targListeners) if (ev == null || k == ev) {
-				off(k, targ, targListeners[k]);
-				delete targListeners[k];
-			}
-			if (ev == null) mouseListeners.delete(targ);
 		}
 		let fullWidCss = 0;
 		let fullHgtCss = 0;
@@ -3724,9 +3720,6 @@ var uPlot = (function() {
 				return dl <= dr ? dl <= limit ? left : null : dr <= limit ? right : null;
 			};
 		}
-		const setCursorEvent = (e) => {
-			cursor.event = e;
-		};
 		cursor.idxs = activeIdxs;
 		const cursorDists = cursor.dists = cursor.trackDists ? [] : null;
 		cursor._lock = false;
@@ -3755,7 +3748,7 @@ var uPlot = (function() {
 			}
 			for (let i = 0; i < cursorPts.length; i++) {
 				let pt = cursorPts[i];
-				if (pt != null) (restricted && !cursorPtMembers[cursorOnePt ? cursorPtSeries : i] ? addClass : remClass)(pt.el, LEGEND_EXCLUDE);
+				if (pt != null) setClass(pt.el, LEGEND_EXCLUDE, restricted && !cursorPtMembers[cursorOnePt ? cursorPtSeries : i]);
 			}
 			if (!restricted) cursorPtMembers.length = 0;
 		}
@@ -3767,7 +3760,7 @@ var uPlot = (function() {
 			}
 			if (pt.off !== off) {
 				pt.off = off;
-				(off ? addClass : remClass)(pt.el, OFF);
+				setClass(pt.el, OFF, off);
 			}
 		}
 		function initCursorPt(s, si) {
@@ -3778,8 +3771,8 @@ var uPlot = (function() {
 					el,
 					box: null
 				};
-				addClass(el, CURSOR_PT);
-				addClass(el, s.class);
+				setClass(el, CURSOR_PT);
+				setClass(el, s.class);
 				moveCursorEl(pt);
 				over.insertBefore(el, cursorPts[si]?.el);
 				return pt;
@@ -3812,7 +3805,7 @@ var uPlot = (function() {
 		}
 		function addSeries(opts, si) {
 			si ??= series.length;
-			opts = mode == 1 ? setDefault(opts, si, xSeriesOpts, ySeriesOpts) : setDefault(opts, si, {}, xySeriesOpts);
+			opts = assign({}, si == 0 ? xOpts : yOpts, opts);
 			clearDispCache();
 			series.splice(si, 0, opts);
 			invalidateBandGroups();
@@ -4614,12 +4607,12 @@ var uPlot = (function() {
 					if (_show) {
 						let posOffset = side == 3 || side == 0 ? _size : 0;
 						let isVt = side % 2 == 1;
-						setStylePx(_el, isVt ? "left" : "top", _pos - posOffset);
-						setStylePx(_el, isVt ? "width" : "height", _size);
-						setStylePx(_el, isVt ? "top" : "left", isVt ? plotTopCss : plotLftCss);
-						setStylePx(_el, isVt ? "height" : "width", isVt ? plotHgtCss : plotWidCss);
-						remClass(_el, OFF);
-					} else addClass(_el, OFF);
+						setStylePx(_el, isVt ? LEFT : "top", _pos - posOffset);
+						setStylePx(_el, isVt ? WIDTH : HEIGHT, _size);
+						setStylePx(_el, isVt ? "top" : LEFT, isVt ? plotTopCss : plotLftCss);
+						setStylePx(_el, isVt ? HEIGHT : WIDTH, isVt ? plotHgtCss : plotWidCss);
+					}
+					setClass(_el, OFF, !_show);
 				}
 			});
 			syncRect(true);
@@ -4646,11 +4639,8 @@ var uPlot = (function() {
 				}
 			}
 			if (select.show && !shouldSetSelect && select.left >= 0 && select.width > 0) {
-				select.left *= pctWid;
-				select.width *= pctWid;
-				select.top *= pctHgt;
-				select.height *= pctHgt;
-				for (let prop in _hideProps) setStylePx(selectDiv, prop, select[prop]);
+				setSelH(select.left * pctWid, select.width * pctWid);
+				setSelV(select.top * pctHgt, select.height * pctHgt);
 			}
 		}
 		function hasPendingData() {
@@ -4799,10 +4789,8 @@ var uPlot = (function() {
 		let rawMouseTop0;
 		let mouseLeft0;
 		let mouseTop0;
-		let rawMouseLeft1;
-		let rawMouseTop1;
-		let mouseLeft1;
-		let mouseTop1;
+		let mouseLeft1 = cursor.left;
+		let mouseTop1 = cursor.top;
 		let dragging = false;
 		const drag = cursor.drag;
 		drag.setRange = drag.setScale ?? drag.setRange;
@@ -4814,8 +4802,6 @@ var uPlot = (function() {
 			vCursor = xIsH ? x : y;
 			hCursor = xIsH ? y : x;
 		}
-		mouseLeft1 = cursor.left;
-		mouseTop1 = cursor.top;
 		const select = self.select = assign({
 			show: true,
 			over: true,
@@ -4829,7 +4815,7 @@ var uPlot = (function() {
 		const selectDiv = select.show ? placeDiv(SELECT, selectParent) : null;
 		function setSelect(opts, _fire) {
 			if (select.show) {
-				for (let prop in _hideProps) if (prop in opts) setStylePx(selectDiv, prop, select[prop] = opts[prop]);
+				for (let prop in emptySelect) if (prop in opts) setStylePx(selectDiv, prop, select[prop] = opts[prop]);
 				_fire !== false && fire("setSelect");
 			}
 		}
@@ -4880,7 +4866,7 @@ var uPlot = (function() {
 			}
 			syncLegend();
 			_fire !== false && fire("setSeries", i, opts);
-			_pub && pubSync("setSeries", self, i, opts);
+			_pub && pubSync("setSeries", i, opts);
 		}
 		self.setSeries = setSeries;
 		function setBand(bi, opts) {
@@ -5064,7 +5050,7 @@ var uPlot = (function() {
 			styleCursorPoint(pt, size, fill, stroke);
 			if (cursorOnePt && cursorPtSeries != si) {
 				cursorPtSeries = si;
-				if (cursorPtMembers?.length) (cursorPtMembers[si] ? remClass : addClass)(pt.el, LEGEND_EXCLUDE);
+				if (cursorPtMembers?.length) setClass(pt.el, LEGEND_EXCLUDE, !cursorPtMembers[si]);
 			}
 			setCursorPointPos(pt, si);
 		}
@@ -5076,8 +5062,8 @@ var uPlot = (function() {
 		function updateCursor(src, _fire, _pub) {
 			const forceCursor = shouldSetCursor;
 			shouldSetCursor = false;
-			rawMouseLeft1 = mouseLeft1;
-			rawMouseTop1 = mouseTop1;
+			const rawMouseLeft1 = mouseLeft1;
+			const rawMouseTop1 = mouseTop1;
 			if (mouseLeft1 < 0 && mouseTop1 < 0) mouseLeft1 = mouseTop1 = -10;
 			else [mouseLeft1, mouseTop1] = cursor.move(self, mouseLeft1, mouseTop1);
 			cursor.left = mouseLeft1;
@@ -5226,16 +5212,16 @@ var uPlot = (function() {
 				if (selectionChanged) fire("setLegend");
 			}
 			if (src == null && _pub) {
-				if (syncKey != null) {
+				if (sync != null) {
 					let [xSyncKey, ySyncKey] = syncOpts.scales;
 					syncOpts.values[0] = xSyncKey != null ? posToVal(xIsH ? mouseLeft1 : mouseTop1, xSyncKey) : null;
 					syncOpts.values[1] = ySyncKey != null ? posToVal(xIsH ? mouseTop1 : mouseLeft1, ySyncKey) : null;
 				}
-				pubSync(mousemove, self, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, idx);
+				pubSync(mousemove, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, idx);
 			}
 			if (focusChanged) {
 				fire("setSeries", focusIdx, FOCUS_TRUE);
-				if (src == null && _pub && syncOpts.setSeries) pubSync("setSeries", self, focusIdx, FOCUS_TRUE);
+				if (src == null && _pub && syncOpts.setSeries) pubSync("setSeries", focusIdx, FOCUS_TRUE);
 			}
 			if (rect == null) tooltipPosition?.update();
 			_fire !== false && fire("setCursor");
@@ -5254,23 +5240,24 @@ var uPlot = (function() {
 				fire("syncRect", rect);
 			}
 		}
-		function mouseMove(e, src, _l, _t, _w, _h, _i) {
+		function mouseMove(e, src, _l, _t, _w, _h) {
 			if (cursor._lock) return;
 			if (dragging && e != null && e.movementX == 0 && e.movementY == 0) return;
-			cacheMouse(e, src, _l, _t, _w, _h, _i, false, e != null && dragging);
-			if (e != null) updateCursor(null, true, true);
-			else updateCursor(src, true, false);
+			cacheMouse(e, false, e != null && dragging, src, _l, _t, _w, _h);
+			updateCursor(e != null ? null : src, true, e != null);
 		}
-		function cacheMouse(e, src, _l, _t, _w, _h, _i, initial, snap) {
+		function snapEdge(pos, dim) {
+			return pos <= 1 ? 0 : pos >= dim - 1 ? dim : pos;
+		}
+		function cacheMouse(e, initial, snap, src, _l, _t, _w, _h) {
 			if (rect == null) syncRect(false);
-			setCursorEvent(e);
+			cursor.event = e;
 			if (e != null) {
 				_l = e.clientX - rect.left;
 				_t = e.clientY - rect.top;
 			} else {
 				if (_l < 0 || _t < 0) {
-					mouseLeft1 = -10;
-					mouseTop1 = -10;
+					mouseLeft1 = mouseTop1 = -10;
 					return;
 				}
 				let [xKey, yKey] = syncOpts.scales;
@@ -5291,8 +5278,8 @@ var uPlot = (function() {
 				}
 			}
 			if (snap && (src == null || src.cursor.event.type == "mousemove")) {
-				if (_l <= 1 || _l >= plotWidCss - 1) _l = _l <= 1 ? 0 : plotWidCss;
-				if (_t <= 1 || _t >= plotHgtCss - 1) _t = _t <= 1 ? 0 : plotHgtCss;
+				_l = snapEdge(_l, plotWidCss);
+				_t = snapEdge(_t, plotHgtCss);
 			}
 			if (initial) {
 				rawMouseLeft0 = _l;
@@ -5303,36 +5290,32 @@ var uPlot = (function() {
 				mouseTop1 = _t;
 			}
 		}
-		const _hideProps = {
-			width: 0,
-			height: 0,
-			left: 0,
-			top: 0
-		};
 		function hideSelect() {
-			setSelect(_hideProps, false);
+			setSelect(emptySelect, false);
 		}
 		let downSelectLeft;
 		let downSelectTop;
 		let downSelectWidth;
 		let downSelectHeight;
-		function mouseDown(e, src, _l, _t, _w, _h, _i) {
+		function mouseDown(e, src, _l, _t, _w, _h) {
 			if (e != null) mouseOwner = self.uid;
 			dragging = true;
 			dragX = dragY = drag._x = drag._y = false;
-			cacheMouse(e, src, _l, _t, _w, _h, _i, true, false);
+			cacheMouse(e, true, false, src, _l, _t, _w, _h);
 			if (e != null) {
 				if ((drag.x || drag.y) && !globalMouseMove) globalMouseMove = onMouse(mousemove, plotDoc, mouseMove, false);
-				onMouse(mouseup, plotDoc, mouseUp, false);
-				pubSync(mousedown, self, mouseLeft0, mouseTop0, plotWidCss, plotHgtCss, null);
+				stopGlobalMouseUp();
+				globalMouseUp = onMouse(mouseup, plotDoc, mouseUp, false);
+				pubSync(mousedown, mouseLeft0, mouseTop0, plotWidCss, plotHgtCss, null);
 			}
-			let { left, top, width, height } = select;
-			downSelectLeft = left;
-			downSelectTop = top;
-			downSelectWidth = width;
-			downSelectHeight = height;
+			downSelectLeft = select.left;
+			downSelectTop = select.top;
+			downSelectWidth = select.width;
+			downSelectHeight = select.height;
 		}
-		function setDragRange(key, min, max) {
+		function setDragRange(key, start, end) {
+			let min = posToVal(start, key);
+			let max = posToVal(end, key);
 			if (min > max) [min, max] = [max, min];
 			if (isFn(drag.setRange)) {
 				let range = drag.setRange(self, key, min, max);
@@ -5345,34 +5328,33 @@ var uPlot = (function() {
 			}
 			setRange(key, min, max);
 		}
-		function mouseUp(e, src, _l, _t, _w, _h, _i) {
+		function mouseUp(e, src, _l, _t, _w, _h) {
 			stopGlobalMouseMove();
 			dragging = drag._x = drag._y = false;
-			cacheMouse(e, src, _l, _t, _w, _h, _i, false, true);
+			cacheMouse(e, false, true, src, _l, _t, _w, _h);
 			let hideCursor = e != null && (e.clientX < rect.left || e.clientX > rect.left + plotWidCss || e.clientY < rect.top || e.clientY > rect.top + plotHgtCss);
 			let { left, top, width, height } = select;
-			let hasSelect = width > 0 || height > 0;
-			let chgSelect = downSelectLeft != left || downSelectTop != top || downSelectWidth != width || downSelectHeight != height;
-			hasSelect && chgSelect && setSelect(select);
-			if (drag.setRange && hasSelect && chgSelect) {
+			let selectionChanged = (width > 0 || height > 0) && (downSelectLeft != left || downSelectTop != top || downSelectWidth != width || downSelectHeight != height);
+			selectionChanged && setSelect(select);
+			if (drag.setRange && selectionChanged) {
 				let xOff = xIsH ? left : top;
 				let xDim = xIsH ? width : height;
 				let yOff = xIsH ? top : left;
 				let yDim = xIsH ? height : width;
-				if (dragX) setDragRange(xScaleKey, posToVal(xOff, xScaleKey), posToVal(xOff + xDim, xScaleKey));
+				if (dragX) setDragRange(xScaleKey, xOff, xOff + xDim);
 				if (dragY) for (let k in scales) {
 					let sc = scales[k];
-					if (k != xScaleKey && sc.from == null && sc.min != 1e400) setDragRange(k, posToVal(yOff + yDim, k), posToVal(yOff, k));
+					if (k != xScaleKey && sc.from == null && sc.min != 1e400) setDragRange(k, yOff + yDim, yOff);
 				}
 				hideSelect();
 			} else if (cursor.lock) {
 				cursor._lock = src != null && src.cursor.lock ? src.cursor._lock : !cursor._lock;
-				root.classList.toggle("u-locked", cursor._lock);
+				setClass(root, "u-locked", cursor._lock);
 				updateCursor(src, true, e != null);
 			}
 			if (e != null) {
-				offMouse(mouseup, plotDoc, mouseUp);
-				pubSync(mouseup, self, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, null);
+				stopGlobalMouseUp();
+				pubSync(mouseup, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, null);
 			}
 			if (hideCursor && !cursor._lock) {
 				mouseLeft1 = mouseTop1 = -10;
@@ -5380,41 +5362,34 @@ var uPlot = (function() {
 			}
 			if (mouseOwner == self.uid) mouseOwner = null;
 		}
-		function mouseLeave(e, src, _l, _t, _w, _h, _i) {
+		function mouseLeave(e) {
 			if (cursor._lock) return;
 			if (globalMouseMove) {
-				cacheMouse(e, src, _l, _t, _w, _h, _i, false, true);
+				cacheMouse(e, false, true);
 				updateCursor(null, true, true);
 				return;
 			}
-			setCursorEvent(e);
+			cursor.event = e;
 			let _dragging = dragging;
 			if (dragging) {
-				let snapH = true;
-				let snapV = true;
-				let snapProx = 10;
+				const snapProx = 10;
 				let dragH = xIsH ? dragX : dragY;
 				let dragV = xIsH ? dragY : dragX;
-				if (dragH && dragV) {
-					snapH = mouseLeft1 <= snapProx || mouseLeft1 >= plotWidCss - snapProx;
-					snapV = mouseTop1 <= snapProx || mouseTop1 >= plotHgtCss - snapProx;
-				}
-				if (dragH && snapH) mouseLeft1 = mouseLeft1 < mouseLeft0 ? 0 : plotWidCss;
-				if (dragV && snapV) mouseTop1 = mouseTop1 < mouseTop0 ? 0 : plotHgtCss;
+				if (dragH && (!dragV || mouseLeft1 <= snapProx || mouseLeft1 >= plotWidCss - snapProx)) mouseLeft1 = mouseLeft1 < mouseLeft0 ? 0 : plotWidCss;
+				if (dragV && (!dragH || mouseTop1 <= snapProx || mouseTop1 >= plotHgtCss - snapProx)) mouseTop1 = mouseTop1 < mouseTop0 ? 0 : plotHgtCss;
 				updateCursor(null, true, true);
 				dragging = false;
 			}
-			mouseLeft1 = -10;
-			mouseTop1 = -10;
+			mouseLeft1 = mouseTop1 = -10;
 			updateCursor(null, true, true);
 			if (_dragging) dragging = _dragging;
 		}
-		function dblClick(e, src, _l, _t, _w, _h, _i) {
+		function dblClick(e) {
 			if (cursor._lock) return;
-			setCursorEvent(e);
+			cursor.event = e;
 			autoScaleX();
 			hideSelect();
-			if (e != null) pubSync(dblclick, self, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, null);
+			if (e != null) pubSync(dblclick, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, null);
 		}
 		function onDppxChange() {
 			setPxRatio();
@@ -5427,14 +5402,15 @@ var uPlot = (function() {
 				onOff(scroll, plotWin, invalidateRect, true);
 			}
 		}
-		const events = {};
-		events.mousedown = mouseDown;
-		events.mousemove = mouseMove;
-		events.mouseup = mouseUp;
-		events.dblclick = dblClick;
-		events["setSeries"] = (e, src, idx, opts) => {
-			idx = (0, syncOpts.match[2])(self, src, idx);
-			idx != -1 && setSeries(idx, opts, true, false);
+		const events = {
+			mousedown: mouseDown,
+			mousemove: mouseMove,
+			mouseup: mouseUp,
+			dblclick: dblClick,
+			setSeries(e, src, idx, opts) {
+				idx = (0, syncOpts.match[2])(self, src, idx);
+				idx != -1 && setSeries(idx, opts, true, false);
+			}
 		};
 		if (showCursor) {
 			on("click", wrap, (e) => {
@@ -5445,7 +5421,7 @@ var uPlot = (function() {
 				if (!globalMouseMove) mouseMove(e);
 			});
 			onMouse(mouseenter, over, (e) => {
-				setCursorEvent(e);
+				cursor.event = e;
 				syncRect(false);
 			});
 			onMouse(mouseleave, over, mouseLeave);
@@ -5482,24 +5458,23 @@ var uPlot = (function() {
 		if (syncOpts.match.length == 2) syncOpts.match.push(seriesIdxMatcher);
 		syncOpts._rotated = !xIsH;
 		cursor.sync = syncOpts;
-		const syncKey = syncOpts.key;
-		const sync = _sync(syncKey);
-		function pubSync(type, src, x, y, w, h, i) {
-			if (syncOpts.filters.pub(type, src, x, y, w, h, i)) sync.pub(type, src, x, y, w, h, i);
+		const sync = syncOpts.key == null ? null : _sync(syncOpts.key);
+		function pubSync(type, x, y, w, h, i) {
+			if (syncOpts.filters.pub(type, self, x, y, w, h, i)) sync?.pub(type, self, x, y, w, h, i);
 		}
-		sync.sub(self);
+		sync?.sub(self);
 		function pub(type, src, x, y, w, h, i) {
-			if (syncOpts.filters.sub(type, src, x, y, w, h, i)) events[type](null, src, x, y, w, h, i);
+			if (syncOpts.filters.sub(type, src, x, y, w, h, i)) events[type](null, src, x, y, w, h);
 		}
 		self.pub = pub;
 		function destroy() {
 			if (destroyed) return;
 			destroyed = true;
 			queuedCommit = false;
-			sync.unsub(self);
+			sync?.unsub(self);
 			cursorPlots.delete(self);
 			stopGlobalMouseMove();
-			offMouse(null, plotDoc);
+			stopGlobalMouseUp();
 			if (mouseOwner == self.uid) mouseOwner = null;
 			onPlotWindow(off);
 			onCanvas(off);
