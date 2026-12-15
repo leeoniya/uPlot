@@ -1957,8 +1957,8 @@ export default function uPlot(opts, data, then) {
 
 		series.forEach((s, i) => {
 			if (i > 0 && s.show) {
-				FEAT_PATHS && cacheStrokeFill(i, false);
-				FEAT_POINTS && cacheStrokeFill(i, true);
+				FEAT_PATHS && cacheStrokeFill(s, i, null);
+				FEAT_POINTS && cacheStrokeFill(s.points, i, s._fill);
 
 				if (s._paths == null) {
 					let prevAlpha = setCtxAlpha(s.alpha);
@@ -2044,11 +2044,8 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	function cacheStrokeFill(si, _points) {
-		let s = _points ? series[si].points : series[si];
-
-		// Limit the area-color fallback to point rendering. The legend reads stroke options directly.
-		s._stroke = _points && s.stroke === retNull ? series[si]._fill : s.stroke(self, si);
+	function cacheStrokeFill(s, si, fallback) {
+		s._stroke = s.stroke === retNull ? fallback : s.stroke(self, si);
 		s._fill   = s.fill(self, si);
 	}
 

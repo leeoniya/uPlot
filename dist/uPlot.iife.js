@@ -4228,8 +4228,8 @@ var uPlot = (function() {
 			if (anyFocus) setCtxAlpha(focus.alpha);
 			series.forEach((s, i) => {
 				if (i > 0 && s.show) {
-					cacheStrokeFill(i, false);
-					cacheStrokeFill(i, true);
+					cacheStrokeFill(s, i, null);
+					cacheStrokeFill(s.points, i, s._fill);
 					if (s._paths == null) {
 						let prevAlpha = setCtxAlpha(s.alpha);
 						let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
@@ -4284,9 +4284,8 @@ var uPlot = (function() {
 				_points && fire("drawSeries", i);
 			}
 		}
-		function cacheStrokeFill(si, _points) {
-			let s = _points ? series[si].points : series[si];
-			s._stroke = s.stroke(self, si);
+		function cacheStrokeFill(s, si, fallback) {
+			s._stroke = s.stroke === retNull ? fallback : s.stroke(self, si);
 			s._fill = s.fill(self, si);
 		}
 		function drawPath(si, _points, draw = CLIP_FILL_STROKE) {

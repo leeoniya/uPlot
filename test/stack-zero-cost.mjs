@@ -16,8 +16,8 @@ const baselineDrawSeries = `
 
 			series.forEach((s, i) => {
 				if (i > 0 && s.show) {
-					FEAT_PATHS && cacheStrokeFill(i, false);
-					FEAT_POINTS && cacheStrokeFill(i, true);
+					FEAT_PATHS && cacheStrokeFill(s, i, null);
+					FEAT_POINTS && cacheStrokeFill(s.points, i, s._fill);
 
 					if (s._paths == null) {
 						let _ctxAlpha = ctxAlpha;

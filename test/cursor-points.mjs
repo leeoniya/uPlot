@@ -121,17 +121,35 @@ function assertAligned(u, idx, si = 1) {
 		assert.ok(Math.abs(actual[i] - expected[i]) < 1e-9, `${i == 0 ? 'x' : 'y'} center: DOM ${actual[i]}, canvas ${expected[i]}`);
 }
 
-it('uses the area color for points and hover markers on a fill-only series', async t => {
-	const u = await plot({ seriesOpts: { fill: 'red' } });
-	t.after(() => u.destroy());
+for (const [pointWidth, paint] of [[1, 'stroke'], [0, 'fill']]) {
+	it(`uses the area color for the point ${paint} and hover marker on a fill-only series`, async t => {
+		const u = await plot({ pointWidth, seriesOpts: { fill: 'red' } });
+		t.after(() => u.destroy());
 
-	hover(u, 2);
-	const point = u.over.querySelector('.u-cursor-pt');
-	const path = u.series[1].points._paths.stroke;
-	assert.ok(u.ctx.log.some(([name, ...calls]) => name == 'stroke' && calls.some(([drawn]) => drawn === path)), 'point outline was drawn');
-	assert.equal(point.style.borderColor, 'red');
-	assert.equal(point.style.background, 'red');
-});
+		const path = u.series[1].points._paths[paint];
+		const stack = [];
+		let style, color;
+		for (const [name, ...calls] of u.ctx.log) {
+			for (const args of calls) {
+				if (name == 'save')
+					stack.push(style);
+				else if (name == 'restore')
+					style = stack.pop();
+				else if (name == paint + 'Style')
+					style = args;
+				else if (name == paint && args[0] === path)
+					color = style;
+			}
+		}
+		assert.equal(color, 'red', `canvas point ${paint}`);
+
+		hover(u, 2);
+		const point = u.over.querySelector('.u-cursor-pt');
+		assert.ok(!point.classList.contains('u-off'));
+		assert.equal(point.style.borderColor, 'red');
+		assert.equal(point.style.background, 'red');
+	});
+}
 
 it('uses the current hover distance limit when choosing a neighbor across a gap', async t => {
 	let limit;
