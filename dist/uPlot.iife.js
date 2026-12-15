@@ -22,22 +22,19 @@ var uPlot = (function() {
 		if (num - arr[lo] <= arr[hi] - num) return lo;
 		return hi;
 	}
-	function makeIndexOfs(predicate) {
-		return (data, i0, i1) => {
-			while (i0 <= i1 && !predicate(data[i0])) i0++;
-			if (i0 <= i1) while (i1 > i0 && !predicate(data[i1])) i1--;
-			else i0 = i1 = -1;
-			return [i0, i1];
-		};
+	function validEdge(v, log) {
+		return log ? v > 0 : v != null;
 	}
-	const notNullish = (v) => v != null;
-	const isPositive = (v) => v != null && v > 0;
-	const nonNullIdxs = makeIndexOfs(notNullish);
-	const positiveIdxs = makeIndexOfs(isPositive);
+	function nonNullIdxs(data, i0, i1, log = false) {
+		while (i0 <= i1 && !validEdge(data[i0], log)) i0++;
+		if (i0 <= i1) {
+			while (i1 > i0 && !validEdge(data[i1], log)) i1--;
+			return [i0, i1];
+		}
+		return [-1, -1];
+	}
 	function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
-		let getEdgeIdxs = log ? positiveIdxs : nonNullIdxs;
-		let predicate = log ? isPositive : notNullish;
-		[_i0, _i1] = getEdgeIdxs(data, _i0, _i1);
+		[_i0, _i1] = nonNullIdxs(data, _i0, _i1, log);
 		if (_i0 == -1) return [inf, -inf];
 		if (sorted == 1) return [data[_i0], data[_i1]];
 		if (sorted == -1) return [data[_i1], data[_i0]];
@@ -45,9 +42,10 @@ var uPlot = (function() {
 		let _max = _min;
 		for (let i = _i0 + 1; i <= _i1; i++) {
 			let v = data[i];
-			if (predicate(v)) {
-				if (v < _min) _min = v;
-				else if (v > _max) _max = v;
+			if (v != null) {
+				if (v < _min) {
+					if (!log || v > 0) _min = v;
+				} else if (v > _max) _max = v;
 			}
 		}
 		return [_min, _max];
@@ -363,6 +361,7 @@ var uPlot = (function() {
 	}
 	const TypedArray = Object.getPrototypeOf(Uint8Array);
 	const __proto__ = "__proto__";
+	const notNullish = (v) => v != null;
 	function copy(o) {
 		let out;
 		if (isArr(o)) {
@@ -3031,20 +3030,26 @@ var uPlot = (function() {
 		}
 		return filled;
 	}
-	function snapNumX(self, dataMin, dataMax, scaleKey) {
-		if (dataMin == null) return nullNullTuple;
-		if (dataMin == dataMax) return self.scales[scaleKey].distr == 2 ? [dataMin, dataMax + 1] : rangeNum(dataMin, dataMax, rangePad, true);
-		return [dataMin, dataMax];
+	function makeSnapX(ms) {
+		return (self, dataMin, dataMax, key) => {
+			if (dataMin == null) return nullNullTuple;
+			if (dataMin != dataMax) return [dataMin, dataMax];
+			let sc = self.scales[key];
+			if (sc.distr == 2) return [dataMin, dataMax + 1];
+			if (ms == null) return rangeNum(dataMin, dataMax, rangePad, true);
+			return sc.distr == 3 ? rangeLog(dataMin, dataMax, sc.log, false) : sc.distr == 4 ? rangeAsinh(dataMin, dataMax, sc.log, false) : [dataMin, dataMax + round(86400 / ms)];
+		};
 	}
-	function snapNumY(self, dataMin, dataMax) {
-		return dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, rangePad, true);
+	function makeSnapNum(cfg) {
+		return (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg, true);
 	}
-	function snapLog(self, dataMin, dataMax, scale) {
-		return dataMin == null ? nullNullTuple : rangeLog(dataMin, dataMax, self.scales[scale].log, true);
+	function makeSnapLog(range) {
+		return (self, dataMin, dataMax, key) => dataMin == null ? nullNullTuple : range(dataMin, dataMax, self.scales[key].log, true);
 	}
-	function snapAsinh(self, dataMin, dataMax, scale) {
-		return dataMin == null ? nullNullTuple : rangeAsinh(dataMin, dataMax, self.scales[scale].log, true);
-	}
+	const snapNumX = makeSnapX();
+	const snapNumY = makeSnapNum(rangePad);
+	const snapLog = makeSnapLog(rangeLog);
+	const snapAsinh = makeSnapLog(rangeAsinh);
 	function pxRatioFont(font, pxRatio) {
 		let fontSize, fontSizeCss;
 		font = font.replace(/(\d*\.?\d+)px\b/, (m, p1) => (fontSize = round((fontSizeCss = +p1) * pxRatio)) + "px");
@@ -3121,9 +3126,6 @@ var uPlot = (function() {
 	function scanCached(self, scaleKey, i0, i1) {
 		return scanScaleInternal(self, scaleKey, i0, i1, true, false);
 	}
-	function scanCachedX(self, scaleKey) {
-		return scanScaleInternal(self, scaleKey, null, null, true, true);
-	}
 	function adaptiveAsinh(minAbs) {
 		return minAbs == null || minAbs === 0 ? 1 : minAbs;
 	}
@@ -3184,14 +3186,7 @@ var uPlot = (function() {
 		const pxAlign = +(opts.pxAlign ?? 1);
 		const pxRound = pxRoundGen(pxAlign);
 		const ms = opts.ms || .001;
-		function snapTimeX(self, dataMin, dataMax, scaleKey) {
-			if (dataMin == null) return nullNullTuple;
-			if (dataMin == dataMax) {
-				let sc = self.scales[scaleKey];
-				return sc.distr == 2 ? [dataMin, dataMax + 1] : sc.distr == 3 ? rangeLog(dataMin, dataMax, sc.log, false) : sc.distr == 4 ? rangeAsinh(dataMin, dataMax, sc.log, false) : [dataMin, dataMax + round(86400 / ms)];
-			}
-			return [dataMin, dataMax];
-		}
+		const snapTimeX = makeSnapX(ms);
 		const xOpts = mode == 1 ? xSeriesOpts : null;
 		const yOpts = mode == 1 ? ySeriesOpts : xySeriesOpts;
 		const series = self.series = setDefaults(opts.series || EMPTY_ARR, xOpts, yOpts, mode == 1 ? 1 : 0);
@@ -3265,9 +3260,8 @@ var uPlot = (function() {
 							rangeIsArr = false;
 						}
 						if (!rangeIsArr && isObj(rn)) {
-							let cfg = rn;
-							if (cfg.flat == null) rangeYPolicy = cfg;
-							rn = (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg);
+							if (rn.flat == null) rangeYPolicy = rn;
+							rn = makeSnapNum(rn);
 						}
 					}
 					sc.range = fnOrSelf(rn || (isTime ? snapTimeX : sc.distr == 3 ? snapLog : sc.distr == 4 ? snapAsinh : scaleKey == xScaleKey ? snapNumX : snapNumY));
@@ -3996,13 +3990,16 @@ var uPlot = (function() {
 			if (align != ctxAlign) ctx.textAlign = ctxAlign = align;
 			if (baseline != ctxBaseline) ctx.textBaseline = ctxBaseline = baseline;
 		}
-		function applyScanRange(wsc, psc, minMax, key) {
+		function scanRange(key, wsc, psc, fullX, lo, hi) {
+			if (isFullyExplicit(psc.min, psc.max)) return;
+			let minMax = fullX && (wsc.scan == scanAuto || wsc.scan == scanCached) ? scanScaleInternal(self, key, null, null, true, true) : wsc.scan(self, key, lo, hi, viaAutoScaleX);
+			let sc = scales[key];
 			wsc._minAbs = minMax[2];
 			if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
-				scales[key]._rawY = minMax;
+				sc._rawY = minMax;
 				shouldLayout = true;
-			} else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key])) return;
-			scales[key]._lock = false;
+			} else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc)) return;
+			sc._lock = false;
 		}
 		const AUTOSCALE = {
 			min: null,
@@ -4057,7 +4054,7 @@ var uPlot = (function() {
 						...sc,
 						_minAbs: void 0
 					};
-					if (dataLen == 0 && wsc.from == null) applyScanRange(wsc, psc, wsc.scan(self, k, void 0, void 0, viaAutoScaleX), k);
+					if (dataLen == 0 && wsc.from == null) scanRange(k, wsc, psc);
 					else if (k != xScaleKey || mode == 2) {
 						wsc.min = inf;
 						wsc.max = -1e400;
@@ -4067,7 +4064,7 @@ var uPlot = (function() {
 			if (dataLen > 0) {
 				if (mode == 1 && xUpdate != null) {
 					let wsc = wipScales[xScaleKey];
-					if (!isFullyExplicit(xUpdate.min, xUpdate.max)) applyScanRange(wsc, xUpdate, wsc.scan == scanAuto || wsc.scan == scanCached ? scanCachedX(self, xScaleKey) : wsc.scan(self, xScaleKey, void 0, void 0, viaAutoScaleX), xScaleKey);
+					scanRange(xScaleKey, wsc, xUpdate, true);
 					i0 = closestIdx(wsc.min, data[0]);
 					i1 = closestIdx(wsc.max, data[0]);
 					if (i1 - i0 > 1) {
@@ -4081,8 +4078,7 @@ var uPlot = (function() {
 				}
 				for (let k in wipScales) {
 					let wsc = wipScales[k];
-					let psc = pendScales[k];
-					if (wsc.from == null && !isFullyExplicit(psc.min, psc.max) && (mode == 2 || k != xScaleKey)) applyScanRange(wsc, psc, wsc.scan(self, k, i0, i1, viaAutoScaleX), k);
+					if (wsc.from == null && (mode == 2 || k != xScaleKey)) scanRange(k, wsc, pendScales[k], false, i0, i1);
 				}
 			}
 			for (let k in wipScales) {

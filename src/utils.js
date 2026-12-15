@@ -20,34 +20,25 @@ export function closestIdx(num, arr, lo, hi) {
 	return hi;
 }
 
-function makeIndexOfs(predicate) {
-	return (data, i0, i1) => {
-		while (i0 <= i1 && !predicate(data[i0]))
-			i0++;
-		if (i0 <= i1) {
-			while (i1 > i0 && !predicate(data[i1]))
-				i1--;
-		}
-		else
-			i0 = i1 = -1;
-
-		return [i0, i1];
-	};
+function validEdge(v, log) {
+	return log ? v > 0 : v != null;
 }
 
-const notNullish = v => v != null;
-const isPositive = v => v != null && v > 0;
+export function nonNullIdxs(data, i0, i1, log = false) {
+	while (i0 <= i1 && !validEdge(data[i0], log))
+		i0++;
+	if (i0 <= i1) {
+		while (i1 > i0 && !validEdge(data[i1], log))
+			i1--;
+		return [i0, i1];
+	}
+	return [-1, -1];
+}
 
-export const nonNullIdxs = makeIndexOfs(notNullish);
-export const positiveIdxs = makeIndexOfs(isPositive);
+export const positiveIdxs = (data, i0, i1) => nonNullIdxs(data, i0, i1, true);
 
 export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
-//	console.log("getMinMax()");
-
-	let getEdgeIdxs = log ? positiveIdxs : nonNullIdxs;
-	let predicate = log ? isPositive : notNullish;
-
-	[_i0, _i1] = getEdgeIdxs(data, _i0, _i1);
+	[_i0, _i1] = nonNullIdxs(data, _i0, _i1, log);
 
 	if (_i0 == -1)
 		return [inf, -inf];
@@ -56,14 +47,17 @@ export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
 	if (sorted == -1)
 		return [data[_i1], data[_i0]];
 
+	// A log scan starts with a positive value, so only a new minimum needs a positivity check.
 	let _min = data[_i0];
 	let _max = _min;
 	for (let i = _i0 + 1; i <= _i1; i++) {
 		let v = data[i];
 
-		if (predicate(v)) {
-			if (v < _min)
-				_min = v;
+		if (v != null) {
+			if (v < _min) {
+				if (!log || v > 0)
+					_min = v;
+			}
 			else if (v > _max)
 				_max = v;
 		}
@@ -574,6 +568,8 @@ export function isObj(v) {
 const TypedArray = Object.getPrototypeOf(Uint8Array);
 
 const __proto__ = "__proto__";
+
+const notNullish = v => v != null;
 
 export function copy(o) {
 	let out;

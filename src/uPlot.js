@@ -262,29 +262,40 @@ function fillData(data, defs, faceted) {
 	return filled;
 }
 
-function snapNumX(self, dataMin, dataMax, scaleKey) {
-	if (dataMin == null)
-		return nullNullTuple;
+// Only flat X ranges need expansion. Ordinal ranges advance one index.
+function makeSnapX(ms) {
+	return (self, dataMin, dataMax, key) => {
+		if (dataMin == null)
+			return nullNullTuple;
+		if (dataMin != dataMax)
+			return [dataMin, dataMax];
 
-	if (dataMin == dataMax)
-		return self.scales[scaleKey].distr == 2 ? [dataMin, dataMax + 1] : rangeNum(dataMin, dataMax, rangePad, true);
+		let sc = self.scales[key];
+		if (sc.distr == 2)
+			return [dataMin, dataMax + 1];
+		if (ms == null)
+			return rangeNum(dataMin, dataMax, rangePad, true);
 
-	return [dataMin, dataMax];
+		return sc.distr == 3 ? rangeLog(dataMin, dataMax, sc.log, false) :
+			sc.distr == 4 ? rangeAsinh(dataMin, dataMax, sc.log, false) :
+			[dataMin, dataMax + round(86400 / ms)];
+	};
 }
 
-// this ensures that non-temporal/numeric y-axes get multiple-snapped padding added above/below
+// Default numeric Y ranges use padding even when the data is not flat.
 // TODO: also account for incrs when snapping to ensure top of axis gets a tick & value
-function snapNumY(self, dataMin, dataMax) {
-	return dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, rangePad, true);
+function makeSnapNum(cfg) {
+	return (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg, true);
 }
 
-function snapLog(self, dataMin, dataMax, scale) {
-	return dataMin == null ? nullNullTuple : rangeLog(dataMin, dataMax, self.scales[scale].log, true);
+function makeSnapLog(range) {
+	return (self, dataMin, dataMax, key) => dataMin == null ? nullNullTuple : range(dataMin, dataMax, self.scales[key].log, true);
 }
 
-function snapAsinh(self, dataMin, dataMax, scale) {
-	return dataMin == null ? nullNullTuple : rangeAsinh(dataMin, dataMax, self.scales[scale].log, true);
-}
+const snapNumX = makeSnapX();
+const snapNumY = makeSnapNum(rangePad);
+const snapLog = makeSnapLog(rangeLog);
+const snapAsinh = makeSnapLog(rangeAsinh);
 
 function pxRatioFont(font, pxRatio) {
 	let fontSize, fontSizeCss;
@@ -408,10 +419,6 @@ function scanCached(self, scaleKey, i0, i1) {
 	return scanScaleInternal(self, scaleKey, i0, i1, true, false);
 }
 
-function scanCachedX(self, scaleKey) {
-	return scanScaleInternal(self, scaleKey, null, null, true, true);
-}
-
 function adaptiveAsinh(minAbs) {
 	// A negative scan cutoff can admit zero as a magnitude, but not as a divisor.
 	return minAbs == null || minAbs === 0 ? 1 : minAbs;
@@ -503,22 +510,7 @@ export default function uPlot(opts, data, then) {
 	const pxRound = pxRoundGen(pxAlign);
 
 	const ms = opts.ms || 1e-3;
-
-	function snapTimeX(self, dataMin, dataMax, scaleKey) {
-		if (dataMin == null)
-			return nullNullTuple;
-
-		if (dataMin == dataMax) {
-			let sc = self.scales[scaleKey];
-
-			return sc.distr == 2 ? [dataMin, dataMax + 1] :
-				sc.distr == 3 ? rangeLog(dataMin, dataMax, sc.log, false) :
-				sc.distr == 4 ? rangeAsinh(dataMin, dataMax, sc.log, false) :
-				[dataMin, dataMax + round(86400 / ms)];
-		}
-
-		return [dataMin, dataMax];
-	}
+	const snapTimeX = makeSnapX(ms);
 
 	const xOpts = mode == 1 ? xSeriesOpts : null;
 	const yOpts = mode == 1 ? ySeriesOpts : xySeriesOpts;
@@ -616,11 +608,9 @@ export default function uPlot(opts, data, then) {
 					}
 
 					if (!rangeIsArr && isObj(rn)) {
-						let cfg = rn;
-						if (cfg.flat == null)
-							rangeYPolicy = cfg;
-						// this is similar to snapNumY
-						rn = (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg);
+						if (rn.flat == null)
+							rangeYPolicy = rn;
+						rn = makeSnapNum(rn);
 					}
 				}
 
@@ -1659,17 +1649,26 @@ export default function uPlot(opts, data, then) {
 			ctx.textBaseline = ctxBaseline = baseline;
 	}
 
-	function applyScanRange(wsc, psc, minMax, key) {
+	function scanRange(key, wsc, psc, fullX, lo, hi) {
+		if (isFullyExplicit(psc.min, psc.max))
+			return;
+
+		// The built-in aligned X scan includes nonpositive values even on a log scale.
+		let minMax = fullX && (wsc.scan == scanAuto || wsc.scan == scanCached) ?
+			scanScaleInternal(self, key, null, null, true, true) :
+			wsc.scan(self, key, lo, hi, viaAutoScaleX);
+		let sc = scales[key];
+
 		wsc._minAbs = minMax[2];
 		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
 			// Stores raw scanner extrema for layout-time ranging and preserves them across resizes.
-			scales[key]._rawY = minMax;
+			sc._rawY = minMax;
 			shouldLayout = true;
 		}
-		else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), scales[key]))
+		else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc))
 			return;
 
-		scales[key]._lock = false;
+		sc._lock = false;
 	}
 
 	const AUTOSCALE = {min: null, max: null};
@@ -1751,10 +1750,8 @@ export default function uPlot(opts, data, then) {
 				}
 
 				let wsc = wipScales[k] = {...sc, _minAbs: undefined};
-				if (dataLen == 0 && wsc.from == null) {
-					let minMax = wsc.scan(self, k, undefined, undefined, viaAutoScaleX);
-					applyScanRange(wsc, psc, minMax, k);
-				}
+				if (dataLen == 0 && wsc.from == null)
+					scanRange(k, wsc, psc);
 				else if (k != xScaleKey || mode == 2) {
 					wsc.min = inf;
 					wsc.max = -inf;
@@ -1765,10 +1762,7 @@ export default function uPlot(opts, data, then) {
 		if (dataLen > 0) {
 			if (mode == 1 && xUpdate != null) {
 				let wsc = wipScales[xScaleKey];
-				if (!isFullyExplicit(xUpdate.min, xUpdate.max)) {
-					let minMax = wsc.scan == scanAuto || wsc.scan == scanCached ? scanCachedX(self, xScaleKey) : wsc.scan(self, xScaleKey, undefined, undefined, viaAutoScaleX);
-					applyScanRange(wsc, xUpdate, minMax, xScaleKey);
-				}
+				scanRange(xScaleKey, wsc, xUpdate, true);
 
 				i0 = closestIdx(wsc.min, data[0]);
 				i1 = closestIdx(wsc.max, data[0]);
@@ -1790,12 +1784,8 @@ export default function uPlot(opts, data, then) {
 			// range independent scales
 			for (let k in wipScales) {
 				let wsc = wipScales[k];
-				let psc = pendScales[k];
-
-				if (wsc.from == null && !isFullyExplicit(psc.min, psc.max) && (mode == 2 || k != xScaleKey)) {
-					let minMax = wsc.scan(self, k, i0, i1, viaAutoScaleX);
-					applyScanRange(wsc, psc, minMax, k);
-				}
+				if (wsc.from == null && (mode == 2 || k != xScaleKey))
+					scanRange(k, wsc, pendScales[k], false, i0, i1);
 			}
 		}
 
