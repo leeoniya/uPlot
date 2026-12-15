@@ -1321,7 +1321,7 @@ function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace,
 	if (numDec > 32) {
 		const places = numDec;
 		const units = (v) => {
-			let [m, e] = v.toExponential().split("e");
+			let [m, e = 0] = String(v).split("e");
 			return +`${m}e${+e + places}`;
 		};
 		let step = units(foundIncr);
@@ -3140,6 +3140,8 @@ function setDefaults2(d, xyo) {
 function setDefault(o, i, xo, yo) {
 	return assign({}, i == 0 ? xo : yo, o);
 }
+const emptyColumn = () => [];
+const emptyFacets = (facets) => facets == null ? facets : facets.map(emptyColumn);
 function fillData(data, defs, faceted) {
 	let filled = data ?? [];
 	for (let i = 0; i < defs.length; i++) {
@@ -3878,10 +3880,7 @@ function uPlot(opts, data, then) {
 	const cursorFocus = focus.prox >= 0;
 	const cursorOnePt = points.one;
 	let cursorPts = [];
-	let cursorPtsLft = [];
-	let cursorPtsTop = [];
-	let cursorPtsWid = [];
-	let cursorPtsHgt = [];
+	const cursorPtBoxes = [];
 	let cursorPtSeries = null;
 	let cursorPtMembers = null;
 	function syncCursorPointLegend(order) {
@@ -3930,10 +3929,7 @@ function uPlot(opts, data, then) {
 				if (i == 0) pt = initCursorPt(s, i);
 			} else if (i > 0) pt = initCursorPt(s, i);
 			cursorPts.splice(i, 0, pt);
-			cursorPtsLft.splice(i, 0, 0);
-			cursorPtsTop.splice(i, 0, 0);
-			cursorPtsWid.splice(i, 0, 0);
-			cursorPtsHgt.splice(i, 0, 0);
+			cursorPtBoxes.splice(i, 0, null);
 		}
 		focusedSeries != null && setSeriesFocus(s, i);
 	}
@@ -3974,10 +3970,7 @@ function uPlot(opts, data, then) {
 		cursorDists?.splice(i, 1);
 		if (showCursor) {
 			cursorPts.splice(i, 1)[0]?.remove();
-			cursorPtsLft.splice(i, 1);
-			cursorPtsTop.splice(i, 1);
-			cursorPtsWid.splice(i, 1);
-			cursorPtsHgt.splice(i, 1);
+			cursorPtBoxes.splice(i, 1);
 		}
 		if (cursorPtSeries != null && cursorPtSeries >= i) {
 			cursorPtSeries = cursorPtSeries == i ? null : cursorPtSeries - 1;
@@ -4770,9 +4763,9 @@ function uPlot(opts, data, then) {
 			} else {
 				vCursor && elTrans(vCursor, round(cursor.left), 0, plotWidCss, plotHgtCss);
 				hCursor && elTrans(hCursor, 0, round(cursor.top), plotWidCss, plotHgtCss);
-				for (let i = 0; i < cursorPts.length; i++) if (cursorPts[i] != null) {
-					cursorPtsLft[i] *= pctWid;
-					cursorPtsTop[i] *= pctHgt;
+				for (let box of cursorPtBoxes) if (box != null) {
+					box.left *= pctWid;
+					box.top *= pctHgt;
 				}
 			}
 		}
@@ -4844,12 +4837,12 @@ function uPlot(opts, data, then) {
 	}
 	function clearDataCache() {
 		clearDispCache();
-		let emptyData = (src) => mode == 1 ? src.map(() => []) : src.map((facets) => facets == null ? facets : facets.map(() => []));
-		self.data = self._data = data = emptyData(self.data ?? EMPTY_ARR);
+		let empty = mode == 1 ? emptyColumn : emptyFacets;
+		self.data = self._data = data = (self.data ?? EMPTY_ARR).map(empty);
 		self._base = null;
 		data0 = mode == 1 ? data[0] : null;
 		dataLen = 0;
-		if (opts.data != null) opts.data = emptyData(opts.data);
+		if (opts.data != null) opts.data = opts.data.map(empty);
 	}
 	self.clearCache = (targets) => {
 		let paths = targets == null || targets.paths === true;
@@ -5116,14 +5109,15 @@ function uPlot(opts, data, then) {
 		}
 	}
 	const cursorPointBBox = (s) => s.points.bbox ?? points.bbox;
-	function setCursorPointPos(pt, si, left, top, width, height) {
+	function setCursorPointPos(pt, si, box) {
 		let s = series[si];
 		let idx = activeIdxs[si];
 		if (cursor.left < 0 || s == null || !s.show || stackedSeries[si] && self.data[si]?.[idx] === 0) {
 			elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 			return;
 		}
-		if (cursorPointBBox(s) != null) {
+		if (box != null) {
+			let { left, top, width, height } = box;
 			let off = width <= 0 || height <= 0 || left + width <= 0 || top + height <= 0 || left >= plotWidCss || top >= plotHgtCss;
 			elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
 			return;
@@ -5145,22 +5139,15 @@ function uPlot(opts, data, then) {
 			elTrans(pt, -10, -10, plotWidCss, plotHgtCss);
 			return;
 		}
+		let horiz = sx.ori == 0;
+		let xPct = getHPos(horiz ? xVal : yVal, horiz ? sx : sy, 1, 0);
+		let yPct = getVPos(horiz ? yVal : xVal, horiz ? sy : sx, 1, 0);
+		let left = xPct * plotWidCss;
+		let top = yPct * plotHgtCss;
 		let off = left < -1e-9 || top < -1e-9 || left > plotWidCss + 1e-9 || top > plotHgtCss + 1e-9;
 		if (!off) {
-			let sh, sv, hVal, vVal;
-			if (sx.ori == 0) {
-				sh = sx;
-				sv = sy;
-				hVal = xVal;
-				vVal = yVal;
-			} else {
-				sh = sy;
-				sv = sx;
-				hVal = yVal;
-				vVal = xVal;
-			}
-			let x = pointPos(hVal, sh, plotWid, plotLft, getHPos, s.pxRound);
-			let y = pointPos(vVal, sv, plotHgt, plotTop, getVPos, s.pxRound);
+			let x = s.pxRound(plotLft + xPct * plotWid);
+			let y = s.pxRound(plotTop + yPct * plotHgt);
 			let sp = s.points;
 			let offset = pxOffset(roundDec(sp.width * pxRatio$1, 3), sp.pxAlign);
 			left = (x + offset) * canToCssX - plotLftCss;
@@ -5171,25 +5158,22 @@ function uPlot(opts, data, then) {
 		}
 		elTrans(pt, left, top, plotWidCss, plotHgtCss, off);
 	}
-	function placeCursorPoint(slot, si, left, top, width, height, centered, fill, stroke) {
+	function placeCursorPoint(slot, si, size, fill, stroke) {
 		let pt = cursorPts[slot];
 		if (pt != null) {
-			cursorPtsLft[slot] = left;
-			cursorPtsTop[slot] = top;
-			cursorPtsWid[slot] = width;
-			cursorPtsHgt[slot] = height;
-			elSize(pt, width, height, centered);
+			let box = cursorPtBoxes[slot];
+			elSize(pt, box == null ? size : box.width, box == null ? size : box.height, box == null);
 			elColor(pt, fill, stroke);
 			if (cursorOnePt) {
 				cursorPtSeries = si;
 				if (cursorPtMembers?.length) (cursorPtMembers[si] ? remClass : addClass)(pt, LEGEND_EXCLUDE);
 			}
-			setCursorPointPos(pt, si, left, top, width, height);
+			setCursorPointPos(pt, si, box);
 		}
 	}
 	function syncCursorPoints() {
 		cursorPts.forEach((pt, i) => {
-			if (pt != null && cursorPtsLft[i] != null) setCursorPointPos(pt, cursorOnePt ? cursorPtSeries : i, cursorPtsLft[i], cursorPtsTop[i], cursorPtsWid[i], cursorPtsHgt[i]);
+			if (pt != null) setCursorPointPos(pt, cursorOnePt ? cursorPtSeries : i, cursorPtBoxes[i]);
 		});
 	}
 	function updateCursor(src, _fire, _pub) {
@@ -5211,8 +5195,9 @@ function uPlot(opts, data, then) {
 		let closestSeries = null;
 		let cursorHidden = mouseLeft1 < 0 || dataLen == 0 || noDataInRange;
 		cursorDists?.fill(inf);
-		let xDim = scaleX.ori == 0 ? plotWidCss : plotHgtCss;
-		let yDim = scaleX.ori == 1 ? plotWidCss : plotHgtCss;
+		let horiz = scaleX.ori == 0;
+		let xDim = horiz ? plotWidCss : plotHgtCss;
+		let yDim = horiz ? plotHgtCss : plotWidCss;
 		if (cursorHidden) {
 			idx = cursor.idx = null;
 			activeIdxs.fill(null);
@@ -5223,21 +5208,15 @@ function uPlot(opts, data, then) {
 			if (cursorOnePt) cursorPtSeries = null;
 			if (live || cursorDists != null) shouldSetLegend = true;
 		} else {
-			let mouseXPos, valAtPosX, xPos;
+			let valAtPosX;
 			if (mode == 1) {
-				mouseXPos = scaleX.ori == 0 ? mouseLeft1 : mouseTop1;
-				valAtPosX = posToVal(mouseXPos, xScaleKey);
+				valAtPosX = posToVal(horiz ? mouseLeft1 : mouseTop1, xScaleKey);
 				idx = cursor.idx = closestIdx(valAtPosX, data[0], i0, i1);
-				xPos = valToPosX(data[0][idx], scaleX, xDim, 0);
 			}
-			let pointSeries = null;
-			let _ptLft = -10;
-			let _ptTop = -10;
-			let _ptWid = 0;
-			let _ptHgt = 0;
-			let _centered = true;
-			let _ptFill = "";
-			let _ptStroke = "";
+			let mouseYPos = horiz ? mouseTop1 : mouseLeft1;
+			let biasScale, mouseYVal;
+			let measure = cursorFocus || cursorDists != null;
+			let pointSeries = null, ptSize = 0, ptFill = "", ptStroke = "";
 			for (let i = mode == 2 ? 1 : 0; i < series.length; i++) {
 				let s = series[i];
 				let idx1 = activeIdxs[i];
@@ -5247,23 +5226,19 @@ function uPlot(opts, data, then) {
 				shouldSetLegend = shouldSetLegend || yVal2 != yVal1 || idx2 != idx1;
 				activeIdxs[i] = idx2;
 				if (i > 0 && s.show) {
-					let xPos2 = idx2 == null ? -10 : idx2 == idx ? xPos : valToPosX(mode == 1 ? data[0][idx2] : data[i][0][idx2], scaleX, xDim, 0);
-					let yPos = yVal2 == null ? -10 : valToPosY(yVal2, mode == 1 ? scales[s.scale] : scales[s.facets[1].scale], yDim, 0);
-					if ((cursorFocus || cursorDists != null) && yVal2 != null) {
-						let mouseYPos = scaleX.ori == 1 ? mouseLeft1 : mouseTop1;
+					if (measure && yVal2 != null) {
+						let key = mode == 1 ? s.scale : s.facets[1].scale;
+						let sy = scales[key];
+						let yPos = valToPosY(yVal2, sy, yDim, 0);
 						let dist = abs(focus.dist(self, i, idx2, yPos, mouseYPos));
 						if (cursorDists != null) cursorDists[i] = dist >= 0 ? dist : inf;
 						if (cursorFocus && dist <= closestDist && dist < 1e400) {
 							let bias = focus.bias;
-							if (bias != 0) {
-								let mouseYVal = posToVal(mouseYPos, s.scale);
-								let seriesYValSign = yVal2 >= 0 ? 1 : -1;
-								let mouseYValSign = mouseYVal >= 0 ? 1 : -1;
-								if (mouseYValSign == seriesYValSign && (mouseYValSign == 1 ? bias == 1 ? yVal2 >= mouseYVal : yVal2 <= mouseYVal : bias == 1 ? yVal2 <= mouseYVal : yVal2 >= mouseYVal)) {
-									closestDist = dist;
-									closestSeries = i;
-								}
-							} else {
+							if (bias != 0 && (biasScale != sy || sy.distr == 100)) {
+								biasScale = sy;
+								mouseYVal = posToVal(mouseYPos, key);
+							}
+							if (bias == 0 || mouseYVal >= 0 == yVal2 >= 0 && (bias == 1 ? abs(yVal2) >= abs(mouseYVal) : abs(yVal2) <= abs(mouseYVal))) {
 								closestDist = dist;
 								closestSeries = i;
 							}
@@ -5271,45 +5246,38 @@ function uPlot(opts, data, then) {
 					}
 					let getBBox = cursorPointBBox(s);
 					if (shouldSetLegend || cursorOnePt || getBBox != null) {
-						let hPos, vPos;
-						if (scaleX.ori == 0) {
-							hPos = xPos2;
-							vPos = yPos;
+						let slot = cursorOnePt ? 0 : i;
+						let owner = !cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null);
+						let size;
+						if (getBBox == null) {
+							size = points.size(self, i);
+							if (owner) cursorPtBoxes[slot] = null;
 						} else {
-							hPos = yPos;
-							vPos = xPos2;
-						}
-						let ptWid, ptHgt, ptLft, ptTop, ptStroke, ptFill, centered = true;
-						if (getBBox != null) {
-							centered = false;
-							let bbox = getBBox(self, i);
-							ptLft = bbox.left;
-							ptTop = bbox.top;
-							ptWid = bbox.width;
-							ptHgt = bbox.height;
-						} else {
-							ptLft = hPos;
-							ptTop = vPos;
-							ptWid = ptHgt = points.size(self, i);
-						}
-						ptFill = points.fill(self, i);
-						ptStroke = points.stroke(self, i);
-						if (cursorOnePt) {
-							if (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal2 != null) {
-								pointSeries = i;
-								_ptLft = ptLft;
-								_ptTop = ptTop;
-								_ptWid = ptWid;
-								_ptHgt = ptHgt;
-								_centered = centered;
-								_ptFill = ptFill;
-								_ptStroke = ptStroke;
+							let b = getBBox(self, i);
+							if (owner) {
+								let box = cursorPtBoxes[slot] ??= {};
+								box.left = b.left;
+								box.top = b.top;
+								box.width = b.width;
+								box.height = b.height;
 							}
-						} else placeCursorPoint(i, i, ptLft, ptTop, ptWid, ptHgt, centered, ptFill, ptStroke);
+						}
+						let fill = points.fill(self, i);
+						let stroke = points.stroke(self, i);
+						if (!cursorOnePt) placeCursorPoint(i, i, size, fill, stroke);
+						else if (owner) {
+							pointSeries = i;
+							ptSize = size;
+							ptFill = fill;
+							ptStroke = stroke;
+						}
 					}
 				}
 			}
-			if (cursorOnePt && (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || !_centered)) placeCursorPoint(0, pointSeries, _ptLft, _ptTop, _ptWid, _ptHgt, _centered, _ptFill, _ptStroke);
+			if (cursorOnePt) {
+				if (pointSeries == null) cursorPtBoxes[0] = null;
+				if (forceCursor || shouldSetLegend || pointSeries != cursorPtSeries || cursorPtBoxes[0] != null) placeCursorPoint(0, pointSeries, ptSize, ptFill, ptStroke);
+			}
 		}
 		if (select.show && dragging) {
 			if (src != null) {

@@ -1,3 +1,5 @@
+import { zoomRanges } from './zoom-ranges.js';
+
 /**
  * uPlot Zoom Plugin
  *
@@ -16,32 +18,17 @@
  */
 
 function zoomPlugin(opts = {}) {
-  const scrollingFreeze = opts.scrollingFreeze ?? false;
-  const freezeThreshold = opts.freezeThreshold ?? 0.025;
   const editAxis = opts.editAxis ?? true;
-
-  let zoomStack = [];
-  let initialRanges = null;
-  let initialRangeFuncs = null;  // Store original range functions
-  let initialAutoSettings = null;  // Store original auto settings
+  const zoomStack = [];
+  let zoom;
   let dragStart = null;
   let dragRect = null;
   let u = null;
   let over = null;
 
-  // Track if current zoom is frozen (for time-based charts)
-  let currentScrollFrozen = false;
-
   // Axis editing state
   let activeEdit = null;  // { input, scaleKey, extreme, isTime }
   let axisClickHandlers = [];
-
-  // Dependent scales (uPlot `from: '<parent>'`) are derived from a parent
-  // scale and must be ignored by this plugin — their range function maps
-  // the parent's min/max and is re-evaluated by uPlot automatically.
-  function isDependent(key) {
-    return u.scales[key].from != null;
-  }
 
   function init(uPlot) {
     u = uPlot;
@@ -54,29 +41,7 @@ function zoomPlugin(opts = {}) {
       u.cursor.drag.setRange = false;
     }
 
-    // Store initial ranges, range functions, and auto settings
-    initialRanges = {
-      x: { min: u.scales.x.min, max: u.scales.x.max },
-      y: {}
-    };
-    initialRangeFuncs = {
-      x: u.scales.x.range,
-      y: {}
-    };
-    initialAutoSettings = {};
-
-    for (let key in u.scales) {
-      if (isDependent(key)) continue;
-      initialAutoSettings[key] = u.scales[key].auto;
-
-      if (key !== 'x') {
-        initialRanges.y[key] = {
-          min: u.scales[key].min,
-          max: u.scales[key].max
-        };
-        initialRangeFuncs.y[key] = u.scales[key].range;
-      }
-    }
+    zoom = zoomRanges(u, opts, () => zoomStack.length > 0);
 
     // Add event listeners
     over.addEventListener('mousedown', onMouseDown);
@@ -124,19 +89,16 @@ function zoomPlugin(opts = {}) {
     }
   }
 
-  function updateDragRect(clientX, clientY) {
-    if (!dragStart) return;
-
+  function dragPosition(clientX, clientY) {
     const rect = over.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(rect.width, clientX - rect.left)),
+      y: Math.max(0, Math.min(rect.height, clientY - rect.top))
+    };
+  }
 
-    // Calculate current position relative to 'over' element
-    let currentX = clientX - rect.left;
-    let currentY = clientY - rect.top;
-
-    // Clamp to 'over' element boundaries (0 to width/height of over)
-    currentX = Math.max(0, Math.min(rect.width, currentX));
-    currentY = Math.max(0, Math.min(rect.height, currentY));
-
+  function updateDragRect(clientX, clientY) {
+    const { x: currentX, y: currentY } = dragPosition(clientX, clientY);
     const left = Math.min(dragStart.x, currentX);
     const top = Math.min(dragStart.y, currentY);
     const width = Math.abs(currentX - dragStart.x);
@@ -146,10 +108,6 @@ function zoomPlugin(opts = {}) {
     dragRect.style.top = top + 'px';
     dragRect.style.width = width + 'px';
     dragRect.style.height = height + 'px';
-
-    // Store clamped position for zoom calculation
-    dragStart.clampedX = currentX;
-    dragStart.clampedY = currentY;
   }
 
   function onMouseMove(e) {
@@ -160,18 +118,7 @@ function zoomPlugin(opts = {}) {
   }
 
   function finishDrag(clientX, clientY) {
-    if (!dragStart) return;
-
-    const rect = over.getBoundingClientRect();
-
-    // Calculate end position relative to 'over' element
-    let endX = clientX - rect.left;
-    let endY = clientY - rect.top;
-
-    // Clamp to 'over' element boundaries (0 to width/height of over)
-    endX = Math.max(0, Math.min(rect.width, endX));
-    endY = Math.max(0, Math.min(rect.height, endY));
-
+    const { x: endX, y: endY } = dragPosition(clientX, clientY);
     const minDragDistance = 5;
     if (Math.abs(endX - dragStart.x) > minDragDistance &&
         Math.abs(endY - dragStart.y) > minDragDistance) {
@@ -195,93 +142,24 @@ function zoomPlugin(opts = {}) {
     over.ownerDocument.removeEventListener('mouseup', onMouseUp);
   }
 
-  // === Shared helpers ===
-
-  function pushCurrentState() {
-    const state = {
-      x: { min: u.scales.x.min, max: u.scales.x.max },
-      y: {},
-      scrollFrozen: currentScrollFrozen
-    };
-    for (let key in u.scales) {
-      if (key !== 'x' && !isDependent(key)) {
-        state.y[key] = { min: u.scales[key].min, max: u.scales[key].max };
-      }
-    }
-    zoomStack.push(state);
-  }
-
-  function getCurrentRanges() {
-    const ranges = {
-      x: { min: u.scales.x.min, max: u.scales.x.max },
-      y: {}
-    };
-    for (let key in u.scales) {
-      if (key !== 'x' && !isDependent(key)) {
-        ranges.y[key] = { min: u.scales[key].min, max: u.scales[key].max };
-      }
-    }
-    return ranges;
+  function zoomIn(ranges, followData) {
+    zoomStack.push({ ranges: zoom.snapshot(), frozen: zoom.frozen });
+    zoom.setFrozen(zoom.frozen || zoom.shouldFreeze(ranges.x.max, u.scales.x));
+    if (followData) zoom.follow(ranges.x);
+    zoom.disableAuto();
+    zoom.apply(ranges);
   }
 
   function performZoom(x1, y1, x2, y2) {
-    // Convert pixel coordinates to data values
-    const xMin = Math.min(x1, x2);
-    const xMax = Math.max(x1, x2);
-    const yMin = Math.min(y1, y2);
-    const yMax = Math.max(y1, y2);
-
-    // Get data value ranges
-    const xMinVal = u.posToVal(xMin, 'x');
-    const xMaxVal = u.posToVal(xMax, 'x');
-
-    const newRanges = {
-      x: { min: xMinVal, max: xMaxVal },
-      y: {}
-    };
-
-    // Calculate Y ranges for each scale (dependent scales follow automatically)
-    for (let key in u.scales) {
-      if (key !== 'x' && !isDependent(key)) {
-        const yMinVal = u.posToVal(yMax, key);  // Note: y is inverted
-        const yMaxVal = u.posToVal(yMin, key);
-        newRanges.y[key] = { min: yMinVal, max: yMaxVal };
-      }
+    const ranges = Object.create(null);
+    for (const key in u.scales) {
+      if (u.scales[key].from != null) continue;
+      // Y positions increase down the screen.
+      const min = key === 'x' ? Math.min(x1, x2) : Math.max(y1, y2);
+      const max = key === 'x' ? Math.max(x1, x2) : Math.min(y1, y2);
+      ranges[key] = { min: u.posToVal(min, key), max: u.posToVal(max, key) };
     }
-
-    // Save current state to zoom stack
-    pushCurrentState();
-
-    // Determine if NEW zoom should be frozen (for time-based charts)
-    let scrollFrozen = false;
-    if (scrollingFreeze) {
-      const xRange = u.scales.x.max - u.scales.x.min;
-      const xEnd = xMaxVal;
-      const xCurrentMax = u.scales.x.max;
-      const freezePoint = xCurrentMax - freezeThreshold * xRange;
-
-      scrollFrozen = (xEnd < freezePoint) || currentScrollFrozen;
-
-      // If not freezing, extend zoom window to include latest data point
-      // This prevents jumping on the next data update
-      if (!scrollFrozen && u.data[0] && u.data[0].length > 0) {
-        const lastDataPoint = u.data[0][u.data[0].length - 1];
-        if (lastDataPoint > newRanges.x.max) {
-          // Keep the zoom width, but shift to include the last point
-          const zoomWidth = newRanges.x.max - newRanges.x.min;
-          newRanges.x.max = lastDataPoint;
-          newRanges.x.min = lastDataPoint - zoomWidth;
-        }
-      }
-    }
-
-    // Disable auto-ranging when zooming in (will be restored on full zoom out)
-    disableAutoRanging();
-
-    // Apply new zoom
-    currentScrollFrozen = scrollFrozen;
-    applyRanges(newRanges);
-    updateScrollFrozenClass();
+    zoomIn(ranges, true);
   }
 
   function onRightClick(e) {
@@ -296,102 +174,18 @@ function zoomPlugin(opts = {}) {
     }
   }
 
-  function disableAutoRanging() {
-    // Disable auto-ranging by replacing range functions with simple pass-through
-    // This prevents uPlot from overriding our explicit zoom ranges
-    u.scales.x.range = (u, min, max) => [min, max];
-    for (let key in u.scales) {
-      if (key !== 'x' && !isDependent(key)) {
-        u.scales[key].range = (u, min, max) => [min, max];
-      }
-    }
-
-    // Also disable auto property on scales to prevent auto-ranging
-    // Note: auto can be a function or boolean, so we need to handle both
-    for (let key in u.scales) {
-      if (isDependent(key)) continue;
-      u.scales[key].auto = () => false;
-    }
-  }
-
-  function restoreAutoRanging() {
-    // Restore original range functions
-    u.scales.x.range = initialRangeFuncs.x;
-    for (let key in initialRangeFuncs.y) {
-      if (isDependent(key)) continue;
-      u.scales[key].range = initialRangeFuncs.y[key];
-    }
-
-    // Restore original auto property from initial settings (same rationale).
-    for (let key in initialAutoSettings) {
-      if (isDependent(key)) continue;
-      if (u.scales[key]) {
-        u.scales[key].auto = initialAutoSettings[key];
-      }
-    }
-  }
-
   function zoomOut() {
-    if (zoomStack.length > 0) {
-      const prevState = zoomStack.pop();
-      currentScrollFrozen = prevState.scrollFrozen || false;
-
-      // If transitioning to non-frozen state, shift window to include latest data
-      if (scrollingFreeze && !currentScrollFrozen && u.data[0] && u.data[0].length > 0) {
-        const lastDataPoint = u.data[0][u.data[0].length - 1];
-        const zoomWidth = prevState.x.max - prevState.x.min;
-
-        // Shift the ranges to end at the latest data point
-        const shiftedRanges = {
-          x: { min: lastDataPoint - zoomWidth, max: lastDataPoint },
-          y: prevState.y
-        };
-        applyRanges(shiftedRanges);
-      } else {
-        applyRanges(prevState);
-      }
-
-      if (zoomStack.length == 0) {
-         restoreAutoRanging();
-      }
-
-      updateScrollFrozenClass();
-    } else {
-      resetZoom();
-    }
+    if (zoomStack.length === 0) return resetZoom();
+    const { ranges, frozen } = zoomStack.pop();
+    zoom.setFrozen(frozen);
+    zoom.follow(ranges.x, true);
+    zoom.apply(ranges);
+    if (zoomStack.length === 0) zoom.restoreAuto();
   }
 
   function resetZoom() {
-    zoomStack = [];
-    currentScrollFrozen = false;
-    restoreAutoRanging();
-
-    u.batch(() => {
-      for (const key in u.scales) {
-        if (!isDependent(key)) u.setRange(key, null, null);
-      }
-    });
-
-    updateScrollFrozenClass();
-  }
-
-  function applyRanges(ranges) {
-    u.batch(() => {
-      u.setScale('x', { min: ranges.x.min, max: ranges.x.max });
-      for (let key in ranges.y) {
-        u.setScale(key, { min: ranges.y[key].min, max: ranges.y[key].max });
-      }
-    });
-  }
-
-  function updateScrollFrozenClass() {
-    if (scrollingFreeze) {
-      if (currentScrollFrozen) {
-        u.root.classList.add('u-p-scroll-frozen');
-      } else {
-        u.root.classList.remove('u-p-scroll-frozen');
-      }
-    }
+    zoomStack.length = 0;
+    zoom.reset();
   }
 
   // === Axis editing ===
@@ -425,7 +219,7 @@ function zoomPlugin(opts = {}) {
 
     const scaleKey = axis.scale;
     // Dependent scales cannot be edited — they follow their parent.
-    if (u.scales[scaleKey] && isDependent(scaleKey)) return;
+    if (u.scales[scaleKey]?.from != null) return;
     const side = axis.side;
     const isHorizontal = (side === 0 || side === 2);
 
@@ -602,74 +396,15 @@ function zoomPlugin(opts = {}) {
     if (extreme === 'min' && newValue >= currentMax) return;
     if (extreme === 'max' && newValue <= currentMin) return;
 
-    // Push current state to zoom stack
-    pushCurrentState();
-
-    // Build new ranges, replacing only the edited extreme
-    const newRanges = getCurrentRanges();
-    if (scaleKey === 'x') {
-      newRanges.x[extreme] = newValue;
-    } else {
-      newRanges.y[scaleKey][extreme] = newValue;
-    }
-
-    // Handle scroll freeze for X-axis edits
-    if (scrollingFreeze && scaleKey === 'x') {
-      const xRange = currentMax - currentMin;
-      const newXMax = extreme === 'max' ? newValue : currentMax;
-      const freezePoint = currentMax - freezeThreshold * xRange;
-      currentScrollFrozen = (newXMax < freezePoint) || currentScrollFrozen;
-    }
-
-    disableAutoRanging();
-    applyRanges(newRanges);
-    updateScrollFrozenClass();
+    const ranges = zoom.snapshot();
+    ranges[scaleKey][extreme] = newValue;
+    zoomIn(ranges, false);
   }
 
   function closeEditor() {
     if (activeEdit) {
       activeEdit.input.remove();
       activeEdit = null;
-    }
-  }
-
-  // Handle data updates
-  function onSetData() {
-    // Auto-ranging is already disabled when zoomed (zoomStack.length > 0)
-    // We only need to handle scroll window shifting for time-based charts
-    if (scrollingFreeze && zoomStack.length > 0 && !currentScrollFrozen) {
-      // Scroll is not frozen - shift window to include new data
-      const windowSize = u.scales.x.max - u.scales.x.min;
-      const data = u.data[0];
-      if (data && data.length > 0) {
-        const newMax = data[data.length - 1];
-        const newMin = newMax - windowSize;
-
-        // Only shift if the new data is actually beyond current window
-        if (newMax > u.scales.x.max) {
-          u.batch(() => {
-            u.setScale('x', { min: newMin, max: newMax });
-          });
-        }
-      }
-    }
-    // For non-time-based charts or frozen time charts:
-    // Auto-ranging is disabled, so zoom is automatically retained
-  }
-
-  // Handle series visibility changes
-  function onSetSeries() {
-    // When series visibility is toggled while zoomed, maintain the zoom
-    if (zoomStack.length > 0) {
-      // Save current ranges
-      const currentRanges = getCurrentRanges();
-
-      // Re-apply ranges after uPlot processes the series change
-      Promise.resolve().then(() => {
-        if (zoomStack.length > 0) {  // Still zoomed after visibility change
-          applyRanges(currentRanges);
-        }
-      });
     }
   }
 
@@ -698,10 +433,10 @@ function zoomPlugin(opts = {}) {
 
   return {
     hooks: {
-      init: init,
-      setData: onSetData,
-      setSeries: onSetSeries,
-      destroy: destroy
+      init,
+      setData: () => zoom.scroll(),
+      setSeries: () => zoom.preserve(),
+      destroy
     }
   };
 }

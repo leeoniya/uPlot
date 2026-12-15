@@ -198,6 +198,78 @@ All 117,000 date comparisons matched across 13,000 date instances. The checks in
 
 The display tests now inspect the chart-level cache. The asinh utility tests no longer repeat the same inputs for three unused sort hints. The public scan tests still cover the sort hints. The focused Bun run reported 1,825 passes, 2 skips, 12 TODOs, and no failures in 32 files. The full suite did not run.
 
+## Sixth implementation pass: cursor, scales, caches, and plugins
+
+The direct Bun build of `src/uPlot.js` lost 310 minified bytes and 107 bytes with gzip. Since `a9b0942d`, the core lost 1,652 minified bytes and 230 bytes with gzip.
+
+Each row compares the result with `ef7eb1ec`. Node used gzip level 9. The bar and scatter builds exclude imports. The zoom build exports both plugins and includes `zoom-ranges.js` once. The plugins are separate from the core.
+
+| Build | Minified before | Minified after | Delta | Gzip before | Gzip after | Delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Core | 85,709 | 85,399 | −310 | 37,280 | 37,173 | −107 |
+| Bar | 6,532 | 6,440 | −92 | 2,844 | 2,881 | +37 |
+| Scatter | 2,256 | 2,324 | +68 | 1,244 | 1,277 | +33 |
+| Mouse and touch zoom | 21,752 | 11,584 | −10,168 | 5,443 | 4,173 | −1,270 |
+
+### Core changes
+
+- `src/uPlot.js` projects each centered marker once for CSS visibility and canvas alignment. Only custom markers need stored bounds. A callback can reuse one mutable box, so the cursor copies the bounds of each candidate that takes the lead.
+- Focus bias compares magnitudes on the same side of zero. Consecutive candidates on the same Y scale share the inverse projection, except for custom transforms. In mode 2, distance and bias now use the same facet scale. The series itself can lack a `scale` key.
+- `src/opts.js` uses `String(v)` instead of `toExponential()` for splits beyond 32 decimal places. The exponent defaults to zero. All 16,200 comparisons matched, including subnormal values and custom increments. The change keeps the full precision range.
+- `clearDataCache()` reuses the functions that create empty columns and facet arrays. Each column still gets a distinct array. The functions preserve the shapes of both chart data and `opts.data`.
+
+### Plugin changes
+
+- `demos/lib/barChartPlugin.js` reuses offset arrays by visible group slot. It still computes geometry on every draw. The four setters share two validation functions and retain their exception types and messages.
+- `demos/lib/scatterPlugin.js` waits for the first painted point before it allocates or resets the index. A redraw with the same item count reuses Flatbush storage. An empty draw discards the old index. Partial draws still need padding because Flatbush requires an exact count before insertion.
+- The two spectrum zoom plugins share range snapshots, scroll updates, reset, and automatic range control. Each plugin keeps its own state. Touch gestures project each axis once at the start and reuse the output ranges. Pan limits preserve the span on screen. Pinch limits apply in data units.
+
+### Measurements
+
+The isolated Node checks ran one at a time. The cursor and zoom checks used mock DOM or chart operations. The scatter check measured index work, not point rendering. These times do not measure complete browser frames.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| 2,500 cursor moves, 100 series | 11.27 ms | 9.66 ms |
+| Same index | 6.36 ms | 4.90 ms |
+| Custom bounds | 16.42 ms | 11.68 ms |
+| One marker with focus | 9.91 ms | 7.63 ms |
+| 3,000 split arrays, increment `2.5e-32` | 7.24 ms | 6.28 ms |
+| 3,000 split arrays, increment `1e-310` | 6.09 ms | 5.15 ms |
+| 3,000 split arrays, increment `.25` | 0.86 ms | 0.85 ms |
+| 3,000 data resets, 101 aligned series | 1.61 ms | 1.52 ms |
+| 3,000 data resets, 101 faceted series | 6.10 ms | 5.86 ms |
+| 5,000 bar layouts, 20 categories × 5 groups | 5.81 ms | 3.91 ms |
+| 2,000 bar layouts, 200 categories × 8 groups | 13.88 ms | 7.33 ms |
+| 100 bar layouts, 2,500 categories × 20 groups | 23.30 ms | 6.73 ms |
+| 20,000 linear pinch moves | 4.04 ms | 3.40 ms |
+| 20,000 linear pan moves | 4.80 ms | 3.11 ms |
+| 20,000 logarithmic pinch moves | 7.78 ms | 4.35 ms |
+| 20,000 logarithmic pan moves | 6.60 ms | 4.20 ms |
+| First dense scatter index, 100,000 points | 5.75 ms | 6.43 ms |
+| Same first draw plus one hover query | 21.23 ms | 21.44 ms |
+| Eight dense index redraws | 23.61 ms | 15.02 ms |
+| Eight index redraws, 10% of points visible | 18.62 ms | 7.73 ms |
+| Eight index redraws, no points visible | 17.59 ms | 0.01 ms |
+
+The cursor checks preceded the correction to the facet scale key. The aligned bias check reduced inverse projections from 183,750 to 2,500. Time stayed almost the same at 9.57 and 9.60 ms.
+
+All 12,992 zoom endpoints matched within `1e-10 * max(1, abs(old))`. The checks included linear scales, timestamps, and logarithmic scales with bases 2 and 10.
+
+### Alternatives not adopted
+
+A compact scatter index stored each painted rectangle before insertion. It cut the cost of sparse queries but increased retained memory from 4.22 MB to 8.23 MB for 100,000 visible points. In that comparison, the first dense build took 12.06 ms instead of 5.00 ms. Typed buffers still needed 7.03 MB. The final version retained 4.22 MB in the same dense case.
+
+The first shared zoom version created range objects on each move. Linear pinch time rose from 5.07 to 12.62 ms in that check. The final version reuses the ranges for the whole gesture.
+
+### Checks and separate finding
+
+The scatter tests compare painted bounds and hover results across draws. They no longer require a fresh index object or hits on placeholder rectangles. New tests cover mutable marker bounds, faceted bias, zoom gestures, dependent scales, scroll freeze, and reset.
+
+The focused Bun run reported 850 passes, 5 skips, and no failures in 20 files. The full suite did not run.
+
+A separate issue also occurred with the original mouse plugin. During a live X update, a dependent scale can request an automatic range without its manual parent. `setScales()` then reads `base.min` from an absent parent in `wipScales`. The zoom tests use `auto: () => false` on the dependent scale so that only its parent controls it. This pass does not change the scale scheduler.
+
 ## Order of work
 
 1. Start with smaller changes that preserve chart output and remove work.

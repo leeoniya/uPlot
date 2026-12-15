@@ -11,6 +11,16 @@ import { createBarHover } from './barHover.js';
 import { createBarValues } from './barValues.js';
 import { distr, SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY } from './distr.js';
 
+function checkDistribution(value, name) {
+	if (value !== SPACE_BETWEEN && value !== SPACE_AROUND && value !== SPACE_EVENLY)
+		throw new RangeError(name + ' must be SPACE_BETWEEN, SPACE_AROUND, or SPACE_EVENLY.');
+}
+
+function checkWidth(fraction, name) {
+	if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1)
+		throw new RangeError(name + ' width must be greater than 0 and at most 1.');
+}
+
 // One instance per chart: category X axis, numeric Y axis, and bar paths.
 export function barChartPlugin({
 	orientation = 'vertical',
@@ -58,6 +68,7 @@ export function barChartPlugin({
 	const groupOffsets = [];
 	let groupSize = 0;
 	const groupForSeries = [];
+	const slots = [];
 	const barOffsets = [];
 	let barWidth = 0;
 	const hover = createBarHover(horizontal, ignore.length, groupFocusOnly);
@@ -88,7 +99,7 @@ export function barChartPlugin({
 	function distributeBars(u) {
 		const count = u.data[0].length;
 		const groups = [];
-		const slots = [];
+		let slotCount = 0;
 		barOffsets.length = u.series.length;
 		barOffsets.fill(null);
 		barWidth = groupSize = 0;
@@ -101,11 +112,15 @@ export function barChartPlugin({
 			const group = groupForSeries[si];
 			let offsets = groups[group];
 			if (offsets == null) {
-				offsets = groups[group] = Array(count);
-				slots.push(offsets);
+				// Reuse storage by visible slot, even if another group now occupies it.
+				offsets = slots[slotCount] ??= [];
+				offsets.length = count;
+				groups[group] = offsets;
+				slotCount++;
 			}
 			barOffsets[si] = offsets;
 		}
+		slots.length = slotCount;
 
 		distr(count, groupWidth, justify, null, (di, groupOff, size) => {
 			groupOffsets[di] = groupOff;
@@ -138,8 +153,7 @@ export function barChartPlugin({
 	}
 
 	function setDistribution(value) {
-		if (![SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY].includes(value))
-			throw new RangeError('Distribution must be SPACE_BETWEEN, SPACE_AROUND, or SPACE_EVENLY.');
+		checkDistribution(value, 'Distribution');
 		if (justify != value) {
 			justify = value;
 			refreshDistribution();
@@ -147,8 +161,7 @@ export function barChartPlugin({
 	}
 
 	function setGroupWidth(fraction) {
-		if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1)
-			throw new RangeError('Group width must be greater than 0 and at most 1.');
+		checkWidth(fraction, 'Group');
 		if (groupWidth != fraction) {
 			groupWidth = fraction;
 			refreshDistribution();
@@ -156,8 +169,7 @@ export function barChartPlugin({
 	}
 
 	function setBarDistribution(value) {
-		if (![SPACE_BETWEEN, SPACE_AROUND, SPACE_EVENLY].includes(value))
-			throw new RangeError('Bar distribution must be SPACE_BETWEEN, SPACE_AROUND, or SPACE_EVENLY.');
+		checkDistribution(value, 'Bar distribution');
 		if (barJustify != value) {
 			barJustify = value;
 			plot?.redraw(true);
@@ -165,8 +177,7 @@ export function barChartPlugin({
 	}
 
 	function setBarWidth(fraction) {
-		if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1)
-			throw new RangeError('Bar width must be greater than 0 and at most 1.');
+		checkWidth(fraction, 'Bar');
 		if (barWidthFactor != fraction) {
 			barWidthFactor = fraction;
 			plot?.redraw(true);
@@ -403,9 +414,7 @@ export function barChartPlugin({
 				fullGroupSeries.clear();
 				groupOffsets.length = 0;
 				bars = {};
-				groupForSeries.length = 0;
-
-				barOffsets.length = 0;
+				groupForSeries.length = slots.length = barOffsets.length = 0;
 
 			},
 		},

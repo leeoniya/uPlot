@@ -29,35 +29,37 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 		constructor(numItems, ...args) {
 			assert.ok(Number.isInteger(numItems) && numItems > 0, 'do not allocate an empty index');
 			super(numItems, nodeSize ?? args[0], args[1]);
-			this.bounds = [];
-			this.finishes = 0;
-			this.searches = [];
-			indexes.push(this);
+			this.reset();
+		}
+		reset() {
+			super.reset();
+			this.slots = [];
+			this.draw = {bounds: [], finishes: 0, searches: []};
+			indexes.push(this.draw);
 		}
 		add(...bounds) {
-			assert.equal(this.finishes, 0);
+			assert.equal(this.draw.finishes, 0);
 			assert.equal(bounds.length, 4);
 			assert.ok(bounds.every(Number.isFinite));
-			assert.ok(bounds[2] > bounds[0] && bounds[3] > bounds[1] || bounds.every(v => v === 0), 'real bounds or an empty placeholder');
-			assert.ok(this.bounds.length < this.numItems, 'allocation reserves one slot per visible-series data point');
 			const id = super.add(...bounds);
-			assert.equal(id, this.bounds.length);
-			this.bounds.push(bounds);
+			this.slots[id] = bounds;
+			// Compare painted geometry across draws, not the index padding or object identity.
+			if (bounds[2] > bounds[0] && bounds[3] > bounds[1]) this.draw.bounds.push(bounds);
 			return id;
 		}
 		finish() {
-			assert.equal(this.bounds.length, this.numItems);
-			assert.equal(++this.finishes, 1, 'finish each index only once');
+			assert.equal(this.slots.length, this.numItems);
+			assert.equal(++this.draw.finishes, 1, 'finish at most once per draw');
 			return super.finish();
 		}
 		search(minX, minY, maxX, maxY, filter) {
-			assert.equal(this.finishes, 1, 'finish before searching');
+			assert.equal(this.draw.finishes, 1, 'finish before searching');
 			assert.equal(typeof filter, 'function');
 			const search = {box: [minX, minY, maxX, maxY], visits: []};
-			this.searches.push(search);
+			this.draw.searches.push(search);
 			const result = super.search(minX, minY, maxX, maxY, (...args) => {
 				assert.equal(args.length, 5, 'Flatbush passes id and four bounds');
-				assert.deepEqual(args.slice(1), this.bounds[args[0]]);
+				assert.deepEqual(args.slice(1), this.slots[args[0]]);
 				search.visits.push(args);
 				const accepted = filter(...args);
 				assert.equal(accepted, false, 'select hover without accumulating results');
@@ -118,7 +120,7 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 		latest(count) {
 			const index = indexes.at(-1);
 			assert.ok(index, 'draw creates an index');
-			assert.equal(index.numItems, count);
+
 			assert.equal(index.bounds.length, count);
 			return index;
 		},
@@ -869,8 +871,8 @@ describe('scatter demo bubbles', () => {
 		u.redraw(true);
 		await tick();
 		for (let redraw = 0; redraw < 2; redraw++) {
-			const index = demo.latest(11);
-			assert.deepEqual(index.bounds.map(b => b[2] - b[0]), [61, 61, 0, 61, 0, 0, 61, 0, 0, 0, 0]);
+			const index = demo.latest(4);
+			assert.deepEqual(index.bounds.map(b => b[2] - b[0]), [61, 61, 61, 61]);
 			for (const si of [4, 2, 3]) {
 				const di = si == 3 ? 1 : 0;
 				u.setCursor(center(u, si, di));
@@ -980,11 +982,11 @@ describe('scatter demo bubbles', () => {
 	it('keeps an empty or zero-population size domain finite without drawing zero-size bubbles', async () => {
 		const u = await plot(dataFor([[50, -50, 0, 'zero']]));
 		assert.deepEqual([u.scales.size.min, u.scales.size.max], [0, 1]);
-		assert.deepEqual(demo.latest(1).bounds, [[0, 0, 0, 0]]);
+		assert.equal(demo.indexes.length, 0);
 		u.setData(dataFor());
 		await tick();
 		assert.deepEqual([u.scales.size.min, u.scales.size.max], [0, 1]);
-		assert.equal(demo.indexes.length, 1, 'empty data allocates no new index');
+		assert.equal(demo.indexes.length, 0, 'empty data allocates no index');
 	});
 
 	for (const pxRatio of [1, 1.25, 2]) {
@@ -997,9 +999,8 @@ describe('scatter demo bubbles', () => {
 				Object.assign(opts, {width: 401, height: 303, pxAlign: 1, padding: [11.5, 17.25, 23.75, 30.5]});
 				opts.series[1].points = {width: 1.003}; // The builder rounds canvas stroke widths to three decimals.
 			}});
-			const index = demo.latest(5);
+			const index = demo.latest(4);
 			assert.equal(index.finishes, 0);
-			assert.deepEqual(index.bounds[4], [0, 0, 0, 0]);
 			// The native builder paints these four arcs under one translation and stroke width.
 			const paint = ops(u.ctx.log);
 			const arcs = paint.filter(e => e.name == 'arc');
@@ -1027,31 +1028,29 @@ describe('scatter demo bubbles', () => {
 		});
 	}
 
-	it('preserves data indices across placeholder gaps and never selects an empty box at the origin', async () => {
+	it('preserves data indices across gaps, including a painted point at the origin', async () => {
 		const u = await plot(dataFor(
 			[[null, -50, 100, 'null'], [-100, -50, 100, 'outside window'], [0, 0, 100, 'origin'], [50, -50, 0, 'zero'], [50, -50, 100, 'A4']],
 			[[1000, 50, 100, 'outside'], [75, 75, 25, 'B1']],
 		), {nodeSize: 2, configure: opts => { opts.padding = [0, 0, 0, 0]; }});
-		const index = demo.latest(7);
-		for (const id of [0, 1, 3, 5])
-			assert.deepEqual(index.bounds[id], [0, 0, 0, 0]);
+		demo.latest(3);
 		u.setCursor({left: 0, top: 0});
 		selected(u, 1, 2);
-		assert.ok(index.searches.at(-1).visits.some(v => v.slice(1).every(n => n === 0)), 'origin search visits placeholders');
+
 		u.setCursor(center(u, 1, 4));
 		selected(u, 1, 4);
 		u.setCursor(center(u, 2, 1));
 		selected(u, 2, 1);
 		u.setSeries(1, {show: false});
 		await tick();
-		demo.latest(2);
+		demo.latest(1);
 		u.setCursor(center(u, 2, 1));
 		selected(u, 2, 1);
 		u.setCursor({left: 0, top: 0});
 		selected(u);
 	});
 
-	it('keeps filtered paint order using per-series filter references, with placeholders for skipped entries', async () => {
+	it('keeps filtered paint order and data indices across skipped entries', async () => {
 		const indices = [4, 2, 1, 0];
 		const u = await plot(dataFor(
 			[[50, -50, 100, 'last-painted'], [null, -50, 100, 'null'], [-100, -50, 100, 'offscreen'], [80, -80, 100, 'filtered out'], [50, -50, 100, 'first-painted']],
@@ -1059,9 +1058,7 @@ describe('scatter demo bubbles', () => {
 		), {nodeSize: 2, configure: opts => {
 			opts.series[1].points = {filter: () => indices};
 		}});
-		const index = demo.latest(6);
-		for (const id of [1, 2, 4])
-			assert.deepEqual(index.bounds[id], [0, 0, 0, 0]);
+		demo.latest(3);
 		u.setCursor(center(u, 1, 0));
 		selected(u, 1, 0);
 		u.setCursor(center(u, 1, 3));
@@ -1070,7 +1067,7 @@ describe('scatter demo bubbles', () => {
 		selected(u, 2);
 	});
 
-	it('fills slots for suppressed colors and disabled point rendering without making them hoverable', async () => {
+	it('excludes suppressed colors and disabled points from hover', async () => {
 		const plugin = scatterPlugin({hover: true, points: {width: 0}, disp: {
 			fill: {values: () => [null, 'red', null]},
 		}});
@@ -1121,18 +1118,14 @@ describe('scatter demo bubbles', () => {
 		selected(u, 1);
 	});
 
-	for (const [name, empty, slots] of [
-		['empty', () => dataFor(), 0],
-		['null coordinates', () => dataFor([[null, -50, 100, 'null x'], [50, null, 100, 'null y']]), 2],
-		['offscreen', () => dataFor([[1000, -1000, 100, 'far away']]), 1],
+	for (const [name, empty] of [
+		['empty', () => dataFor()],
+		['null coordinates', () => dataFor([[null, -50, 100, 'null x'], [50, null, 100, 'null y']])],
+		['offscreen', () => dataFor([[1000, -1000, 100, 'far away']])],
 	]) {
-		it(`uses empty slots without hover hits for ${name} data`, async () => {
+		it(`skips the hover index for ${name} data`, async () => {
 			const u = await plot(empty());
-			assert.equal(demo.indexes.length, slots > 0 ? 1 : 0);
-			if (slots > 0) {
-				assert.deepEqual(demo.latest(slots).bounds, Array.from({length: slots}, () => [0, 0, 0, 0]));
-				assert.equal(demo.latest(slots).finishes, 0);
-			}
+			assert.equal(demo.indexes.length, 0);
 			u.setCursor({left: 0, top: 0});
 			selected(u);
 			u.setCursor({left: 100, top: 100});
@@ -1150,9 +1143,7 @@ describe('scatter demo bubbles', () => {
 			await tick();
 			u.setCursor({left: 100, top: 100});
 			selected(u);
-			assert.equal(demo.indexes.length, count + (slots > 0 ? 1 : 0));
-			if (slots > 0)
-				assert.deepEqual(demo.latest(slots).bounds, Array.from({length: slots}, () => [0, 0, 0, 0]));
+			assert.equal(demo.indexes.length, count);
 			assert.equal(old.searches.length, searches, 'do not search stale bounds after an empty draw');
 		});
 	}

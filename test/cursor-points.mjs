@@ -262,6 +262,39 @@ describe('shared cursor point ownership', () => {
 		expectMarker(u, null); // Positive bbox dimensions cannot make missing data a hit.
 	});
 
+	it('keeps the focused marker bounds when a later series reuses the same box', async t => {
+		const box = { left: 0, top: 10, width: 8, height: 8 };
+		const u = await sharedPlot(t, {
+			focus: { prox: 30 },
+			bbox: (u, si) => {
+				box.left = si * 10;
+				return box;
+			},
+		});
+		const pt = u.over.querySelector('.u-cursor-pt');
+		move(u, 0, 20);
+		assert.equal(pt.style.transform, 'translate(10px,10px)');
+		move(u, 0, 60);
+		assert.equal(pt.style.transform, 'translate(20px,10px)');
+	});
+
+	it('uses each facet’s Y scale for focus bias', async t => {
+		const u = new uPlot({
+			mode: 2, width: 200, height: 200, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
+			scales: { x: { time: false, range: [0, 1] }, y: { range: [0, 1] }, hi: { range: [0, 100] } },
+			series: [{}, ...['y', 'hi'].map(scale => ({ facets: [{ scale: 'x' }, { scale }] }))],
+			cursor: { points: { one: true }, focus: { prox: 100, bias: 1 }, dataIdx: () => 0 },
+		}, [null, [[0.5], [0.75]], [[0.5], [49]]], document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		// The closer point at 49 is below the cursor on its own scale.
+		u.setCursor({ left: 100, top: 100 });
+		assert.deepEqual(u.series.slice(1).map(s => s._focus), [true, false]);
+		u.focus.bias = -1;
+		u.setCursor({ left: 100, top: 100 });
+		assert.deepEqual(u.series.slice(1).map(s => s._focus), [false, true]);
+	});
+
 	it('still follows focus distance, later-index ties, bias, and proximity when focus is enabled', async t => {
 		const u = await sharedPlot(t, { focus: { prox: 30 } });
 		for (const [y, bias, owner] of [[20, 0, 1], [40, 0, 2], [50, -1, 1], [100, 0, null], [60, 0, 2]]) {

@@ -45,32 +45,32 @@ function pointHover(batch, disp) {
 	const ranges = [];
 	let nextSlot = 0;
 
-	function clearHoverIndex() {
-		hoverIndex = hoverSeries = hoverDataIdx = null;
+	function clearHover() {
+		hoverSeries = hoverDataIdx = null;
 		indexReady = false;
 		queryLeft = NaN;
 		ranges.length = nextSlot = 0;
 	}
 
-	function resetHoverIndex(u) {
-		clearHoverIndex();
+	function initIndex(u) {
 		let count = 0;
 		for (let si = 1; si < u.series.length; si++) {
 			const s = u.series[si];
 			if (s.show && owned.has(s))
 				count += u.data[si][0].length;
 		}
-		if (count > 0) {
-			// The canvas dimensions and plot bbox round independently at fractional DPR.
-			cssToCanvasX = Math.round(u.width * u.pxRatio) / u.width;
-			cssToCanvasY = Math.round(u.height * u.pxRatio) / u.height;
-			const style = u.over.style;
-			cssLeft = parseFloat(style.left);
-			cssTop = parseFloat(style.top);
-			cssWidth = parseFloat(style.width);
-			cssHeight = parseFloat(style.height);
+		// The canvas dimensions and plot bbox round independently at fractional DPR.
+		cssToCanvasX = Math.round(u.width * u.pxRatio) / u.width;
+		cssToCanvasY = Math.round(u.height * u.pxRatio) / u.height;
+		const style = u.over.style;
+		cssLeft = parseFloat(style.left);
+		cssTop = parseFloat(style.top);
+		cssWidth = parseFloat(style.width);
+		cssHeight = parseFloat(style.height);
+		if (hoverIndex?.numItems == count)
+			hoverIndex.reset();
+		else
 			hoverIndex = new Flatbush(count);
-		}
 	}
 
 	function padSlots(end) {
@@ -81,8 +81,10 @@ function pointHover(batch, disp) {
 	}
 
 	function each(u, si, di, left, top, width, height) {
+		if (nextSlot == 0)
+			initIndex(u);
 		const {start, indices} = ranges[ranges.length - 1];
-		const offset = indices == null ? di : indices.indexOf(di, nextSlot - start);
+		const offset = indices == null ? di : indices.indexOf(di, Math.max(0, nextSlot - start));
 		padSlots(start + offset);
 		hoverIndex.add(left, top, left + width, top + height);
 		nextSlot++;
@@ -92,11 +94,9 @@ function pointHover(batch, disp) {
 
 	function paths(u, si, i0, i1, indices) {
 		// Ranges follow paint order, which can differ from series order after focus changes.
-		const end = nextSlot + u.data[si][0].length;
-		ranges.push({si, start: nextSlot, end, indices, square: u.series[si].points.shape == 2});
-		const result = pointPaths(u, si, i0, i1, indices);
-		padSlots(end);
-		return result;
+		const start = ranges.at(-1)?.end ?? 0;
+		ranges.push({si, start, end: start + u.data[si][0].length, indices, square: u.series[si].points.shape == 2});
+		return pointPaths(u, si, i0, i1, indices);
 	}
 
 	function lookup(left, top) {
@@ -156,11 +156,15 @@ function pointHover(batch, disp) {
 				for (const si of initialIdxs) owned.add(u.series[si]);
 				initialIdxs.length = 0;
 			},
-			destroy: clearHoverIndex,
-			drawClear: resetHoverIndex,
+			drawClear: clearHover,
 			draw: () => {
-				// A disabled series can skip its point builder entirely.
-				if (hoverIndex != null) padSlots(hoverIndex.numItems);
+				// Flatbush needs all reserved slots, but an empty draw needs no index.
+				if (nextSlot > 0) padSlots(hoverIndex.numItems);
+				else hoverIndex = null;
+			},
+			destroy: () => {
+				clearHover();
+				hoverIndex = null;
 			},
 		},
 	};

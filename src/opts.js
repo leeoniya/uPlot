@@ -560,7 +560,7 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 		// Shift the exponent rather than multiplying by 10**places (which can overflow).
 		const places = numDec;
 		const units = v => {
-			let [m, e] = v.toExponential().split('e');
+			let [m, e = 0] = String(v).split('e');
 			return +`${m}e${+e + places}`;
 		};
 		let step = units(foundIncr);
