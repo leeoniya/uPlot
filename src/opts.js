@@ -24,8 +24,9 @@ import {
 	fmtNum,
 	fmtNumDec,
 	fixedDec,
+	incrDec,
 	numDec,
-	guessDec,
+	exactDec,
 
 	retArg1,
 	noop,
@@ -55,17 +56,11 @@ const onlyWhole = v => v % 1 == 0;
 
 const allMults = [1,2,2.5,5];
 
-// ...0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.25, 0.5
 export const decIncrs = genIncrs(10, -32, 0, allMults);
-
-// 1, 2, 2.5, 5, 10, 20, 25, 50...
 export const oneIncrs = genIncrs(10, 0, 32, allMults);
-
-// 1, 2,      5, 10, 20, 25, 50...
-export const wholeIncrs = oneIncrs.filter(onlyWhole);
-
 export const numIncrs = decIncrs.concat(oneIncrs);
-export const log10ExpIncrs = genIncrs(10, -32, 32, [1,2,5]);
+export const wholeIncrs = oneIncrs.filter(onlyWhole);
+export const log10ExpIncrs = numIncrs.filter((_, i) => allMults[i % allMults.length] != 2.5);
 
 const NL = "\n";
 
@@ -91,8 +86,8 @@ function genTimeStuffs(ms) {
 		mo = d  * 30,
 		y  = d  * 365;
 
-	// min of 1e-3 prevents setting a temporal x ticks too small since Date objects cannot advance ticks smaller than 1ms
-	let subSecIncrs = ms == 1 ? genIncrs(10, 0, 3, allMults).filter(onlyWhole) : genIncrs(10, -3, 0, allMults);
+	// Date cannot advance by less than 1 ms. Millisecond timestamps also need whole steps.
+	let subSecIncrs = (ms == 1 ? wholeIncrs : decIncrs).filter(i => i >= ms && i < s);
 
 	let timeIncrs = subSecIncrs.concat([
 		// minute divisors (# of secs)
@@ -158,40 +153,50 @@ function genTimeStuffs(ms) {
 		[ms,          ss + ".{fff}",   NLmdyy + " " + hmmaa,   _,      NLmd + " " + hmmaa,   _,      NLhmmaa,  _,       1],
 	];
 
-	// the ensures that axis ticks, values & grid are aligned to logical temporal breakpoints and not an arbitrary timestamp
-	// https://www.timeanddate.com/time/dst/
-	// https://www.timeanddate.com/time/dst/2019.html
-	// https://www.epochconverter.com/timezones
+	// Align ticks to calendar boundaries in the axis time zone.
 	function timeAxisSplits(tzDate) {
-		return (self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace) => {
+		return (self, axisIdx, scaleMin, scaleMax, foundIncr) => {
 			// Only custom time increments can be finer than a Date. Align these to numeric timestamps.
 			if (foundIncr < ms)
 				return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
 
 			let nice = self.axes[axisIdx].nice;
 			let splits = [];
-			let isYr = foundIncr >= y;
-			let isMo = foundIncr >= mo && foundIncr < y;
-			let isDays = foundIncr >= d && foundIncr < mo;
-			let isHours = foundIncr > h && foundIncr < d
-
-			// get the timezone-adjusted date
+			let period = foundIncr >= y ? PERIOD_YEAR : foundIncr >= mo ? PERIOD_MONTH : null;
+			let isDays = period == null && foundIncr >= d;
 			let minDate = tzDate(scaleMin);
-			let minDateTs = roundDec(minDate * ms, 3);
+			let start = floorSOP(minDate, period != null ? PERIOD_YEAR : isDays ? PERIOD_MONTH : PERIOD_DAY);
+			let split = roundDec(start * ms, 3);
 
-			// get ts of 12am (this lands us at or before the original scaleMin)
-			let minMin = floorSOP(minDate, isYr || isMo ? PERIOD_YEAR : isDays ? PERIOD_MONTH : PERIOD_DAY); // should we do PERIOD_HOUR?
-			let minMinTs = roundDec(minMin * ms, 3);
+			// Hourly and finer ticks need no calendar correction after the first tick.
+			if (foundIncr <= h) {
+				split += incrRoundUp(roundDec(minDate * ms, 3) - split, foundIncr);
+				for (; split <= scaleMax; split += foundIncr) {
+					if (split >= scaleMin)
+						splits.push(split);
+				}
+				return splits;
+			}
 
-			if (isDays) {
-				let incrDays = foundIncr / d;
+			let step;
+			if (period != null) {
+				// Step into the target month or year before flooring to its first day.
+				let yearly = period == PERIOD_YEAR;
+				let days = yearly ? 366 : 32;
+				foundIncr = foundIncr / (yearly ? y : mo) * days * d;
+				if (yearly)
+					split += foundIncr * floor(minDate.getYear() / days);
+			}
+			else {
+				step = foundIncr / (isDays ? d : h);
+				split += foundIncr * floor((isDays ? minDate.getDate() - 1 : minDate.getHours()) / step);
+			}
 
-				// incrs to add to month baseline
-				let skip = floor((minDate.getDate() - 1) / incrDays);
-				let split = minMinTs + (foundIncr * skip);
-				let prev = -inf;
-
-				do {
+			let prev = -inf;
+			for (;; split += foundIncr) {
+				if (period != null)
+					split = floorSOP(tzDate(split), period).getTime() * ms;
+				else if (isDays) {
 					let date = tzDate(split);
 					// adjust for DST misses
 					let mins = date.getHours() * 60 + date.getMinutes();
@@ -206,7 +211,7 @@ function genTimeStuffs(ms) {
 					}
 
 					// rolled over into next month onto non-divisible incr, reset baseline
-					if (nice.first && (date.getDate() - 1) % incrDays > 0) {
+					if (nice.first && (date.getDate() - 1) % step > 0) {
 						date = floorSOP(date, PERIOD_MONTH);
 						split = date.getTime() * ms;
 
@@ -216,75 +221,17 @@ function genTimeStuffs(ms) {
 					}
 
 					// A date-line shift can make the month reset rewind instead of advance.
-					if (!(split > prev) || split > scaleMax)
+					if (!(split > prev))
 						break;
-
 					prev = split;
-					if (split >= scaleMin)
-						splits.push(split);
+				}
+				else if (nice.dst && tzDate(split).getHours() % step > 0)
+					split += tzDate(split - h).getHours() % step == 0 ? -h : h;
 
-					split += foundIncr;
-				} while (1);
-			}
-			else if (isMo || isYr) {
-				// Step into the target month or year before flooring to its first day.
-				let days = isMo ? 32 : 366;
-				let periodType = isMo ? PERIOD_MONTH : PERIOD_YEAR;
-				foundIncr = foundIncr / (isMo ? mo : y) * days * d;
-
-				let skip = isMo ? 0 : floor(minDate.getYear() / days);
-				let split = minMinTs + (foundIncr * skip);
-
-				do {
-					let date = floorSOP(tzDate(split), periodType);
-					split = date.getTime() * ms;
-
-					if (split > scaleMax)
-						break;
-
-					if (split >= scaleMin)
-						splits.push(split);
-
-					split += foundIncr;
-				} while (1);
-			}
-			else if (isHours) {
-				let incrHours = foundIncr / h;
-
-				let skip = floor(minDate.getHours() / incrHours);
-				let split = minMinTs + (foundIncr * skip);
-
-				do {
-					let date = tzDate(split);
-
-					// adjust for DST misses
-					let hour = date.getHours();
-					if (nice.dst && hour % incrHours > 0) {
-						let hour2 = tzDate(split - h).getHours();
-						split += hour2 % incrHours == 0 ? -h : h;
-					}
-
-					if (split > scaleMax)
-						break;
-
-					if (split >= scaleMin)
-						splits.push(split);
-
-					split += foundIncr;
-				} while (1);
-			}
-			else {
-				let split = minMinTs + incrRoundUp(minDateTs - minMinTs, foundIncr);
-
-				do {
-					if (split > scaleMax)
-						break;
-
-					if (split >= scaleMin)
-						splits.push(split);
-
-					split += foundIncr;
-				} while (1);
+				if (split > scaleMax)
+					break;
+				if (split >= scaleMin)
+					splits.push(split);
 			}
 
 			return splits;
@@ -298,22 +245,12 @@ function genTimeStuffs(ms) {
 	];
 }
 
-export const [ timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs ] = FEAT_TIME && genTimeStuffs(1);
-export const [ timeIncrsS,  _timeAxisStampsS,  timeAxisSplitsS  ] = FEAT_TIME && genTimeStuffs(1e-3);
+export const [ timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs ] = FEAT_TIME ? genTimeStuffs(1) : [];
+export const [ timeIncrsS,  _timeAxisStampsS,  timeAxisSplitsS  ] = FEAT_TIME ? genTimeStuffs(1e-3) : [];
 
 // base 2
 export const binIncrs = genIncrs(2, -53, 53, [1]);
 
-/*
-console.log({
-	decIncrs,
-	oneIncrs,
-	wholeIncrs,
-	numIncrs,
-	timeIncrs,
-	fixedDec,
-});
-*/
 
 export function timeAxisStamps(stampCfg, fmtDate) {
 	return stampCfg.map(s => s.map((v, i) =>
@@ -369,13 +306,8 @@ export function timeAxisVals(tzDate, stamps) {
 
 // for when axis.values is defined as a static fmtDate template string
 export function timeAxisVal(tzDate, stamp) {
-	return (self, splits, axisIdx, foundSpace, foundIncr) => splits.map(split => stamp(tzDate(split)));
+	return (self, splits) => splits.map(split => stamp(tzDate(split)));
 }
-
-
-export function timeSeriesStamp(stampCfg, fmtDate) {
-	return fmtDate(stampCfg);
-};
 
 export const _timeSeriesStamp = '{YYYY}-{MM}-{DD} {h}:{mm}{aa}';
 
@@ -392,13 +324,8 @@ export function legendFill(self, seriesIdx) {
 	return self.series[seriesIdx].fill(self, seriesIdx);
 }
 
-export const legendOpts = {
-	show: true,
-	live: true,
-	mode: null,
+const detailOpts = {
 	transpose: false,
-	side: 2,
-	isolate: false,
 	filter: null,
 	sort: null,
 	limit: null,
@@ -411,23 +338,22 @@ export const legendOpts = {
 		dash: "solid",
 	},
 	idx: null,
-	idxs: null,
-	values: [],
+};
+
+export const legendOpts = {
+	...detailOpts,
+	show: true,
+	live: true,
+	mode: null,
+	side: 2,
+	isolate: false,
 };
 
 export const tooltipOpts = {
+	...detailOpts,
 	show: false,
 	mode: 'table',
-	transpose: false,
 	gap: 12,
-	markers: legendOpts.markers,
-	mount: legendOpts.mount,
-	filter: null,
-	sort: null,
-	limit: null,
-	idx: null,
-	idxs: null,
-	values: [],
 };
 
 function cursorPointShow(self, si) {
@@ -624,12 +550,10 @@ export const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec
 export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 	let splits = [];
 
-	let numDec = fixedDec.get(foundIncr);
-	if (numDec == null)
-		fixedDec.set(foundIncr, numDec = guessDec(foundIncr));
+	let numDec = incrDec(foundIncr);
 
 	if (forceMin)
-		numDec = max(numDec, guessDec(scaleMin));
+		numDec = max(numDec, exactDec(scaleMin));
 
 	if (numDec > 32) {
 		// Beyond roundDec's decimal-place budget, walk integer decimal units when they fit.
@@ -676,7 +600,11 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 	return splits;
 }
 
-// this doesnt work for sin, which needs to come off from 0 independently in pos and neg dirs
+// Snap powers of ten to the decimal grid, e.g. 10 ** -24 is 1.0000000000000001e-24.
+function logIncr(base, value) {
+	return base == 10 ? numIncrs[closestIdx(value, numIncrs)] : value;
+}
+
 export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 	if (!isFinite(scaleMin) || !isFinite(scaleMax) || scaleMin <= 0 || scaleMin > scaleMax)
 		return [];
@@ -701,20 +629,9 @@ export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 
 	const logFn = logBase == 10 ? log10 : log2;
 
-	const exp = floor(logFn(scaleMin));
-
-	foundIncr = pow(logBase, exp);
-
-	// boo: 10 ** -24 === 1.0000000000000001e-24
-	// this grabs the proper 1e-24 one
-	if (logBase == 10)
-		foundIncr = numIncrs[closestIdx(foundIncr, numIncrs)];
-
+	foundIncr = logIncr(logBase, pow(logBase, floor(logFn(scaleMin))));
 	let split = foundIncr;
-	let nextMagIncr = foundIncr * logBase;
-
-	if (logBase == 10)
-		nextMagIncr = numIncrs[closestIdx(nextMagIncr, numIncrs)];
+	let nextMagIncr = logIncr(logBase, foundIncr * logBase);
 
 	while (split <= scaleMax) {
 		if (split >= scaleMin)
@@ -722,15 +639,12 @@ export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 
 		split = split + foundIncr;
 
-		if (logBase == 10 && !fixedDec.has(split))
+		if (logBase == 10)
 			split = roundDec(split, fixedDec.get(foundIncr));
 
 		if (split >= nextMagIncr) {
 			foundIncr = split;
-			nextMagIncr = foundIncr * logBase;
-
-			if (logBase == 10)
-				nextMagIncr = numIncrs[closestIdx(nextMagIncr, numIncrs)];
+			nextMagIncr = logIncr(logBase, foundIncr * logBase);
 		}
 	}
 

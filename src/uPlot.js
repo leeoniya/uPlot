@@ -44,15 +44,12 @@ import {
 	rangeLog,
 	rangeAsinh,
 	incrRound,
-	incrRoundUp,
 	isArr,
 	isObj,
-	fastIsObj,
 	isStr,
 	fnOrSelf,
 	fmtNum,
 	numDec,
-	fixedDec,
 	join,
 	noop,
 	retArg0,
@@ -65,7 +62,6 @@ import {
 	rangePad,
 	hasData,
 	isUndef,
-	guessDec,
 	cmpObj,
 	isFn,
 	rand,
@@ -181,7 +177,6 @@ import {
 	_timeAxisStampsMs,
 	_timeAxisStampsS,
 
-	timeSeriesStamp,
 	_timeSeriesStamp,
 
 	legendOpts,
@@ -201,6 +196,7 @@ import { addGap, clipGaps, moveToH, moveToV, arcH, arcV, orient, pointPos, pxOff
 
 import {
 	seriesIdxMatcher,
+	pointsPath,
 	initSeriesPaths,
 	initBand,
 	stackData,
@@ -309,6 +305,13 @@ function syncFontSize(axis, pxRatio) {
 	}
 }
 
+function cacheExtrema(target, min, max, minAbs) {
+	target.min = min;
+	target.max = max;
+	if (minAbs !== undefined)
+		target.minAbs = minAbs;
+}
+
 function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 	let data = self._data;
 	let series = self.series;
@@ -323,64 +326,56 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 	let asinh = scale.distr == 4;
 	let minAbs = inf;
 
-	function acc(si, data, facet, sorted, mirror) {
+	function acc(si, data, facet, mirror) {
 		if (data != null && data.length > 0) {
 			let facetMin = facet.min;
 			let facetMax = facet.max;
-			// Series/facet minAbs caches the smallest qualifying magnitude. undefined means uncomputed, null means none qualifies.
-			let facetMinAbs = facet.minAbs;
+			// undefined means uncomputed, null means no magnitude qualifies.
+			let facetMinAbs = asinh ? facet.minAbs : undefined;
 			let scanAbs = asinh && (!cache || facetMinAbs === undefined);
 
 			// Shared X extrema hold visible endpoints, so cache hits still read their requested extrema.
 			if (!cache || si == 0 || (asinh ? scanAbs : facetMin == null)) {
-				facetMin = facetMax = null;
-
 				let _i0 = max(0, ceil(i0 ?? 0));
 				let _i1 = min(data.length - 1, floor(i1 ?? data.length - 1));
 
-				if (scanAbs)
-					[facetMin, facetMax, facetMinAbs] = getMinMaxAsinh(data, _i0, _i1, sorted, scale._minAbs);
-				else if (_i0 <= _i1)
-					[facetMin, facetMax] = getMinMax(data, _i0, _i1, sorted, log);
-
-				if (facetMinAbs == inf)
-					facetMinAbs = null;
+				if (scanAbs) {
+					[facetMin, facetMax, facetMinAbs] = getMinMaxAsinh(data, _i0, _i1, scale._minAbs);
+					if (facetMinAbs == inf)
+						facetMinAbs = null;
+				}
+				else
+					[facetMin, facetMax] = getMinMax(data, _i0, _i1, facet.sorted, log);
 
 				if (facetMin > facetMax)
 					facetMin = facetMax = null;
 
-				if (cache) {
-					facet.min = facetMin;
-					facet.max = facetMax;
-					if (asinh) facet.minAbs = facetMinAbs;
-				}
+				if (cache)
+					cacheExtrema(facet, facetMin, facetMax, facetMinAbs);
 			}
 
-			if (cache && mirror) {
-				series[si].min = facetMin;
-				series[si].max = facetMax;
-				// Mode 2 exposes the primary Y facet's cached statistic on series.minAbs, alongside min/max.
-				if (asinh) series[si].minAbs = facetMinAbs;
-			}
+			// Mirror the primary Y facet on its series, including cache hits.
+			if (cache && mirror)
+				cacheExtrema(mirror, facetMin, facetMax, facetMinAbs);
 
 			if (facetMin != null)
 				scaleMin = min(scaleMin, facetMin);
 			if (facetMax != null)
 				scaleMax = max(scaleMax, facetMax);
-			if (asinh && facetMinAbs != null)
+			if (facetMinAbs != null)
 				minAbs = min(minAbs, facetMinAbs);
 		}
 	}
 
 	if (self.mode == 1) {
 		if (series[0].scale == scaleKey)
-			acc(0, data[0], series[0], series[0].sorted, false);
+			acc(0, data[0], series[0], null);
 		else {
 			for (let i = 1; i < series.length; i++) {
 				let s = series[i];
 
 				if (s.show && s.scan && s.scale == scaleKey)
-					acc(i, data[i], s, s.sorted, false);
+					acc(i, data[i], s, null);
 			}
 		}
 	}
@@ -393,7 +388,7 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 					let facet = s.facets[fi];
 
 					if (facet.scan && facet.scale == scaleKey)
-						acc(i, data[i][fi], facet, facet.sorted, fi == 1);
+						acc(i, data[i][fi], facet, fi == 1 ? s : null);
 				}
 			}
 		}
@@ -550,7 +545,14 @@ export default function uPlot(opts, data, then) {
 
 	const drawOrderMap = {
 		axes: drawAxesGrid,
-		series: drawSeries,
+		series: () => {
+			if (dataLen > 0) {
+				if (bandGroupsDirty) {
+					prepareBands();
+				}
+				drawSeries();
+			}
+		},
 	};
 
 	const drawOrder = (opts.drawOrder || ["axes", "series"]).map(key => drawOrderMap[key]);
@@ -734,9 +736,7 @@ export default function uPlot(opts, data, then) {
 	const _tzDate  = FEAT_TIME && (opts.tzDate || (ts => new Date(round(ts / ms))));
 	const _fmtDate = FEAT_TIME && (opts.fmtDate || fmtDate);
 
-	const _timeAxisSplits = FEAT_TIME && (ms == 1 ? timeAxisSplitsMs(_tzDate) : timeAxisSplitsS(_tzDate));
-	const _timeAxisVals   = FEAT_TIME && timeAxisVals(_tzDate, timeAxisStamps((ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS), _fmtDate));
-	const _timeSeriesVal  = FEAT_TIME && timeSeriesVal(_tzDate, timeSeriesStamp(_timeSeriesStamp, _fmtDate));
+	let _timeAxisSplits, _timeAxisVals, _timeSeriesVal;
 
 	const activeIdxs = [];
 
@@ -758,6 +758,7 @@ export default function uPlot(opts, data, then) {
 	if (FEAT_LEGEND) {
 		for (let view of [legend, tooltip]) {
 			view.idxs = view == liveLegend && live ? activeIdxs : [];
+			view.values = Array(view == legend || showTooltip ? series.length : 0).fill(null);
 			view.order = [];
 			view.count = 0;
 			view.range = [0, 0];
@@ -775,7 +776,6 @@ export default function uPlot(opts, data, then) {
 	let shouldRefreshStats = showStats;
 	let shouldRenderStats = showStats;
 	let shouldSetLegendColumns = false;
-	let statsCols;
 	let multiValStats = false;
 	let legendCols;
 	let multiValLegend = false;
@@ -784,8 +784,9 @@ export default function uPlot(opts, data, then) {
 	let statsCandidates = null;
 	let shouldSelectLegend = true;
 
-	function hasLegendSelection() {
-		return live && (liveLegend.filter != null || liveLegend.sort != null || liveLegend.limit != null);
+	function hasLegendSelection(stats = false) {
+		const view = stats ? legend : liveLegend;
+		return (stats || live) && (view.filter != null || view.sort != null || view.limit != null);
 	}
 
 	function compareLegendSeries(a, b) {
@@ -810,7 +811,7 @@ export default function uPlot(opts, data, then) {
 		let count = max(0, series.length - 1);
 		let start = 0, end = count;
 
-		if (stats ? view.filter != null || view.sort != null || view.limit != null : hasLegendSelection()) {
+		if (hasLegendSelection(stats)) {
 			candidates ??= [];
 			count = 0;
 			for (let i = 1; i < series.length; i++) {
@@ -891,7 +892,7 @@ export default function uPlot(opts, data, then) {
 		if (multiValStats != multi)
 			legend.values.fill(null);
 		multiValStats = multi;
-		statsCols = hasValues && !multi ? {_: 0} : null;
+
 		legend.idx = null;
 		legend.idxs.length = legend.values.length = series.length;
 		legend.idxs.fill(null);
@@ -899,10 +900,8 @@ export default function uPlot(opts, data, then) {
 			let s = series[i];
 			if (!hasValues)
 				legend.values[i] = null;
-			else if (multiValStats) {
+			else if (multi) {
 				let vals = s.values(self, i, null);
-				if (i == 1)
-					statsCols = assign({}, vals);
 				legend.values[i] = vals != null ? assign({}, vals) : vals;
 			}
 			else {
@@ -911,7 +910,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 		selectLegend(true, true);
-		legendView.setColumns(statsCols, multiValStats);
+		legendView.setColumns(multi ? legend.values[1] : hasValues ? {_: 0} : null, multi);
 		shouldRenderStats = shouldRenderLegend = true;
 	}
 
@@ -1066,11 +1065,17 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
+	function resetPaths(s) {
+		s._paths = null;
+		FEAT_POINTS && (s.points._paths = null);
+	}
+
 	function resetScalePaths(changed) {
-		series.forEach((s, i) => {
-			if (mode == 2 ? i > 0 && s.facets.some(f => changed[f.scale]) : changed[s.scale])
-				s._paths = null;
-		});
+		for (let i = 1; i < series.length; i++) {
+			let s = series[i];
+			if (mode == 2 ? s.facets.some(f => changed[f.scale]) : changed[s.scale])
+				resetPaths(s);
+		}
 	}
 
 	function refreshScaleCursorAndLegend() {
@@ -1388,7 +1393,10 @@ export default function uPlot(opts, data, then) {
 			let isTime = FEAT_TIME && mode == 1 && scales[s.scale].time;
 
 			let sv = s.value;
-			s.value = isTime ? (isStr(sv) ? timeSeriesVal(_tzDate, timeSeriesStamp(sv, _fmtDate)) : sv || _timeSeriesVal) : sv || _numSeriesVal;
+			s.value = isTime ? (
+				isStr(sv) ? timeSeriesVal(_tzDate, _fmtDate(sv)) :
+				sv || (_timeSeriesVal ??= timeSeriesVal(_tzDate, _fmtDate(_timeSeriesStamp)))
+			) : sv || _numSeriesVal;
 			s.label = s.label || (isTime ? timeSeriesLabel : numSeriesLabel);
 		}
 
@@ -1418,6 +1426,14 @@ export default function uPlot(opts, data, then) {
 		focusedSeries != null && setSeriesFocus(s, i);
 	}
 
+	function refreshLegendSeries() {
+		shouldSelectLegend = true;
+		shouldRenderLegend = showLegend || showTooltip;
+		shouldSetLegendColumns = live;
+		shouldRefreshStats = showStats;
+		(showStats || showTooltip) && commit();
+	}
+
 	function addSeries(opts, si) {
 		si ??= series.length;
 
@@ -1434,11 +1450,7 @@ export default function uPlot(opts, data, then) {
 			cursorPtSeries++;
 			shouldSetCursor = true;
 		}
-		shouldSelectLegend = true;
-		shouldRenderLegend = showLegend || showTooltip;
-		shouldSetLegendColumns = live;
-		shouldRefreshStats = showStats;
-		(showStats || showTooltip) && commit();
+		refreshLegendSeries();
 		fire("addSeries", si);
 	}
 
@@ -1452,13 +1464,9 @@ export default function uPlot(opts, data, then) {
 		FEAT_LEGEND && legend.values.splice(i, 1);
 		showTooltip && tooltip.values.splice(i, 1);
 		multiValLegend && legendValuesPrev.splice(i, 1);
-		shouldRenderLegend = showLegend || showTooltip;
-		shouldSetLegendColumns = live;
-		shouldRefreshStats = showStats;
-		(showStats || showTooltip) && commit();
+		refreshLegendSeries();
 		activeIdxs.splice(i, 1);
 		cursorDists?.splice(i, 1);
-		shouldSelectLegend = true;
 
 		if (showCursor) {
 			cursorPts.splice(i, 1)[0]?.remove();
@@ -1516,17 +1524,14 @@ export default function uPlot(opts, data, then) {
 			axis.space  = fnOrSelf(axis.space);
 			axis.rotate = fnOrSelf(axis.rotate);
 
-			if (isArr(axis.incrs)) {
-				axis.incrs.forEach(incr => {
-					!fixedDec.has(incr) && fixedDec.set(incr, guessDec(incr));
-				});
-			}
 
 			let logExp = axis._log = sc.distr == 3 && axis.logExp && (sc.log == 2 ? log2 : log10);
 
 			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (sc.log == 2 ? binIncrs : log10ExpIncrs) :
 				sc.distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
-			axis.splits = fnOrSelf(axis.splits || (isTime && sc.distr == 1 ? _timeAxisSplits : sc.distr == 3 ? logAxisSplits : sc.distr == 4 ? asinhAxisSplits : numAxisSplits));
+			axis.splits = fnOrSelf(axis.splits || (isTime && sc.distr == 1 ?
+				(_timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate)) :
+				sc.distr == 3 ? logAxisSplits : sc.distr == 4 ? asinhAxisSplits : numAxisSplits));
 
 			axis.stroke        = fnOrSelf(axis.stroke);
 			axis.grid.stroke   = fnOrSelf(axis.grid.stroke);
@@ -1546,7 +1551,7 @@ export default function uPlot(opts, data, then) {
 					// fmtDate string tpl
 					isStr(av) ?
 						timeAxisVal(_tzDate, _fmtDate(av)) :
-					av || _timeAxisVals
+					av || (_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate)))
 				) : av || _numAxisVals
 			);
 
@@ -1777,32 +1782,35 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
+		let xUpdate = pendScales[xScaleKey];
+		// Mode 2 scans full facets, independent of the displayed X window.
+		let windowChanged = mode == 1 && xUpdate != null && !xUpdate.redraw;
+		let resetKey, resetKeys;
+
 		// implicitly add dependent scales
 		for (let k in scales) {
 			let sc = scales[k];
 
 			if (pendScales[k] == null && sc.from != null && pendScales[sc.from] != null)
 				pendScales[k] = AUTOSCALE;
-		}
 
-		if (pendScales[xScaleKey] != null) {
-			resetYSeries(false);
-
-			// Mode 2 scans full facets, independent of the displayed X window.
-			if (mode == 1 && !pendScales[xScaleKey].redraw) {
-				for (let k in scales) {
-					if (k != xScaleKey) redrawDirty.add(k);
+			if (windowChanged ? k != xScaleKey : redrawDirty.has(k)) {
+				let psc = pendScales[k];
+				if (sc.distr == 4 || psc != null && !isFullyExplicit(psc.min, psc.max)) {
+					redrawDirty.delete(k);
+					if (resetKey == null)
+						resetKey = k;
+					else
+						(resetKeys ??= new Set()).add(k);
 				}
+				else
+					redrawDirty.add(k);
 			}
 		}
 
-		// A later Y-only reset can consume a dirty window. Clear all needed caches before any
-		// range callback runs: a callback can read extrema from more than one scale.
-		for (let k of redrawDirty) {
-			let psc = pendScales[k];
-			if (scales[k].distr == 4 || psc != null && !isFullyExplicit(psc.min, psc.max))
-				resetScaleSeries(k);
-		}
+		// A range callback can read extrema from more than one scale.
+		if (xUpdate != null || resetKey != null)
+			resetYSeries(false, resetKeys, xUpdate != null, resetKey);
 
 		let wipScales = {};
 
@@ -1810,9 +1818,8 @@ export default function uPlot(opts, data, then) {
 			let psc = pendScales[k];
 
 			if (psc != null) {
-				let wsc = wipScales[k] = copy(scales[k], fastIsObj);
-				// Working-scale _minAbs holds a transient aggregate for adaptive threshold selection. Clear the copied cutoff before scanning.
-				wsc._minAbs = undefined;
+				// Only the bounds and the adaptive threshold aggregate change during this pass.
+				let wsc = wipScales[k] = {...scales[k], _minAbs: undefined};
 				if (scales[k]._rawY != null) {
 					shouldLayout = true;
 					scales[k]._rawY = null;
@@ -1835,8 +1842,8 @@ export default function uPlot(opts, data, then) {
 
 		if (dataLen > 0) {
 			// range the primary x-scale and set the rendered data window
-			series.forEach((s, i) => {
-				if (mode == 1) {
+			if (mode == 1) {
+				series.forEach((s, i) => {
 					let k = s.scale;
 					let psc = pendScales[k];
 
@@ -1871,8 +1878,8 @@ export default function uPlot(opts, data, then) {
 
 					s.idxs[0] = i0;
 					s.idxs[1] = i1;
-				}
-			});
+				});
+			}
 
 			// range independent scales
 			for (let k in wipScales) {
@@ -1938,7 +1945,8 @@ export default function uPlot(opts, data, then) {
 		}
 
 		if (anyChanged) {
-			resetScalePaths(changed);
+			if (xUpdate == null)
+				resetScalePaths(changed);
 
 			for (let k in changed) {
 				shouldLayout = true;
@@ -1960,140 +1968,161 @@ export default function uPlot(opts, data, then) {
 	let stackOrder = EMPTY_ARR;
 
 	function invalidateBandGroups() {
+		if (bandEnds.length > 0) {
+			for (let i = 1; i < series.length; i++) {
+				let s = series[i];
+				s._band = null;
+				s._bandFill = s._bandClip = 0;
+			}
+		}
 		bandGroupsDirty = true;
 		bandEnds.length = firstBand.length = nextBand.length = bandHasData.length = 0;
 	}
 
-	function drawSeries() {
-		if (dataLen > 0) {
-			let shouldAlpha = series.some(s => s._focus) && ctxAlpha != focus.alpha;
+	function prepareBands() {
+		bandEnds.length = firstBand.length = bands.length > 0 ? series.length : 0;
+		bandEnds.fill(0);
+		firstBand.fill(-1);
+		nextBand.length = bandHasData.length = bands.length;
+		bandHasData.fill(false);
 
-			if (shouldAlpha)
-				ctx.globalAlpha = ctxAlpha = focus.alpha;
+		// Prepend in reverse to visit each owner's bands in their original order.
+		for (let bi = bands.length - 1; bi >= 0; bi--) {
+			let b = bands[bi];
+			let si = b.series[0];
+			nextBand[bi] = firstBand[si];
+			firstBand[si] = bi;
 
-			series.forEach((s, i) => {
-				if (i > 0 && s.show) {
-					FEAT_PATHS && cacheStrokeFill(i, false);
-					FEAT_POINTS && cacheStrokeFill(i, true);
+			// Bars use the first owner band, lines the last fill direction.
+			let s = series[si];
+			if (s._band == null)
+				s._bandFill = b.dir;
+			s._band = b;
 
-					if (s._paths == null) {
-						let _ctxAlpha = ctxAlpha;
-
-						if (ctxAlpha != s.alpha)
-							ctx.globalAlpha = ctxAlpha = s.alpha;
-
-						let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
-						s._paths = s.paths(self, i, _idxs[0], _idxs[1]);
-
-						if (ctxAlpha != _ctxAlpha)
-							ctx.globalAlpha = ctxAlpha = _ctxAlpha;
-					}
-				}
-			});
-
-			if (bandGroupsDirty) {
-				bandEnds.length = firstBand.length = bands.length > 0 ? series.length : 0;
-				bandEnds.fill(0);
-				firstBand.fill(-1);
-				nextBand.length = bandHasData.length = bands.length;
-				bandHasData.fill(false);
-
-				// Prepend in reverse to visit each owner's bands in their original order.
-				for (let bi = bands.length - 1; bi >= 0; bi--) {
-					let b = bands[bi];
-					let si = b.series[0];
-					nextBand[bi] = firstBand[si];
-					firstBand[si] = bi;
-
-					let to = b.series[1] ?? si;
-					let lo = min(si, to);
-					let hi = max(si, to);
-					bandEnds[lo] = max(bandEnds[lo], hi);
-				}
-
-				for (let i = 1; i < bandEnds.length; i++) {
-					let end = bandEnds[i];
-
-					if (end > 0) {
-						// Overlapping edge intervals include each chain's intervening series, even hidden ones.
-						for (let j = i + 1; j <= end; j++)
-							end = max(end, bandEnds[j]);
-
-						if (hasStack)
-							bandEnds.fill(end, i, end + 1);
-						else
-							bandEnds[i] = end;
-						i = end;
-					}
-				}
-
-				stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder(stackGroups, series, bandEnds) : EMPTY_ARR;
-
-				bandGroupsDirty = false;
-			}
-
-			// Promotion moves whole band groups without changing their internal paint order.
-			let passes = focus.promote ? 2 : 1;
-			for (let pass = 0; pass < passes; pass++) {
-				for (let i = 1; i < series.length; i++) {
-					let end = bandEnds[i] || i;
-					let focused = false;
-
-					if (passes == 2) {
-						for (let j = i; j <= end && !focused; j++)
-							focused = series[j].show && !!series[j]._focus;
-					}
-
-					if (focused == (pass == 1)) {
-						if (bandEnds[i] > 0) {
-							for (let j = i; j <= end; j++)
-								drawSeriesPart(j, BAND_CLIP_FILL, false);
-							for (let j = i; j <= end; j++)
-								drawSeriesPart(stackOrder[j] ?? j, BAND_CLIP_STROKE, false);
-							for (let j = i; j <= end; j++)
-								drawSeriesPart(j, 0, true);
-						}
-						else
-							drawSeriesPart(i, CLIP_FILL_STROKE, true);
-					}
-
-					i = end;
-				}
-			}
-
-			if (shouldAlpha)
-				ctx.globalAlpha = ctxAlpha = 1;
+			let to = b.series[1] ?? si;
+			if (to != si)
+				series[to]._bandClip |= b.dir == 1 ? 1 : 2;
+			let lo = min(si, to);
+			let hi = max(si, to);
+			bandEnds[lo] = max(bandEnds[lo], hi);
 		}
+
+		for (let i = 1; i < bandEnds.length; i++) {
+			let end = bandEnds[i];
+
+			if (end > 0) {
+				// Overlapping edge intervals include each chain's intervening series, even hidden ones.
+				for (let j = i + 1; j <= end; j++)
+					end = max(end, bandEnds[j]);
+
+				if (hasStack)
+					bandEnds.fill(end, i, end + 1);
+				else
+					bandEnds[i] = end;
+				i = end;
+			}
+		}
+
+		stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder(stackGroups, series, bandEnds) : EMPTY_ARR;
+
+		bandGroupsDirty = false;
+	}
+
+	function setCtxAlpha(alpha) {
+		let prev = ctxAlpha;
+		if (prev != alpha)
+			ctx.globalAlpha = ctxAlpha = alpha;
+		return prev;
+	}
+
+	function drawSeries() {
+		let anyFocus = series.some(s => s._focus);
+		if (anyFocus)
+			setCtxAlpha(focus.alpha);
+
+		series.forEach((s, i) => {
+			if (i > 0 && s.show) {
+				FEAT_PATHS && cacheStrokeFill(i, false);
+				FEAT_POINTS && cacheStrokeFill(i, true);
+
+				if (s._paths == null) {
+					let prevAlpha = setCtxAlpha(s.alpha);
+
+					let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
+					s._paths = s.paths(self, i, _idxs[0], _idxs[1]);
+
+					setCtxAlpha(prevAlpha);
+				}
+			}
+		});
+
+		// Promotion moves whole band groups without changing their internal paint order.
+		let passes = anyFocus && focus.promote ? 2 : 1;
+		for (let pass = 0; pass < passes; pass++) {
+			for (let i = 1; i < series.length; i++) {
+				let end = bandEnds[i] || i;
+				let focused = false;
+
+				if (passes == 2) {
+					for (let j = i; j <= end && !focused; j++)
+						focused = series[j].show && !!series[j]._focus;
+				}
+
+				if (focused == (pass == 1)) {
+					if (bandEnds[i] > 0) {
+						for (let j = i; j <= end; j++)
+							drawSeriesPart(j, BAND_CLIP_FILL, false);
+						for (let j = i; j <= end; j++)
+							drawSeriesPart(stackOrder[j] ?? j, BAND_CLIP_STROKE, false);
+						for (let j = i; j <= end; j++)
+							drawSeriesPart(j, 0, true);
+					}
+					else
+						drawSeriesPart(i, CLIP_FILL_STROKE, true);
+				}
+
+				i = end;
+			}
+		}
+
+		if (anyFocus)
+			setCtxAlpha(1);
 	}
 
 	function drawSeriesPart(i, draw, _points) {
 		let s = series[i];
 
 		if (s.show) {
-			let _ctxAlpha = ctxAlpha;
-
-			if (ctxAlpha != s.alpha)
-				ctx.globalAlpha = ctxAlpha = s.alpha;
+			let prevAlpha = setCtxAlpha(s.alpha);
 
 			FEAT_PATHS && draw != 0 && s._paths != null && drawPath(i, false, draw);
 
 			if (_points && FEAT_POINTS) {
-				let _gaps = s._paths != null ? s._paths.gaps : null;
-
+				let p = s.points;
+				let gaps = s._paths != null ? s._paths.gaps : null;
 				let idx0 = mode == 2 ? 0 : i0;
 				let idx1 = mode == 2 ? data[i][0].length - 1 : i1;
-				let show = s.points.show(self, i, idx0, idx1, _gaps);
-				let idxs = s.points.filter(self, i, show, _gaps);
+				let show = p.show(self, i, idx0, idx1, gaps);
+				let idxs = p.filter(self, i, show, gaps);
 
 				if (show || idxs) {
-					s.points._paths = s.points.paths(self, i, idx0, idx1, idxs);
-					if (s.points._paths != null)
+					// Custom builders can paint immediately and filters can change between draws.
+					let cache = p.paths === pointsPath && !idxs;
+					let path = p._paths;
+					if (!cache || !path || path.size != p.size || path.width != p.width || path.shape != p.shape) {
+						path = p._paths = p.paths(self, i, idx0, idx1, idxs);
+						if (cache) {
+							path.size = p.size;
+							path.width = p.width;
+							path.shape = p.shape;
+						}
+					}
+					if (path != null)
 						drawPath(i, true);
 				}
 			}
 
-			if (ctxAlpha != _ctxAlpha)
-				ctx.globalAlpha = ctxAlpha = _ctxAlpha;
+			setCtxAlpha(prevAlpha);
 
 			// Group hooks run once per series, after its points and all group fills/strokes.
 			_points && fire("drawSeries", i);
@@ -2549,41 +2578,27 @@ export default function uPlot(opts, data, then) {
 		fire("drawAxes");
 	}
 
-	// Only mode-1 window changes and stacking invalidate individual scales.
-	function resetScaleSeries(scaleKey) {
-		redrawDirty.delete(scaleKey);
-		series.forEach((s, i) => {
-			if (i > 0 && s.scale == scaleKey) {
-				s.min = s.max = null;
-				if (s.minAbs !== undefined) s.minAbs = undefined;
-			}
-		});
+	function resetExtrema(s) {
+		s.min = s.max = null;
+		if (s.minAbs !== undefined) s.minAbs = undefined;
 	}
 
-	function resetYSeries(minMax) {
-	//	log("resetYSeries()", arguments);
-
-		if (minMax)
+	function resetYSeries(all, keys, paths = true, key = null) {
+		if (all) {
 			redrawDirty.clear();
+			if (series[0]?.minAbs !== undefined) series[0].minAbs = undefined;
+		}
 
-		series.forEach((s, i) => {
-			if (minMax && s.minAbs !== undefined) s.minAbs = undefined;
-			if (i > 0) {
-				s._paths = null;
-
-				if (minMax) {
-					s.min = null;
-					s.max = null;
-					if (mode == 2) {
-						s.facets.forEach(f => {
-							f.min = null;
-							f.max = null;
-							if (f.minAbs !== undefined) f.minAbs = undefined;
-						});
-					}
-				}
+		for (let i = 1; i < series.length; i++) {
+			let s = series[i];
+			if (paths)
+				resetPaths(s);
+			if (all || key != null && s.scale == key || keys?.has(s.scale)) {
+				resetExtrema(s);
+				if (mode == 2)
+					s.facets.forEach(resetExtrema);
 			}
-		});
+		}
 	}
 
 	let destroyed = false;
@@ -2780,9 +2795,9 @@ export default function uPlot(opts, data, then) {
 			return;
 
 		if (stackDirty.size > 0) {
-			stackDirty.forEach(resetScaleSeries);
+			for (let k of stackDirty) redrawDirty.delete(k);
+			resetYSeries(false, stackDirty);
 			setScaleData();
-			resetYSeries(false);
 			shouldSetScales = true;
 		}
 
@@ -2843,7 +2858,7 @@ export default function uPlot(opts, data, then) {
 			commit();
 
 		if (!usePathCache)
-			clearPathCache();
+			resetYSeries(false);
 
 		// Keep data needed by a pending render.
 		if (!useDataCache && didDraw && !queuedCommit)
@@ -2860,17 +2875,9 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	function clearPathCache() {
-		series.forEach((s, i) => {
-			if (i > 0) {
-				s._paths = null;
-				FEAT_POINTS && (s.points._paths = null);
-			}
-		});
-	}
 
 	function clearDispCache() {
-		series.forEach(s => { s._disp = null; });
+		self._disp = null;
 	}
 
 	function clearDataCache() {
@@ -2887,11 +2894,13 @@ export default function uPlot(opts, data, then) {
 	}
 
 	self.clearCache = targets => {
-		if (targets == null || targets.paths === true || targets.data === true)
+		let paths = targets == null || targets.paths === true;
+		let data = targets == null || targets.data === true;
+		if (paths || data)
 			invalidateBandGroups();
-		if (targets == null || targets.paths === true)
-			clearPathCache();
-		if (targets == null || targets.data === true)
+		if (paths)
+			resetYSeries(false);
+		if (data)
 			clearDataCache();
 	};
 
@@ -4184,7 +4193,7 @@ export default function uPlot(opts, data, then) {
 		FEAT_LEGEND && legendView?.destroy();
 		tooltipPosition?.destroy();
 		tooltipView?.destroy();
-		clearPathCache();
+		resetYSeries(false);
 		clearDataCache();
 		fire("destroy");
 	}
@@ -4219,21 +4228,12 @@ export default function uPlot(opts, data, then) {
 
 	series.forEach(initSeries);
 
-	if (FEAT_LEGEND) {
-		legend.values.length = series.length;
-		legend.values.fill(null);
-		if (showTooltip) {
-			tooltip.values.length = series.length;
-			tooltip.values.fill(null);
-		}
-	}
-
 	if (showLegend) {
 		legendView = createLegend(self, root, {
 			legend,
 			side: legend.side,
 			series,
-			columns: showStats ? statsCols : legendCols,
+			columns: showStats ? null : legendCols,
 			multi: showStats ? multiValStats : multiValLegend,
 			mode,
 			cursorFocus,
@@ -4300,10 +4300,9 @@ if (FEAT_PATHS) {
 	uPlot.addGap = addGap;
 	uPlot.clipGaps = clipGaps;
 
-	let paths = uPlot.paths = {
-		points,
-	};
+	let paths = uPlot.paths = {};
 
+	FEAT_POINTS        && (paths.points  = points);
 	FEAT_PATHS_LINEAR  && (paths.linear  = linear);
 	FEAT_PATHS_STEPPED && (paths.stepped = stepped);
 	FEAT_PATHS_BARS    && (paths.bars    = bars);

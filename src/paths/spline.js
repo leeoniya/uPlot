@@ -1,5 +1,5 @@
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, findGaps } from './utils.js';
 
 export function splineInterp(interp, opts) {
 	return (u, seriesIdx, idx0, idx1) => {
@@ -18,8 +18,6 @@ export function splineInterp(interp, opts) {
 
 			const dir = scaleX.dir * (scaleX.ori == 0 ? 1 : -1);
 
-			let firstXPos = pixelForX(dataX[dir == 1 ? idx0 : idx1]);
-			let prevXPos = firstXPos;
 
 			let xCoords = [];
 			let yCoords = [];
@@ -30,10 +28,7 @@ export function splineInterp(interp, opts) {
 				let yVal = dataY[i];
 
 				if (yVal != null) {
-					let xVal = dataX[i];
-					let xPos = pixelForX(xVal);
-
-					xCoords.push(prevXPos = xPos);
+					xCoords.push(pixelForX(dataX[i]));
 					yCoords.push(pixelForY(yVal));
 				}
 				else if (yVal === null)
@@ -43,46 +38,17 @@ export function splineInterp(interp, opts) {
 			const stroke = interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, pxRound);
 			const _paths = linePaths(stroke, series, alignGaps, idx0, idx1);
 
-			let [ bandFillDir, bandClipDir ] = bandFillClipDirs(u, seriesIdx);
-
-			if (needsFill(series, bandFillDir)) {
-				let fill = fillPath(_paths, series, bandClipDir);
-
-				let fillTo = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
-				let fillToY = _paths._base = pixelForY(fillTo);
-
-				lineTo(fill, prevXPos, fillToY);
-				lineTo(fill, firstXPos, fillToY);
-			}
+			if (needsFill(series))
+				fillPath(u, seriesIdx, _paths, pixelForY, lineTo, xCoords[0], xCoords[xCoords.length - 1]);
 
 			if (!series.spanGaps) {
-			//	console.time('gaps');
 				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths) : [];
-
-			//	console.timeEnd('gaps');
-
-			//	console.log('gaps', JSON.stringify(gaps));
-
 				_paths.gaps = gaps = series.gaps(u, seriesIdx, idx0, idx1, gaps);
-
 				_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 			}
 
-			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
-
+			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke);
 			return _paths;
-
-			//  if FEAT_PATHS: false in rolldown.config.js
-			//	u.ctx.save();
-			//	u.ctx.beginPath();
-			//	u.ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
-			//	u.ctx.clip();
-			//	u.ctx.strokeStyle = u.series[sidx].stroke;
-			//	u.ctx.stroke(stroke);
-			//	u.ctx.fillStyle = u.series[sidx].fill;
-			//	u.ctx.fill(fill);
-			//	u.ctx.restore();
-			//	return null;
 		});
 	};
 }

@@ -1,6 +1,6 @@
 import { orient, pointPos, rectH, pxOffset, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './utils.js';
-import { roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
-import { cacheDisp, cacheColors, colorPaths, dispReader } from './disp.js';
+import { clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
+import { cacheDisp, cacheColors, colorAt, colorPaths, dispReader } from './disp.js';
 
 function circle(path, x, y, rad) {
 	path.moveTo(x + rad, y);
@@ -27,11 +27,9 @@ export function points(opts) {
 			const drawShape = points.shape == 2 ? square : circle;
 			const width = roundDec(points.width * pxRatio, 3);
 			const sizes = disp?.size == null ? null : cacheDisp(u, seriesIdx, disp.size);
-			const fills = batch || disp?.fill == null ? null : cacheColors(u, seriesIdx, disp.fill);
-			const strokes = batch || width <= 0 || disp?.stroke == null ? null : cacheColors(u, seriesIdx, disp.stroke);
+			const fills = batch ? null : cacheColors(u, seriesIdx, disp?.fill);
+			const strokes = batch || width <= 0 ? null : cacheColors(u, seriesIdx, disp?.stroke);
 			const sizeValue = dispReader(disp?.size?.kind);
-			const fillIndex = dispReader(disp?.fill?.kind == 1 ? 1 : 3);
-			const strokeIndex = dispReader(disp?.stroke?.kind == 1 ? 1 : 3);
 			const sizeScale = disp?.size?.scale == null ? null : u.scales[disp.size.scale];
 			const sizeRange = sizeScale == null ? null : disp.size.range;
 			if (sizeScale != null && (sizeScale.min == null || sizeScale.max == null))
@@ -91,7 +89,7 @@ export function points(opts) {
 				if (sizes != null) {
 					let size = sizeValue(sizes, pi);
 					if (sizeScale != null) {
-						const pct = Math.max(0, Math.min(1, sizeScale.valToPct(size)));
+						const pct = clamp(sizeScale.valToPct(size), 0, 1);
 						size = sizeRange[0] + pct * sizeSpan;
 					}
 					if (size <= points.width)
@@ -110,8 +108,8 @@ export function points(opts) {
 					drawShape(path, cx, cy, rad);
 				}
 				else if (!singlePath) {
-					const colorFill = fills == null ? fillStyle : fills[0][fillIndex(fills[1], pi)];
-					const colorStroke = strokes == null ? strokeStyle : strokes[0][strokeIndex(strokes[1], pi)];
+					const colorFill = colorAt(fills, pi, fillStyle);
+					const colorStroke = colorAt(strokes, pi, strokeStyle);
 					if (colorFill == null && (width <= 0 || colorStroke == null))
 						return;
 

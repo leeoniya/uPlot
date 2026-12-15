@@ -65,50 +65,38 @@ const cases = [
 ];
 
 describe('getMinMaxAsinh', () => {
-	it('defaults to unsorted data and zero cutoff', () => {
+	it('defaults to a zero cutoff', () => {
 		assert.deepEqual(getMinMaxAsinh([4, null, -2, 0, 1], 0, 4), [-2, 4, 1]);
 	});
 
-	for (const sorted of [0, 1, -1]) {
-		for (const [name, values, cutoff, expected] of cases) {
-			it(`${name} in either input order (sorted hint ${sorted})`, () => {
-				for (const data of [values, values.slice().reverse()]) {
-					const { proxy, reads } = counted(data);
-					assert.deepEqual(getMinMaxAsinh(proxy, 0, data.length - 1, sorted, cutoff), expected);
-					assert.equal(totalReads(reads), data.length);
-					assert.equal(reads.size, data.length);
-				}
-			});
-		}
-
-		it(`uses inclusive cropped bounds (sorted ${sorted})`, () => {
-			const values = [-100, -9, null, -3, 0, undefined, 2, 8, 200];
-			const data = sorted == -1 ? values.slice().reverse() : values;
-			for (const [i0, i1] of [[1, 7], [2, 6], [3, 3], [2, 2]]) {
-				const { proxy } = counted(data, i0, i1);
-				assert.deepEqual(getMinMaxAsinh(proxy, i0, i1, sorted, 2), reference(data, i0, i1, 2));
-			}
-		});
-
-		it(`returns empty sentinels without reads for reversed bounds (sorted ${sorted})`, () => {
-			for (const [i0, i1] of [[2, 1], [0, -1], [-1, -2], [10, 3]]) {
-				const { proxy, reads } = counted([1, 2, 3], i0, i1);
-				assert.deepEqual(getMinMaxAsinh(proxy, i0, i1, sorted), [Infinity, -Infinity, Infinity]);
-				assert.equal(totalReads(reads), 0);
+	for (const [name, values, cutoff, expected] of cases) {
+		it(`${name} in either input order`, () => {
+			for (const data of [values, values.slice().reverse()]) {
+				const { proxy, reads } = counted(data);
+				assert.deepEqual(getMinMaxAsinh(proxy, 0, data.length - 1, cutoff), expected);
+				assert.equal(totalReads(reads), data.length);
+				assert.equal(reads.size, data.length);
 			}
 		});
 	}
 
-	it('ignores sorted hints and reads each index exactly once, including nulls and holes', () => {
-		const data = [null, 8, undefined, -2, 0, , 2, -10, null, 5, undefined];
-		for (const sorted of [0, 1, -1]) {
-			for (const [i0, i1] of [[0, data.length - 1], [2, 8], [3, 3]]) {
+	it('reads each index in the inclusive window once, including nulls and holes', () => {
+		const values = [null, 8, undefined, -2, 0, , 2, -10, null, 5, undefined];
+		for (const data of [values, values.slice().reverse()]) {
+			for (const [i0, i1] of [[0, data.length - 1], [1, 7], [2, 6], [2, 8], [3, 3], [2, 2]]) {
 				const { proxy, reads } = counted(data, i0, i1);
-				assert.deepEqual(getMinMaxAsinh(proxy, i0, i1, sorted, 2), reference(data, i0, i1, 2));
+				assert.deepEqual(getMinMaxAsinh(proxy, i0, i1, 2), reference(data, i0, i1, 2));
 				assert.equal(totalReads(reads), i1 - i0 + 1);
 				assert.equal(reads.size, i1 - i0 + 1);
-				assert.ok([...reads.values()].every(n => n == 1));
 			}
+		}
+	});
+
+	it('returns empty sentinels without reads for reversed bounds', () => {
+		for (const [i0, i1] of [[2, 1], [0, -1], [-1, -2], [10, 3]]) {
+			const { proxy, reads } = counted([1, 2, 3], i0, i1);
+			assert.deepEqual(getMinMaxAsinh(proxy, i0, i1), [Infinity, -Infinity, Infinity]);
+			assert.equal(totalReads(reads), 0);
 		}
 	});
 
@@ -123,15 +111,14 @@ describe('getMinMaxAsinh', () => {
 					sparse[i] = i % 3 == 1 ? null : undefined;
 			}
 
-			for (const sorted of [1, -1]) {
-				const data = sorted == 1 ? sparse : sparse.slice().reverse();
+			for (const data of [sparse, sparse.slice().reverse()]) {
 				for (let i0 = 0; i0 < data.length; i0++) {
 					for (let i1 = i0; i1 < data.length; i1++) {
 						for (const cutoff of [-1, 0, 1, 3, 10]) {
 							assert.deepEqual(
-								getMinMaxAsinh(data, i0, i1, sorted, cutoff),
+								getMinMaxAsinh(data, i0, i1, cutoff),
 								reference(data, i0, i1, cutoff),
-								`mask=${mask}, sorted=${sorted}, bounds=${i0}:${i1}, cutoff=${cutoff}`,
+								`mask=${mask}, reversed=${data !== sparse}, bounds=${i0}:${i1}, cutoff=${cutoff}`,
 							);
 						}
 					}

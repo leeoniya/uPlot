@@ -1,4 +1,4 @@
-import { abs, floor, min, max, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0, EMPTY_ARR } from '../utils.js';
+import { abs, floor, min, max, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
 import { orient } from './utils.js';
 import { colorPaths, paintPaths, dispReader } from './disp.js';
 
@@ -6,30 +6,24 @@ function percentToPos(pct, scale, dim, off) {
 	return off + pct * dim;
 }
 
-function findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, colWid = inf, xValue = dispReader()) {
-	if (dataY.length > 1) {
-		// prior index with non-undefined y data
-		let prevIdx = null;
+function findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, xValue) {
+	// Use the full domain for stable widths across zooms. Only undefined marks an alignment gap.
+	let prev = NaN, minDelta = inf, from, to;
 
-		// scan full dataset for smallest adjacent delta
-		// will not work properly for non-linear x scales, since does not do expensive valToPosX calcs till end
-		for (let i = 0, minDelta = inf; i < dataY.length; i++) {
-			if (dataY[i] !== undefined) {
-				if (prevIdx != null) {
-					let delta = abs(xValue(dataX, i) - xValue(dataX, prevIdx));
-
-					if (delta < minDelta) {
-						minDelta = delta;
-						colWid = abs(valToPosX(xValue(dataX, i), scaleX, xDim, xOff) - valToPosX(xValue(dataX, prevIdx), scaleX, xDim, xOff));
-					}
-				}
-
-				prevIdx = i;
+	for (let i = 0; i < dataY.length; i++) {
+		if (dataY[i] !== undefined) {
+			let x = xValue(dataX, i);
+			let delta = abs(x - prev);
+			if (delta < minDelta) {
+				minDelta = delta;
+				from = prev;
+				to = x;
 			}
+			prev = x;
 		}
 	}
 
-	return colWid;
+	return minDelta == inf ? xDim : abs(valToPosX(to, scaleX, xDim, xOff) - valToPosX(from, scaleX, xDim, xOff));
 }
 
 export function bars(opts) {
@@ -80,17 +74,15 @@ export function bars(opts) {
 			let dataY0 = u._base?.[seriesIdx];
 
 			// band where this series is the "from" edge
-			let band = dataY0 == null ? (u.bands ?? EMPTY_ARR).find(b => b.series[0] == seriesIdx) : null;
+			let band = dataY0 == null ? series._band : null;
 
 			let fillDir = band != null ? band.dir : 0;
 			let fillTo = dataY0 == null ? series.fillTo(u, seriesIdx, series.min, series.max, fillDir) : 0;
 			let fillToY = pxRound(valToPosY(fillTo, scaleY, yDim, yOff))
 
 			// barWid is to center of stroke
-			let xShift, barWid, fullGap, colWid = xDim;
-
+			let xShift, barWid;
 			let strokeWidth = pxRound(series.width * pxRatio);
-
 
 			let { x0, size } = disp;
 			let xToPos = valToPosX;
@@ -111,16 +103,10 @@ export function bars(opts) {
 					barWid = width * xDim;
 				else
 					barWid = valToPosX(width, scaleX, xDim, xOff) - valToPosX(0, scaleX, xDim, xOff); // assumes linear scale (delta from 0)
-
-				colWid = findColWidth(dataX, dataY, xToPos, scaleX, xDim, xOff, colWid, xValue);
-
-				fullGap = colWid - barWid + extraGap;
 			}
-			else {
-				colWid = findColWidth(dataX, dataY, valToPosX, scaleX, xDim, xOff, colWid);
 
-				fullGap = colWid * gapFactor + extraGap;
-			}
+			let colWid = findColWidth(dataX, dataY, xToPos, scaleX, xDim, xOff, xValue);
+			let fullGap = (barWid == null ? colWid * gapFactor : colWid - barWid) + extraGap;
 
 			// A minimum can keep a thin bar visible without restoring its outline.
 			if (strokeWidth >= min(colWid - fullGap, maxWidth) / 2)

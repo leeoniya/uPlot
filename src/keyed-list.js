@@ -9,6 +9,7 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 	const records = new Map();
 	let ordered = [];
 	let next = [];
+	let generation = 0;
 
 	function remove(record) {
 		const { instance } = record;
@@ -19,29 +20,36 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 	}
 
 	function update(entries) {
-		for (let i = 0; i < ordered.length; i++)
-			ordered[i].active = false;
+		generation++;
+		let stable = entries.length == ordered.length;
 
 		for (let i = 0; i < entries.length; i++) {
 			const entry = entries[i];
 			const key = getKey(entry);
-			let record = records.get(key);
+			let record = ordered[i];
 
-			if (record === undefined) {
-				record = { key, instance: mount(entry), active: true };
-				records.set(key, record);
+			if (record == null || record.key !== key) {
+				stable = false;
+				record = records.get(key);
+				if (record === undefined) {
+					record = { key, instance: mount(entry) };
+					records.set(key, record);
+				}
 			}
-			else
-				record.active = true;
 
+			record.generation = generation;
 			next[i] = record;
 			record.instance.update(entry);
 		}
+		// Value-only updates need no removal pass or DOM placement checks.
+		if (stable)
+			return;
+
 		next.length = entries.length;
 
 		for (let i = 0; i < ordered.length; i++) {
 			const record = ordered[i];
-			if (!record.active) {
+			if (record.generation != generation) {
 				records.delete(record.key);
 				remove(record);
 			}

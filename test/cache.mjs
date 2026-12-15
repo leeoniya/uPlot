@@ -86,6 +86,36 @@ describe('cache categories', () => {
 		});
 	}
 
+	it('refreshes point geometry and filters on a redraw that reuses line paths', async () => {
+		const { u } = makePlot();
+		try {
+			await Promise.resolve();
+			const p = u.series[1].points;
+			const arcs = () => p._paths.fill.log.filter(([op]) => op == 'arc').flatMap(entry => entry.slice(1));
+			const initial = arcs();
+			assert.equal(initial.length, 3);
+			p.size += 4;
+			u.redraw(false);
+			await Promise.resolve();
+			assert.ok(arcs()[0][2] > initial[0][2]);
+
+			let indices = [0];
+			p.filter = () => indices;
+			u.redraw(false);
+			await Promise.resolve();
+			assert.deepEqual(arcs().map(a => a[0]), [initial[0][0]]);
+			indices[0] = 2;
+			u.redraw(false);
+			await Promise.resolve();
+			assert.deepEqual(arcs().map(a => a[0]), [initial[2][0]]);
+			indices = null;
+			u.redraw(false);
+			await Promise.resolve();
+			assert.equal(arcs().length, 3);
+		}
+		finally { u.destroy(); }
+	});
+
 	for (const [name, cache, retainPaths, retainData = true] of [
 		['omitted', undefined, true],
 		['empty object', {}, true],
@@ -126,10 +156,14 @@ describe('cache categories', () => {
 					}
 				}
 				draws[1].forEach((path, i) => {
-					if (retainPaths && retainData)
+					if (retainPaths && retainData) {
 						assert.equal(path, draws[0][i]);
-					else
+						assert.equal(pointDraws[1][i], pointDraws[0][i]);
+					}
+					else {
 						assert.notEqual(path, draws[0][i]);
+						assert.notEqual(pointDraws[1][i], pointDraws[0][i]);
+					}
 				});
 			}
 			finally {

@@ -72,8 +72,8 @@ export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
 	return [_min, _max];
 }
 
-export function getMinMaxAsinh(data, i0, i1, sorted = 0, cutoff = 0) {
-	// Keep the sorted argument for scan compatibility; asinh always uses one pass.
+// Even sorted endpoints do not determine the smallest magnitude above the cutoff.
+export function getMinMaxAsinh(data, i0, i1, cutoff = 0) {
 	let _min = inf;
 	let _max = -inf;
 	let minAbs = inf;
@@ -97,10 +97,14 @@ export function getMinMaxAsinh(data, i0, i1, sorted = 0, cutoff = 0) {
 	return [_min, _max, minAbs];
 }
 
-export function rangeLog(min, max, base, fullMags) {
-	if (base == 2)
-		fullMags = true;
+function logMagnitude(base, logAbs, roundUp) {
+	let exp = roundUp ? ceil(logAbs) : floor(logAbs);
+	let incr = pow(base, exp);
+	// Math.pow(10, -5) can give 0.000009999999999999999.
+	return base == 10 && exp < 0 ? roundDec(incr, -exp) : incr;
+}
 
+export function rangeLog(min, max, base, fullMags) {
 	let minSign = sign(min);
 	let maxSign = sign(max);
 
@@ -116,37 +120,19 @@ export function rangeLog(min, max, base, fullMags) {
 	}
 
 	let logFn = base == 10 ? log10 : log2;
-
-	let growMinAbs = minSign == 1 ? floor : ceil;
-	let growMaxAbs = maxSign == 1 ? ceil : floor;
-
-	let minLogAbs = logFn(abs(min))
+	let minLogAbs = logFn(abs(min));
 	let maxLogAbs = logFn(abs(max));
 
-	let minExp = growMinAbs(minLogAbs);
-	let maxExp = growMaxAbs(maxLogAbs);
+	if (base == 2 || fullMags)
+		return [
+			logMagnitude(base, minLogAbs, minSign != 1) * minSign,
+			logMagnitude(base, maxLogAbs, maxSign == 1) * maxSign,
+		];
 
-	let minIncr = pow(base, minExp);
-	let maxIncr = pow(base, maxExp);
-
-	// fix values like Math.pow(10, -5) === 0.000009999999999999999
-	if (base == 10) {
-		if (minExp < 0)
-			minIncr = roundDec(minIncr, -minExp);
-		if (maxExp < 0)
-			maxIncr = roundDec(maxIncr, -maxExp);
-	}
-
-	if (fullMags) {
-		min = minIncr * minSign;
-		max = maxIncr * maxSign;
-	}
-	else {
-		min = incrRoundDn(min, pow(base, floor(minLogAbs)), false);
-		max = incrRoundUp(max, pow(base, floor(maxLogAbs)), false);
-	}
-
-	return [min, max];
+	return [
+		incrRoundDn(min, pow(base, floor(minLogAbs)), false),
+		incrRoundUp(max, pow(base, floor(maxLogAbs)), false),
+	];
 }
 
 export function rangeAsinh(min, max, base, fullMags) {
@@ -164,11 +150,13 @@ export function rangeAsinh(min, max, base, fullMags) {
 	return minMax;
 }
 
+const eps = Number.EPSILON;
+
 export const rangePad = 0.1;
 export const rangeZeroIf = 0.1;
 
 function atMostWithEpsilon(value, limit) {
-	return value <= limit || value - limit <= max(abs(value), abs(limit)) * Number.EPSILON * 2;
+	return value <= limit || value - limit <= max(abs(value), abs(limit)) * eps * 2;
 }
 
 export function rangeAnchors(dataMin, dataMax, softMin, softMax, zeroIf = rangeZeroIf) {
@@ -372,8 +360,8 @@ export const asinh = (v, linthresh = 1) => M.asinh(v / linthresh);
 export const inf = Infinity;
 export const isFinite = Number.isFinite;
 
-// Canonical powers for the built-in decimal increment range.
-const decPows = Array.from({length: 65}, (_, i) => +`1e${i - 32}`);
+// The 2.5e-32 increment needs 33 decimal places.
+const decPows = Array.from({length: 66}, (_, i) => +`1e${i - 32}`);
 const pow10 = exp => decPows[exp + 32] ?? +`1e${exp}`;
 
 export function clamp(num, _min, _max) {
@@ -409,16 +397,13 @@ function roundIncr(num, incr, mode) {
 	if (abs(q) >= 1e15)
 		return num;
 
-	let dec = fixedDec.get(incr);
-	if (dec == null)
-		fixedDec.set(incr, dec = guessDec(incr));
-
+	let dec = incrDec(incr);
 	let nearest = round(q);
 	let candidate = roundDec(nearest * incr, dec);
 
 	// Correct at most two relative epsilons, capped at 1e-7 of a grid step.
 	// The cap prevents large quotients from erasing genuine fractional positions.
-	if (candidate == num || abs(candidate - num) <= min(abs(incr) * 1e-7, abs(num) * Number.EPSILON * 2))
+	if (candidate == num || abs(candidate - num) <= min(abs(incr) * 1e-7, abs(num) * eps * 2))
 		return candidate;
 
 	let index;
@@ -461,7 +446,7 @@ export function roundDec(val, dec = 0) {
 	let int = floor(n);
 	let midpoint = (int + 0.5) / p;
 	// Decimal conversion can only affect the decision close to a half-step.
-	if (dec > 22 && abs(n - int - 0.5) <= n * Number.EPSILON * 2)
+	if (dec > 22 && abs(n - int - 0.5) <= n * eps * 2)
 		midpoint = +midpoint.toFixed(dec + 1);
 
 	let result = sign(val) * (int + (abs(val) >= midpoint ? 1 : 0)) / p;
@@ -475,7 +460,14 @@ export function numDigits(x) {
 
 export const fixedDec = new Map();
 
-export function guessDec(num) {
+export function incrDec(incr) {
+	let dec = fixedDec.get(incr);
+	if (dec == null)
+		fixedDec.set(incr, dec = exactDec(incr));
+	return dec;
+}
+
+export function exactDec(num) {
 	if (isInt(num))
 		return 0;
 
@@ -487,12 +479,41 @@ export function guessDec(num) {
 	return max(0, dec - (exp < 0 ? 0 : +str.slice(exp + 1)));
 }
 
+// Ignore arithmetic residue in labels, not in the grid that generates the ticks.
+export function guessDec(num) {
+	num = abs(num);
+	for (let d = num < 1e-8 ? -ceil(log10(num)) : 0; d <= 33; d++) {
+		let n = num * decPows[d + 32];
+		// Keep the tolerance below 1e-7 of a decimal step, as in roundIncr().
+		if (n >= 1e8)
+			break;
+		if (abs(n - round(n)) <= n * eps * 2)
+			return d;
+	}
+
+	return exactDec(num);
+}
+
 export function numDec(splits) {
 	let dec = 0;
+	let prev = 0;
 
 	for (let v of splits) {
-		if (v != null)
-			dec = max(dec, guessDec(v));
+		if (v == null)
+			continue;
+
+		if (!isInt(v) || !isInt(prev)) {
+			// Preserve both values when neighboring ticks are only a few ulps apart.
+			if (v !== prev && abs(v - prev) <= abs(v) * eps * 6)
+				dec = max(dec, exactDec(prev), exactDec(v));
+			else {
+				// Reuse the current precision only while the power of ten is exact.
+				let p = decPows[dec + 32];
+				if (dec > 22 || round(v * p) / p != v)
+					dec = max(dec, guessDec(v));
+			}
+		}
+		prev = v;
 	}
 
 	return dec;
@@ -501,7 +522,7 @@ export function numDec(splits) {
 export function genIncrs(base, minExp, maxExp, mults) {
 	let incrs = [];
 
-	let multDec = mults.map(guessDec);
+	let multDec = mults.map(exactDec);
 
 	for (let exp = minExp; exp < maxExp; exp++) {
 		let expa = abs(exp);
@@ -543,45 +564,38 @@ export function cmpObj(a, b) {
 }
 
 export function isObj(v) {
-	let is = false;
+	if (v == null)
+		return false;
 
-	if (v != null) {
-		let c = v.constructor;
-		is = c == null || c == Object;
-	}
-
-	return is;
-}
-
-export function fastIsObj(v) {
-	return v != null && typeof v == 'object';
+	let c = v.constructor;
+	return c == null || c == Object;
 }
 
 const TypedArray = Object.getPrototypeOf(Uint8Array);
 
 const __proto__ = "__proto__";
 
-export function copy(o, _isObj = isObj) {
+export function copy(o) {
 	let out;
 
 	if (isArr(o)) {
-		let val = o.find(v => v != null);
+		let val = o.find(notNullish);
 
-		if (isArr(val) || _isObj(val)) {
+		if (isArr(val) || isObj(val)) {
 			out = Array(o.length);
 			for (let i = 0; i < o.length; i++)
-				out[i] = copy(o[i], _isObj);
+				out[i] = copy(o[i]);
 		}
 		else
 			out = o.slice();
 	}
 	else if (o instanceof TypedArray) // also (ArrayBuffer.isView(o) && !(o instanceof DataView))
 		out = o.slice();
-	else if (_isObj(o)) {
+	else if (isObj(o)) {
 		out = {};
 		for (let k in o) {
 			if (k != __proto__)
-				out[k] = copy(o[k], _isObj);
+				out[k] = copy(o[k]);
 		}
 	}
 	else
@@ -599,7 +613,7 @@ export function assign(targ) {
 		for (let key in src) {
 			if (key != __proto__) {
 				if (isObj(targ[key]))
-					assign(targ[key], copy(src[key]));
+					assign(targ[key], src[key]);
 				else
 					targ[key] = copy(src[key]);
 			}
@@ -663,11 +677,9 @@ function mergeXVals(tables) {
 			let i1 = 0;
 
 			while (i0 < xs0.length && i1 < xs1.length) {
-				if (xs0[xs0.length - 1] < xs1[i1]) {
-					while (i0 < xs0.length)
-						xs.push(xs0[i0++]);
+				// The tail loops already append xs0 first. Only the reverse order needs a drain here.
+				if (xs0[xs0.length - 1] < xs1[i1])
 					break;
-				}
 
 				if (xs1[xs1.length - 1] < xs0[i0]) {
 					while (i1 < xs1.length)
@@ -848,15 +860,7 @@ function isAsc(vals, samples = 100) {
 	if (len <= 1)
 		return true;
 
-	// skip leading & trailing nullish
-	let firstIdx = 0;
-	let lastIdx = len - 1;
-
-	while (firstIdx <= lastIdx && vals[firstIdx] == null)
-		firstIdx++;
-
-	while (lastIdx >= firstIdx && vals[lastIdx] == null)
-		lastIdx--;
+	let [firstIdx, lastIdx] = nonNullIdxs(vals, 0, len - 1);
 
 	// all nullish or one value surrounded by nullish
 	if (lastIdx <= firstIdx)

@@ -585,7 +585,7 @@ describe('scatter demo bubbles', () => {
 		u.setData([null, [[250], [250], [0]]]);
 		await tick();
 		const data = u.data;
-		const cache = u.series[1]._disp;
+		const cache = u._disp[1];
 		const pos = center(u, 1);
 		const corner = {left: pos.left + 4, top: pos.top + 4};
 		u.setCursor(corner);
@@ -599,7 +599,7 @@ describe('scatter demo bubbles', () => {
 			await tick();
 			assert.equal(u.series[1].points.shape, square ? 2 : 1);
 			assert.equal(u.data, data);
-			assert.equal(u.series[1]._disp, cache, 'shape change retains cached palette');
+			assert.equal(u._disp[1], cache, 'shape change retains cached palette');
 			assert.equal(demo.indexes.at(-1).searches.length, 0, 'a shape-only redraw does not query a stationary cursor');
 			if (square)
 				u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + corner.left, clientY: u.rect.top + corner.top}));
@@ -894,7 +894,7 @@ describe('scatter demo bubbles', () => {
 			[[50, -50, 100, 'A0'], [50, -50, 25, 'A1']],
 			[[50, 50, 100, 'B']],
 		));
-		const cache = u.series[1]._disp;
+		const cache = u._disp[1];
 		assert.ok(cache instanceof WeakMap, 'native disp.size cache exists');
 		for (const si of [1, 2]) {
 			assert.equal(u.series[si].points.width, 1);
@@ -919,19 +919,19 @@ describe('scatter demo bubbles', () => {
 				.some(e => e.name == 'rect' && e.args.every((v, j) => v === box[j]))), 'clip to the plot, not the expanded native point clip');
 		u.setSize({width: 500, height: 340});
 		await tick();
-		assert.equal(u.series[1]._disp, cache);
+		assert.equal(u._disp[1], cache);
 		assert.notDeepEqual(demo.latest(3).bounds, first.bounds);
 		assert.deepEqual(demo.latest(3).bounds.map(b => b[2] - b[0]), [61, 31, 61]);
 		u.setData(u.data, false);
 		u.redraw(true);
 		await tick();
-		assert.equal(u.series[1]._disp, cache, 'same data identity retains size values');
+		assert.equal(u._disp[1], cache, 'same data identity retains size values');
 		const replacement = u.data.map(region => region?.map(values => values.slice()) ?? null);
 		replacement[1][2][1] = 100;
 		u.setData(replacement, false);
 		u.redraw(true);
 		await tick();
-		assert.notEqual(u.series[1]._disp, cache);
+		assert.notEqual(u._disp[1], cache);
 		assert.deepEqual(demo.latest(3).bounds.map(b => b[2] - b[0]), [61, 61, 61]);
 	});
 
@@ -950,13 +950,13 @@ describe('scatter demo bubbles', () => {
 		}
 		const widths = count => demo.latest(count).bounds.map(b => b[2] - b[0]);
 		assert.deepEqual(widths(2), [61, 31]);
-		const cache = u.series[2]._disp;
+		const cache = u._disp[2];
 
 		u.setSeries(1, {show: false});
 		await tick();
 		assert.deepEqual([scale.min, scale.max], [0, 25]);
 		assert.deepEqual(widths(1), [61]);
-		assert.equal(u.series[2]._disp, cache, 'domain changes reuse raw display values');
+		assert.equal(u._disp[2], cache, 'domain changes reuse raw display values');
 
 		u.setSeries(1, {show: true});
 		await tick();
@@ -966,7 +966,7 @@ describe('scatter demo bubbles', () => {
 		u.setScale('size', {min: 0, max: 400});
 		await tick();
 		assert.deepEqual(widths(2), [31, 16]);
-		assert.equal(u.series[2]._disp, cache);
+		assert.equal(u._disp[2], cache);
 		u.setCursor(center(u, 2));
 		selected(u, 2);
 		assert.equal(marker(u, 2).style.width, '16px');

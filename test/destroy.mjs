@@ -192,6 +192,8 @@ describe('destroy cache disposal', () => {
 	it('releases point paths from visible and subsequently hidden series', async () => {
 		const input = makeData();
 		const opts = optionsFor(input);
+		// Hiding a series must not rescale the plot and discard its paths before destroy().
+		opts.scales.y = { range: [15, 35] };
 		opts.series.slice(1).forEach(s => { s.points.show = true; });
 		const u = new uPlot(opts, input, document.body);
 		try {

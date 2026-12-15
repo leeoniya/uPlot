@@ -38,7 +38,7 @@ export function createLegend(self, parent, opts) {
 
 			const mount = template == null;
 			if (mount) {
-				template = createLegendTemplate(self, {...opts, multi}, keys, markersShow);
+				template = createLegendTemplate(self, opts, keys, markersShow, multi);
 				rows = createKeyedList(template.body, index => series[index], template.createRow);
 			}
 

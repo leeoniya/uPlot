@@ -62,39 +62,6 @@ export function orient(u, seriesIdx, cb) {
 	);
 }
 
-export function bandFillClipDirs(self, seriesIdx) {
-	let fillDir = 0;
-
-	// 2 bits, -1 | 1
-	let clipDirs = 0;
-
-	let bands = self.bands ?? EMPTY_ARR;
-
-	for (let i = 0; i < bands.length; i++) {
-		let b = bands[i];
-
-		// is a "from" band edge
-		if (b.series[0] == seriesIdx)
-			fillDir = b.dir;
-		// is a "to" band edge
-		else if (b.series[1] == seriesIdx) {
-			if (b.dir == 1)
-				clipDirs |= 1;
-			else
-				clipDirs |= 2;
-		}
-	}
-
-	return [
-		fillDir,
-		(
-			clipDirs == 1 ? -1 : // neg only
-			clipDirs == 2 ?  1 : // pos only
-			clipDirs == 3 ?  2 : // both
-			                 0   // neither
-		)
-	];
-}
 
 export function seriesFillTo(self, seriesIdx, dataMin, dataMax, bandFillDir) {
 	let mode = self.mode;
@@ -112,12 +79,10 @@ export function seriesFillTo(self, seriesIdx, dataMin, dataMax, bandFillDir) {
 	);
 }
 
-// A lower edge clips in the direction opposite each owner's fill.
-// For owners on both sides, keep the clips in [negative, positive] order.
-export function clipBandLine(self, seriesIdx, idx0, idx1, strokePath, clipDir) {
-	if (clipDir == 0)
+export function clipBandLine(self, seriesIdx, idx0, idx1, strokePath) {
+	let clipDir = self.series[seriesIdx]._bandClip;
+	if (!clipDir)
 		return null;
-
 	return orient(self, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo) => {
 		let pxRound = series.pxRound;
 
@@ -140,7 +105,8 @@ export function clipBandLine(self, seriesIdx, idx0, idx1, strokePath, clipDir) {
 			return clip;
 		}
 
-		return clipDir == 2 ? [clipTo(scaleY.min), clipTo(scaleY.max)] : clipTo(clipDir == 1 ? scaleY.max : scaleY.min);
+		// Opposing owners need both clips in [negative, positive] order.
+		return clipDir == 3 ? [clipTo(scaleY.min), clipTo(scaleY.max)] : clipTo(clipDir == 2 ? scaleY.max : scaleY.min);
 	});
 }
 
@@ -187,19 +153,24 @@ export function addGap(gaps, fromX, toX) {
 		gaps.push([fromX, toX]);
 }
 
-export function needsFill(series, bandFillDir) {
+export function needsFill(series) {
 	// A configured callback can start painting on a redraw that reuses the paths.
-	return bandFillDir != 0 || series.fill != null && series.fill !== retNull;
+	return series._bandFill || series.fill != null && series.fill !== retNull;
 }
 
-export function fillPath(paths, series, bandClipDir) {
+export function fillPath(self, seriesIdx, paths, pixelForY, lineTo, x0, x1) {
+	let series = self.series[seriesIdx];
 	let fill = paths.stroke;
 	// Only the fill may take ownership: strokes and lower band clips need the open contour.
-	if (fill != null && series.stroke === retNull && bandClipDir == 0)
+	if (fill != null && series.stroke === retNull && !series._bandClip)
 		paths.stroke = null;
 	else
 		fill = new Path2D(fill);
-	return paths.fill = fill;
+	paths.fill = fill;
+	let base = paths._base = pixelForY(series.fillTo(self, seriesIdx, series.min, series.max, series._bandFill ?? 0));
+	lineTo(fill, x1, base);
+	lineTo(fill, x0, base);
+	return fill;
 }
 
 export function linePaths(stroke, series, align, idx0, idx1) {

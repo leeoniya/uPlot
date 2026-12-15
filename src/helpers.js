@@ -6,7 +6,7 @@ import { points } from './paths/points.js';
 import { pxRoundGen, seriesFillTo } from './paths/utils.js';
 
 const linearPath = FEAT_PATHS && FEAT_PATHS_LINEAR ? linear() : null;
-const pointsPath = FEAT_POINTS ? points() : null;
+export const pointsPath = FEAT_POINTS ? points() : null;
 
 export const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 

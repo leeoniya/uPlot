@@ -1,5 +1,5 @@
 import { EMPTY_OBJ, nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, findGaps } from './utils.js';
 
 // BUG: align: -1 behaves like align: 1 when scale.dir: -1
 export function stepped(opts = EMPTY_OBJ) {
@@ -75,43 +75,27 @@ export function stepped(opts = EMPTY_OBJ) {
 				lineTo(stroke, prevXPosExt, prevYPos);
 			}
 
-			let [ bandFillDir, bandClipDir ] = bandFillClipDirs(u, seriesIdx);
-
-			if (needsFill(series, bandFillDir)) {
-				let fill = fillPath(_paths, series, bandClipDir);
-
-				let fillTo = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
-				let fillToY = _paths._base = pixelForY(fillTo);
-
-				lineTo(fill, prevXPosExt, fillToY);
-				lineTo(fill, firstXPosExt, fillToY);
-			}
+			if (needsFill(series))
+				fillPath(u, seriesIdx, _paths, pixelForY, lineTo, firstXPosExt, prevXPosExt);
 
 			if (!series.spanGaps) {
-			//	console.time('gaps');
 				let gaps = hasGap ? findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths) : [];
-
-			//	console.timeEnd('gaps');
-
-			//	console.log('gaps', JSON.stringify(gaps));
 
 				// expand/contract clips for ascenders/descenders
 				let halfStroke = (series.width * pxRatio) / 2;
 				let startsOffset = (ascDesc || align ==  1) ?  halfStroke : -halfStroke;
 				let endsOffset   = (ascDesc || align == -1) ? -halfStroke :  halfStroke;
 
-				gaps.forEach(g => {
-					g[0] += startsOffset;
-					g[1] += endsOffset;
-				});
+				for (let i = 0; i < gaps.length; i++) {
+					gaps[i][0] += startsOffset;
+					gaps[i][1] += endsOffset;
+				}
 
 				_paths.gaps = gaps = series.gaps(u, seriesIdx, idx0, idx1, gaps);
-
 				_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 			}
 
-			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
-
+			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke);
 			return _paths;
 		});
 	};

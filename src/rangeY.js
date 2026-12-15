@@ -1,4 +1,4 @@
-import { abs, floor, max, min, round, roundDec, incrRound, incrRoundDn, incrRoundUp, fixedDec, inf, isFinite, rangePad, rangeZeroIf, rangeAnchors } from './utils.js';
+import { abs, clamp, closestIdx, floor, max, min, round, roundDec, incrRound, incrRoundDn, incrRoundUp, fixedDec, inf, isFinite, rangePad, rangeZeroIf, rangeAnchors } from './utils.js';
 import { numIncrs } from './opts.js';
 
 export function rangeYCount(dim, ramp = 1, space = 50) {
@@ -16,30 +16,16 @@ const autoLimit = Object.freeze({ pad: rangePad });
 /** @type {Readonly<{zeroIf: number, min: Readonly<RangeYLimit>, max: Readonly<RangeYLimit>}>} */
 export const rangeYAuto = Object.freeze({ zeroIf: rangeZeroIf, min: autoLimit, max: autoLimit });
 
-function incrAligned(value, incr) {
-	return incrRound(value, incr) == value;
-}
+// Returns null when the built-in increments cannot support the requested range/count/policy.
+export function rangeY(dataMin, dataMax, dim, range, ramp, exactCount, space) {
+	if (dataMin == null && dataMax == null)
+		return { min: null, max: null, incr: 0, count: 0 };
 
-function incrStart(minimum) {
-	let lo = 0;
-	let hi = numIncrs.length;
+	let count = rangeYCount(dim, ramp, space);
+	if (!Number.isSafeInteger(count) || count < 1 || !isFinite(dataMin) || !isFinite(dataMax) || dataMax < dataMin)
+		return null;
 
-	while (lo < hi) {
-		let mid = (lo + hi) >> 1;
-
-		if (numIncrs[mid] < minimum)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-
-	// Retain the preceding candidate for decimal-rounding tolerance.
-	return max(0, lo - 1);
-}
-
-function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 	range ??= rangeYAuto;
-
 	let cmin = range.min ?? autoLimit;
 	let cmax = range.max ?? autoLimit;
 	let hardMin = cmin.hard ?? -inf;
@@ -86,7 +72,11 @@ function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 	if (!isFinite(requiredSpan))
 		return null;
 
-	let start = incrStart(requiredSpan / count);
+	// Include the step immediately below the target for decimal-rounding tolerance.
+	let target = requiredSpan / count;
+	let start = closestIdx(target, numIncrs);
+	if (start > 0 && numIncrs[start] >= target)
+		start--;
 	let approximate = !exactCount && count > 1;
 	let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 	let best = null;
@@ -101,57 +91,42 @@ function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 		if (dec > 32 || magnitude / incr >= 1e15 || magnitude > Number.MAX_SAFE_INTEGER || dec > 0 && magnitude * 10 ** dec >= 1e15)
 			continue;
 
-		if (minAnchor != null && !incrAligned(minAnchor, incr) || maxAnchor != null && !incrAligned(maxAnchor, incr))
+		let lo = minAnchor;
+		let hi = maxAnchor;
+		if (lo != null && incrRound(lo, incr) != lo || hi != null && incrRound(hi, incr) != hi)
 			continue;
 
-		let lo;
-		let hi;
 		let foundCount = count;
-
-		if (approximate) {
-			lo = minAnchor ?? incrRoundDn(boundedMin, incr);
-			hi = maxAnchor ?? incrRoundUp(boundedMax, incr);
-			if (minAnchor == null && lo > boundedMin)
-				lo = roundDec(lo - incr, dec);
-			if (maxAnchor == null && hi < boundedMax)
-				hi = roundDec(hi + incr, dec);
-			foundCount = round((hi - lo) / incr);
-			if (!Number.isSafeInteger(foundCount) || foundCount < 1)
-				continue;
-		}
-		else if (minAnchor != null) {
-			lo = minAnchor;
+		if (!approximate && lo != null) {
 			hi = roundDec(lo + tickSpan, dec);
 			if (maxAnchor != null && hi != maxAnchor)
 				continue;
 		}
-		else if (maxAnchor != null) {
-			hi = maxAnchor;
+		else if (!approximate && hi != null)
 			lo = roundDec(hi - tickSpan, dec);
-		}
 		else {
-			let baseLo = incrRoundDn(boundedMin, incr);
-			let baseHi = incrRoundUp(boundedMax, incr);
+			lo ??= incrRoundDn(boundedMin, incr);
+			hi ??= incrRoundUp(boundedMax, incr);
 
-			// Baseline rounding tolerates residue; enclosure must use the unrounded extrema.
-			if (baseLo > boundedMin)
-				baseLo = roundDec(baseLo - incr, dec);
-			if (baseHi < boundedMax)
-				baseHi = roundDec(baseHi + incr, dec);
+			// Grid rounding tolerates residue, but the ticks must enclose the raw bounds.
+			if (lo > boundedMin)
+				lo = roundDec(lo - incr, dec);
+			if (hi < boundedMax)
+				hi = roundDec(hi + incr, dec);
 
-			let used = round((baseHi - baseLo) / incr);
-
-			// A one-interval mixed-sign range uses its rounded endpoints directly.
-			if (count == 1 && baseLo < 0 && baseHi > 0 && incr >= span) {
-				lo = baseLo;
-				hi = baseHi;
+			let used = round((hi - lo) / incr);
+			if (approximate) {
+				if (!Number.isSafeInteger(used) || used < 1)
+					continue;
+				foundCount = used;
 			}
-			else {
+			// A one-interval mixed-sign range uses its rounded endpoints directly.
+			else if (!(count == 1 && lo < 0 && hi > 0 && incr >= span)) {
 				if (used > count)
 					continue;
 
-				let minLo = roundDec(baseHi - tickSpan, dec);
-				let maxLo = baseLo;
+				let minLo = roundDec(hi - tickSpan, dec);
+				let maxLo = lo;
 
 				if (isFinite(hardMin))
 					minLo = max(minLo, incrRoundUp(hardMin, incr));
@@ -164,8 +139,8 @@ function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 				if (minLo > maxLo)
 					continue;
 
-				lo = roundDec(baseLo - floor((count - used) / 2) * incr, dec);
-				lo = min(max(lo, minLo), maxLo);
+				lo = roundDec(lo - floor((count - used) / 2) * incr, dec);
+				lo = clamp(lo, minLo, maxLo);
 				hi = roundDec(lo + tickSpan, dec);
 			}
 		}
@@ -185,16 +160,4 @@ function calculateRangeY(dataMin, dataMax, range, count, exactCount) {
 	}
 
 	return best;
-}
-
-// Returns null when the built-in increments cannot support the requested range/count/policy.
-export function rangeY(dataMin, dataMax, dim, range = rangeYAuto, ramp = 1, exactCount = false, space = 50) {
-	if (dataMin == null && dataMax == null)
-		return { min: null, max: null, incr: 0, count: 0 };
-
-	let count = rangeYCount(dim, ramp, space);
-	if (!Number.isSafeInteger(count) || count < 1 || !isFinite(dataMin) || !isFinite(dataMax) || dataMax < dataMin)
-		return null;
-
-	return calculateRangeY(dataMin, dataMax, range, count, exactCount);
 }

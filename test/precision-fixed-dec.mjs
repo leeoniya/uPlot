@@ -53,23 +53,6 @@ function assertGenerated(base, minExp, maxExp, mults, entries) {
 	assert.deepEqual([...fixedDec], [...new Map(entries)]);
 }
 
-async function registerCustom(increments, check) {
-	const u = new uPlot({
-		width: 400,
-		height: 200,
-		scales: { x: { time: false } },
-		series: [{}, {}],
-		// Registration is under test, not tick generation. Avoid unsafe split loops
-		// when a custom increment receives an incorrect decimal count.
-		axes: [{ incrs: [...increments, 1].sort((a, b) => a - b), splits: () => [] }, { show: false }],
-	}, [[0, 1], [0, 1]], document.body);
-	try {
-		await Promise.resolve();
-		check();
-	}
-	finally { u.destroy(); }
-}
-
 describe('precision: fixedDec generation and lookup', () => {
 	let previous;
 	beforeEach(() => { previous = new Map(fixedDec); });
@@ -132,16 +115,6 @@ describe('precision: fixedDec generation and lookup', () => {
 		assert.deepEqual([...fixedDec], expected);
 	});
 
-	// #805 custom registration must populate missing entries, not corrupt known ones.
-	it('registers custom decimal increments without overwriting known tiny increments', async () => {
-		fixedDec.delete(0.04);
-		fixedDec.delete(0.125);
-		assertLookup([[1e-24, 24], [2.5e-24, 25]]);
-		await registerCustom([0.04, 0.125, 1e-24, 2.5e-24], () => {
-			assertLookup([[0.04, 2], [0.125, 3], [1e-24, 24], [2.5e-24, 25]]);
-		});
-	});
-
 	it('preserves all binary powers and canonical lookup keys from 2^-53 through 2^52', () => {
 		const entries = Array.from({ length: 106 }, (_, i) => [2 ** (i - 53), Math.max(0, 53 - i)]);
 		assertGenerated(2, -53, 53, [1], entries);
@@ -159,7 +132,8 @@ describe('precision: fixedDec generation and lookup', () => {
 
 	it('counts decimal places across signs and plain/exponent notation boundaries', () => {
 		for (const [value, places] of [
-			[0, 0], [1, 0], [0.04, 2], [0.125, 3], [0.000001, 6],
+			[0, 0], [1, 0], [1 + Number.EPSILON, 0], [.1 + .2, 1], [.3 - .2, 1],
+			[0.04, 2], [0.125, 3], [0.000001, 6],
 			[4e-7, 7], [1.25e-7, 9], [7e-20, 20], [1.234e-20, 23],
 			[1e-24, 24], [2.5e-24, 25], [1e21, 0], [1.25e21, 0],
 		]) {
@@ -281,12 +255,5 @@ describe('precision: fixedDec generation and lookup', () => {
 		const self = { axes: [{ scale: 'y' }], scales: { y: { log: 10 } } };
 		assert.deepEqual(logAxisSplits(self, 0, 1e-42, 5e-42), []);
 		assert.deepEqual(logAxisSplits(self, 0, Number.MIN_VALUE, 1e-32), [1e-32]);
-	});
-
-	it('registers scientific-notation custom increments with their actual decimal counts', async () => {
-		const entries = [[4e-7, 7], [1.25e-7, 9], [7e-20, 20], [1.234e-20, 23]];
-		for (const [value] of entries)
-			fixedDec.delete(value);
-		await registerCustom(entries.map(([value]) => value), () => assertLookup(entries));
 	});
 });

@@ -6,7 +6,7 @@ export function monotoneCubic(opts) {
 
 // Monotone Cubic Spline interpolation, adapted from the Chartist.js implementation:
 // https://github.com/gionkunz/chartist-js/blob/e7e78201bffe9609915e5e53cfafa29a5d6c49f9/src/scripts/interpolation.js#L240-L369
-function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo, pxRound) {
+function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo) {
 	const n = xs.length;
 
 	if (n < 2)
@@ -19,47 +19,37 @@ function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo, pxRound) {
 	if (n == 2)
 		lineTo(path, xs[1], ys[1]);
 	else {
-		let ms  = Array(n),
-			ds  = Array(n - 1),
-			dxs = Array(n - 1);
+		// Each interior tangent depends only on the two adjacent secants.
+		// Rounded X coordinates can coincide, so vertical segments use a zero slope.
+		let dx = xs[1] - xs[0];
+		let d = dx == 0 ? 0 : (ys[1] - ys[0]) / dx;
+		let m = d;
 
-		// calc deltas and derivative
-		for (let i = 0; i < n - 1; i++) {
-			dxs[i] = xs[i + 1] - xs[i];
-			// Rounded X coordinates can coincide. Keep the vertical segment's controls finite.
-			ds[i]  = dxs[i] == 0 ? 0 : (ys[i + 1] - ys[i]) / dxs[i];
-		}
-
-		// determine desired slope (m) at each point using Fritsch-Carlson method
-		// http://math.stackexchange.com/questions/45218/implementation-of-monotone-cubic-interpolation
-		ms[0] = ds[0];
-
-		for (let i = 1; i < n - 1; i++) {
-			if (ds[i] === 0 || ds[i - 1] === 0 || (ds[i - 1] > 0) !== (ds[i] > 0))
-				ms[i] = 0;
-			else {
-				ms[i] = 3 * (dxs[i - 1] + dxs[i]) / (
-					(2 * dxs[i] + dxs[i - 1]) / ds[i - 1] +
-					(dxs[i] + 2 * dxs[i - 1]) / ds[i]
-				);
-
-				if (!isFinite(ms[i]))
-					ms[i] = 0;
+		for (let i = 1; i < n; i++) {
+			let nextDx = dx, nextD = d, nextM = d;
+			if (i < n - 1) {
+				nextDx = xs[i + 1] - xs[i];
+				nextD = nextDx == 0 ? 0 : (ys[i + 1] - ys[i]) / nextDx;
+				nextM = 0;
+				if (d !== 0 && nextD !== 0 && (d > 0) === (nextD > 0)) {
+					nextM = 3 * (dx + nextDx) / ((2 * nextDx + dx) / d + (nextDx + 2 * dx) / nextD);
+					if (!isFinite(nextM))
+						nextM = 0;
+				}
 			}
-		}
 
-		ms[n - 1] = ds[n - 2];
-
-		for (let i = 0; i < n - 1; i++) {
 			bezierCurveTo(
 				path,
-				xs[i] + dxs[i] / 3,
-				ys[i] + ms[i] * dxs[i] / 3,
-				xs[i + 1] - dxs[i] / 3,
-				ys[i + 1] - ms[i + 1] * dxs[i] / 3,
-				xs[i + 1],
-				ys[i + 1],
+				xs[i - 1] + dx / 3,
+				ys[i - 1] + m * dx / 3,
+				xs[i] - dx / 3,
+				ys[i] - nextM * dx / 3,
+				xs[i],
+				ys[i],
 			);
+			dx = nextDx;
+			d = nextD;
+			m = nextM;
 		}
 	}
 

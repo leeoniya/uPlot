@@ -503,43 +503,34 @@ describe('band-local drawing', () => {
 		});
 	}
 
-	it('reads band owners only when grouping or building paths, not while painting cached owners', async () => {
-		let buildingPaths = false;
-		const linear = uPlot.paths.linear();
+	it('reads each band owner once per grouping, never per series or path rebuild', async () => {
 		const f = makeProbedPlot({
 			bands: [band(3, 1), band(5, 4), band(3, 2)],
-			paths: (...args) => {
-				buildingPaths = true;
-				try { return linear(...args); }
-				finally { buildingPaths = false; }
-			},
+			paths: uPlot.paths.linear(),
 		});
 		try {
 			await Promise.resolve();
-			const pathReads = [0, 0, 0];
-			const otherReads = [0, 0, 0];
+			const reads = [0, 0, 0];
 			f.u.bands.forEach((b, bi) => {
 				const owner = b.series[0];
 				Object.defineProperty(b.series, 0, {
 					get() {
-						(buildingPaths ? pathReads : otherReads)[bi]++;
+						reads[bi]++;
 						return owner;
 					}
 				});
 			});
-			for (const [name, change, builds, groupBuilds] of [
-				['cached redraw', () => f.u.redraw(false), 0, 0],
-				['resize', () => f.u.setSize({ width: 480, height: 280 }), 5, 0],
-				['dirty redraw', () => { f.u.setBand(0, { fill: () => 'purple' }); f.u.redraw(false); }, 0, 1],
-				['rebuilt redraw', () => f.u.redraw(false), 0, 0],
+			for (const [name, change, groupBuilds] of [
+				['cached redraw', () => f.u.redraw(false), 0],
+				['resize', () => f.u.setSize({ width: 480, height: 280 }), 0],
+				['dirty redraw', () => { f.u.setBand(0, { fill: () => 'purple' }); f.u.redraw(false); }, 1],
+				['rebuilt redraw', () => f.u.redraw(false), 0],
 			]) {
-				pathReads.fill(0);
-				otherReads.fill(0);
+				reads.fill(0);
 				const before = f.groupBuilds;
 				change();
 				await Promise.resolve();
-				assert.deepEqual(pathReads, [builds, builds, builds], name + ': bandFillClipDirs scans only during path builds');
-				assert.deepEqual(otherReads, [groupBuilds, groupBuilds, groupBuilds], name + ': no per-series scan during paint');
+				assert.deepEqual(reads, [groupBuilds, groupBuilds, groupBuilds], name);
 				assert.equal(f.groupBuilds, before + groupBuilds);
 				f.checkState();
 			}

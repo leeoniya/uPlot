@@ -35,21 +35,20 @@ function createValueCells(keys, timeHeader = false) {
 
 // The adapter owns row order, table placement, legend.mount, and removal.
 // Rows prepare their metadata on creation and own only their contents.
-export function createLegendTemplate(self, opts, keys, markersShow) {
+export function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi) {
 	const {legend, cursorFocus, bind, emit, interactive = true} = opts;
-	let multi = opts.multi;
-	let inline, transpose;
+	let inline, tableClasses;
 	const baseClass = opts.tooltip ? 'u-tooltip' : LEGEND + ' ' + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 	const rowMeta = new WeakMap();
 	const body = h('tbody');
-	const node = h('table', {className: DETAIL}, body);
+	const node = h('table', {className: DETAIL + ' ' + baseClass}, body);
 	let head, timeCells;
 
 	function setColumns(nextKeys, nextMulti) {
 		keys = nextKeys;
 		multi = nextMulti;
 		inline = legend.mode == null ? !multi : legend.mode == 'inline';
-		transpose = !inline && legend.transpose;
+		const transpose = !inline && legend.transpose;
 		head?.remove();
 		timeCells = (opts.tooltip || transpose && legend.live) && !inline && !multi && opts.mode == 1 && self.scales[opts.series[0].scale].time ? createValueCells(keys, true) : null;
 		head = timeCells ? h('thead', null, h('tr', null, timeCells.nodes)) : multi ? h('thead', null,
@@ -62,12 +61,24 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 			node.insertBefore(head, body);
 		// Subgrids share field heights; series order and column placement follow the DOM.
 		node.style.gridTemplateRows = transpose ? `repeat(${keys.length + 1 + (timeCells != null)}, auto)` : '';
+
+		// Only replace layout classes. A mount callback can add its own classes.
+		if (tableClasses)
+			node.classList.remove(...tableClasses);
+		tableClasses = [inline ? LEGEND_INLINE : LEGEND_TABLE];
+		if (inline && (legend.live || keys.length > 0))
+			tableClasses.push(LEGEND_LIVE);
+		if (transpose) {
+			tableClasses.push('u-transpose');
+			if (timeCells)
+				tableClasses.push('u-time');
+		}
+		node.classList.add(...tableClasses);
 	}
 
 	setColumns(keys, multi);
 	let values = [];
 	let focused = null;
-	let tableClass;
 
 	function bindEvent(el, type, series, onlyTarget) {
 		const bindType = type == 'focus' ? mouseenter : type == 'leave' ? mouseleave : type;
@@ -161,13 +172,6 @@ export function createLegendTemplate(self, opts, keys, markersShow) {
 			values = data;
 			timeCells?.update(data[0]);
 			focused = focusedSeries;
-			const className = baseClass + ' ' + (inline ? LEGEND_INLINE + (legend.live || keys.length > 0 ? ' ' + LEGEND_LIVE : '') : LEGEND_TABLE + (transpose ? ' u-transpose' + (timeCells ? ' u-time' : '') : ''));
-			if (className !== tableClass) {
-				if (tableClass != null)
-					node.classList.remove(...tableClass.split(' '));
-				node.classList.add(...className.split(' '));
-				tableClass = className;
-			}
 		},
 		destroy() {
 			if (leave)

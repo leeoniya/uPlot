@@ -212,10 +212,6 @@ export class DateZoned extends Date {
 		}
 	}
 
-    #get(utcMeth, locMeth, fr, to, add = 0) {
-        let s = this.#str;
-        return this.#utc ? utcMeth.call(this) : s == null ? locMeth.call(this) : Number(s.slice(fr,to)) + add;
-    }
 
     setTimeZone(tz) {
 		this.tz = tz;
@@ -234,33 +230,30 @@ export class DateZoned extends Date {
         }
     }
 
-	getFullYear() {
-        return this.#get(this.getUTCFullYear, super.getFullYear, -33, -29);
-    }
-
-	getMonth() {
-        return this.#get(this.getUTCMonth, super.getMonth, -28, -26, -1);
-    }
-
-	getDate() {
-        return this.#get(this.getUTCDate, super.getDate, -25, -23);
-    }
-
-	getHours() {
-        return this.#get(this.getUTCHours, super.getHours, -22, -20);
-    }
-
-	getMinutes() {
-        return this.#get(this.getUTCMinutes, super.getMinutes, -19, -17);
-    }
-
-	getSeconds() {
-        return this.#get(this.getUTCSeconds, super.getSeconds, -16, -14);
-    }
-
-	getMilliseconds() {
-        return this.#get(this.getUTCMilliseconds, super.getMilliseconds, -13, -10);
-    }
+	static {
+		// Resolve native methods once. Offsets count from the end of the Swedish timestamp.
+		for (const [part, from, to, add = 0] of FEAT_TIME ? [
+			['FullYear',     -33, -29],
+			['Month',        -28, -26, -1],
+			['Date',         -25, -23],
+			['Hours',        -22, -20],
+			['Minutes',      -19, -17],
+			['Seconds',      -16, -14],
+			['Milliseconds', -13, -10],
+		] : []) {
+			const name = 'get' + part;
+			const local = Date.prototype[name];
+			const utc = Date.prototype['getUTC' + part];
+			Object.defineProperty(this.prototype, name, {
+				configurable: true,
+				writable: true,
+				value() {
+					const s = this.#str;
+					return this.#utc ? utc.call(this) : s == null ? local.call(this) : +s.slice(from, to) + add;
+				},
+			});
+		}
+	}
 
 	getDay() {
 		let s = this.#str;

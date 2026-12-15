@@ -26,6 +26,37 @@ describe('public decimal precision helper', () => {
 		assert.equal(uPlot.numDec([null, undefined, -.025, .5]), 3);
 	});
 
+	it('ignores arithmetic residue without hiding a real fractional part', () => {
+		for (const [v, dec] of [
+			[.29, 2], [1.005, 3], [.1 + .2, 1], [.3 - .2, 1], [1 + Number.EPSILON, 0],
+			[300000000000000.1, 1], [1e-24, 24], [2.5e-32, 33],
+		]) {
+			assert.equal(uPlot.numDec([v]), dec, String(v));
+			assert.equal(uPlot.numDec([-v]), dec, String(-v));
+		}
+		assert.deepEqual(labels([0, .3 - .2, .2, .1 + .2], .1), ['0.0', '0.1', '0.2', '0.3']);
+		assert.equal(uPlot.numDec([1e-12, .1 + .2]), 12);
+		assert.equal(uPlot.numDec([.1 + .2, 1e-12]), 12);
+		assert.equal(uPlot.numDec([110000000000000, 110000000000000.1]), 1);
+	});
+
+	it('preserves significant digits beyond the exact power-of-ten range', () => {
+		const values = [1e-33, 2.1237166338267002e-20];
+		assert.equal(uPlot.numDec(values), 36);
+		assert.equal(uPlot.numDec(values.reverse()), 36);
+	});
+
+	it('keeps neighboring visible ticks distinct even across filtered splits', () => {
+		for (const [a, b] of [[1, 1 + Number.EPSILON], [.3, .1 + .2], [-.3, -(.1 + .2)]]) {
+			for (const values of [[a, null, b], [b, null, a]]) {
+				const dec = uPlot.numDec(values);
+				assert.notEqual(a.toFixed(dec), b.toFixed(dec));
+				const formatted = labels(values, .1);
+				assert.notEqual(formatted[0], formatted[2]);
+			}
+		}
+	});
+
 	it('provides one precision for uniformly padded labels', () => {
 		const splits = [0, .125, .25, .375];
 		const dec = uPlot.numDec(splits);

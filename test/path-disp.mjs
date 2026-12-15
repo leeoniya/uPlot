@@ -245,14 +245,14 @@ describe('display kind semantics', () => {
 				const u = plot(builderKind, builder);
 				try {
 					await tick();
-					const cached = u.series[1]._disp.get(fill);
+					const cached = u._disp[1].get(fill);
 					assert.deepEqual(cached, [[color], 0]);
 					u.setSize({width: 500, height: 300});
 					await tick();
 					const start = u.ctx.log.length;
 					const paths = builder(u, 1, 1, 3);
 					assert.equal(calls, 1);
-					assert.equal(u.series[1]._disp.get(fill), cached);
+					assert.equal(u._disp[1].get(fill), cached);
 					if (builderKind == 'bars') {
 						assert.deepEqual([...paths.fill.keys()], color == null ? [] : [color]);
 						if (color != null) {
@@ -291,7 +291,7 @@ describe('display kind semantics', () => {
 						await tick();
 						const expected = max => raw.map((v, i) => [i, scaled ? 2 + Math.sqrt(v / max) * 60 : v]).filter(([, v]) => v > 2);
 						assert.deepEqual(bounds, expected(100));
-						assert.equal(u.series[1]._disp.get(size), encoded);
+						assert.equal(u._disp[1].get(size), encoded);
 						bounds.length = 0;
 						u.setSize({width: 500, height: 300});
 						await tick();
@@ -362,13 +362,13 @@ describe('cached path display values', () => {
 				const u = plot(kind, builder);
 				try {
 					await tick();
-					assert.equal(u.series[1]._disp.get(fill), tuple);
+					assert.equal(u._disp[1].get(fill), tuple);
 					u.setSize({width: 500, height: 300});
 					await tick();
 					const start = u.ctx.log.length;
 					const paths = builder(u, 1, 1, 2);
 					assert.equal(calls, 1);
-					assert.equal(u.series[1]._disp.get(fill), tuple);
+					assert.equal(u._disp[1].get(fill), tuple);
 					if (kind == 'bars') {
 						assert.equal(counts(paths.fill.get('red'), 'rect'), 1);
 						assert.equal(counts(paths.fill.get('blue'), 'rect'), 1);
@@ -390,7 +390,7 @@ describe('cached path display values', () => {
 			const u = plot(kind, builder, [[0, 1], [2, 3]]);
 			try {
 				await tick();
-				const [palette, idxs] = u.series[1]._disp.get(fill);
+				const [palette, idxs] = u._disp[1].get(fill);
 				assert.deepEqual(Array.from(idxs, idx => palette[idx]), colors);
 			}
 			finally { u.destroy(); }
@@ -409,7 +409,7 @@ describe('cached path display values', () => {
 			try {
 				await tick();
 				assert.deepEqual(calls.map(c => c.slice(1)), [[1, 0, 4]], 'shared fill/stroke descriptor evaluates once');
-				const cache = u.series[1]._disp;
+				const cache = u._disp[1];
 				for (const change of [
 					() => u.setSize({width: 500, height: 280}),
 					() => u.setScale('x', {min: 1, max: 3}),
@@ -424,7 +424,7 @@ describe('cached path display values', () => {
 					await tick();
 					assert.equal(calls.length, 1);
 					assert.equal(reads, 1, 'cache hits do not check callback identity');
-					assert.equal(u.series[1]._disp, cache);
+					assert.equal(u._disp[1], cache);
 				}
 
 				colors = Array(5).fill('orange');
@@ -434,13 +434,13 @@ describe('cached path display values', () => {
 				assert.equal(reads, 1);
 
 				u.setData(u.data.map(column => column.slice()), false);
-				assert.equal(u.series[1]._disp, null, 'core invalidates before the next builder call');
+				assert.equal(u._disp, null, 'core invalidates before the next builder call');
 				u.redraw(true);
 				await tick();
 				assert.equal(calls.length, 2);
-				assert.notEqual(u.series[1]._disp, cache);
+				assert.notEqual(u._disp[1], cache);
 				assert.equal(reads, 2);
-				const [palette, idxs] = u.series[1]._disp.get(fill);
+				const [palette, idxs] = u._disp[1].get(fill);
 				assert.deepEqual(Array.from(idxs, idx => palette[idx]), colors);
 				assert.deepEqual(calls.at(-1).slice(1), [1, 0, 4], 'zoom does not restrict cached callback coverage');
 			}
@@ -456,17 +456,17 @@ describe('cached path display values', () => {
 			try {
 				await tick();
 				assert.equal(calls, 2);
-				assert.notEqual(a.series[1]._disp, b.series[1]._disp);
+				assert.notEqual(a._disp[1], b._disp[1]);
 				const raw = a.data;
 				a.clearCache({data: true});
-				assert.equal(a.series[1]._disp, null);
-				assert.ok(b.series[1]._disp);
+				assert.equal(a._disp, null);
+				assert.ok(b._disp[1]);
 				a.setData(raw, false);
 				a.redraw(true);
 				await tick();
 				assert.equal(calls, 3);
 				a.destroy();
-				assert.equal(a.series[1]._disp, null);
+				assert.equal(a._disp, null);
 			}
 			finally { b.destroy(); }
 		});
@@ -484,20 +484,20 @@ describe('cached path display values', () => {
 				try {
 					await tick();
 					const series = u.series[1];
-					const original = series._disp;
+					const original = u._disp[1];
 					assert.deepEqual(calls, [1]);
 					u.addSeries({show: false}, 1);
 					assert.equal(u.series[2], series);
-					assert.equal(series._disp, null);
+					assert.equal(u._disp, null);
 					builder(u, 2, 0, 1);
-					const shifted = series._disp;
+					const shifted = u._disp[2];
 					assert.notEqual(shifted, original);
 					assert.deepEqual(calls, [1, 2]);
 					u.delSeries(1);
 					assert.equal(u.series[1], series);
-					assert.equal(series._disp, null);
+					assert.equal(u._disp, null);
 					builder(u, 1, 0, 1);
-					assert.notEqual(series._disp, shifted);
+					assert.notEqual(u._disp[1], shifted);
 					assert.deepEqual(calls, [1, 2, 1]);
 					assert.equal(u.data, data, 'series changes alone invalidate the cache');
 				}
@@ -649,14 +649,14 @@ describe('cached path display values', () => {
 			u.setSeries(1, {show: false});
 			await tick();
 			u.setData(u.data.map(column => column.slice()), false);
-			assert.equal(u.series[1]._disp, null);
+			assert.equal(u._disp, null);
 			u.setSeries(1, {show: true});
 			await tick();
-			assert.ok(u.series[1]._disp);
+			assert.ok(u._disp[1]);
 			u.addSeries({show: false}, 1);
-			assert.equal(u.series[2]._disp, null);
+			assert.equal(u._disp, null);
 			u.delSeries(1);
-			assert.equal(u.series[1]._disp, null);
+			assert.equal(u._disp, null);
 		}
 		finally { u.destroy(); }
 	});
@@ -832,7 +832,7 @@ describe('shared primary-color groups', () => {
 				const u = plot(builderKind, builder, [[0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4], [null, 2, 0, 2, 3, 4, 2, 20, 2]]);
 				try {
 					await tick();
-					const cache = u.series[1]._disp;
+					const cache = u._disp[1];
 					const original = cache.get(stroke);
 					const paletteReads = [], indexReads = [];
 					const observe = (values, reads) => new Proxy(values, {get(target, key) {
@@ -916,7 +916,7 @@ describe('point batching', () => {
 							assert.equal(events.filter(e => e.name == 'arc').length, 5);
 						}
 					}
-					assert.equal(u.series[1]._disp, null, 'no display descriptors need caching');
+					assert.equal(u._disp, null, 'no display descriptors need caching');
 				}
 				finally { u.destroy(); }
 			});
@@ -1019,7 +1019,7 @@ describe('point batching', () => {
 			const u = plot('points', direct);
 			try {
 				await tick();
-				const cached = u.series[1]._disp.get(color);
+				const cached = u._disp[1].get(color);
 				if (kind == 1)
 					assert.deepEqual(cached, [['red'], 0]);
 				else if (kind == 2)
@@ -1042,7 +1042,7 @@ describe('point batching', () => {
 						if (kind != 1)
 							assert.equal(counts(paths[channel].get('blue'), 'arc'), 2);
 					}
-					assert.equal(u.series[1]._disp.get(color), cached);
+					assert.equal(u._disp[1].get(color), cached);
 					assert.deepEqual(calls, [[1, 0, 4]], 'shared fill/stroke normalize once over the full data range');
 					assert.equal(reads, 1);
 				}
@@ -1052,7 +1052,7 @@ describe('point batching', () => {
 				builder(u, 1, 1, 3);
 				const paths = batches(ops(u.ctx.log.slice(start)));
 				assert.deepEqual([...paths.fill.keys()].sort(), kind == 1 ? ['orange'] : ['orange', 'purple']);
-				assert.notEqual(u.series[1]._disp.get(color), cached);
+				assert.notEqual(u._disp[1].get(color), cached);
 				assert.deepEqual(calls, [[1, 0, 4], [1, 0, 4]]);
 				assert.equal(reads, 2);
 			}
@@ -1179,7 +1179,7 @@ describe('point batching', () => {
 			assert.deepEqual(bounds, expected);
 			assert.deepEqual(geometry(events), geometry(reference));
 			assert.deepEqual(paintOps(events), paintOps(reference));
-			assert.equal(u.series[1]._disp, null);
+			assert.equal(u._disp, null);
 		}
 		finally { u.destroy(); }
 	});
@@ -1708,7 +1708,7 @@ describe('ordered point display painting', () => {
 			assert.ok(result.fill != null && !(result.fill instanceof Map));
 			assert.equal(result.stroke, result.fill);
 			assert.equal(counts(result.fill, 'arc'), 5);
-			assert.equal(u.series[1]._disp, null);
+			assert.equal(u._disp, null);
 		}
 		finally { u.destroy(); }
 	});

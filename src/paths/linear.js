@@ -1,6 +1,6 @@
 
 import { nonNullIdxs } from '../utils.js';
-import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, bandFillClipDirs, findGaps } from './utils.js';
+import { orient, clipGaps, clipBandLine, linePaths, needsFill, fillPath, findGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
@@ -64,8 +64,7 @@ export function linear(opts) {
 			const stop = (dir == 1 ? idx1 : idx0) + dir;
 			const _paths = linePaths(new Path2D(), series, alignGaps, idx0, idx1);
 			const stroke = _paths.stroke;
-			let [bandFillDir, bandClipDir] = bandFillClipDirs(u, seriesIdx);
-			const filled = needsFill(series, bandFillDir);
+			const filled = needsFill(series);
 			let gaps, cuts, corners;
 
 			const decimate = idx1 - idx0 >= xDim * 4;
@@ -146,7 +145,7 @@ export function linear(opts) {
 				// bucket. Gap-free redraws never scan again or allocate run metadata.
 				if (i != end) {
 					detect = false;
-					if (u.mode == 1 && _paths._isolated && bandFillDir == 0 && bandClipDir == 0)
+					if (u.mode == 1 && _paths._isolated && !series._bandFill && !series._bandClip)
 						cuts = [];
 					gaps = findGaps(dataX, dataY, idx0, idx1, dir, pixelForX, alignGaps, _paths, cuts, i);
 					if (filled && cuts?.length)
@@ -170,15 +169,13 @@ export function linear(opts) {
 			}
 
 			if (filled) {
-				let fill = fillPath(_paths, series, bandClipDir);
-				let fillToVal = series.fillTo(u, seriesIdx, series.min, series.max, bandFillDir);
-				let base = _paths._base = pixelForY(fillToVal);
-				lineTo(fill, corners && decimate ? lastColumnX : pixelForX(dataX[stop - dir]), base);
-				lineTo(fill, pixelForX(dataX[run]), base);
+				let x1 = corners && decimate ? lastColumnX : pixelForX(dataX[stop - dir]);
+				let fill = fillPath(u, seriesIdx, _paths, pixelForY, lineTo, pixelForX(dataX[run]), x1);
 
 				// fill() closes each earlier run B -> A. An opposite A -> B edge
 				// cancels that chord, leaving the contour down to the baseline.
 				if (corners) {
+					let base = _paths._base;
 					for (let j = 0; j < corners.length; j += 4) {
 						moveTo(fill, corners[j], corners[j + 1]);
 						lineTo(fill, corners[j + 2], corners[j + 3]);
@@ -194,7 +191,7 @@ export function linear(opts) {
 					_paths.clip = clipGaps(gaps, scaleX.ori, xOff, yOff, xDim, yDim);
 			}
 
-			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke, bandClipDir);
+			_paths.band = clipBandLine(u, seriesIdx, idx0, idx1, stroke);
 			return _paths;
 		});
 	};
