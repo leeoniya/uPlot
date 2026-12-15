@@ -11,7 +11,7 @@ async function probeBandCaches() {
 	let source = readFileSync(url, 'utf8');
 	for (const [anchor, addition] of [
 		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, firstBand, nextBand, bandHasData, stackGroups, groupBuilds: 0, strokeFill, drawOrthoLines });'],
-		['if (bandGroupsDirty) {', '\n caches.get(self).groupBuilds++;'],
+		['function prepareBands() {', '\n caches.get(self).groupBuilds++;'],
 	]) {
 		assert.equal(source.split(anchor).length, 2, 'private cache probe has one insertion point: ' + anchor);
 		source = source.replace(anchor, anchor + addition);
