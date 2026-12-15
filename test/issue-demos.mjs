@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { barChartPlugin } from '../demos/lib/barChartPlugin.js';
+import { panZoomPlugin } from '../demos/lib/panZoomPlugin.js';
 import { scatterPlugin } from '../demos/lib/scatterPlugin.js';
 
 const demoDir = new URL('../demos/issues/', import.meta.url);
@@ -49,7 +50,8 @@ async function loadDemo(filename) {
 		if (module && html.includes('src="issue-build.js"'))
 			await new AsyncFunction('loadIssueBuild', 'document', script)(() => Plot, doc);
 		else
-			new Function('uPlot', 'document', 'barChartPlugin', 'scatterPlugin', withoutImports(script))(Plot, doc, barChartPlugin, scatterPlugin);
+			new Function('uPlot', 'document', 'barChartPlugin', 'panZoomPlugin', 'scatterPlugin', withoutImports(script))(
+				Plot, doc, barChartPlugin, panZoomPlugin, scatterPlugin);
 		await settle();
 		await new Promise(requestAnimationFrame);
 	}
@@ -227,6 +229,45 @@ describe('standalone issue demos', () => {
 		assert.equal(label.textContent, '6: 6.000E+00, 6.000E+00');
 		hover(5.5, 5.5); // On the red line, between two squares.
 		assert.equal(label.hidden, true);
+	});
+
+	it('#764 keeps February ticks on the same dates across a month boundary only with nice.first', async t => {
+		const f = await loadDemo('issue-764-stable-time-ticks.html');
+		t.after(() => f.destroy());
+		const {u, fixture} = f;
+		const first = fixture.querySelector('input');
+		const ticks = () => u.axes[0]._splits.filter(ts => new Date(ts).getUTCMonth() == 1).map(ts => new Date(ts).getUTCDate());
+		const start = ranges(u).x;
+		const rect = u.over.getBoundingClientRect();
+		u.syncRect();
+
+		async function pan(dx) {
+			for (const [type, offset] of [['pointerdown', 0], ['pointerup', dx]])
+				u.over.dispatchEvent(new window.PointerEvent(type, {
+					bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 1, isPrimary: true,
+					button: 0, buttons: type == 'pointerdown' ? 1 : 0,
+					clientX: rect.left + rect.width / 2 + offset, clientY: rect.top + rect.height / 2,
+				}));
+			await settle();
+		}
+
+		const dx = Math.round(rect.width / 13); // Three days in the 39-day view.
+		assert.deepEqual(ticks(), [1, 8, 15, 22]);
+		await pan(-dx);
+		assert.deepEqual(ticks(), [8, 15, 22]);
+		await pan(dx);
+		assert.deepEqual(ticks(), [1, 8, 15, 22]);
+		const before = ranges(u).x;
+		first.click();
+		await settle();
+		assert.deepEqual(ranges(u).x, before);
+		assert.deepEqual(ticks(), [5, 12, 19, 26]);
+		await pan(-dx);
+		assert.deepEqual(ticks(), [8, 15, 22]);
+		fixture.querySelector('button').click();
+		await settle();
+		assert.deepEqual(ranges(u).x, start);
+		assert.deepEqual(ticks(), [5, 12, 19, 26]);
 	});
 
 	it('#924 resets X and an explicitly zoomed automatic Y scale from the reset button', async t => {

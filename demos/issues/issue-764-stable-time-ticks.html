@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uPlot #764: stable time ticks while panning</title>
+<link rel="stylesheet" href="../../dist/uPlot.min.css">
+<style>
+  body { margin: 16px; font: 14px system-ui, sans-serif; }
+  .u-over { cursor: grab; }
+  .u-over:active { cursor: grabbing; }
+</style>
+
+<body>
+<p><a href="https://github.com/leeoniya/uPlot/issues/764">#764</a>:
+Drag left a few days, then back. Toggle <code>nice.first</code> and repeat. Watch the gridlines at the February peaks.</p>
+<label><input type="checkbox" checked> <code>nice.first</code> — restart seven-day ticks on the first of each month</label>
+<button>Reset view</button>
+<script type="module">
+import uPlot from '../../src/uPlot.js';
+import { panZoomPlugin } from '../lib/panZoomPlugin.js';
+
+const first = document.querySelector('input');
+const week = 7 * 864e5;
+const samplesPerWeek = 56;
+const start = Date.UTC(2026, 0, 4);
+const dates = Array.from({length: 12 * samplesPerWeek + 1}, (_, i) => start + i * week / samplesPerWeek);
+const values = dates.map((_, i) => Math.cos(2 * Math.PI * i / samplesPerWeek));
+
+function reset(u) {
+  u.setRange('x', Date.UTC(2026, 0, 30), Date.UTC(2026, 2, 10));
+}
+
+const u = new uPlot({
+  width: Math.min(800, window.innerWidth - 32), height: 320,
+  ms: 1,
+  tzDate: ts => uPlot.tzDate(ts, 'UTC'),
+  axes: [{incrs: [week], space: 35, nice: {first: first.checked}}],
+  series: [{}, {stroke: '#1769aa', width: 2}],
+  legend: {show: false},
+  plugins: [panZoomPlugin({
+    plotDrag: [{button: 0, scales: ['x'], action: 'pan', bounds: 'initial'}],
+  })],
+  hooks: {ready: [reset]},
+}, [dates, values], document.body);
+
+first.onchange = () => {
+  u.axes[0].nice.first = first.checked;
+  u.redraw(false, true);
+};
+
+document.querySelector('button').onclick = () => reset(u);
+</script>
