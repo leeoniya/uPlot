@@ -9,18 +9,8 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 	const records = new Map();
 	let ordered = [];
 	let next = [];
-	let generation = 0;
-
-	function remove(record) {
-		const { instance } = record;
-		const { node } = instance;
-		instance.destroy();
-		if (node.parentNode === parent)
-			parent.removeChild(node);
-	}
 
 	function update(entries) {
-		generation++;
 		let stable = entries.length == ordered.length;
 
 		for (let i = 0; i < entries.length; i++) {
@@ -35,9 +25,9 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 					record = { key, instance: mount(entry) };
 					records.set(key, record);
 				}
+				record.index = i;
 			}
 
-			record.generation = generation;
 			next[i] = record;
 			record.instance.update(entry);
 		}
@@ -49,9 +39,14 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 
 		for (let i = 0; i < ordered.length; i++) {
 			const record = ordered[i];
-			if (record.generation != generation) {
+			// Reused records point to their new slot. Removed records keep their old index.
+			if (next[record.index] !== record) {
 				records.delete(record.key);
-				remove(record);
+				const { instance } = record;
+				const { node } = instance;
+				instance.destroy();
+				if (node.parentNode === parent)
+					parent.removeChild(node);
 			}
 			ordered[i] = null;
 		}
@@ -59,9 +54,10 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 		let anchor = before;
 		for (let i = next.length - 1; i >= 0; i--) {
 			const node = next[i].instance.node;
-			if (node.parentNode !== parent || node.nextSibling !== anchor) {
+			const attached = node.parentNode === parent;
+			if (!attached || node.nextSibling !== anchor) {
 				// Atomic moves preserve focus and other state in connected subtrees.
-				if (node.parentNode === parent && node.isConnected && typeof parent.moveBefore === 'function')
+				if (attached && node.isConnected && typeof parent.moveBefore === 'function')
 					parent.moveBefore(node, anchor);
 				else
 					parent.insertBefore(node, anchor);
@@ -74,14 +70,5 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 		next = previous;
 	}
 
-	function destroy() {
-		for (let i = 0; i < ordered.length; i++)
-			remove(ordered[i]);
-
-		records.clear();
-		ordered.length = 0;
-		next.length = 0;
-	}
-
-	return { update, destroy };
+	return { update, destroy: () => update([]) };
 }

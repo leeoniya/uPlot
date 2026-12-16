@@ -1,5 +1,4 @@
-import { h } from './h.js';
-import { on, off } from './dom.js';
+import { on, off, placeTag, placeDiv } from './dom.js';
 import { DETAIL, LEGEND, LEGEND_LIVE, LEGEND_INLINE, LEGEND_TABLE, LEGEND_SERIES, LEGEND_MARKER, LEGEND_LABEL, LEGEND_VALUE, LEGEND_SIDES, OFF, FOCUS } from './domClasses.js';
 import { mouseenter, mouseleave, LEGEND_DISP } from './strings.js';
 
@@ -9,27 +8,31 @@ function textValue(value) {
 
 function setText(node, text) {
 	// Keep the text node when clearing a value so hover transitions can reuse it.
-	if (node.firstChild != null)
-		node.firstChild.nodeValue = text;
+	const child = node.firstChild;
+	if (child != null)
+		child.nodeValue = text;
 	else
 		node.textContent = text;
 }
 
-function createValueCells(keys, timeHeader = false) {
-	const nodes = keys.map(() => timeHeader ? h('th', {colSpan: 2}) : h('td', {className: LEGEND_VALUE}));
+function createValueCells(row, keys, timeHeader = false) {
+	const nodes = keys.map(() => {
+		if (!timeHeader)
+			return placeTag('td', LEGEND_VALUE, row);
+		const cell = placeTag('th', null, row);
+		cell.colSpan = 2;
+		return cell;
+	});
 	const previous = Array(keys.length).fill('');
 
-	return {
-		nodes,
-		update(values) {
-			for (let i = 0; i < keys.length; i++) {
-				const text = textValue(values == null ? LEGEND_DISP : values[keys[i]]);
-				if (text !== previous[i]) {
-					setText(nodes[i], text);
-					previous[i] = text;
-				}
+	return values => {
+		for (let i = 0; i < keys.length; i++) {
+			const text = textValue(values == null ? LEGEND_DISP : values[keys[i]]);
+			if (text !== previous[i]) {
+				setText(nodes[i], text);
+				previous[i] = text;
 			}
-		},
+		}
 	};
 }
 
@@ -40,9 +43,9 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 	let inline, tableClasses;
 	const baseClass = opts.tooltip ? 'u-tooltip' : LEGEND + ' ' + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 	const rowMeta = new WeakMap();
-	const body = h('tbody');
-	const node = h('table', {className: DETAIL + ' ' + baseClass}, body);
-	let head, timeCells, xRow;
+	const node = placeTag('table', DETAIL + ' ' + baseClass);
+	const body = placeTag('tbody', null, node);
+	let head, updateTime, xRow;
 
 	function setColumns(nextKeys, nextMulti) {
 		keys = nextKeys;
@@ -55,20 +58,27 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 
 		// X stays in the header or ahead of the sortable Y rows until the columns change.
 		const showX = !multi && legend.live && opts.mode != 2;
-		timeCells = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time ? createValueCells(keys, true) : null;
-		xRow = showX && !timeCells ? createRow(0) : null;
+		const timeHeader = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
+		xRow = showX && !timeHeader ? createRow(0) : null;
 		if (xRow)
 			body.appendChild(xRow.node);
-		head = timeCells ? h('thead', null, h('tr', null, timeCells.nodes)) : multi ? h('thead', null,
-			h('tr', null,
-				h('th'),
-				keys.map(key => h('th', {className: LEGEND_LABEL}, key)),
-			),
-		) : null;
-		if (head)
+
+		updateTime = null;
+		head = timeHeader || multi ? placeTag('thead') : null;
+		if (head) {
+			const row = placeTag('tr', null, head);
+			if (timeHeader)
+				updateTime = createValueCells(row, keys, true);
+			else {
+				placeTag('th', null, row);
+				for (let key of keys)
+					placeTag('th', LEGEND_LABEL, row).textContent = key;
+			}
 			node.insertBefore(head, body);
+		}
+
 		// Subgrids share field heights; series order and column placement follow the DOM.
-		node.style.gridTemplateRows = transpose ? `repeat(${keys.length + 1 + (timeCells != null)}, auto)` : '';
+		node.style.gridTemplateRows = transpose ? `repeat(${keys.length + 1 + (updateTime != null)}, auto)` : '';
 
 		// Only replace layout classes. A mount callback can add its own classes.
 		if (tableClasses)
@@ -78,7 +88,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 			tableClasses.push(LEGEND_LIVE);
 		if (transpose) {
 			tableClasses.push('u-transpose');
-			if (timeCells)
+			if (updateTime)
 				tableClasses.push('u-time');
 		}
 		node.classList.add(...tableClasses);
@@ -88,15 +98,14 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 	let values = [];
 	let focused = null;
 
-	function bindEvent(el, type, series, onlyTarget) {
-		const bindType = type == 'focus' ? mouseenter : type == 'leave' ? mouseleave : type;
+	function bindEvent(el, type, series, bindType = type, onlyTarget = false) {
 		const listener = bind[bindType](self, el, e => emit(type, series, e), onlyTarget);
 		if (listener)
 			on(bindType, el, listener);
 		return listener;
 	}
 
-	let leave = interactive && cursorFocus ? bindEvent(node, 'leave', null, true) : null;
+	let leave = interactive && cursorFocus ? bindEvent(node, 'leave', null, mouseleave, true) : null;
 
 	function prepare(series, index) {
 		let state = rowMeta.get(series);
@@ -122,41 +131,53 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 
 	function createRow(index) {
 		const series = opts.series[index];
-		const state = prepare(series, index);
-		const cells = createValueCells(keys);
+		const {label: content, border, background, color} = prepare(series, index);
+		const row = placeTag('tr');
 		const spanTime = !inline && !multi && index == 0 && self.scales[series.scale].time;
-		if (spanTime)
-			cells.nodes[0].colSpan = 2;
 		let header, label;
-		const row = h('tr', null,
-			!spanTime && (header = h('th', null,
-				markersShow && h('div', {
-					className: LEGEND_MARKER,
-					style: {border: state.border, background: state.background},
-				}),
-				label = h('div', {className: LEGEND_LABEL, style: {color: state.color}},
-					state.label,
-				),
-			)),
-			cells.nodes,
-		);
+		if (!spanTime) {
+			header = placeTag('th', null, row);
+			if (markersShow) {
+				const marker = placeDiv(LEGEND_MARKER, header);
+				if (border != null)
+					marker.style.border = border;
+				if (background != null)
+					marker.style.background = background;
+			}
+			label = placeDiv(LEGEND_LABEL, header);
+			if (color != null)
+				label.style.color = color;
+			if (content !== '')
+				label.append(content);
+		}
+
+		const updateValues = createValueCells(row, keys);
+		if (spanTime)
+			row.firstChild.colSpan = 2;
+
 		let click, focus;
 		if (interactive && index > 0) {
-			click = bindEvent(header, 'click', series, false);
+			click = bindEvent(header, 'click', series);
 			if (cursorFocus)
-				focus = bindEvent(header, 'focus', series, false);
+				focus = bindEvent(header, 'focus', series, mouseenter);
 		}
-		let className;
+		let prevClass, prevShow, prevFocus;
 
 		return {
 			node: row,
 			update(index) {
-				const nextClass = LEGEND_SERIES + (series.class ? ' ' + series.class : '') + (series.show ? '' : ' ' + OFF) + (index > 0 && series == focused ? ' ' + FOCUS : '');
-				if (nextClass !== className) {
-					row.className = className = nextClass;
+				const cls = series.class || '';
+				const show = !!series.show;
+				const isFocused = index > 0 && series == focused;
+				// Most updates change values only. Build the class string only when a class changes.
+				if (cls !== prevClass || show !== prevShow || isFocused !== prevFocus) {
+					row.className = LEGEND_SERIES + (cls ? ' ' + cls : '') + (show ? '' : ' ' + OFF) + (isFocused ? ' ' + FOCUS : '');
+					prevClass = cls;
+					prevShow = show;
+					prevFocus = isFocused;
 				}
 
-				cells.update(values[index]);
+				updateValues(values[index]);
 			},
 			destroy() {
 				if (click)
@@ -164,8 +185,8 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 				if (focus)
 					off(mouseenter, header, focus);
 				// Keep the supplied label, not its discarded row and value cells.
-				if (label && state.label.parentNode === label)
-					label.removeChild(state.label);
+				if (label && content.parentNode === label)
+					label.removeChild(content);
 			},
 		};
 	}
@@ -178,7 +199,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 		update(data, focusedSeries) {
 			values = data;
 			focused = focusedSeries;
-			timeCells?.update(data[0]);
+			updateTime?.(data[0]);
 			xRow?.update(0);
 		},
 		destroy() {

@@ -585,7 +585,7 @@ function setStylePx(el, name, value) {
 }
 function placeTag(tag, cls, targ, refEl) {
 	let el = doc.createElement(tag);
-	setClass(el, cls);
+	if (cls != null) el.className = cls;
 	targ?.insertBefore(el, refEl);
 	return el;
 }
@@ -1554,15 +1554,7 @@ function createKeyedList(parent, getKey, mount, before = null) {
 	const records = /* @__PURE__ */ new Map();
 	let ordered = [];
 	let next = [];
-	let generation = 0;
-	function remove(record) {
-		const { instance } = record;
-		const { node } = instance;
-		instance.destroy();
-		if (node.parentNode === parent) parent.removeChild(node);
-	}
 	function update(entries) {
-		generation++;
 		let stable = entries.length == ordered.length;
 		for (let i = 0; i < entries.length; i++) {
 			const entry = entries[i];
@@ -1578,8 +1570,8 @@ function createKeyedList(parent, getKey, mount, before = null) {
 					};
 					records.set(key, record);
 				}
+				record.index = i;
 			}
-			record.generation = generation;
 			next[i] = record;
 			record.instance.update(entry);
 		}
@@ -1587,17 +1579,21 @@ function createKeyedList(parent, getKey, mount, before = null) {
 		next.length = entries.length;
 		for (let i = 0; i < ordered.length; i++) {
 			const record = ordered[i];
-			if (record.generation != generation) {
+			if (next[record.index] !== record) {
 				records.delete(record.key);
-				remove(record);
+				const { instance } = record;
+				const { node } = instance;
+				instance.destroy();
+				if (node.parentNode === parent) parent.removeChild(node);
 			}
 			ordered[i] = null;
 		}
 		let anchor = before;
 		for (let i = next.length - 1; i >= 0; i--) {
 			const node = next[i].instance.node;
-			if (node.parentNode !== parent || node.nextSibling !== anchor) {
-				if (node.parentNode === parent && node.isConnected && typeof parent.moveBefore === "function") parent.moveBefore(node, anchor);
+			const attached = node.parentNode === parent;
+			if (!attached || node.nextSibling !== anchor) {
+				if (attached && node.isConnected && typeof parent.moveBefore === "function") parent.moveBefore(node, anchor);
 				else parent.insertBefore(node, anchor);
 			}
 			anchor = node;
@@ -1606,35 +1602,10 @@ function createKeyedList(parent, getKey, mount, before = null) {
 		ordered = next;
 		next = previous;
 	}
-	function destroy() {
-		for (let i = 0; i < ordered.length; i++) remove(ordered[i]);
-		records.clear();
-		ordered.length = 0;
-		next.length = 0;
-	}
 	return {
 		update,
-		destroy
+		destroy: () => update([])
 	};
-}
-
-// src/h.js
-function h(tag, props, ...children) {
-	const node = document.createElement(tag);
-	for (const key in props) {
-		const value = props[key];
-		if (value != null) {
-			if (key == "style") {
-				for (const name in value) if (value[name] != null) node.style[name] = value[name];
-			} else node[key] = value;
-		}
-	}
-	append(node, children);
-	return node;
-}
-function append(parent, child) {
-	if (isArr(child)) for (const item of child) append(parent, item);
-	else if (child != null && child !== false && child !== "") parent.append(child);
 }
 
 // src/domClasses.js
@@ -1674,21 +1645,24 @@ function textValue(value) {
 	return value == null || value === false ? "" : String(value);
 }
 function setText(node, text) {
-	if (node.firstChild != null) node.firstChild.nodeValue = text;
+	const child = node.firstChild;
+	if (child != null) child.nodeValue = text;
 	else node.textContent = text;
 }
-function createValueCells(keys, timeHeader = false) {
-	const nodes = keys.map(() => timeHeader ? h("th", { colSpan: 2 }) : h("td", { className: LEGEND_VALUE }));
+function createValueCells(row, keys, timeHeader = false) {
+	const nodes = keys.map(() => {
+		if (!timeHeader) return placeTag("td", LEGEND_VALUE, row);
+		const cell = placeTag("th", null, row);
+		cell.colSpan = 2;
+		return cell;
+	});
 	const previous = Array(keys.length).fill("");
-	return {
-		nodes,
-		update(values) {
-			for (let i = 0; i < keys.length; i++) {
-				const text = textValue(values == null ? "--" : values[keys[i]]);
-				if (text !== previous[i]) {
-					setText(nodes[i], text);
-					previous[i] = text;
-				}
+	return (values) => {
+		for (let i = 0; i < keys.length; i++) {
+			const text = textValue(values == null ? "--" : values[keys[i]]);
+			if (text !== previous[i]) {
+				setText(nodes[i], text);
+				previous[i] = text;
 			}
 		}
 	};
@@ -1698,9 +1672,9 @@ function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi)
 	let inline, tableClasses;
 	const baseClass = opts.tooltip ? "u-tooltip" : LEGEND + " " + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 	const rowMeta = /* @__PURE__ */ new WeakMap();
-	const body = h("tbody");
-	const node = h("table", { className: DETAIL + " " + baseClass }, body);
-	let head, timeCells, xRow;
+	const node = placeTag("table", DETAIL + " " + baseClass);
+	const body = placeTag("tbody", null, node);
+	let head, updateTime, xRow;
 	function setColumns(nextKeys, nextMulti) {
 		keys = nextKeys;
 		multi = nextMulti;
@@ -1710,31 +1684,39 @@ function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi)
 		xRow?.destroy();
 		xRow?.node.remove();
 		const showX = !multi && legend.live && opts.mode != 2;
-		timeCells = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time ? createValueCells(keys, true) : null;
-		xRow = showX && !timeCells ? createRow(0) : null;
+		const timeHeader = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
+		xRow = showX && !timeHeader ? createRow(0) : null;
 		if (xRow) body.appendChild(xRow.node);
-		head = timeCells ? h("thead", null, h("tr", null, timeCells.nodes)) : multi ? h("thead", null, h("tr", null, h("th"), keys.map((key) => h("th", { className: LEGEND_LABEL }, key)))) : null;
-		if (head) node.insertBefore(head, body);
-		node.style.gridTemplateRows = transpose ? `repeat(${keys.length + 1 + (timeCells != null)}, auto)` : "";
+		updateTime = null;
+		head = timeHeader || multi ? placeTag("thead") : null;
+		if (head) {
+			const row = placeTag("tr", null, head);
+			if (timeHeader) updateTime = createValueCells(row, keys, true);
+			else {
+				placeTag("th", null, row);
+				for (let key of keys) placeTag("th", LEGEND_LABEL, row).textContent = key;
+			}
+			node.insertBefore(head, body);
+		}
+		node.style.gridTemplateRows = transpose ? `repeat(${keys.length + 1 + (updateTime != null)}, auto)` : "";
 		if (tableClasses) node.classList.remove(...tableClasses);
 		tableClasses = [inline ? LEGEND_INLINE : LEGEND_TABLE];
 		if (inline && (legend.live || keys.length > 0)) tableClasses.push(LEGEND_LIVE);
 		if (transpose) {
 			tableClasses.push("u-transpose");
-			if (timeCells) tableClasses.push("u-time");
+			if (updateTime) tableClasses.push("u-time");
 		}
 		node.classList.add(...tableClasses);
 	}
 	setColumns(keys, multi);
 	let values = [];
 	let focused = null;
-	function bindEvent(el, type, series, onlyTarget) {
-		const bindType = type == "focus" ? mouseenter : type == "leave" ? mouseleave : type;
+	function bindEvent(el, type, series, bindType = type, onlyTarget = false) {
 		const listener = bind[bindType](self, el, (e) => emit(type, series, e), onlyTarget);
 		if (listener) on(bindType, el, listener);
 		return listener;
 	}
-	let leave = interactive && cursorFocus ? bindEvent(node, "leave", null, true) : null;
+	let leave = interactive && cursorFocus ? bindEvent(node, "leave", null, mouseleave, true) : null;
 	function prepare(series, index) {
 		let state = rowMeta.get(series);
 		if (state == null) {
@@ -1760,38 +1742,47 @@ function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi)
 	}
 	function createRow(index) {
 		const series = opts.series[index];
-		const state = prepare(series, index);
-		const cells = createValueCells(keys);
+		const { label: content, border, background, color } = prepare(series, index);
+		const row = placeTag("tr");
 		const spanTime = !inline && !multi && index == 0 && self.scales[series.scale].time;
-		if (spanTime) cells.nodes[0].colSpan = 2;
 		let header, label;
-		const row = h("tr", null, !spanTime && (header = h("th", null, markersShow && h("div", {
-			className: "u-marker",
-			style: {
-				border: state.border,
-				background: state.background
+		if (!spanTime) {
+			header = placeTag("th", null, row);
+			if (markersShow) {
+				const marker = placeDiv(LEGEND_MARKER, header);
+				if (border != null) marker.style.border = border;
+				if (background != null) marker.style.background = background;
 			}
-		}), label = h("div", {
-			className: "u-label",
-			style: { color: state.color }
-		}, state.label))), cells.nodes);
+			label = placeDiv(LEGEND_LABEL, header);
+			if (color != null) label.style.color = color;
+			if (content !== "") label.append(content);
+		}
+		const updateValues = createValueCells(row, keys);
+		if (spanTime) row.firstChild.colSpan = 2;
 		let click, focus;
 		if (interactive && index > 0) {
-			click = bindEvent(header, "click", series, false);
-			if (cursorFocus) focus = bindEvent(header, "focus", series, false);
+			click = bindEvent(header, "click", series);
+			if (cursorFocus) focus = bindEvent(header, "focus", series, mouseenter);
 		}
-		let className;
+		let prevClass, prevShow, prevFocus;
 		return {
 			node: row,
 			update(index) {
-				const nextClass = LEGEND_SERIES + (series.class ? " " + series.class : "") + (series.show ? "" : " " + OFF) + (index > 0 && series == focused ? " " + FOCUS : "");
-				if (nextClass !== className) row.className = className = nextClass;
-				cells.update(values[index]);
+				const cls = series.class || "";
+				const show = !!series.show;
+				const isFocused = index > 0 && series == focused;
+				if (cls !== prevClass || show !== prevShow || isFocused !== prevFocus) {
+					row.className = LEGEND_SERIES + (cls ? " " + cls : "") + (show ? "" : " " + OFF) + (isFocused ? " " + FOCUS : "");
+					prevClass = cls;
+					prevShow = show;
+					prevFocus = isFocused;
+				}
+				updateValues(values[index]);
 			},
 			destroy() {
 				if (click) off("click", header, click);
 				if (focus) off(mouseenter, header, focus);
-				if (label && state.label.parentNode === label) label.removeChild(state.label);
+				if (label && content.parentNode === label) label.removeChild(content);
 			}
 		};
 	}
@@ -1803,7 +1794,7 @@ function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi)
 		update(data, focusedSeries) {
 			values = data;
 			focused = focusedSeries;
-			timeCells?.update(data[0]);
+			updateTime?.(data[0]);
 			xRow?.update(0);
 		},
 		destroy() {
@@ -3517,15 +3508,13 @@ function uPlot(opts, data, then) {
 		let seriesIdx = s == null ? null : series.indexOf(s);
 		if (cursor._lock || seriesIdx == -1) return;
 		cursor.event = e;
-		if (type == "click") {
-			if ((e.ctrlKey || e.metaKey) != legend.isolate) {
-				let isolate = series.some((s, i) => i > 0 && i != seriesIdx && s.show);
-				series.forEach((s, i) => {
-					i > 0 && setSeries(i, isolate ? i == seriesIdx ? son : soff : son, true, syncOpts.setSeries);
-				});
-			} else setSeries(seriesIdx, { show: !s.show }, true, syncOpts.setSeries);
-		} else if (type == "focus") setSeries(seriesIdx, FOCUS_TRUE, true, syncOpts.setSeries);
-		else if (focusedSeries != null) setSeries(null, FOCUS_TRUE, true, syncOpts.setSeries);
+		const click = type == "click";
+		if (click && (e.ctrlKey || e.metaKey) != legend.isolate) {
+			let isolate = series.some((s, i) => i > 0 && i != seriesIdx && s.show);
+			series.forEach((s, i) => {
+				if (i > 0) setSeries(i, isolate && i != seriesIdx ? soff : son, true, syncOpts.setSeries);
+			});
+		} else if (click || type == "focus" || focusedSeries != null) setSeries(seriesIdx, click ? { show: !s.show } : FOCUS_TRUE, true, syncOpts.setSeries);
 	}
 	let globalMouseMove, globalMouseUp;
 	function stopGlobalMouseMove() {

@@ -41,7 +41,8 @@ export function setStylePx(el, name, value) {
 export function placeTag(tag, cls, targ, refEl) {
 	let el = doc.createElement(tag);
 
-	setClass(el, cls);
+	if (cls != null)
+		el.className = cls;
 
 	targ?.insertBefore(el, refEl);
 

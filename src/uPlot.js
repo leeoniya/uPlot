@@ -884,22 +884,17 @@ export default function uPlot(opts, data, then) {
 
 		cursor.event = e;
 
-		if (type == "click") {
-			if ((e.ctrlKey || e.metaKey) != legend.isolate) {
-				// if any other series is shown, isolate this one. else show all
-				let isolate = series.some((s, i) => i > 0 && i != seriesIdx && s.show);
-
-				series.forEach((s, i) => {
-					i > 0 && setSeries(i, isolate ? (i == seriesIdx ? son : soff) : son, true, syncOpts.setSeries);
-				});
-			}
-			else
-				setSeries(seriesIdx, {show: !s.show}, true, syncOpts.setSeries);
+		const click = type == "click";
+		if (click && (e.ctrlKey || e.metaKey) != legend.isolate) {
+			// If any other series is shown, isolate this one. Otherwise show all.
+			let isolate = series.some((s, i) => i > 0 && i != seriesIdx && s.show);
+			series.forEach((s, i) => {
+				if (i > 0)
+					setSeries(i, isolate && i != seriesIdx ? soff : son, true, syncOpts.setSeries);
+			});
 		}
-		else if (type == "focus")
-			setSeries(seriesIdx, FOCUS_TRUE, true, syncOpts.setSeries);
-		else if (focusedSeries != null)
-			setSeries(null, FOCUS_TRUE, true, syncOpts.setSeries);
+		else if (click || type == "focus" || focusedSeries != null)
+			setSeries(seriesIdx, click ? {show: !s.show} : FOCUS_TRUE, true, syncOpts.setSeries);
 	}
 
 	// Only the two document listeners need explicit removal after a drag.
