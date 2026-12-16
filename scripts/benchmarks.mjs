@@ -156,7 +156,7 @@ Trace and combined tables rank each group by the lowest update ms among its impl
 CLI selection, filenames, progress, warnings, and JSON retain full variant IDs.
 Columns start with variant, context, sampling, lossy. '*' flags potentially lossy reduction; '?' means unverified or missing classification.
 A blank lossy cell means no configured reduction or verified bucket-extrema preservation, not pixel-identical output.
-The runs column shows the measured session count after lossy. Older reports without sessionPlan omit it.
+
 Default combined measurement columns: prep ms, init ms, update ms, peak MB, retained MB, resize ms, hover10 ms.
 Use --present with trace or combined mode to collect frame events and show present ms after update ms.
 Use --verbose to show main ms and gpu ms before update ms in live tables and saved summaries.

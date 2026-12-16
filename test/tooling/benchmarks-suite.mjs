@@ -1199,7 +1199,7 @@ describe('benchmark backend selection', () => {
 });
 
 describe('benchmark suite modes and workers', () => {
-	it('shows measured runs and cools between expensive variants, never after the last one', async () => {
+	it('keeps run counts in JSON only and cools between expensive variants, never after the last one', async () => {
 		const h = harness();
 		const pauses = [];
 		h.dependencies.coolDown = async ms => pauses.push([h.requests.at(-1).variant, ms]);
@@ -1213,8 +1213,9 @@ describe('benchmark suite modes and workers', () => {
 		};
 		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
 		assert.deepEqual(pauses, [[variants[1], 1000], [variants[2], 3000]]);
+		assert.deepEqual(report.reports.slice(0, 3).map(raw => raw.sessionPlan.rounds), [7, 3, 2]);
 		for (const rows of [h.frames.at(-1).rows, offline(report).tables[0]])
-			assert.deepEqual(rows.slice(0, 3).map(row => row.runs), [7, 3, 2]);
+			assert.ok(rows.every(row => !Object.hasOwn(row, 'runs')));
 	});
 
 	for (const measurements of [combined, {trace: true}, {memory: true}, {raf: true}]) {

@@ -654,7 +654,7 @@ Otherwise, the lower of the first two estimates determines the session counts.
 Fast variants get a third warmup for JIT optimization. This warmup does not change the counts or contribute to the measurements.
 The JSON field `sessionPlan` records the estimates that determined the counts and the number of warmup and measured sessions.
 
-| Warmup estimate | Warmups | Measured sessions (`runs`) | Pause before the next variant |
+| Warmup estimate | Warmups | Measured sessions | Pause before the next variant |
 | --- | ---: | ---: | ---: |
 | Lower of first two below 350 ms | 3 | 7 | None |
 | Lower of first two at least 350 ms | 2 | 3 | 1 s |
@@ -1131,7 +1131,7 @@ Measured context evidence resolves conditional labels only with the required met
 
 By default, the combined table shows these measurements in this order:
 
-- `runs`: Number of measured sessions for this variant. Older reports without `sessionPlan` omit this column.
+
 - `prep ms`: Preparation of the full dataset.
 - `init ms`: Total tracked thread work for host setup and two-point chart initialization, including deferred rendering and graphics completion checks.
 - `update ms`: Total tracked thread work for the full-data update and rendering, including deferred work and graphics completion checks.
@@ -1148,7 +1148,7 @@ With `--verbose`, current trace and combined tables also show these columns betw
 - `gpu ms`: GPU-process main-thread work in the update window.
 
 The flag does not remove metrics from full rows or JSON. It does not change sorting, aggregation, warnings, or capture.
-Trace-only tables omit the memory columns. Memory-only tables show `peak MB` and `retained MB` after `runs`.
+Trace-only tables omit the memory columns. Memory-only tables show `peak MB` and `retained MB` after the four metadata columns.
 
 A one-space gap between separate borders follows `retained MB` only before `resize ms`, `resize rAF ms`, or `hover10 ms`.
 This gap separates memory through the data update from the panel for later timing-only operations.

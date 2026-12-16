@@ -127,7 +127,7 @@ function benchmarkView(report) {
 	assertCompatibleWorkloads([report, ...report.reports]);
 	assertCompatibleReports(report.reports, report.measurements, report);
 	const {trace, memory, raf} = report.measurements;
-	const showRuns = report.reports.some(raw => raw.sessionPlan);
+
 	const resize = report.reports.some(raw => raw.resizeProtocol === 'retained-resize-v1');
 	const hover = report.reports.find(raw => raw.hoverProtocol)?.hover;
 	const resizeLabel = raf ? 'resize rAF ms' : 'resize ms';
@@ -145,7 +145,7 @@ function benchmarkView(report) {
 		const group = analysis => analysis?.groups?.find(group => group.variant === variant && group.dpr === dpr);
 		const measured = raw.samples.filter(sample => !sample.warmup).length;
 		const row = {variant, ...metadataFor(variant, raw.runner.benchmark, raw.samples)};
-		if (showRuns) row.runs = measured;
+
 		const issues = [];
 		const metric = (label, stats, statistic = 'mean') => {
 			const value = stats?.[statistic];
@@ -205,7 +205,7 @@ function benchmarkView(report) {
 	});
 
 	const columns = [
-		...(showRuns ? ['runs'] : []),
+
 		...(trace || raf ? ['prep ms', initLabel, ...(raf ? ['update ms'] : [])] : []),
 		...(trace ? ['main ms', 'gpu ms', workLabel] : []),
 		...(presentation ? ['present ms'] : []),
