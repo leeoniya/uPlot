@@ -559,7 +559,7 @@ describe('stacked-series comparison pages', () => {
 				const [binding, pathname, version] = {
 					muicharts: ['@mui/x-charts/LineChart', '/@mui/x-charts@9.19.0/LineChart', '9.19.0'],
 					nivo: ['@nivo/line', '/@nivo/line@0.99.0', '0.99.0'],
-					victory: ['victory', '/victory@38.1.1', '38.1.1'],
+					victory: ['victory', '/victory@38.2.0', '38.2.0'],
 				}[id];
 				const url = new URL(imports[binding]);
 				assert.equal(url.origin, 'https://esm.sh');

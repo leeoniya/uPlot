@@ -1,4 +1,4 @@
-// vega@6.4.0/build/vega.min.js exposes vega (BSD-3-Clause).
+// vega/build/vega.min.js exposes vega (BSD-3-Clause).
 function prepData(packed) {
 	const fields = packed[0];
 	const data = new Array((packed.length - fields - 1) / fields);

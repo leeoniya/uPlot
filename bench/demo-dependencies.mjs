@@ -1,5 +1,8 @@
 import {frameworkDependencies, moduleDependency} from './framework-runtime.mjs';
 
+const deckVersion = '9.4.2';
+const lumaVersion = '9.4.3';
+
 export const demoDependencies = {
 	uplot: [
 		{path: '../dist/uPlot.iife.min.js'},
@@ -10,8 +13,8 @@ export const demoDependencies = {
 		{name: 'uplot', version: '1.6.32', path: 'dist/uPlot.min.css', type: 'style'},
 	],
 	swiftplot: [
-		{name: 'swiftplot', version: '0.14.0', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
-			url: 'https://esm.sh/swiftplot@0.14.0?bundle&target=es2022&exports=hover,legend,line,plot,time'},
+		{name: 'swiftplot', version: '0.17.0', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
+			url: 'https://esm.sh/swiftplot@0.17.0?bundle&target=es2022&exports=hover,legend,line,plot,time'},
 	],
 	d3: [
 		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
@@ -35,8 +38,8 @@ export const demoDependencies = {
 		{path: 'fmtDate.js'},
 	],
 	apexcharts: [
-		{name: 'apexcharts', version: '8.10.0', path: 'dist/apexcharts.min.js'},
-		{name: 'apexcharts', version: '8.10.0', path: 'dist/features/renderer-canvas.js'},
+		{name: 'apexcharts', version: '8.10.1', path: 'dist/apexcharts.min.js'},
+		{name: 'apexcharts', version: '8.10.1', path: 'dist/features/renderer-canvas.js'},
 	],
 	highcharts: [
 		{name: 'highcharts', version: '13.1.1', path: 'highcharts.js'},
@@ -49,14 +52,14 @@ export const demoDependencies = {
 		{name: 'plotly.js-dist-min', version: '4.3.1', path: 'plotly.min.js'},
 	],
 	canvasjs: [
-		{name: '@canvasjs/charts', version: '3.18.2', path: 'canvasjs.min.js'},
+		{name: '@canvasjs/charts', version: '3.18.3', path: 'canvasjs.min.js'},
 	],
 	zingchart: [
 		{name: 'zingchart', version: '2.9.16-1', path: 'zingchart.min.js'},
 	],
 	amcharts: [
-		{name: 'amcharts5-dist', version: '5.25.1', path: 'index.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.1/index.js'},
-		{name: 'amcharts5-dist', version: '5.25.1', path: 'xy.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.1/xy.js'},
+		{name: 'amcharts5-dist', version: '5.25.3', path: 'index.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.3/index.js'},
+		{name: 'amcharts5-dist', version: '5.25.3', path: 'xy.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.3/xy.js'},
 	],
 	bokeh: [
 		{name: '@bokeh/bokehjs', version: '3.10.2', path: 'build/js/bokeh.min.js'},
@@ -69,18 +72,18 @@ export const demoDependencies = {
 	],
 	deckgl: [
 		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
-		{name: 'deck.gl', version: '9.4.2', path: 'dist.min.js'},
+		{name: 'deck.gl', version: deckVersion, path: 'dist.min.js'},
 	],
 	agcharts: [
 		{name: 'ag-charts-community', version: '15.0.0', path: 'dist/umd/ag-charts-community.min.js'},
 	],
 	vega: [
-		{name: 'vega', version: '6.4.0', path: 'build/vega.min.js'},
+		{name: 'vega', version: '6.4.3', path: 'build/vega.min.js'},
 	],
 	scichart: [
-		{name: 'scichart', version: '6.0.19', path: 'index.min.js'},
-		{name: 'scichart', version: '6.0.19', path: '_wasm/scichart.wasm', type: 'wasm', option: 'wasmBinary'},
-		{name: 'scichart', version: '6.0.19', path: '_wasm/scichart-nosimd.wasm', type: 'wasm', option: 'wasmNoSimdBinary'},
+		{name: 'scichart', version: '6.0.21', path: 'index.min.js'},
+		{name: 'scichart', version: '6.0.21', path: '_wasm/scichart.wasm', type: 'wasm', option: 'wasmBinary'},
+		{name: 'scichart', version: '6.0.21', path: '_wasm/scichart-nosimd.wasm', type: 'wasm', option: 'wasmNoSimdBinary'},
 	],
 	lightningchart: [
 		{name: '@lightningchart/lcjs', version: '9.1.1', path: 'dist/lcjs.iife.es2019.js'},
@@ -109,7 +112,7 @@ export const demoDependencies = {
 	],
 	kendo: [
 		{name: 'jquery', version: '4.1.0', path: 'dist/jquery.min.js'},
-		{name: '@progress/kendo-ui', version: '2026.4.1111', path: 'umd/kendo.dataviz.min.js'},
+		{name: '@progress/kendo-ui', version: '2026.4.1214', path: 'umd/kendo.dataviz.min.js'},
 	],
 	anychart: [
 		{name: 'anychart', version: '9.0.0', path: 'dist/js/anychart-core.min.js'},
@@ -133,13 +136,19 @@ export const demoDependencies = {
 
 // These adapters run the single-chart workload only.
 // Deck's UMD embeds its own luma classes. The WebGPU adapter must share the same ESM classes as PathLayer.
-const deckPins = ['@deck.gl/core', ...['core', 'engine', 'shadertools', 'gpgpu', 'webgl'].map(pkg => `@luma.gl/${pkg}`)].map(pkg => `${pkg}@9.4.2`).join(',');
+const deckPins = [`@deck.gl/core@${deckVersion}`,
+	...['core', 'engine', 'shadertools', 'gpgpu', 'webgl'].map(pkg => `@luma.gl/${pkg}@${lumaVersion}`)].join(',');
+const deckModule = (name, version, global) => ({
+	name, version, type: 'module', global, path: 'index.mjs', url: `https://esm.sh/${name}@${version}?target=es2022&deps=${deckPins}`,
+});
 Object.assign(demoDependencies, {
 	'visx-canvas': frameworkDependencies.visx,
 	'victory-canvas': frameworkDependencies.victory,
-	'deckgl-webgpu': [...demoDependencies.d3, ...[['@deck.gl/core', 'benchmarkDeckCore'], ['@deck.gl/layers', 'benchmarkDeckLayers'], ['@luma.gl/webgpu', 'benchmarkDeckGPU']].map(([name, global]) => ({
-		name, version: '9.4.2', type: 'module', global, path: 'index.mjs', url: `https://esm.sh/${name}@9.4.2?target=es2022&deps=${deckPins}`,
-	}))],
+	'deckgl-webgpu': [...demoDependencies.d3,
+		deckModule('@deck.gl/core', deckVersion, 'benchmarkDeckCore'),
+		deckModule('@deck.gl/layers', deckVersion, 'benchmarkDeckLayers'),
+		deckModule('@luma.gl/webgpu', lumaVersion, 'benchmarkDeckGPU'),
+	],
 	'echarts-gl': [...demoDependencies.echarts, {name: 'echarts-gl', version: '2.1.0', path: 'dist/echarts-gl.min.js'}],
 	'nivo-canvas': frameworkDependencies.nivo,
 	'observable-plot': [...demoDependencies.d3, {name: '@observablehq/plot', version: '0.6.19', path: 'dist/plot.umd.min.js'}],

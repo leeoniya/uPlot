@@ -105,32 +105,33 @@ Average aggregation can attenuate or remove peaks. LTTB can omit one of two oppo
 
 ### SwiftPlot
 
-The [single-chart adapter](../../bench/swiftplot.mjs) uses `plot()` and three `line()` marks from the [SwiftPlot 0.14.0 core API](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/index.d.ts).
+The [single-chart adapter](../../bench/swiftplot.mjs) uses `plot()` and three `line()` marks from the [SwiftPlot 0.17.0 core API](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/index.d.ts).
 All three lines share the full `Float64Array` of timestamps in epoch milliseconds. CPU and RAM use the percentage axis. TCP Out uses `y2` in megabytes.
 The [dashboard adapter](../../bench/dashboard/swiftplot.mjs) passes five full lines and checks their source columns through `api.marks()` after updates.
 
-The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/marks/line.js) and its [`columns()` reducer](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/marks/common.js) use the same algorithm as 0.13.2.
+The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/marks/line.js) calls the [`columns()` reducer](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/marks/common.js).
 For each run of finite projected y values, `columns()` groups consecutive samples by the nearest device-pixel column.
 The linear path uses the first sample’s projected x for the first y, last y, and both extrema in each group.
 The `minmax` label describes the drawn path, not a reduction of the input columns. It does not guarantee the order or exact timestamps of peaks within a column.
-The [automatic numeric scale](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/scale.js) changed separately: it can now omit crowded tick labels without removing their grid lines.
+The [automatic numeric scale](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/scale.js) can omit crowded tick labels and keep their grid lines.
 
 **Hover changed in 0.14.0.** The [0.13.2 x tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.13.2/dist/features/tooltip.js) also drew a crosshair and focused the series under the pointer.
-In 0.14.0, [`tooltip()`](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/features/tooltip.js) shows only the box. The single-chart adapter’s `snap` callback selects the nearest source timestamp, not a vertex from the reduced path.
-To preserve the previous hover workload, use [`hover(options)`](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/features/hover.js) with the same options. It combines `tooltip()`, `crosshair()`, and `hoverFocus()`.
+The adapters use [`hover(options)`](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/features/hover.js) to combine `tooltip()`, `crosshair()`, and `hoverFocus()`.
+The single-chart adapter’s `snap` callback selects the nearest source timestamp, not a vertex from the reduced path.
+In 0.17.0, the [tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/features/tooltip.js) shows the series label and value in separate cells.
 
 The [sine stream](../../bench/SwiftPlot-sine-stream.html) still uses `area({x, y})` for the fill to zero and `line()` for the stroke. Each frame supplies fresh typed-array views to `update()` without copying the buffers.
-The [heatmap demo](../../demos/heatmap-cells-swiftplot.js) uses `onHover()`, not the tooltip. Its [Canvas 2D renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.14.0/dist/marks/heatmap.js) still skips nonfinite cells and selects the highest finite value per raster pixel.
+The [heatmap demo](../../demos/heatmap-cells-swiftplot.js) uses `onHover()`, not the tooltip. Its [Canvas 2D renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.17.0/dist/marks/heatmap.js) still skips nonfinite cells and selects the highest finite value per raster pixel.
 The color lookup and `hit.row` both use that cell. A pixel with no finite cell stays transparent and returns no hit.
 
 ### ApexCharts
 
 The base adapter disables `chart.dataReducer`. The sampled adapter enables scalar-line LTTB.
-ApexCharts 8.10.0 calls `Data.lttbDownsample()` directly for scalar-y lines and supplies no `name: 'minmax'` selection.
+ApexCharts 8.10.1 calls `Data.lttbDownsample()` directly for scalar-y lines and supplies no `name: 'minmax'` selection.
 Range and OHLC inputs use different aggregators, but those data shapes change the workload.
 No width-derived LTTB target guarantees preservation of opposite extrema.
 
-References: [Data.js](https://github.com/apexcharts/apexcharts.js/blob/v8.10.0/src/modules/Data.js) and [type declarations](https://github.com/apexcharts/apexcharts.js/blob/v8.10.0/types/apexcharts.d.ts).
+References: [Data.js](https://github.com/apexcharts/apexcharts.js/blob/v8.10.1/src/modules/Data.js) and [type declarations](https://github.com/apexcharts/apexcharts.js/blob/v8.10.1/types/apexcharts.d.ts).
 
 ### Grouping
 

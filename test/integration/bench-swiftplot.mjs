@@ -91,6 +91,28 @@ describe('SwiftPlot benchmark adapters', () => {
 		assert.equal(host.children.length, 0);
 	});
 
+	it('matches the visible tooltip cells to the series and timestamp, not the hidden copies', t => {
+		const {host} = vendor(t);
+		const x = Array.from({length: 12}, (_, i) => i);
+		const native = {root: host, xPx: Number, xValue: Number, yPx: Number,
+			margin: () => ({top: 0, bottom: 0}), size: () => ({height: 100})};
+		const plan = adapter.getHoverPlan({native}, {x, cpu: x, ram: x, tcp: x});
+		const target = plan.targets[2];
+		host.ownerDocument.head.innerHTML = '<style>* { opacity: 1 }</style>';
+		host.innerHTML = `<div><div>${new Date(3).toISOString()}</div><div style="display:contents">
+			<div>TCP Out</div><div>3.00 MB</div>
+			<div style="visibility:hidden">TCP Out</div><div style="visibility:hidden">3.00 MB</div>
+		</div></div>`;
+		for (const cell of host.querySelectorAll('div')) cell.getBoundingClientRect = () => ({width: 80, height: 20});
+		assert.deepEqual(plan.verify(target), {index: 3, seriesIndex: 2, value: 3, text: 'TCP Out: 3.00 MB'});
+		const [title, row] = host.firstElementChild.children;
+		row.children[1].textContent = '4.00 MB';
+		assert.equal(plan.verify(target), null);
+		row.children[1].textContent = '3.00 MB';
+		title.textContent = new Date(4).toISOString();
+		assert.equal(plan.verify(target), null);
+	});
+
 	it('updates the five dashboard lines and rejects stale native marks', async t => {
 		const {host, plots} = vendor(t);
 		const [small, full] = [2, 300].map(rows => {

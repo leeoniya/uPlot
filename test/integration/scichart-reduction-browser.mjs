@@ -17,7 +17,7 @@ import {killBenchmarkBrowser} from '../../scripts/bench-browser-process.mjs';
 const root = new URL('../../', import.meta.url);
 const cache = fileURLToPath(new URL('.cache/benchmarks/', root));
 const renderMs = 5000, totalMs = 120000;
-const vendorVersion = '6.0.19';
+const vendorVersion = '6.0.21';
 const vendorFiles = ['index.min.js', '_wasm-scichart.wasm', '_wasm-scichart-nosimd.wasm'].map(name => `scichart-${vendorVersion}-${name}`);
 
 // These pure functions also run in the page. Coordinates are copied from the native

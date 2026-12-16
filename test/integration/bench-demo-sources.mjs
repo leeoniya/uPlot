@@ -55,6 +55,12 @@ function expectedExports(id) {
 	if (['d3', 'plotly', 'highcharts', 'bokeh', 'd3fc', 'g2', 'apexcharts', 'amcharts', 'devextreme', 'anychart', 'fusiontime'].includes(id))
 		names.push('makeChartWithOptions');
 	if (['flot', 'lightweight', 'recharts', 'muicharts', 'financialcharts', 'visx'].includes(id)) names.push('makeLifecycleChart');
+	if (['victory', 'victory-canvas', 'nivo', 'nivo-canvas', 'vertexa', 'timechart', 'webgl-plot', 'chartist', 'graph2d'].includes(id))
+		names.push('validateInput');
+	if (id === 'deckgl') names.push('makeDeckChart');
+	if (id === 'victory') names.push('makeCanvasChart');
+	if (id === 'nivo') names.push('makeLineChart');
+	if (id === 'visx') names.push('makeVisxCanvasChart');
 	if (id === 'googlecharts') names.push('prepareRuntime');
 	if (id === 'scichart') names.push('configureRuntime', 'licenseReady');
 	return names.sort();

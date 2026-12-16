@@ -18,7 +18,8 @@ export function validateInput(series, count) {
 function FreshCanvasCurve(props) {
 	const React = globalThis.benchmarkReact;
 	const {canvasRef} = benchmarkVictory.useCanvasContext();
-	// CanvasCurve 38.1.1 clears pixels but not the old path. Start a path before its passive draw effect.
+	// In victory-canvas 38.2.0, CanvasGroup calls clearRect(), which leaves the current path intact.
+	// Reset it before CanvasCurve's useEffect calls stroke() so the update does not redraw the two-point line.
 	React.useLayoutEffect(() => { canvasRef.current?.getContext('2d')?.beginPath(); });
 	return React.createElement(benchmarkVictory.CanvasCurve, props);
 }

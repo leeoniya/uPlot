@@ -102,11 +102,13 @@ export function getHoverPlan({native}, input) {
 			const index = nearest(input.x, xValue(target.x - left));
 			if (Math.abs(xPx(input.x[index]) - xPx(input.x[target.index])) > 1) return null;
 			const stamp = new Date(input.x[index]).toISOString(), value = input[s.key][index];
-			const expected = `${s.label}: ${formatValue(value, s.yAxis)}`;
-			// Match the visible row and its timestamp in the same native tooltip.
-			for (const cell of root.querySelectorAll('div')) {
-				if (cell.textContent === expected && visibleText(cell) === expected && visibleText(cell.parentNode.firstElementChild) === stamp)
-					return {index, seriesIndex, value, text: expected};
+			const formatted = formatValue(value, s.yAxis);
+			// SwiftPlot adds hidden copies after the two visible cells to reserve space for bold text.
+			for (const row of root.querySelectorAll('div')) {
+				const label = row.firstElementChild;
+				if (label?.textContent === s.label && visibleText(label) === s.label &&
+					visibleText(label.nextElementSibling) === formatted && visibleText(row.parentElement.firstElementChild) === stamp)
+					return {index, seriesIndex, value, text: `${s.label}: ${formatted}`};
 			}
 			return null;
 		},

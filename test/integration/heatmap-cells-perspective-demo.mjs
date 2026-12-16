@@ -1,7 +1,7 @@
 import {describe, it} from 'node:test';
 import assert from 'node:assert/strict';
 import '../../scripts/instrument.mjs';
-import { comparisonFrames, comparisonRoot } from '../helpers/heatmap-comparison-fixtures.mjs';
+import { comparisonFrames, comparisonPage, comparisonRoot } from '../helpers/heatmap-comparison-fixtures.mjs';
 import { colorBoundary, palette } from '../../demos/heatmap-cells-compare.js';
 import { prepareData, colorGradient, viewerConfig, createDemo, timeColumn, bucketColumn, countColumn } from '../../demos/heatmap-cells-perspective.js';
 
@@ -35,6 +35,20 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} ≈ ${b}`);
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('Perspective heatmap cells demo', () => {
+	it('pins the theme, client, viewer, and charts to the displayed Perspective version', () => {
+		const page = comparisonPage('perspective');
+		const version = '5.13.1';
+		const cdn = 'https://cdn.jsdelivr.net/npm/@perspective-dev';
+		assert.ok(page.querySelector('h1').textContent.endsWith(`Perspective ${version}`));
+		assert.ok(page.querySelector(`link[rel="stylesheet"][href="${cdn}/viewer@${version}/dist/css/themes.css"]`));
+		const script = page.querySelector('script[type="module"]').textContent;
+		assert.deepEqual(Array.from(script.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g), m => m[1]), [
+			`${cdn}/client@${version}/dist/cdn/perspective.js`,
+			`${cdn}/viewer@${version}/dist/cdn/perspective-viewer.js`,
+			`${cdn}/viewer-charts@${version}/dist/cdn/perspective-viewer-charts.js`,
+		]);
+	});
+
 	it('uses sparse columnar input, centers the intervals, and keeps original counts', () => {
 		const input = frames(), snapshot = structuredClone(input);
 		const c = prepareData(input);

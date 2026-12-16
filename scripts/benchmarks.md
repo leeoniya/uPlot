@@ -70,25 +70,26 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | --- | --- |
 | `uplot` | Local production assets in `dist/` |
 | `uplot-release` | `uplot` 1.6.32, production JS and CSS |
-| `swiftplot` | `swiftplot` 0.14.0, production ESM through esm.sh |
+| `swiftplot` | `swiftplot` 0.17.0, production ESM through esm.sh |
 | `chartjs` | `chart.js` 4.6.3, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
 | `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.2 |
 | `echarts` | `echarts` 6.1.0 |
 | `flot` | `flot` 4.2.6, `jquery` 3.7.1 |
 | `dygraphs` | `dygraphs` 2.2.2 |
-| `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.10.0, including `dist/features/renderer-canvas.js` |
+| `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.10.1, including `dist/features/renderer-canvas.js` |
 | `highcharts`, `highcharts-svg` | `highcharts` 13.1.1, including `modules/boost.js` |
 | `lightweight` | `lightweight-charts` 5.4.0 |
 | `plotly`, `plotly-svg` | `plotly.js-dist-min` 4.3.1 |
-| `canvasjs` | `@canvasjs/charts` 3.18.2 |
+| `canvasjs` | `@canvasjs/charts` 3.18.3 |
 | `zingchart` | `zingchart` 2.9.16-1 |
-| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.25.1, `index.js` and `xy.js` |
+| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.25.3, `index.js` and `xy.js` |
 | `bokeh`, `bokeh-canvas` | `@bokeh/bokehjs` 3.10.2, core, GL, and plotting API bundles |
 | `d3fc`, `d3fc-canvas` | `d3fc` 15.2.13 and `d3` 7.9.2 |
 | `deckgl` | `d3` 7.9.2, then `deck.gl` 9.4.2, `dist.min.js` |
+| `deckgl-webgpu` | `d3` 7.9.2, `@deck.gl/core` and `@deck.gl/layers` 9.4.2, `@luma.gl/webgpu` and its luma.gl peers 9.4.3 |
 | `agcharts` | `ag-charts-community` 15.0.0, Community UMD bundle |
-| `vega` | `vega` 6.4.0, `build/vega.min.js` |
-| `scichart` | `scichart` 6.0.19, `index.min.js` and SIMD/non-SIMD WASM assets |
+| `vega` | `vega` 6.4.3, `build/vega.min.js` |
+| `scichart` | `scichart` 6.0.21, `index.min.js` and SIMD/non-SIMD WASM assets |
 | `lightningchart` | `@lightningchart/lcjs` 9.1.1, `dist/lcjs.iife.es2019.js` |
 | `billboard` | `billboard.js` 4.1.5, packaged D3 bundle and CSS |
 | `g2` | `@antv/g2` 5.4.9, Canvas bundle |
@@ -96,11 +97,13 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | `syncfusion` | `@syncfusion/ej2-charts` 35.2.15 and its global dependencies |
 | `devextreme`, `devextreme-sampled` | DevExpress 26.1.7, production `dx.viz.js` |
 | `jscharting` | `jscharting` 3.4.0, minified `dist/jscharting.js`, reported build `3.4.0.20230215`. Standalone only. |
-| `kendo` | `@progress/kendo-ui` 2026.4.1111, `umd/kendo.dataviz.min.js`, with jQuery 4.1.0 |
+| `kendo` | `@progress/kendo-ui` 2026.4.1214, `umd/kendo.dataviz.min.js`, with jQuery 4.1.0 |
 | `chartgpu` | `chartgpu` 0.4.0, production ESM through esm.sh |
 | `anychart`, `anychart-sampled` | `anychart` 9.0.0, core and stock bundles |
 | `fusiontime`, `fusiontime-sampled` | `fusioncharts` 4.2.3, core and timeseries bundles |
 | `googlecharts` | Frozen `52`, `corechart`, mutable `https://www.gstatic.com/charts/loader.js` |
+| `elastic` | `@elastic/charts` 74.2.0 and its light theme, `moment` 2.31.0, `moment-timezone` 0.5.48, `d3-array` 2.12.1 |
+| `victory`, `victory-canvas` | `victory` 38.2.0 |
 | `recharts` | `recharts` 3.11.3, `d3-scale` 4.0.3 |
 | `muicharts` | `@mui/x-charts` 9.19.0, `LineChart` entry |
 | `financialcharts` | `react-financial-charts` 2.0.1, `d3-scale` 4.0.3 |
@@ -109,8 +112,8 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 ### Production ESM and remote runtime delivery
 
 The React adapters use production esm.sh entries with exact entry and peer versions, targeting ES2022.
-Recharts, MUI, and visx pin React, React DOM, and `react-is` to 19.3.1.
-React Financial Charts pins those packages to 18.3.1.
+Recharts, MUI, Victory, Nivo, and visx pin React, React DOM, and `react-is` to 19.3.1.
+Elastic Charts and React Financial Charts pin those packages to 18.3.1.
 MUI also pins `@mui/material` and `@mui/system` to 9.6.0, `@emotion/react` to 11.14.0, and `@emotion/styled` to 11.14.1.
 
 The CLI integration uses `scripts/bench-module-bundle.mjs` and the existing Rolldown/cache path before browser startup and chart timers.
@@ -193,7 +196,7 @@ Gaps restart the path, even within a column. The reducer projects Y only for ver
 Full-resolution data remains available for cursor lookup and automatic axis ranges.
 Reduction costs belong to chart initialization, updates, and resize, not data preparation. This reduction preserves column extrema, not necessarily identical rasterized pixels.
 
-ApexCharts 8.10.0 does not support `dataReducer.name: 'minmax'`.
+ApexCharts 8.10.1 does not support `dataReducer.name: 'minmax'`.
 Its scalar-line path calls LTTB directly, regardless of a supplied reducer name.
 The base demo disables reduction because LTTB can omit one of two opposite extrema in a bucket.
 For the base variant, the harness checks that all three parsed series contain 55,550 values after initialization, outside the chart timing window.
@@ -330,7 +333,7 @@ These references describe the supported data formats and configuration:
 - [Chart.js performance](https://www.chartjs.org/docs/latest/general/performance.html) and [sampling requirements](https://www.chartjs.org/docs/latest/configuration/decimation.html).
 - [ECharts dataset formats](https://echarts.apache.org/handbook/en/concepts/dataset/) and [6.1.0 typed-data implementation](https://github.com/apache/echarts/blob/6.1.0/src/data/helper/dataProvider.ts).
 - [Flot data and axis API](https://www.flotcharts.org/flot/docs/API/) and [Dygraphs native formats](https://dygraphs.com/data.html).
-- [ApexCharts canvas renderer](https://apexcharts.com/docs/options/chart/renderer/) and [8.10.0 data-reduction implementation](https://cdn.jsdelivr.net/npm/apexcharts@8.10.0/src/modules/Data.js).
+- [ApexCharts canvas renderer](https://apexcharts.com/docs/options/chart/renderer/) and [8.10.1 data-reduction implementation](https://cdn.jsdelivr.net/npm/apexcharts@8.10.1/src/modules/Data.js).
 - [Highcharts Boost guidance](https://www.highcharts.com/docs/advanced-chart-features/boost-module) and [Plotly initialization API](https://plotly.com/javascript/plotlyjs-function-reference/).
 - [CanvasJS data formats](https://canvasjs.com/docs/charts/basics-of-creating-html5-chart/working-with-data/) and [Lightweight Charts time-scale configuration](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/TimeScaleOptions).
 - [amCharts grouping guidance](https://www.amcharts.com/docs/v5/charts/xy-chart/axes/date-axis/#Performance_implications).

@@ -280,7 +280,7 @@ describe('framework benchmark adapters', () => {
 
 	it('pins compatible production dependencies and uses one shared module entry path in demos', () => {
 		for (const [id, deps] of Object.entries(frameworkDependencies)) {
-			const version = id === 'financialcharts' ? '18.3.1' : '19.3.1';
+			const version = id === 'elastic' || id === 'financialcharts' ? '18.3.1' : '19.3.1';
 			assert.equal(deps.find(d => d.name === 'react').version, version);
 			assert.equal(deps.find(d => d.name === 'react-dom').version, version);
 			if (id === 'recharts' || id === 'financialcharts') {
@@ -288,7 +288,14 @@ describe('framework benchmark adapters', () => {
 				assert.equal(scale.version, '4.0.3');
 				assert.equal(scale.global, 'benchmarkD3Scale');
 			}
-			for (const dep of deps) { assert.equal(dep.type, 'module'); assert.ok(dep.global); assert.ok(!new URL(dep.url).searchParams.has('dev')); }
+			const modules = deps.filter(dep => dep.type === 'module');
+			const styles = deps.filter(dep => dep.type !== 'module');
+			if (id === 'elastic') {
+				const charts = modules.find(dep => dep.name === '@elastic/charts');
+				assert.deepEqual(styles, [{name: charts.name, version: charts.version, type: 'style', path: 'dist/theme_light.css'}]);
+			}
+			else assert.deepEqual(styles, []);
+			for (const dep of modules) { assert.ok(dep.global); assert.ok(!new URL(dep.url).searchParams.has('dev')); }
 			const html = readFileSync(new URL(`../../bench/${id}.html`, import.meta.url), 'utf8');
 			const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
 			assert.equal(scripts.length, 1);
