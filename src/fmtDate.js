@@ -130,7 +130,7 @@ export function fmtDate(tpl, names) {
 	let R = /\{([a-z]+)\}|[^{]+/gi, m;
 
 	while (m = R.exec(tpl))
-		parts.push(m[0][0] == '{' ? subs[m[1]] : m[0]);
+		parts.push(m[1] == null ? m[0] : subs[m[1]]);
 
 	return d => {
 		let out = '';
@@ -158,77 +158,51 @@ export function tzDate(dateOrTs, tz) {
 }
 
 const twoDigit = '2-digit';
-
-const fmtrOpts = {
-    weekday: "short",
-    year: 'numeric',
-    month: twoDigit,
-    day: twoDigit,
-    hour: twoDigit,
-    minute: twoDigit,
-    second: twoDigit,
-    fractionalSecondDigits: 3,
-    timeZoneName: 'longOffset',
-};
-
-/*
-// this might be a bit easier to parse to avoid negative .slice() offsets
-new Intl.DateTimeFormat('en-US', {
-	hour12: false,
-	timeZone: 'Europe/London',
-	year: 'numeric',
-	month: '2-digit',
-	day: '2-digit',
-	hour: '2-digit',
-	minute: '2-digit',
-	second: '2-digit',
-	timeZoneName: 'longOffset',
-	weekday: 'short',
-	fractionalSecondDigits: 3,
-}).format(new Date());
-
-// Tue, 07/22/2025, 07:02:37.043 GMT+01:00
-*/
-
 const tzFmt = {};
 
-function getFormatter(tz) {
-    return tzFmt[tz] ??= new Intl.DateTimeFormat("sv", {...fmtrOpts, timeZone: tz}).format;
+function getFormatter(timeZone) {
+	return tzFmt[timeZone] ??= new Intl.DateTimeFormat('sv', {
+		timeZone,
+		weekday: 'short',
+		year: 'numeric',
+		month: twoDigit,
+		day: twoDigit,
+		hour: twoDigit,
+		minute: twoDigit,
+		second: twoDigit,
+		fractionalSecondDigits: 3,
+		timeZoneName: 'longOffset',
+	}).format;
 }
+
+// UTC uses native getters and never needs a formatted timestamp.
+const UTC_STAMP = '';
 
 export class DateZoned extends Date {
 	tz = null;
-	#utc = false;
-	// sön, 1972-10-15 17:25:23,434 GMT+01:00
-    #str = null;
+	// null for local time, UTC_STAMP for UTC, or e.g. sön, 1972-10-15 17:25:23,434 GMT+01:00
+	#str = null;
 
 	constructor(...args) {
 		super(...args);
 
-		if (args[0] instanceof DateZoned) {
-			this.tz  = args[0].tz;
-			this.#str = args[0].#str;
-			this.#utc = args[0].#utc;
+		const src = args[0];
+		if (src instanceof DateZoned) {
+			this.tz = src.tz;
+			this.#str = src.#str;
 		}
 	}
 
-
-    setTimeZone(tz) {
+	setTimeZone(tz) {
 		this.tz = tz;
 
-        if (tz == 'UTC' || tz == 'Etc/UTC')
-            this.#utc = true;
-        else {
-            let fmt = getFormatter(tz);
-			let f = fmt(this);
-
-            if (f.endsWith('GMT'))
-                f += '+00:00';
-
-            this.#str = f;
-            this.#utc = false;
-        }
-    }
+		if (tz == 'UTC' || tz == 'Etc/UTC')
+			this.#str = UTC_STAMP;
+		else {
+			let str = getFormatter(tz)(this);
+			this.#str = str.endsWith('GMT') ? str + '+00:00' : str;
+		}
+	}
 
 	static {
 		// Resolve native methods once. Offsets count from the end of the Swedish timestamp.
@@ -249,7 +223,7 @@ export class DateZoned extends Date {
 				writable: true,
 				value() {
 					const s = this.#str;
-					return this.#utc ? utc.call(this) : s == null ? local.call(this) : +s.slice(from, to) + add;
+					return s === UTC_STAMP ? utc.call(this) : s == null ? local.call(this) : +s.slice(from, to) + add;
 				},
 			});
 		}
@@ -257,7 +231,7 @@ export class DateZoned extends Date {
 
 	getDay() {
 		let s = this.#str;
-        return this.#utc ? this.getUTCDay() : s == null ? super.getDay() : (
+		return s === UTC_STAMP ? this.getUTCDay() : s == null ? super.getDay() : (
 			s[0] == 's' ? 0 : // sön
 			s[0] == 'm' ? 1 : // mån
 			s[1] == 'i' ? 2 : // tis
@@ -267,11 +241,11 @@ export class DateZoned extends Date {
 			s[0] == 'l' ? 6 : // lör
 			-1
 		);
-    }
+	}
 
 	getTimezoneOffset() {
 		let s = this.#str;
-		if (this.#utc)
+		if (s === UTC_STAMP)
 			return 0;
 		if (s == null)
 			return super.getTimezoneOffset();
@@ -284,11 +258,11 @@ export class DateZoned extends Date {
 
 function getDayOfYear(date) {
 	let y = date.getFullYear();
-	let m = date.getMonth() + 1;
+	let m = date.getMonth();
 	let d = date.getDate();
 
 	// https://stackoverflow.com/a/27790471
-	return --m*31-(m>1?(1054267675>>m*3-6&7)-(y&3||!(y%25)&&y&15?0:1):0)+d;
+	return m*31-(m>1?(1054267675>>m*3-6&7)-(y&3||!(y%25)&&y&15?0:1):0)+d;
 }
 
 
@@ -305,6 +279,12 @@ export const PERIOD_DAY = 3;
 export const PERIOD_MONTH = 4;
 export const PERIOD_YEAR = 5;
 // export const PERIOD_WEEK;
+
+// Signed minutes to the nearest midnight, including fractional-hour DST shifts.
+export function midnightOffset(date) {
+	let mins = date.getHours() * 60 + date.getMinutes();
+	return (mins >= 720 ? 1440 : 0) - mins;
+}
 
 // get start of period for a local Date or DateZoned
 export function floorSOP(dz, per) {
@@ -331,13 +311,9 @@ export function floorSOP(dz, per) {
 
 	let dz2 = tzDate(ts2, dz.tz);
 
-	let m2 = dz2.getHours() * 60 + dz2.getMinutes();
-
-	// align to midnight, including fractional-hour offsets
-	if (m2 > 0) {
-		let dstAdj = m2 >= 720 ? 1440 - m2 : -m2;
-		dz2 = tzDate(ts2 + dstAdj * 60 * 1e3, dz.tz);
-	}
+	let adjust = midnightOffset(dz2);
+	if (adjust)
+		dz2 = tzDate(ts2 + adjust * 60 * 1e3, dz.tz);
 
 	return dz2;
 }

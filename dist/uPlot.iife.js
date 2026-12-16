@@ -69,35 +69,29 @@ var uPlot = (function() {
 			minAbs
 		];
 	}
-	function logMagnitude(base, logAbs, roundUp) {
-		let exp = roundUp ? ceil(logAbs) : floor(logAbs);
-		let incr = pow(base, exp);
-		return base == 10 && exp < 0 ? roundDec(incr, -exp) : incr;
+	function logBound(val, base, fullMags, upper) {
+		if (val == 0) return 0;
+		let mag = abs(val);
+		let log = base == 2 ? log2(mag) : log10(mag);
+		if (base == 2 || fullMags) {
+			let exp = (val < 0 ? !upper : upper) ? ceil(log) : floor(log);
+			return sign(val) * (base == 2 ? pow(2, exp) : pow10(exp));
+		}
+		let exp = floor(log);
+		let incr = pow10(exp);
+		if (incr > mag) incr = pow10(exp - 1);
+		return upper ? incrRoundUp(val, incr) : incrRoundDn(val, incr);
 	}
 	function rangeLog(min, max, base, fullMags) {
-		let minSign = sign(min);
-		let maxSign = sign(max);
-		if (min == max) {
-			if (minSign == -1) {
-				min *= base;
-				max /= base;
-			} else {
-				min /= base;
-				max *= base;
-			}
+		if (min != max) {
+			min = logBound(min, base, fullMags, false);
+			max = logBound(max, base, fullMags, true);
+			if (min != max) return [min, max];
 		}
-		let logFn = base == 10 ? log10 : log2;
-		let minLogAbs = logFn(abs(min));
-		let maxLogAbs = logFn(abs(max));
-		if (base == 2 || fullMags) return [logMagnitude(base, minLogAbs, minSign != 1) * minSign, logMagnitude(base, maxLogAbs, maxSign == 1) * maxSign];
-		return [incrRoundDn(min, pow(base, floor(minLogAbs)), false), incrRoundUp(max, pow(base, floor(maxLogAbs)), false)];
+		return [logBound(min < 0 ? min * base : min / base, base, fullMags, false), logBound(max < 0 ? max / base : max * base, base, fullMags, true)];
 	}
 	function rangeAsinh(min, max, base, fullMags) {
-		if (min == 0 && max == 0) return [-1, 1];
-		let minMax = rangeLog(min, max, base, fullMags);
-		if (min == 0) minMax[0] = 0;
-		if (max == 0) minMax[1] = 0;
-		return minMax;
+		return min == 0 && max == 0 ? [-1, 1] : rangeLog(min, max, base, fullMags);
 	}
 	const eps = Number.EPSILON;
 	const rangePad = .1;
@@ -256,40 +250,36 @@ var uPlot = (function() {
 	const retNull = (_) => null;
 	const retTrue = (_) => true;
 	const retEq = (a, b) => a == b;
-	function roundIncr(num, incr, mode) {
-		let q = num / incr;
-		if (abs(q) >= 1e15) return num;
-		let dec = incrDec(incr);
-		let nearest = round(q);
-		let candidate = roundDec(nearest * incr, dec);
-		if (candidate == num || abs(candidate - num) <= min(abs(incr) * 1e-7, abs(num) * eps * 2)) return candidate;
-		let index;
-		if (mode == roundDec) {
-			let whole = floor(abs(q));
-			let midpoint = roundDec((whole + .5) * abs(incr), dec + 1);
-			index = sign(q) * (whole + (abs(num) >= midpoint ? 1 : 0));
-		} else index = mode(q);
-		return index == nearest ? candidate : roundDec(index * incr, dec);
+	function makeIncrRound(mode) {
+		return (num, incr) => {
+			let q = num / incr;
+			if (abs(q) >= 1e15) return num;
+			let dec = incrDec(incr);
+			let nearest = round(q);
+			let candidate = roundDec(nearest * incr, dec);
+			if (candidate == num || abs(candidate - num) <= min(abs(incr) * 1e-7, abs(num) * eps * 2)) return candidate;
+			let index;
+			if (mode == roundDec) {
+				let whole = floor(abs(q));
+				let midpoint = roundDec((whole + .5) * abs(incr), dec + 1);
+				index = sign(q) * (whole + (abs(num) >= midpoint ? 1 : 0));
+			} else index = mode(q);
+			return index == nearest ? candidate : roundDec(index * incr, dec);
+		};
 	}
-	function incrRound(num, incr, _fixFloat = true) {
-		return _fixFloat ? roundIncr(num, incr, roundDec) : roundDec(num / incr) * incr;
-	}
-	function incrRoundUp(num, incr, _fixFloat = true) {
-		return _fixFloat ? roundIncr(num, incr, ceil) : ceil(num / incr) * incr;
-	}
-	function incrRoundDn(num, incr, _fixFloat = true) {
-		return _fixFloat ? roundIncr(num, incr, floor) : floor(num / incr) * incr;
-	}
+	const incrRound = makeIncrRound(roundDec);
+	const incrRoundUp = makeIncrRound(ceil);
+	const incrRoundDn = makeIncrRound(floor);
 	function roundDec(val, dec = 0) {
 		if (isInt(val)) return val;
 		let p = pow10(dec);
 		let n = abs(val) * p;
 		if (dec > 0 && (n >= 1e15 || dec > 32)) return val;
-		let int = floor(n);
-		let midpoint = (int + .5) / p;
-		if (dec > 22 && abs(n - int - .5) <= n * eps * 2) midpoint = +midpoint.toFixed(dec + 1);
-		let result = sign(val) * (int + (abs(val) >= midpoint ? 1 : 0)) / p;
-		return dec > 22 ? +result.toFixed(dec) : result;
+		let rounded = floor(n);
+		let half = rounded + .5;
+		let midpoint = dec > 22 && abs(n - half) <= n * eps * 2 ? +`${half}e-${dec}` : half / p;
+		if (abs(val) >= midpoint) rounded++;
+		return sign(val) * (dec > 22 ? +`${rounded}e-${dec}` : rounded / p);
 	}
 	const fixedDec = /* @__PURE__ */ new Map();
 	function incrDec(incr) {
@@ -689,7 +679,7 @@ var uPlot = (function() {
 		names = names || engNames;
 		let parts = [];
 		let R = /\{([a-z]+)\}|[^{]+/gi, m;
-		while (m = R.exec(tpl)) parts.push(m[0][0] == "{" ? subs[m[1]] : m[0]);
+		while (m = R.exec(tpl)) parts.push(m[1] == null ? m[0] : subs[m[1]]);
 		return (d) => {
 			let out = "";
 			for (let part of parts) out += typeof part == "string" ? part : part(d, names);
@@ -707,44 +697,39 @@ var uPlot = (function() {
 		return d;
 	}
 	const twoDigit = "2-digit";
-	const fmtrOpts = {
-		weekday: "short",
-		year: "numeric",
-		month: twoDigit,
-		day: twoDigit,
-		hour: twoDigit,
-		minute: twoDigit,
-		second: twoDigit,
-		fractionalSecondDigits: 3,
-		timeZoneName: "longOffset"
-	};
 	const tzFmt = {};
-	function getFormatter(tz) {
-		return tzFmt[tz] ??= new Intl.DateTimeFormat("sv", {
-			...fmtrOpts,
-			timeZone: tz
+	function getFormatter(timeZone) {
+		return tzFmt[timeZone] ??= new Intl.DateTimeFormat("sv", {
+			timeZone,
+			weekday: "short",
+			year: "numeric",
+			month: twoDigit,
+			day: twoDigit,
+			hour: twoDigit,
+			minute: twoDigit,
+			second: twoDigit,
+			fractionalSecondDigits: 3,
+			timeZoneName: "longOffset"
 		}).format;
 	}
+	const UTC_STAMP = "";
 	var DateZoned = class DateZoned extends Date {
 		tz = null;
-		#utc = false;
 		#str = null;
 		constructor(...args) {
 			super(...args);
-			if (args[0] instanceof DateZoned) {
-				this.tz = args[0].tz;
-				this.#str = args[0].#str;
-				this.#utc = args[0].#utc;
+			const src = args[0];
+			if (src instanceof DateZoned) {
+				this.tz = src.tz;
+				this.#str = src.#str;
 			}
 		}
 		setTimeZone(tz) {
 			this.tz = tz;
-			if (tz == "UTC" || tz == "Etc/UTC") this.#utc = true;
+			if (tz == "UTC" || tz == "Etc/UTC") this.#str = UTC_STAMP;
 			else {
-				let f = getFormatter(tz)(this);
-				if (f.endsWith("GMT")) f += "+00:00";
-				this.#str = f;
-				this.#utc = false;
+				let str = getFormatter(tz)(this);
+				this.#str = str.endsWith("GMT") ? str + "+00:00" : str;
 			}
 		}
 		static {
@@ -794,18 +779,18 @@ var uPlot = (function() {
 					writable: true,
 					value() {
 						const s = this.#str;
-						return this.#utc ? utc.call(this) : s == null ? local.call(this) : +s.slice(from, to) + add;
+						return s === UTC_STAMP ? utc.call(this) : s == null ? local.call(this) : +s.slice(from, to) + add;
 					}
 				});
 			}
 		}
 		getDay() {
 			let s = this.#str;
-			return this.#utc ? this.getUTCDay() : s == null ? super.getDay() : s[0] == "s" ? 0 : s[0] == "m" ? 1 : s[1] == "i" ? 2 : s[0] == "o" ? 3 : s[1] == "o" ? 4 : s[0] == "f" ? 5 : s[0] == "l" ? 6 : -1;
+			return s === UTC_STAMP ? this.getUTCDay() : s == null ? super.getDay() : s[0] == "s" ? 0 : s[0] == "m" ? 1 : s[1] == "i" ? 2 : s[0] == "o" ? 3 : s[1] == "o" ? 4 : s[0] == "f" ? 5 : s[0] == "l" ? 6 : -1;
 		}
 		getTimezoneOffset() {
 			let s = this.#str;
-			if (this.#utc) return 0;
+			if (s === UTC_STAMP) return 0;
 			if (s == null) return super.getTimezoneOffset();
 			let mins = 60 * Number(s.slice(-5, -3)) + Number(s.slice(-2));
 			return mins != 0 && s.at(-6) == "+" ? -mins : mins;
@@ -813,15 +798,19 @@ var uPlot = (function() {
 	};
 	function getDayOfYear(date) {
 		let y = date.getFullYear();
-		let m = date.getMonth() + 1;
+		let m = date.getMonth();
 		let d = date.getDate();
-		return --m * 31 - (m > 1 ? (0x3ed6d91b >> m * 3 - 6 & 7) - (y & 3 || !(y % 25) && y & 15 ? 0 : 1) : 0) + d;
+		return m * 31 - (m > 1 ? (0x3ed6d91b >> m * 3 - 6 & 7) - (y & 3 || !(y % 25) && y & 15 ? 0 : 1) : 0) + d;
+	}
+	function midnightOffset(date) {
+		let mins = date.getHours() * 60 + date.getMinutes();
+		return (mins >= 720 ? 1440 : 0) - mins;
 	}
 	function floorSOP(dz, per) {
 		let ts2 = dz.getTime() - (dz.getMilliseconds() + dz.getSeconds() * 1e3 + dz.getMinutes() * 60 * 1e3 + dz.getHours() * 3600 * 1e3 + (per == 4 ? dz.getDate() - 1 : per == 5 ? getDayOfYear(dz) - 1 : 0) * 24 * 3600 * 1e3);
 		let dz2 = tzDate(ts2, dz.tz);
-		let m2 = dz2.getHours() * 60 + dz2.getMinutes();
-		if (m2 > 0) dz2 = tzDate(ts2 + (m2 >= 720 ? 1440 - m2 : -m2) * 60 * 1e3, dz.tz);
+		let adjust = midnightOffset(dz2);
+		if (adjust) dz2 = tzDate(ts2 + adjust * 60 * 1e3, dz.tz);
 		return dz2;
 	}
 	const onlyWhole = (v) => v % 1 == 0;
@@ -878,9 +867,8 @@ var uPlot = (function() {
 					if (period != null) split = floorSOP(tzDate(split), period).getTime() * ms;
 					else if (isDays) {
 						let date = tzDate(split);
-						let mins = date.getHours() * 60 + date.getMinutes();
-						if (mins != 0) {
-							let adjust = ((mins >= 720 ? 1440 : 0) - mins) * m;
+						let adjust = midnightOffset(date) * m;
+						if (adjust != 0) {
 							let next = tzDate(split + adjust);
 							if (adjust > 0 || next.getDate() == date.getDate()) {
 								split += adjust;

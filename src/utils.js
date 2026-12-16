@@ -91,57 +91,45 @@ export function getMinMaxAsinh(data, i0, i1, cutoff = 0) {
 	return [_min, _max, minAbs];
 }
 
-function logMagnitude(base, logAbs, roundUp) {
-	let exp = roundUp ? ceil(logAbs) : floor(logAbs);
-	let incr = pow(base, exp);
-	// Math.pow(10, -5) can give 0.000009999999999999999.
-	return base == 10 && exp < 0 ? roundDec(incr, -exp) : incr;
+function logBound(val, base, fullMags, upper) {
+	if (val == 0)
+		return 0;
+
+	let mag = abs(val);
+	let log = base == 2 ? log2(mag) : log10(mag);
+
+	if (base == 2 || fullMags) {
+		let awayFromZero = val < 0 ? !upper : upper;
+		let exp = awayFromZero ? ceil(log) : floor(log);
+		return sign(val) * (base == 2 ? pow(2, exp) : pow10(exp));
+	}
+
+	let exp = floor(log);
+	let incr = pow10(exp);
+	// log10 can round up to the next decade just below a power of ten.
+	if (incr > mag)
+		incr = pow10(exp - 1);
+
+	return upper ? incrRoundUp(val, incr) : incrRoundDn(val, incr);
 }
 
 export function rangeLog(min, max, base, fullMags) {
-	let minSign = sign(min);
-	let maxSign = sign(max);
-
-	if (min == max) {
-		if (minSign == -1) {
-			min *= base;
-			max /= base;
-		}
-		else {
-			min /= base;
-			max *= base;
-		}
+	if (min != max) {
+		min = logBound(min, base, fullMags, false);
+		max = logBound(max, base, fullMags, true);
+		if (min != max)
+			return [min, max];
 	}
 
-	let logFn = base == 10 ? log10 : log2;
-	let minLogAbs = logFn(abs(min));
-	let maxLogAbs = logFn(abs(max));
-
-	if (base == 2 || fullMags)
-		return [
-			logMagnitude(base, minLogAbs, minSign != 1) * minSign,
-			logMagnitude(base, maxLogAbs, maxSign == 1) * maxSign,
-		];
-
+	// Expand flat data and distinct endpoints that snapped to the same grid point.
 	return [
-		incrRoundDn(min, pow(base, floor(minLogAbs)), false),
-		incrRoundUp(max, pow(base, floor(maxLogAbs)), false),
+		logBound(min < 0 ? min * base : min / base, base, fullMags, false),
+		logBound(max < 0 ? max / base : max * base, base, fullMags, true),
 	];
 }
 
 export function rangeAsinh(min, max, base, fullMags) {
-	if (min == 0 && max == 0)
-		return [-1, 1];
-
-	let minMax = rangeLog(min, max, base, fullMags);
-
-	if (min == 0)
-		minMax[0] = 0;
-
-	if (max == 0)
-		minMax[1] = 0;
-
-	return minMax;
+	return min == 0 && max == 0 ? [-1, 1] : rangeLog(min, max, base, fullMags);
 }
 
 const eps = Number.EPSILON;
@@ -384,45 +372,39 @@ export const retTrue = _ => true;
 
 export const retEq = (a, b) => a == b;
 
-function roundIncr(num, incr, mode) {
-	let q = num / incr;
+function makeIncrRound(mode) {
+	return (num, incr) => {
+		let q = num / incr;
 
-	// Finer grids exceed the supported 15-digit rounding budget.
-	if (abs(q) >= 1e15)
-		return num;
+		// Finer grids exceed the supported 15-digit rounding budget.
+		if (abs(q) >= 1e15)
+			return num;
 
-	let dec = incrDec(incr);
-	let nearest = round(q);
-	let candidate = roundDec(nearest * incr, dec);
+		let dec = incrDec(incr);
+		let nearest = round(q);
+		let candidate = roundDec(nearest * incr, dec);
 
-	// Correct at most two relative epsilons, capped at 1e-7 of a grid step.
-	// The cap prevents large quotients from erasing genuine fractional positions.
-	if (candidate == num || abs(candidate - num) <= min(abs(incr) * 1e-7, abs(num) * eps * 2))
-		return candidate;
+		// Correct at most two relative epsilons, capped at 1e-7 of a grid step.
+		// The cap prevents large quotients from erasing genuine fractional positions.
+		if (candidate == num || abs(candidate - num) <= min(abs(incr) * 1e-7, abs(num) * eps * 2))
+			return candidate;
 
-	let index;
-	if (mode == roundDec) {
-		let whole = floor(abs(q));
-		let midpoint = roundDec((whole + 0.5) * abs(incr), dec + 1);
-		index = sign(q) * (whole + (abs(num) >= midpoint ? 1 : 0));
-	}
-	else
-		index = mode(q);
+		let index;
+		if (mode == roundDec) {
+			let whole = floor(abs(q));
+			let midpoint = roundDec((whole + 0.5) * abs(incr), dec + 1);
+			index = sign(q) * (whole + (abs(num) >= midpoint ? 1 : 0));
+		}
+		else
+			index = mode(q);
 
-	return index == nearest ? candidate : roundDec(index * incr, dec);
+		return index == nearest ? candidate : roundDec(index * incr, dec);
+	};
 }
 
-export function incrRound(num, incr, _fixFloat = true) {
-	return _fixFloat ? roundIncr(num, incr, roundDec) : roundDec(num/incr)*incr;
-}
-
-export function incrRoundUp(num, incr, _fixFloat = true) {
-	return _fixFloat ? roundIncr(num, incr, ceil) : ceil(num/incr)*incr;
-}
-
-export function incrRoundDn(num, incr, _fixFloat = true) {
-	return _fixFloat ? roundIncr(num, incr, floor) : floor(num/incr)*incr;
-}
+export const incrRound = makeIncrRound(roundDec);
+export const incrRoundUp = makeIncrRound(ceil);
+export const incrRoundDn = makeIncrRound(floor);
 
 
 // Half away from zero, without biasing every value upward by a relative epsilon.
@@ -437,14 +419,17 @@ export function roundDec(val, dec = 0) {
 	if (dec > 0 && (n >= 1e15 || dec > 32))
 		return val;
 
-	let int = floor(n);
-	let midpoint = (int + 0.5) / p;
-	// Decimal conversion can only affect the decision close to a half-step.
-	if (dec > 22 && abs(n - int - 0.5) <= n * eps * 2)
-		midpoint = +midpoint.toFixed(dec + 1);
+	let rounded = floor(n);
+	let half = rounded + 0.5;
 
-	let result = sign(val) * (int + (abs(val) >= midpoint ? 1 : 0)) / p;
-	return dec > 22 ? +result.toFixed(dec) : result;
+	// Above 10^22, p is inexact. Parse the coefficient and exponent together.
+	// Only a near tie needs this correction for the midpoint.
+	let midpoint = dec > 22 && abs(n - half) <= n * eps * 2 ? +`${half}e-${dec}` : half / p;
+
+	if (abs(val) >= midpoint)
+		rounded++;
+
+	return sign(val) * (dec > 22 ? +`${rounded}e-${dec}` : rounded / p);
 }
 
 // https://stackoverflow.com/questions/14879691/get-number-of-digits-with-javascript/28203456#28203456
@@ -478,7 +463,7 @@ export function guessDec(num) {
 	num = abs(num);
 	for (let d = num < 1e-8 ? -ceil(log10(num)) : 0; d <= 33; d++) {
 		let n = num * decPows[d + 32];
-		// Keep the tolerance below 1e-7 of a decimal step, as in roundIncr().
+		// Keep the tolerance below 1e-7 of a decimal step, as in incrRound().
 		if (n >= 1e8)
 			break;
 		if (abs(n - round(n)) <= n * eps * 2)

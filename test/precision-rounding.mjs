@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
-import { incrRound, incrRoundUp, incrRoundDn, roundDec, rangeNum, fixedDec } from '../src/utils.js';
+import { incrRound, incrRoundUp, incrRoundDn, roundDec, rangeNum, rangeLog, rangeAsinh, fixedDec } from '../src/utils.js';
 import { numIncrs } from '../src/opts.js';
 
 
@@ -81,15 +81,6 @@ describe('precision: increment and decimal rounding', () => {
 			assert.equal(roundDec(value, 24), value);
 	});
 
-	// The 2025 partial-log-range fix intentionally allows callers to bypass cleanup.
-	// https://github.com/leeoniya/uPlot/commit/0575cab101aa600dc0cd1e9b0085811bcdd62ce4
-	it('0575cab1 preserves the explicit fixFloat bypass', () => {
-		const value = -0.6, increment = 0.2;
-		assert.equal(incrRound(value, increment, false), roundDec(value / increment) * increment);
-		assert.equal(incrRoundUp(value, increment, false), Math.ceil(value / increment) * increment);
-		assert.equal(incrRoundDn(value, increment, false), Math.floor(value / increment) * increment);
-		assert.notEqual(incrRoundUp(value, increment, false), incrRoundUp(value, increment));
-	});
 
 	// Existing #1135 endpoint, with the increment observed during its chart probe.
 	// This must remain a cheap test: running all the misplaced ticks exhausts memory.
@@ -112,6 +103,55 @@ function contains(bounds, values) {
 	assert.ok(bounds[1] > bounds[0], `collapsed range: ${bounds}`);
 	assert.ok(bounds[0] <= Math.min(...values) && bounds[1] >= Math.max(...values), `range excludes data: ${bounds}`);
 }
+
+describe('precision: logarithmic range boundaries', () => {
+	it('keeps exact decimal endpoints on their grids', () => {
+		for (const [min, max] of [[0.3, 0.7], [3e-5, 7e-5], [3e-24, 7e-24]]) {
+			assert.deepEqual(rangeLog(min, max, 10, false), [min, max]);
+			assert.deepEqual(rangeAsinh(-max, -min, 10, false), [-max, -min]);
+		}
+	});
+
+	it('preserves zero and signed asinh endpoints on decimal grids', () => {
+		for (const [min, max] of [[0, 0.7], [-0.7, 0], [-0.7, 0.3]])
+			assert.deepEqual(rangeAsinh(min, max, 10, false), [min, max]);
+	});
+
+	it('snaps arithmetic residue but not a genuine grid crossing', () => {
+		assert.deepEqual(rangeLog(0.2, 0.1 + 0.2, 10, false), [0.2, 0.3]);
+		assert.deepEqual(rangeLog(1.9, 3.0000000000000004, 10, false), [1, 3]);
+		assert.deepEqual(rangeLog(1.9, 3.000000000000002, 10, false), [1, 4]);
+	});
+
+	it('uses the smaller grid just below a decade even if log10 rounds up', () => {
+		assert.deepEqual(rangeLog(99999.99999999991, 100001, 10, false), [90000, 200000]);
+		assert.deepEqual(rangeAsinh(-100001, -99999.99999999991, 10, false), [-200000, -90000]);
+	});
+
+	// precision-scales.mjs covers the original #1052 series and their scaled versions.
+	it('#1052 also preserves partial decades on the negative side of asinh', () => {
+		assert.deepEqual(rangeAsinh(-1000001, -990000, 10, false), [-2000000, -900000]);
+		assert.deepEqual(rangeAsinh(-100000.001, -99000, 10, false), [-200000, -90000]);
+	});
+
+	it('expands constant data before rounding to the grid', () => {
+		assert.deepEqual(rangeLog(3.5, 3.5, 10, false), [0.3, 40]);
+		assert.deepEqual(rangeAsinh(-3.5, -3.5, 10, true), [-100, -0.1]);
+	});
+
+	for (const [base, center] of [[10, 3], [10, 1e5], [10, 1e-24], [2, 1024]]) {
+		it(`keeps distinct bounds around ${center} in base ${base}`, () => {
+			const lo = center * (1 - Number.EPSILON), hi = center * (1 + Number.EPSILON);
+			for (const fullMags of [false, true]) {
+				const pos = rangeLog(lo, hi, base, fullMags);
+				const neg = rangeAsinh(-hi, -lo, base, fullMags);
+				contains(pos, [lo, hi]);
+				contains(neg, [-hi, -lo]);
+				assert.ok(pos[0] > 0 && neg[1] < 0);
+			}
+		});
+	}
+});
 
 function preservesVariation(values) {
 	const min = Math.min(...values), max = Math.max(...values);

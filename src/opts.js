@@ -45,7 +45,7 @@ import {
 	sizeCursorPoint,
 } from './dom.js';
 
-import { floorSOP, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
+import { floorSOP, midnightOffset, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
 
 //export const series = [];
 
@@ -197,10 +197,8 @@ function genTimeStuffs(ms) {
 					split = floorSOP(tzDate(split), period).getTime() * ms;
 				else if (isDays) {
 					let date = tzDate(split);
-					// adjust for DST misses
-					let mins = date.getHours() * 60 + date.getMinutes();
-					if (mins != 0) {
-						let adjust = ((mins >= 720 ? 1440 : 0) - mins) * m;
+					let adjust = midnightOffset(date) * m;
+					if (adjust != 0) {
 						let next = tzDate(split + adjust);
 						// Do not move into the previous date when midnight is skipped.
 						if (adjust > 0 || next.getDate() == date.getDate()) {

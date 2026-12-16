@@ -141,13 +141,16 @@ Increment rounding no longer uses the `fixFloat` regex.
 It compares a reconstructed grid point with the input, rather than guessing intent from runs of decimal digits.
 The correction allowance is two relative epsilons, capped at `1e-7` of an increment.
 Grid quotients of `1e15` or more leave the input unchanged, rather than attempting to recover precision near the machine limit.
-The explicit cleanup bypass remains available for partial log ranges.
+Partial log ranges use the same correction allowance.
+If both endpoints round to the same value, `rangeLog()` expands the range as it does for constant data.
 
 `roundDec()` compares the input with the decimal midpoint instead of multiplying every input by an epsilon bias.
 The supported decimal-rounding budget is approximately 15 significant digits. Finer requests leave the input unchanged.
 Integer rounding still applies to large noninteger values.
-Powers through `10^22` are exact integer divisors. Tiny magnitudes use native `toFixed` to canonicalize the result.
-Midpoint conversion occurs only near half-steps. Increment rounding reuses the canonical candidate when it is the selected grid point.
+Powers of ten through `10^22` are exact integer divisors. Larger powers can shift a midpoint by one unit in the last place.
+For 23 to 32 decimal places, `roundDec()` parses the rounded integer and its decimal exponent together.
+Only values near a half-step need the same conversion for the midpoint.
+Increment rounding reuses the canonical candidate when it is the selected grid point.
 The existing increment range ends at 32 decimal places. Requests beyond that range also leave the input unchanged.
 There is no BigInt fallback, arbitrary-precision parser, or near-machine-limit directional correction.
 The power cache contains 65 entries for exponents `-32` through `32`, rather than all floating-point exponents.
@@ -300,7 +303,7 @@ Source: [uPlot #771, maintainer expectations](https://github.com/leeoniya/uPlot/
 | [b2433b4](https://github.com/leeoniya/uPlot/commit/b2433b4c2de735e88917f7cfefcfe24b0aa0f3e9) | Replaced fixed-14 rounding with the decimal regex and exponent recursion. Added canonical decimal increments and wider exponent support. | Values below `1e-14` must survive. Known increments must retain their values. Log splits must advance across tiny decades. |
 | [a4edb29](https://github.com/leeoniya/uPlot/commit/a4edb297a9b80baf781f4d05a40fb52fae737bff) | Lowered the absolute flat-range threshold from `1e-9` to `1e-24`. Increased final range rounding from 9 to 24 places. | Small, nonflat ranges must not expand to a unit-scale fallback. |
 | [f979884](https://github.com/leeoniya/uPlot/commit/f97988429568c04f1d96fef2e4865a111c390895) | Removed decimal rounding from log2 ranging for a wide-range loop. | Preserve binary powers over `1e-6` to `1e8`. |
-| [0575cab](https://github.com/leeoniya/uPlot/commit/0575cab101aa600dc0cd1e9b0085811bcdd62ce4) | Corrected partial logarithmic ranges and added the `_fixFloat` bypass, closing #1052. | Preserve the intentional bypass and partial-decade bounds. |
+| [0575cab](https://github.com/leeoniya/uPlot/commit/0575cab101aa600dc0cd1e9b0085811bcdd62ce4) | Corrected partial logarithmic ranges and added the `_fixFloat` bypass, closing #1052. | Preserve the partial-decade bounds for both #1052 datasets. |
 | [6a3de08](https://github.com/leeoniya/uPlot/commit/6a3de08db3976fb0348f9ee57839f85599748b35) | Added nonzero fallback ranges after precision cleanup collapses both bounds. | Never return a collapsed built-in range. The fallback does not recover erased variation. |
 
 A separate 10% fluctuation policy was added in `863fb22` and reverted in `8a8ba5a`. The tests do not reinstate that policy.
@@ -590,7 +593,7 @@ A replacement needs all of these properties:
 - Consistent negative tie handling.
 - Valid precision metadata for built-in and custom increments.
 - Preserved tiny increments and exponent-form values.
-- Preserved log2 behavior and explicit cleanup bypasses.
+- Correct base-2 and partial-decade bounds, including distinct bounds for nearly constant data.
 - Finite ranges and terminating tick generation.
 - Preservation of real near-integer variation where the selected policy permits it.
 

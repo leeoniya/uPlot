@@ -33,6 +33,10 @@ describe('precision: canonical decimal boundaries', () => {
 			[1.25e-24, 25, 1.2e-24, 1.3e-24],
 			[1.005e-22, 24, 1e-22, 1.01e-22],
 			[2.625e-23, 25, 2.62e-23, 2.63e-23],
+			[5e-33, 32, 0, 1e-32],
+			// Near the 15-digit limit, dividing by an inexact power can shift the midpoint by one ULP.
+			[7.000000000000005e-9, 23, 7e-9, 7.00000000000001e-9],
+			[9.999999999999995e-11, 25, 9.99999999999999e-11, 1e-10],
 		]) {
 			for (const sign of [-1, 1]) {
 				assert.equal(roundDec(sign * adjacent(midpoint, -1), places), sign * down);
