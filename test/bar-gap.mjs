@@ -41,8 +41,9 @@ async function checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, wid
 
 describe('bar width limits and stroke suppression', () => {
 	// 20px slots, anchored at x = 20. Expected bounds include any surviving stroke.
-	for (const [name, size, gap, width, expectedStroke, left, outer] of [
+	for (const [name, size, gap, width, expectedStroke, left, outer, stroke = 'blue'] of [
 		['post-gap width suppresses the stroke', [.8], 13, 4, 0, 20, 3],
+		['thin bars retain their fill when the stroke has no color', [.8], 13, 4, 0, 20, 3, null],
 		['maximum includes the stroke and keeps the leading inset', [.8, 10], [1, 2], 2, 2, 21, 10],
 		['maximum suppresses a half-width stroke', [.8, 6], 0, 3, 0, 20, 6],
 		['minimum includes the stroke', [.45, Infinity, 10], 0, 2, 2, 20, 10],
@@ -58,7 +59,7 @@ describe('bar width limits and stroke suppression', () => {
 				width: 200, height: 200, pxRatio: 1, padding: [0, 0, 0, 0],
 				axes: [{show: false}, {show: false}], dom: {uplot: false},
 				scales: {x: {time: false, range: [0, 10]}, y: {range: [0, 10]}},
-				series: [{}, {paths: () => null, width, pxAlign: 0, fill: 'red', stroke: 'blue', points: {show: false}}],
+				series: [{}, {paths: () => null, width, pxAlign: 0, fill: 'red', stroke, points: {show: false}}],
 			}, data, document.body);
 			try {
 				await Promise.resolve();
@@ -72,6 +73,8 @@ describe('bar width limits and stroke suppression', () => {
 					});
 					const paths = build(u, 1, 1, 1);
 					assert.equal(paths.stroke, expectedStroke ? paths.fill : null);
+					if (!expectedStroke)
+						assert.equal(paths._fill, width ? stroke ?? 'red' : 'red');
 					const [[op, [x, , w]]] = paths.fill.log;
 					assert.equal(op, 'rect');
 					close(x, left + expectedStroke / 2, 'path left');

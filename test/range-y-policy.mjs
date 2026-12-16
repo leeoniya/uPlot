@@ -379,6 +379,27 @@ describe('rangeY fourth-argument policy', () => {
 			assert.equal(rangeY(20, 80, 400, { min: { soft: 1 / 3 }, max: {} }), null);
 		});
 
+		it('relaxes the interval count rather than moving incompatible soft anchors', () => {
+			const policy = { min: { soft: 0 }, max: { soft: 10 } };
+			assert.equal(rangeYCount(150), 3);
+			assert.equal(rangeY(2, 8, 150, policy, 1, true), null);
+			assert.deepEqual(checked([2, 8], 150, policy, false), { min: 0, max: 10, incr: 5, count: 2 });
+			assert.deepEqual(checked([2, 8], 200, policy), { min: 0, max: 10, incr: 2.5, count: 4 });
+		});
+
+		it('rejects coincident nonzero anchors rather than returning a zero-span grid', () => {
+			const policy = { min: { soft: 10 }, max: { soft: 10 } };
+			for (const exact of [false, true])
+				assert.equal(rangeY(10, 10, 200, policy, 1, exact), null);
+		});
+
+		it('does not add an extra interval across either hard limit', () => {
+			const policy = { min: { hard: 1, pad: 0 }, max: { hard: 8, pad: 0 } };
+			assert.equal(rangeYCount(200), 4);
+			assert.equal(rangeY(2, 7, 200, policy, 1, true), null);
+			assert.deepEqual(checked([2, 7], 200, policy, false), { min: 2, max: 8, incr: 2, count: 3 });
+		});
+
 		it('keeps hard limits ahead of soft anchors and zero affinity', () => {
 			for (const exact of [false, true]) {
 				const lo = checked([10, 110], 400, { min: { hard: 20, soft: -20, pad: 1e100 } }, exact);

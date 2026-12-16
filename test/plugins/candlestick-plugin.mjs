@@ -137,6 +137,19 @@ test('an absent or nonfinite previous close is neutral, not an up tie', () => {
 	assert.deepEqual(occupied(render({}, { mutate: u => { u.data[fields.close][0] = null; } }).fills).map(f => f.color), ['green', 'green']);
 });
 
+test('alignment holes do not narrow candles or volume bars, but explicit gaps reserve a slot', () => {
+	for (const [open, left, width] of [[undefined, 113, 14], [null, 118, 4]]) {
+		const { fills } = render({}, { idxs: [2, 2], mutate: u => {
+			u.data.forEach(column => column.splice(1, 0, undefined));
+			u.data[0][1] = .25;
+			u.data[fields.open][1] = open;
+		} });
+		const [volume, price] = occupied(fills);
+		assert.deepEqual(volume.rects, [[left, 980, width, 120]]);
+		assert.deepEqual(price.rects.at(-1), [left, 970, width, 20]);
+	}
+});
+
 test('viewport boundaries preserve full-data spacing and previous-close classification', () => {
 	for (const [options, previous, close] of [
 		[{}, 100, 103], [{ colorStrategy: 'close-close' }, 100, 103],
@@ -463,6 +476,13 @@ test('remapped semantic fields use their own scales and leave native overlays un
 			if (custom.includes(i)) assert.equal(u.series[i].paths(), null);
 		}
 	}
+});
+
+test('an absent volume series leaves the price layer and native overlay intact', () => {
+	const { fills, u } = render({}, { mutate: u => { u.series[fields.volume] = null; } });
+	assert.deepEqual(fills, render({ mode: 'candles' }).fills);
+	assert.equal(u.series[5].paths, nativePaths);
+	assert.deepEqual(u.series[5].points, { show: true, size: 7 });
 });
 
 test('each active layer gets three clipped fills in volume-first order with restored canvas state', () => {

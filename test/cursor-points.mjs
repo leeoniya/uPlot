@@ -166,6 +166,41 @@ it('uses the current hover distance limit when choosing a neighbor across a gap'
 	assert.equal(u.cursor.idxs[1], null);
 });
 
+for (const bias of [-1, 1]) {
+	it(`limits gap searches to the requested side (bias ${bias}) and includes the exact pixel boundary`, async t => {
+		let limit;
+		const u = await plot({ cursorOpts: { hover: { skip: [0, 50, 100], bias, prox: () => limit } } });
+		t.after(() => u.destroy());
+		const neighbor = 2 + bias;
+		hover(u, 2);
+		assert.equal(u.cursor.idxs[1], neighbor);
+		hover(u, bias == -1 ? 0 : 4);
+		assert.equal(u.cursor.idxs[1], null, 'never fall back to the opposite side');
+		limit = Math.abs(u.valToPos(data[0][neighbor], 'x') - u.valToPos(50, 'x'));
+		hover(u, 2);
+		assert.equal(u.cursor.idxs[1], neighbor);
+		limit -= .01;
+		hover(u, 2);
+		assert.equal(u.cursor.idxs[1], null);
+	});
+}
+
+it('applies hover proximity to direct hits and still skips alignment holes with no skip list', async t => {
+	const u = await plot({ cursorOpts: { hover: { skip: null, prox: 5 } } });
+	t.after(() => u.destroy());
+	const left = u.valToPos(50, 'x');
+	for (const offset of [5, 6]) {
+		u.setCursor({ left: left + offset, top: 50 });
+		assert.equal(u.cursor.idx, 2);
+		assert.equal(u.cursor.idxs[1], offset == 5 ? 2 : null);
+	}
+	u.setData([data[0], [0, 10, undefined, 90, 100]]);
+	await Promise.resolve();
+	u.setCursor({ left, top: 50 });
+	assert.equal(u.cursor.idx, 2);
+	assert.equal(u.cursor.idxs[1], null);
+});
+
 describe('programmatic cursor hide', () => {
 	function assertVisible(u, visible) {
 		for (const part of ['x', 'y', 'pt'])

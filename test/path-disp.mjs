@@ -67,6 +67,33 @@ function plot(kind, builder, data = [[0, 1, 2, 3, 4], [2, 3, 4, 3, 2]], extra = 
 	}, data, document.body);
 }
 
+describe('custom path helpers', () => {
+	it('updates the last gap in place when consecutive gaps start at the same pixel', () => {
+		const gaps = [];
+		uPlot.addGap(gaps, 2, 4);
+		const first = gaps[0];
+		uPlot.addGap(gaps, 2, 7);
+		uPlot.addGap(gaps, 8, 10);
+		assert.equal(gaps[0], first);
+		assert.deepEqual(gaps, [[2, 7], [8, 10]]);
+	});
+
+	it('rotates arc centers without swapping angles or changing the radius', () => {
+		for (const ori of [0, 1]) {
+			const u = {
+				series: [{scale: 'x'}, {scale: 'y'}], _data: [[12], [34]],
+				scales: {x: {ori}, y: {ori: 1 - ori}}, bbox: {},
+			};
+			const path = new Path2D();
+			uPlot.orient(u, 1, (s, xs, ys, sx, sy, posX, posY, l, t, w, h, moveTo, lineTo, rect, arc) => {
+				arc(path, xs[0], ys[0], 5, .25, Math.PI);
+			});
+			const center = ori == 0 ? [12, 34] : [34, 12];
+			assert.deepEqual(ops(path.log), [{name: 'arc', args: [...center, 5, .25, Math.PI]}]);
+		}
+	});
+});
+
 describe('bar display geometry units', () => {
 	const fractions = [.1, .35, .6, .85];
 	const fractionWidth = .08;
@@ -533,6 +560,25 @@ describe('cached path display values', () => {
 			finally { u.destroy(); }
 		});
 	}
+
+	it('waits for size scale bounds before painting cached point sizes', async t => {
+		let calls = 0;
+		const widths = [];
+		const size = {scale: 'size', range: [4, 14], values: () => { calls++; return [0, 5, 10]; }};
+		const builder = uPlot.paths.points({disp: {size}, each: (u, si, di, x, y, w) => widths.push([di, w])});
+		const u = plot('points', builder, [[0, 1, 2], [1, 2, 3]], {
+			scales: {x: {time: false}, y: {range: [0, 4]}, size: {auto: false}},
+		});
+		t.after(() => u.destroy());
+		await tick();
+		assert.equal(calls, 1);
+		assert.deepEqual(widths, []);
+		assert.equal(ops(u.ctx.log).some(e => e.name == 'arc'), false);
+		u.setScale('size', {min: 0, max: 10});
+		await tick();
+		assert.deepEqual(widths, [[0, 4], [1, 9], [2, 14]]);
+		assert.equal(calls, 1);
+	});
 
 	for (const ori of [0, 1]) {
 		it(`maps cached raw point sizes through a custom scale independently of position (ori ${ori})`, async () => {

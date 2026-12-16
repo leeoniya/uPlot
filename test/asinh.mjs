@@ -96,6 +96,9 @@ describe('asinh splits', () => {
 			const nearZero = base == 2 ? [1, 2, 4] : [1, 2, 3, 4];
 			const negative = nearZero.slice().reverse().map(v => -v);
 			for (const [min, max, expected] of [
+				[4, 4, [4]],
+				[-4, -4, [-4]],
+				[4, -4, []],
 				[4, 16, positive],
 				[-16, -4, positive.slice().reverse().map(v => -v)],
 				[0, 4, [0, ...nearZero]],

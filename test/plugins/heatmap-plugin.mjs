@@ -4,6 +4,7 @@ import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { rangeY } from '../../src/rangeY.js';
 import { heatmapPlugin } from '../../demos/lib/heatmapPlugin.js';
+import { compileGridAxis, factorInfo } from '../../demos/lib/heatmapGrid.js';
 import { scatterPlugin } from '../../demos/lib/scatterPlugin.js';
 import { applyHeatmapFrame, cellsFrame } from '../helpers/heatmap-frames.mjs';
 import { createDemoRoot } from '../helpers/heatmap-demo.mjs';
@@ -432,6 +433,31 @@ function withoutIndexes(run, allowMaps = false) {
 	}
 }
 
+describe('heatmap grid axes', () => {
+	it('infers a log subdivision only for finite, increasing geometric steps', () => {
+		assert.deepEqual(factorInfo(Math.cbrt(2)), {base: 2, exp: 1 / 3, disp: '2^(1/3)'});
+		for (const factor of [1 / Math.cbrt(2), 1, NaN, Infinity])
+			assert.equal(factorInfo(factor), null);
+	});
+
+	it('indexes asymmetric zero buckets by the source alignment and clears reused edges on empty frames', () => {
+		const values = [];
+		for (const [align, anchors] of [[1, [-8, -1, 4]], [0, [-4, -.25, 8]], [-1, [-2, .5, 16]]]) {
+			const axis = {align, start: anchors[0], bins: 3, factor: 4, nearZero: [-2, 4], zeroBucket: [-1, .5]};
+			const rows = compileGridAxis(axis, null, values);
+			assert.equal(rows.values, values);
+			assert.deepEqual(values, [-8, -2, -1, .5, 4, 16]);
+			assert.deepEqual(anchors.map(rows.index), [0, 2, 4]);
+			assert.equal(rows.zeroRow, 2);
+			assert.equal(rows.threshold, 2);
+		}
+		const empty = compileGridAxis(linearAxis(0, 0), null, values);
+		assert.equal(empty.values, values);
+		assert.deepEqual(values, []);
+		assert.deepEqual([empty.index(0), empty.zeroRow, empty.threshold], [-1, -1, 1]);
+	});
+});
+
 describe('heatmapPlugin uniform grid', () => {
 	let plots;
 	beforeEach(t => { plots = []; installRasterCanvas(t); });
@@ -621,6 +647,23 @@ describe('heatmapPlugin uniform grid', () => {
 				paint();
 				const boxes = oracleRects(u, f, enabled ? 1 : 0);
 				checkPaint(u, enabled ? insetBoxes(boxes, 1, 1) : boxes, enabled);
+			}
+		}
+		finally { plugin.hooks.destroy(); }
+	});
+
+	it('preserves colors and source hits when uneven X bands expand to device pixels', () => {
+		const f = fixture({ nx: 9, ny: 1, y: {step: 1}, include: () => true, count: col => 1 + col % 2 });
+		const { u, plugin, paint } = isolated({colors: ['red', 'blue']});
+		try {
+			applyHeatmapFrame(u, plugin, f);
+			u.bbox.width = 10;
+			u.valToPos = (v, key) => key == 'x' ? (v == 9 ? 10 : v) : 100 - v * 100;
+			paint();
+			for (let x = 0; x < 10; x++) {
+				const col = Math.min(x, 8);
+				assert.deepEqual(pixel(u, x, 50), col % 2 ? [0, 0, 255, 255] : [255, 0, 0, 255]);
+				pixelQuery(u, x + .5, 50, col);
 			}
 		}
 		finally { plugin.hooks.destroy(); }
@@ -1069,6 +1112,21 @@ describe('heatmapPlugin uniform grid', () => {
 		return {data: [null, [xs, lo, counts]], grid: {x: linearAxis(1, nx, -1), y}, ...sourceFixture(xs, lo, hi, 1)};
 	}
 
+	it('filters fractional decade ticks against the prepared grid only on a log axis', () => {
+		const {u, plugin} = isolated();
+		try {
+			u.axes.push({scale: 'y'});
+			Object.assign(u.scales.y, {distr: 3, log: 10});
+			applyHeatmapFrame(u, plugin, fixture({ny: 4, y0: 2, y: {factor: Math.sqrt(10)}}));
+			const ticks = Object.freeze([1, 2, Math.sqrt(10), 2 * Math.sqrt(10), 10]);
+			const filter = () => plugin.filterLogSplits(u, ticks, 0, 50, .5);
+			assert.deepEqual(filter(), [1, 2, null, 2 * Math.sqrt(10), 10]);
+			u.scales.y.distr = 1;
+			assert.equal(filter(), ticks);
+		}
+		finally { plugin.hooks.destroy(); }
+	});
+
 	it('returns prepared log X and signed Y bounds by source index, even before draw', () => {
 		const x1 = 2, x4 = 16;
 		const prepared = [], domains = [];
@@ -1403,6 +1461,24 @@ describe('heatmapPlugin uniform grid', () => {
 		finally { plugin.hooks.destroy(); }
 	});
 
+	it('borrows integer row columns without allocating IDs and accounts for a nonzero first row', () => {
+		const {u, plugin} = isolated();
+		try {
+			trackTyped(allocations => {
+				for (const Column of [Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array]) {
+					const ys = new Column([5, 7, 6]);
+					allocations.length = 0;
+					applyHeatmapFrame(u, plugin, {data: [null, [[0, 0, 1], ys, [1, 2, 3]]],
+						grid: {x: linearAxis(0, 2), y: linearAxis(5, 3)}});
+					assert.deepEqual(allocations, []);
+					assert.deepEqual(plugin.cellAt(1), {x0: 0, x1: 1, y0: 7, y1: 8, count: 2});
+					assert.deepEqual(plugin.cellAt(2), {x0: 1, x1: 2, y0: 6, y1: 7, count: 3});
+				}
+			});
+		}
+		finally { plugin.hooks.destroy(); }
+	});
+
 	it('maps rounded source anchors across sparse jumps, column resets, and a shifted grid', () => {
 		const factor = 2 ** (1 / 8);
 		const f = fixture({nx: 4, ny: 40, y: {factor}, include: (col, row) => col % 2 === 0 || row % 17 === 0});
@@ -1635,6 +1711,42 @@ describe('heatmapPlugin uniform grid', () => {
 				}
 			}
 			finally { plugin.hooks.destroy(); }
+		});
+
+		it('clamps both ends of a large root palette before transforming counts', () => {
+			const colors = Array.from({length: 33}, (_, i) => `rgb(${i * 7},0,0)`);
+			let scale = 'sqrt';
+			const {u, plugin, paint} = isolated({colors, colorScale: () => scale, colorDomain: [2, 66]});
+			try {
+				applyHeatmapFrame(u, plugin, countsFixture([1, 2, 10, 18, 66, 70]));
+				for (scale of ['sqrt', 'cbrt']) {
+					paint();
+					const indices = scale == 'sqrt' ? [0, 0, 11, 16, 32, 32] : [0, 0, 16, 20, 32, 32];
+					indices.forEach((i, x) => assert.deepEqual(pixel(u, x, 99), [i * 7, 0, 0, 255]));
+				}
+			}
+			finally { plugin.hooks.destroy(); }
+		});
+
+		it('refreshes a currentColor swatch on theme changes without replacing the palette', () => {
+			const canvas = document.body.appendChild(document.createElement('canvas'));
+			const {u, plugin, paint} = isolated({colors: ['currentColor']}, canvas);
+			try {
+				// The recorder lacks the browser's context-dependent fillStyle resolution.
+				let fill;
+				Object.defineProperty(u.ctx, 'fillStyle', {
+					get: () => fill,
+					set: color => { fill = color == 'currentColor' ? canvas.style.color : color; },
+				});
+				applyHeatmapFrame(u, plugin, countsFixture([1]));
+				canvas.style.color = 'red';
+				paint();
+				assert.deepEqual(pixel(u, 0, 99), [255, 0, 0, 255]);
+				canvas.style.color = 'blue';
+				paint();
+				assert.deepEqual(pixel(u, 0, 99), [0, 0, 255, 255]);
+			}
+			finally { plugin.hooks.destroy(); canvas.remove(); }
 		});
 
 		it('maps equal count ratios to equal steps in a log palette', async () => {

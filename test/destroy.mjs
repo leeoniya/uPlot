@@ -243,11 +243,14 @@ describe('destroy cache disposal', () => {
 			it(`accepts undefined data during deferred init (mode=${mode}, clearFirst=${clearFirst})`, async () => {
 				const input = makeData(mode);
 				const original = structuredClone(input);
-				let inits = 0, draws = 0, destroys = 0;
+				let resume, inits = 0, draws = 0, destroys = 0;
 				const u = new uPlot({
 					...optionsFor(input, mode), data: input,
 					hooks: { init: [() => inits++], draw: [() => draws++], destroy: [() => destroys++] },
-				}, input, self => { document.body.appendChild(self.root); });
+				}, input, (self, init) => {
+					resume = init;
+					document.body.appendChild(self.root);
+				});
 				try {
 					assert.equal(u.data, undefined);
 					if (clearFirst) {
@@ -257,6 +260,7 @@ describe('destroy cache disposal', () => {
 						assert.equal(u._base, null);
 					}
 					assert.doesNotThrow(() => u.destroy());
+					resume(); // A deferred mount can finish after its owner has gone away.
 					assertDisposed(u, [], mode);
 					assertInert(u);
 					await frame();
@@ -269,6 +273,25 @@ describe('destroy cache disposal', () => {
 			});
 		}
 	}
+
+	it('does not commit a pending resize after destruction inside a batch', async t => {
+		const input = makeData();
+		let draws = 0;
+		const u = new uPlot({ ...optionsFor(input), hooks: { draw: [() => draws++] } }, input, document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.equal(draws, 1);
+		const canvas = u.root.querySelector('canvas');
+		assert.deepEqual([canvas.width, canvas.height], [400, 240]);
+		u.batch(() => {
+			u.setSize({ width: 800, height: 480 });
+			u.destroy();
+		});
+		await Promise.resolve();
+		assert.deepEqual([canvas.width, canvas.height], [400, 240]);
+		assert.equal(draws, 1);
+		assert.equal(u.root.isConnected, false);
+	});
 
 	it('cleans up before hooks, propagates the hook error, and makes recursive/repeated destroy inert', async () => {
 		const input = mixedData(false);

@@ -52,6 +52,17 @@ describe('join', () => {
 		assert.equal(result[2], ys2);
 	});
 
+	it('preserves row alignment and references for matching sparse X columns', () => {
+		for (const xs of [[null, undefined, null], [null, 2, null], [1, null, 3]]) {
+			const a = [10, 20, 30], b = [40, 50, 60];
+			const result = join([[xs, a], [xs.slice(), b]]);
+			assert.equal(result[0], xs);
+			assert.equal(result[1], a);
+			assert.equal(result[2], b);
+			assert.deepEqual(result.slice(1), [[10, 20, 30], [40, 50, 60]]);
+		}
+	});
+
 	it('never inspects Y on matching X for default, Retain, Expand, or typed Remove', () => {
 		const unreadable = column => new Proxy(column, {
 			get: () => assert.fail('read an unchanged Y column'),

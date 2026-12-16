@@ -151,6 +151,21 @@ describe('mouse-driven drag selection', () => {
 		}
 	}
 
+	it('selects the dominant axis below drag.uni, breaking ties in favor of X', async t => {
+		const f = await plot({ x: true, y: true, dist: 2, uni: 20, setRange: false });
+		t.after(f.destroy);
+		const { width, height } = f.box();
+		f.mouse('mousedown', 100, 100);
+		f.mouse('mousemove', 105, 112);
+		assertSelection(f.u, { left: 0, top: 100, width, height: 12 });
+		f.mouse('mousemove', 112, 112);
+		assertSelection(f.u, { left: 100, top: 0, width: 12, height });
+		f.mouse('mousemove', 120, 125);
+		assertSelection(f.u, { left: 100, top: 100, width: 20, height: 25 });
+		f.mouse('mouseup', 120, 125, document);
+		assert.deepEqual(f.selections, [{ left: 100, top: 100, width: 20, height: 25 }]);
+	});
+
 	it('orders bounds produced by inverted scales before applying drag zoom', async () => {
 		const f = await plot({ x: true, y: true }, 1, false, undefined, undefined, {
 			x: { dir: -1 },
@@ -296,6 +311,36 @@ describe('mouse-driven drag selection', () => {
 			assert.deepEqual(ranges(target.u), { x: [0, 100], y: [25, 75] });
 		}
 		finally { source.destroy(); target.destroy(); }
+	});
+
+	it('transposes relative cursor positions on a rotated receiver and syncs series with two scale matchers', async t => {
+		const match = (a, b) => a === b;
+		const sync = { key: 'rotated-receiver', scales: [null, null], match: [match, match], setSeries: true };
+		const source = await plot({}, 1, false, undefined, undefined, {}, { sync });
+		t.after(source.destroy);
+		const target = await plot({}, 1, false, [{ scale: 'y', side: 2, size: 30 }, { scale: 'x', side: 3, size: 60 }], undefined,
+			{ x: { ori: 1 }, y: { ori: 0 } }, { sync });
+		t.after(target.destroy);
+		source.mouse('mousemove', source.box().width / 4, source.box().height / 2);
+		assert.deepEqual([target.u.cursor.left, target.u.cursor.top], [target.box().width / 2, target.box().height / 4]);
+		source.u.setSeries(1, { show: false }, true, true);
+		assert.equal(target.u.series[1].show, false);
+		assert.equal(sync.match.length, 2, 'do not mutate the caller’s matchers');
+	});
+
+	it('ignores a double-click reset while the cursor is locked', async t => {
+		const f = await plot({}, 1, false, undefined, undefined, {}, { lock: true });
+		t.after(f.destroy);
+		f.u.setRange('x', 25, 75);
+		await Promise.resolve();
+		for (const locked of [true, false]) {
+			f.mouse('mousedown', 100, 100);
+			f.mouse('mouseup', 100, 100, document);
+			assert.equal(f.u.cursor._lock, locked);
+			f.mouse('dblclick', 100, 100);
+			await Promise.resolve();
+			assert.deepEqual(ranges(f.u).x, locked ? [25, 75] : [0, 100]);
+		}
 	});
 
 	it('#1120 unlocks both cursors after resubscribing a plot that missed the lock', async () => {
@@ -522,6 +567,22 @@ describe('mouse-driven drag selection', () => {
 	});
 
 	for (const reverse of [false, true]) {
+		it(`snaps only the ${reverse ? 'top' : 'bottom'} edge when an XY drag loses overlay tracking`, async t => {
+			const f = await plot({ x: true, y: true, setRange: false }, 1, false, undefined, undefined, {}, {
+				bind: { mousemove: (u, target, handle) => target == document ? null : handle },
+			});
+			t.after(f.destroy);
+			const { width, height } = f.box();
+			const outside = reverse ? -20 : height + 20;
+			f.mouse('mousedown', width / 4, height / 2);
+			f.mouse('mousemove', width / 2, reverse ? 5 : height - 5);
+			f.mouse('mouseleave', width / 2 + 1, outside);
+			const expected = { left: width / 4, top: reverse ? 0 : height / 2, width: width / 4, height: height / 2 };
+			assertSelection(f.u, expected);
+			f.mouse('mouseup', width / 2, outside, document);
+			assert.deepEqual(f.selections, [expected]);
+		});
+
 		it(`snaps to the ${reverse ? 'left' : 'right'} edge and completes a drag released outside the plot`, async () => {
 			const f = await plot();
 			const { u, mouse, selections } = f;

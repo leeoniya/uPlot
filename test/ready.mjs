@@ -93,6 +93,36 @@ describe('ready commit timing', () => {
 		plots.length = 0;
 	});
 
+	it('applies the initial selection in CSS pixels before ready', async () => {
+		const select = { left: 30, top: 20, width: 100, height: 50 };
+		const { ready } = plot(u => {
+			const style = u.root.querySelector('.u-select').style;
+			for (const [key, value] of Object.entries(select)) {
+				assert.equal(u.select[key], value);
+				assert.equal(style[key], value + 'px');
+			}
+		}, { select, pxRatio: 2 });
+		await ready;
+	});
+
+	it('refreshes the bitmap from the window DPR and stops listening on destroy', async () => {
+		const ratio = window.devicePixelRatio;
+		const { u, ready, trace } = plot(() => {}, { pxRatio: ratio + 1 });
+		await ready;
+		const change = () => window.dispatchEvent(new CustomEvent('dppxchange'));
+		change();
+		await Promise.resolve();
+		assert.equal(u.pxRatio, ratio);
+		assert.deepEqual(frame(u).bitmap, [Math.round(u.width * ratio), Math.round(u.height * ratio)]);
+		change();
+		await Promise.resolve();
+		assertDraws(u, trace, 2);
+		u.setPxRatio(ratio + 1);
+		u.destroy();
+		change();
+		assert.equal(u.pxRatio, ratio + 1);
+	});
+
 	it('defers ready setPxRatio until a new commit, then updates bitmap, fonts, and layout without redraw', async () => {
 		let before;
 		const { u, trace, ready } = plot(self => {

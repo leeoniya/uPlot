@@ -193,6 +193,13 @@ describe('plain series.fill at isolated samples', () => {
 		});
 	}
 
+	it('fills isolated samples to the maximum of a reversed log scale', async t => {
+		const u = await plot(t, [xs, ys], [{ fill: 'red', width: 0, points: { show: false } }], {
+			scales: { y: { distr: 3, dir: -1, range: [1, 100] } },
+		});
+		checkStrips(fillRects(u.ctx.log), intervals(u, 100));
+	});
+
 	it('keeps the ordinary area under the last connected run', async t => {
 		const u = await area(t, 'linear');
 		assert.ok(calls(u.ctx.log, 'fill').some(([path]) => {
@@ -213,6 +220,19 @@ describe('plain series.fill at isolated samples', () => {
 		assert.equal(calls(log, 'rect').length, 1);
 		const curves = calls(log, 'bezierCurveTo');
 		assert.ok(curves.length > 0 && curves.every(coords => coords.every(Number.isFinite)));
+	});
+
+	it('uses a flat spline tangent where a faceted trace retraces a segment', async t => {
+		const u = await plot(t, [null, [[0, 1, 0, 2], [2, 8, 2, 5]]], [{
+			paths: uPlot.paths.spline(), fill: 'red', width: 0, points: { show: false },
+		}], { mode: 2 });
+		const curves = filled(u, 'bezierCurveTo');
+		assert.equal(curves.length, 3);
+		assert.ok(curves.every(coords => coords.every(Number.isFinite)));
+		const turnY = pos(u, 8, 'y');
+		assert.deepEqual(curves[0].slice(4), [pos(u, 1, 'x'), turnY]);
+		assert.equal(curves[0][3], turnY);
+		assert.equal(curves[1][1], turnY);
 	});
 
 	it('rotates the strips on faceted axes', async t => {

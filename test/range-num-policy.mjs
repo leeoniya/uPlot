@@ -172,6 +172,8 @@ describe('ordinary numeric range policy', () => {
 	});
 
 	it('retains hard constraints when a collapsed or flat range expands', () => {
+		assert.deepEqual(rangeNum(-10, -5, { min: { hard: 0 } }), [0, 100]);
+		assert.deepEqual(rangeNum(5, 10, { max: { hard: 0 } }), [-100, 0]);
 		assert.deepEqual(rangeNum(0, 0, { min: { hard: 0 }, max: { hard: 1 } }), [0, 1]);
 		checkRange(5, 5, { min: { hard: 4, soft: 5 }, max: { hard: 6, soft: 5 } }, [4, 6]);
 		checkRange(9.9999999, 10.0000001, { min: { hard: 9 }, max: { hard: 11 } }, [9, 11]);

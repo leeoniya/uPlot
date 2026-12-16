@@ -204,7 +204,8 @@ describe('scatter plugin', () => {
 	});
 
 	for (const [name, filter, expected] of [
-		['default', {}, [1, 2, 3]],
+		['default', undefined, [1, 2, 3]],
+		['empty options', {}, [1, 2, 3]],
 		['include', {include: new Set([0, 2])}, [2]],
 		['exclude', {exclude: new Set([1, 3])}, [2]],
 		['empty include', {include: new Set()}, []],
@@ -336,6 +337,28 @@ describe('scatter plugin', () => {
 			finally { u.destroy(); }
 		});
 	}
+
+	it('ranks filtered hits by size, distance and paint order, then returns the source index', async t => {
+		const plugin = scatterPlugin({hover: true, points: {width: 0}, disp: {
+			size: {values: () => [12, 12, 24, 12, 12, 12]},
+		}});
+		const u = new uPlot({
+			mode: 2, width: 100, height: 100, pxRatio: 1, axes: [{show: false}, {show: false}], padding: [0, 0, 0, 0],
+			scales: {x: {time: false, range: [0, 100]}, y: {range: [0, 100]}},
+			series: [null, {fill: 'red', points: {filter: () => [4, 3, 0, 2, 1]}}], plugins: [plugin],
+		}, [null, [[52, 100, 50, null, 48, 80], [50, 100, 50, 50, 50, 50]]], document.body);
+		t.after(() => u.destroy());
+		await tick();
+		for (const [left, top, expected] of [
+			[48, 50, 4], [50, 50, 0], [60, 50, 2],
+			[80, 50, null], // Filtered out.
+			[0, 0, null],   // Zero-width index padding.
+			[100, 0, 1], [101, 0, null], [100, -1, null],
+		]) {
+			u.setCursor({left, top});
+			assert.equal(u.cursor.idxs[1], expected, `hit at ${left},${top}`);
+		}
+	});
 
 	it('composes with caller hooks and keeps hover state independent between plugin instances', async () => {
 		const plots = [];

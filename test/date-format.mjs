@@ -2,12 +2,101 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
+import { DateZoned, floorSOP, PERIOD_YEAR } from '../src/fmtDate.js';
 
 it('formats all 24 hours on a 12-hour clock without masking an invalid date', () => {
 	const stamp = uPlot.fmtDate('{h}:{mm}{aa}');
 	for (let h = 0; h < 24; h++)
 		assert.equal(stamp(new Date(2024, 0, 1, h, 5)), `${h % 12 || 12}:05${h < 12 ? 'am' : 'pm'}`);
 	assert.equal(uPlot.fmtDate('{h}')(new Date(NaN)), 'NaN');
+});
+
+it('formats padded and unpadded fields, adjacent tokens, and custom calendar names', () => {
+	const stamp = uPlot.fmtDate('{WWWW} {WWW}, {MMMM} {MMM} {M}/{D}/{YY} {H}:{m}:{s}.{fff} {AA}/{a}');
+	const morning = new Date(2024, 0, 7, 3, 4, 5, 6);
+	assert.equal(stamp(morning), 'Sunday Sun, January Jan 1/7/24 3:4:5.006 AM/a');
+	assert.equal(stamp(new Date(2024, 10, 30, 12, 45, 56, 78)), 'Saturday Sat, November Nov 11/30/24 12:45:56.078 PM/p');
+	const names = {WWWW: ['dimanche'], WWW: ['dim.'], MMMM: ['janvier'], MMM: ['janv.']};
+	const local = uPlot.fmtDate('{WWWW} ({WWW}) {DD} {MMMM} ({MMM}) {HH}{mm}{ss}', names);
+	assert.equal(local(morning), 'dimanche (dim.) 07 janvier (janv.) 030405');
+	assert.equal(uPlot.fmtDate('{WWW} {MMM}')(morning), 'Sun Jan');
+});
+
+it('uses the zoned weekday after crossing midnight on each day of the week', () => {
+	const stamp = uPlot.fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');
+	const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+	for (let day = 0; day < days.length; day++) {
+		const date = new DateZoned(Date.UTC(2024, 0, 6 + day, 18, 30, 12, 345));
+		date.setTimeZone('Asia/Kathmandu');
+		assert.equal(date.getTimezoneOffset(), -345);
+		assert.equal(date.getDay(), day);
+		assert.equal(stamp(date), `${days[day]} 2024-01-${String(7 + day).padStart(2, '0')} 00:15:12.345`);
+	}
+});
+
+it('copies a zoned date independently and switches between regional, GMT, and UTC getters', () => {
+	const date = new DateZoned('2024-01-01T01:02:03.456Z');
+	const stamp = uPlot.fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');
+	date.setTimeZone('America/New_York');
+	const copy = new DateZoned(date);
+	date.setTimeZone('Europe/London');
+	assert.equal(stamp(date), 'Mon 2024-01-01 01:02:03.456');
+	assert.equal(date.getTimezoneOffset(), 0);
+	assert.equal(copy.tz, 'America/New_York');
+	assert.equal(copy.getTimezoneOffset(), 300);
+	assert.equal(stamp(copy), 'Sun 2023-12-31 20:02:03.456');
+	assert.equal(copy.getTime(), date.getTime());
+
+	copy.setTimeZone('Etc/UTC');
+	const utc = new DateZoned(copy);
+	assert.equal(utc.getTimezoneOffset(), 0);
+	assert.equal(stamp(utc), 'Mon 2024-01-01 01:02:03.456');
+	utc.setTimeZone('America/New_York');
+	assert.equal(stamp(utc), 'Sun 2023-12-31 20:02:03.456');
+});
+
+it('preserves date identity unless an explicit local zone must restore native getters', () => {
+	const local = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const native = new Date('2024-07-01T02:03:04.005Z');
+	const date = new DateZoned(native);
+	const stamp = uPlot.fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');
+	assert.equal(stamp(date), stamp(native));
+	assert.equal(date.getTimezoneOffset(), native.getTimezoneOffset());
+	assert.equal(uPlot.tzDate(native, local), native);
+	date.setTimeZone(local === 'UTC' ? 'Asia/Tokyo' : 'UTC');
+	assert.equal(uPlot.tzDate(date), date);
+	const restored = uPlot.tzDate(date, local);
+	assert.equal(restored.constructor, Date);
+	assert.equal(restored.getTime(), native.getTime());
+	assert.equal(stamp(restored), stamp(native));
+});
+
+it('floors March dates to the start of the UTC year across leap-century boundaries', () => {
+	for (const year of [1900, 2000, 2023, 2024, 2100]) {
+		const date = new DateZoned(Date.UTC(year, 2, 1, 12, 34));
+		date.setTimeZone('UTC');
+		assert.equal(floorSOP(date, PERIOD_YEAR).getTime(), Date.UTC(year, 0, 1), String(year));
+	}
+});
+
+it('applies custom time stamps at year boundaries and passes the chosen interval to the axis label', async t => {
+	const midnight = Date.UTC(2024, 0, 1) / 1000;
+	const xs = [midnight - 60, midnight, midnight + 60];
+	const u = new uPlot({
+		width: 500, height: 300, dom: { uplot: false },
+		tzDate: ts => uPlot.tzDate(ts * 1000, 'UTC'),
+		axes: [{
+			incrs: [60], splits: () => xs,
+			values: [[60, '{HH}:{mm}', ' {YYYY}']],
+			label: (self, i, incr) => `${self.axes[i].scale} in ${incr}s intervals`,
+		}],
+		series: [{}, {}],
+	}, [xs, [1, 2, 3]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	assert.deepEqual(u.axes[0]._values, ['23:59 2023', '00:00 2024', '00:01']);
+	const labels = u.ctx.log.filter(([op]) => op == 'fillText').flatMap(([, ...calls]) => calls.map(([text]) => text));
+	assert.ok(labels.includes('x in 60s intervals'));
 });
 
 it('compiles a static time-axis template once with the chart formatter', async () => {
