@@ -3877,7 +3877,7 @@ export default function uPlot(opts, data, then) {
 			pub: retTrue,
 			sub: retTrue,
 		},
-		scales: [xScaleKey, series[1] ? series[1].scale : null],
+		scales: [xScaleKey, series[1] ? (mode == 2 ? series[1].facets[1].scale : series[1].scale) : null],
 		match: [retEq, retEq, seriesIdxMatcher],
 		values: [null, null],
 	}, cursor.sync);
