@@ -2,19 +2,16 @@ import { plotStep } from './renderDemo.js';
 import { loadFixture } from './demoResources.js';
 import { stats } from './lib/stats.js';
 
-// Column centers are integers; snap each edge outward to the nearest half-index.
-function columnRange(u, min, max) {
+// Category centers are integers; snap each edge outward to the nearest half-index.
+function categoryRange(u, min, max) {
 	return min == null || max == null ? [null, null] : [Math.floor(min + 0.5) - 0.5, Math.ceil(max - 0.5) + 0.5];
 }
 
-// column-highlights the hovered x index
-function columnHighlightPlugin({ className, style = {backgroundColor: "rgba(51,204,255,0.3)"} } = {}) {
-	let underEl, overEl, highlightEl, currIdx;
+function categoryHighlightPlugin({ className, style = {backgroundColor: "rgba(51,204,255,0.3)"} } = {}) {
+	let highlightEl, currIdx, horizontal;
 
 	function init(u) {
-		underEl = u.under;
-		overEl = u.over;
-
+		horizontal = u.scales.x.ori == 1;
 		highlightEl = document.createElement("div");
 
 		className && highlightEl.classList.add(className);
@@ -25,30 +22,28 @@ function columnHighlightPlugin({ className, style = {backgroundColor: "rgba(51,2
 			position: "absolute",
 			left: 0,
 			top: 0,
-			height: "100%",
+			[horizontal ? "width" : "height"]: "100%",
 			...style
 		});
 
-		underEl.appendChild(highlightEl);
-
-		// show/hide highlight on enter/exit
-		overEl.addEventListener("mouseenter", () => {highlightEl.style.display = null;});
-		overEl.addEventListener("mouseleave", () => {highlightEl.style.display = "none";});
+		u.under.appendChild(highlightEl);
 	}
 
 	function update(u, force = false) {
-		if (force || currIdx !== u.cursor.idx) {
-			currIdx = u.cursor.idx;
+		const idx = u.cursor.left < 0 || u.cursor.top < 0 ? null : u.cursor.idx;
+		if (!force && currIdx === idx)
+			return;
+		currIdx = idx;
 
-			if (currIdx == null)
-				return;
+		const {style} = highlightEl;
+		style.display = idx == null ? "none" : "";
+		if (idx == null)
+			return;
 
-			const left  = u.valToPos(currIdx - 0.5, "x");
-			const width = u.valToPos(currIdx + 0.5, "x") - left;
-
-			highlightEl.style.transform = "translateX(" + Math.round(left) + "px)";
-			highlightEl.style.width = Math.round(width) + "px";
-		}
+		const start = u.valToPos(idx - 0.5, "x");
+		const end = u.valToPos(idx + 0.5, "x");
+		style.transform = `translate${horizontal ? "Y" : "X"}(${Math.round(Math.min(start, end))}px)`;
+		style[horizontal ? "height" : "width"] = Math.round(Math.abs(end - start)) + "px";
 	}
 
 	return {
@@ -68,123 +63,63 @@ function columnHighlightPlugin({ className, style = {backgroundColor: "rgba(51,2
 	};
 }
 
-function boxesPlugin({ gap = 2, shadowColor = "#000000", bearishColor = "#e54245", bullishColor = "#4ab650", bodyWidthFactor = 0.7, shadowWidth = 2, bodyOutline = 1 } = {}) {
-
+function boxesPlugin({ gap = 2, stroke = "#000", bodyWidthFactor = 0.7, strokeWidth = 1 } = {}) {
 	function drawBoxes(u) {
-		u.ctx.save();
+		const {ctx, data} = u;
 
-		const offset = (shadowWidth % 2) / 2;
+		uPlot.orient(u, 1, (series, indices, medians, x, y, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
+			const lineWidth = Math.max(1, Math.round(strokeWidth * u.pxRatio));
+			const offset = (lineWidth % 2) / 2;
+			const snap = pos => Math.round(pos - offset) + offset;
+			const posY = value => valToPosY(value, y, yDim, yOff);
+			const first = Math.max(0, Math.ceil(x.min));
+			const last = Math.min(indices.length - 1, Math.floor(x.max));
+			const halfWidth = Math.max(1, Math.round(bodyWidthFactor * (xDim / (x.max - x.min) - gap) / 2));
+			const outliers = new Path2D();
 
-		u.ctx.translate(offset, offset);
-
-		const x = u.scales.x;
-		const first = Math.max(0, Math.ceil(x.min));
-		const last = Math.min(u.data[0].length - 1, Math.floor(x.max));
-		const columnWidth = u.bbox.width / (x.max - x.min);
-
-		for (let i = first; i <= last; i++) {
-			let med          = u.data[1][i];
-			let q1           = u.data[2][i];
-			let q3           = u.data[3][i];
-			let min          = u.data[4][i];
-			let max          = u.data[5][i];
-			let outs         = u.data[6][i];
-
-			let timeAsX      = u.valToPos(i,     "x", true);
-			let lowAsY       = u.valToPos(min,   "y", true);
-			let highAsY      = u.valToPos(max,   "y", true);
-			let openAsY      = u.valToPos(q1,    "y", true);
-			let closeAsY     = u.valToPos(q3,    "y", true);
-			let medAsY       = u.valToPos(med,   "y", true);
-
-			// shadow rect
-			let shadowHeight = Math.max(highAsY, lowAsY) - Math.min(highAsY, lowAsY);
-			let shadowX      = timeAsX;
-			let shadowY      = Math.min(highAsY, lowAsY);
-
-			// Rounded quartiles can leave no inlier range; native canvas ignores its NaN coordinates.
-			if (min != null && max != null) {
-				u.ctx.beginPath();
-				u.ctx.setLineDash([4, 4]);
-				u.ctx.lineWidth = shadowWidth;
-				u.ctx.strokeStyle = shadowColor;
-				u.ctx.moveTo(
-					Math.round(shadowX),
-					Math.round(shadowY),
-				);
-				u.ctx.lineTo(
-					Math.round(shadowX),
-					Math.round(shadowY + shadowHeight),
-				);
-				u.ctx.stroke();
+			function whisker(center, quartile, end) {
+				moveTo(ctx, center, quartile);
+				lineTo(ctx, center, end);
+				moveTo(ctx, center - halfWidth / 2, end);
+				lineTo(ctx, center + halfWidth / 2, end);
 			}
 
-			// body rect
-			let bodyWidth    = Math.round(bodyWidthFactor * (columnWidth - gap));
-			let bodyHeight   = Math.max(closeAsY, openAsY) - Math.min(closeAsY, openAsY);
-			let bodyX        = timeAsX - (bodyWidth / 2);
-			let bodyY        = Math.min(closeAsY, openAsY);
-			let bodyColor    = "#eee";
+			ctx.save();
+			ctx.lineWidth = lineWidth;
+			ctx.strokeStyle = stroke;
+			ctx.lineCap = "butt";
+			ctx.lineJoin = "miter";
+			ctx.setLineDash([]);
+			ctx.beginPath();
 
-			u.ctx.fillStyle = shadowColor;
-			u.ctx.fillRect(
-				Math.round(bodyX),
-				Math.round(bodyY),
-				Math.round(bodyWidth),
-				Math.round(bodyHeight),
-			);
+			for (let i = first; i <= last; i++) {
+				const posX = valToPosX(i, x, xDim, xOff);
+				const center = snap(posX);
+				const q1 = snap(posY(data[2][i]));
+				const q3 = snap(posY(data[3][i]));
+				const median = snap(posY(medians[i]));
 
-			u.ctx.fillStyle = bodyColor;
-			u.ctx.fillRect(
-				Math.round(bodyX + bodyOutline),
-				Math.round(bodyY + bodyOutline),
-				Math.round(bodyWidth - bodyOutline * 2),
-				Math.round(bodyHeight - bodyOutline * 2) + 0, // Avoid -0 for small negative inset heights.
-			);
+				rect(ctx, center - halfWidth, Math.min(q1, q3), 2 * halfWidth, Math.abs(q3 - q1));
+				moveTo(ctx, center - halfWidth, median);
+				lineTo(ctx, center + halfWidth, median);
 
-			u.ctx.fillStyle = "#000";
-			u.ctx.fillRect(
-				Math.round(bodyX),
-				Math.round(medAsY - 1),
-				Math.round(bodyWidth),
-				Math.round(2),
-			);
+				// Rounded quartiles can leave no inlier range.
+				if (data[4][i] != null && data[5][i] != null) {
+					whisker(center, q1, snap(posY(data[4][i])));
+					whisker(center, q3, snap(posY(data[5][i])));
+				}
 
-			// hz min/max whiskers
-			if (min != null && max != null) {
-				u.ctx.beginPath();
-				u.ctx.setLineDash([]);
-				u.ctx.lineWidth = shadowWidth;
-				u.ctx.strokeStyle = shadowColor;
-				u.ctx.moveTo(
-					Math.round(bodyX),
-					Math.round(highAsY),
-				);
-				u.ctx.lineTo(
-					Math.round(bodyX + bodyWidth),
-					Math.round(highAsY),
-				);
-				u.ctx.moveTo(
-					Math.round(bodyX),
-					Math.round(lowAsY),
-				);
-				u.ctx.lineTo(
-					Math.round(bodyX + bodyWidth),
-					Math.round(lowAsY),
-				);
-				u.ctx.stroke();
+				for (const value of data[6][i])
+					rect(outliers, posX - 2, posY(value) - 2, 4, 4);
 			}
 
-
-			for (let j = 0; j < outs.length; j++) {
-				let cy = u.valToPos(outs[j], "y", true);
-				u.ctx.fillRect(timeAsX - 4, cy - 4, 8, 8);
-			}
-		}
-
-		u.ctx.translate(0 - offset, 0 - offset);
-
-		u.ctx.restore();
+			ctx.fillStyle = "#eee";
+			ctx.fill();
+			ctx.stroke();
+			ctx.fillStyle = stroke;
+			ctx.fill(outliers);
+			ctx.restore();
+		});
 	}
 
 	return {
@@ -219,106 +154,81 @@ function boxesPlugin({ gap = 2, shadowColor = "#000000", bearishColor = "#e54245
 	};
 }
 
-async function makeChart(chartName) {
+const benchmark = "01_run1k";
 
-	const results = await loadFixture('./data/results.json');
+function summarize({framework, values}) {
+	const {median, q1, q3} = stats(values);
+	const pad = (q3 - q1) * 1.5;
+	const inliers = [];
+	const outliers = [];
 
-	let benches = {};
-	// group by bench
-	results.filter(run => run.benchmark === chartName && !run.framework.includes("non-keyed")).forEach(run => {
-		let bench = benches[run.benchmark] = benches[run.benchmark] || {};
-		let s = stats(run.values);
-		let iq = s.q3 - s.q1;
-
-		// filter outliers
-		run.values.sort((a, b) => a - b);
-		let pad = iq * 1.5;
-
-		let vals = [];
-		let outs = [];
-
-		run.values.forEach(v => {
-			if (v >= s.q1 - pad && v <= s.q3 + pad)
-				vals.push(v);
-			else
-				outs.push(v);
-		});
-
-		outs.sort((a, b) => a - b);
-
-		bench[run.framework] = [
-			s.median,
-			s.q1,
-			s.q3,
-			vals[0],
-			vals[vals.length - 1],
-			outs,
-		];
-	});
-
-	let charts = {};
-
-	for (let bName in benches) {
-		let bench = benches[bName];
-
-		let libNames = Object.keys(bench);
-
-		libNames.sort((libNameA, libNameB) => {
-			return bench[libNameA][0] - bench[libNameB][0];
-		});
-
-		charts[bName] = {
-			libs: libNames,
-			data: [
-				new Array(libNames.length).fill(0).map((v,i) => i).slice(0,30),
-				// medians
-				libNames.map(libName => bench[libName][0]).slice(0,30),
-				// q1
-				libNames.map(libName => bench[libName][1]).slice(0,30),
-				// q3
-				libNames.map(libName => bench[libName][2]).slice(0,30),
-				// min
-				libNames.map(libName => bench[libName][3]).slice(0,30),
-				// max
-				libNames.map(libName => bench[libName][4]).slice(0,30),
-				// outliers
-				libNames.map(libName => bench[libName][5]).slice(0,30),
-			]
-		};
+	for (const value of values.sort((a, b) => a - b)) {
+		if (value >= q1 - pad && value <= q3 + pad)
+			inliers.push(value);
+		else
+			outliers.push(value);
 	}
 
-	let chart = charts[chartName];
-	let libs = chart.libs.slice(0,30);
+	return {framework, median, q1, q3, min: inliers[0], max: inliers.at(-1), outliers};
+}
+
+async function makeChart(orientation) {
+	const horizontal = orientation == "horizontal";
+	const results = await loadFixture('./data/results.json');
+	const runs = results
+		.filter(run => run.benchmark == benchmark && !run.framework.includes("non-keyed"))
+		.map(summarize)
+		.sort((a, b) => a.median - b.median)
+		.slice(0, 30);
+
+	const libs = runs.map(run => run.framework);
+	const data = [
+		runs.map((run, i) => i),
+		runs.map(run => run.median),
+		runs.map(run => run.q1),
+		runs.map(run => run.q3),
+		runs.map(run => run.min),
+		runs.map(run => run.max),
+		runs.map(run => run.outliers),
+	];
 
 	const opts = {
 		width: 800,
-		height: 400,
-		title: chartName,
+		height: horizontal ? 660 : 500,
+		title: `${benchmark} (${orientation})`,
 		legend: {show: false},
 		tooltip: {show: true, markers: {show: false}},
 		cursor: {
-			drag: {setRange: (u, key, min, max) => key == "x" ? columnRange(u, min, max) : [min, max]},
+			drag: {setRange: (u, key, min, max) => key == "x" ? categoryRange(u, min, max) : [min, max]},
 		},
 		plugins: [
-			columnHighlightPlugin(),
+			categoryHighlightPlugin(),
 			boxesPlugin()
 		],
 		axes: [
 			{
-				rotate: -90,
+				side: horizontal ? 3 : 2,
+				rotate: horizontal ? 0 : -90,
 				space: 10,
-				size: 100,
+				size: uPlot.autoAxisSize,
 				grid: {show: false},
 
 				values: (self, vals) => vals.map(v => libs[v]),
 			},
+			{
+				side: horizontal ? 2 : 3,
+				size: uPlot.autoAxisSize,
+			},
 		],
 		scales: {
 			x: {
+				ori: horizontal ? 1 : 0,
+				dir: horizontal ? -1 : 1,
 				distr: 2,
 				time: false,
-				range: columnRange,
-			}
+				range: categoryRange,
+			},
+			y: {ori: horizontal ? 0 : 1},
 		},
 		series: [
 			{
@@ -343,31 +253,14 @@ async function makeChart(chartName) {
 		],
 	};
 
-	return new uPlot(opts, chart.data, document.body);
+	return new uPlot(opts, data, document.body);
 }
 
 const groups = [{
-	steps: [
-		"01_run1k",
-		"02_replace1k",
-		"03_update10th1k_x16",
-		"04_select1k",
-		"05_swap1k",
-		"06_remove-one-1k",
-		"07_create10k",
-		"08_create1k-after1k_x2",
-		"09_clear1k_x8",
-		"21_ready-memory",
-		"22_run-memory",
-		"23_update5-memory",
-		"24_run5-memory",
-		"25_run-clear-memory",
-		"31_startup-ci",
-		"32_startup-bt",
-		"34_startup-totalbytes",
-	].map(chartName => ({
-		id: chartName,
-		...plotStep(() => makeChart(chartName)),
+	steps: ["vertical", "horizontal"].map(orientation => ({
+		id: orientation,
+		breakBefore: orientation == "horizontal" ? 1 : 0,
+		...plotStep(() => makeChart(orientation)),
 	})),
 }];
 
