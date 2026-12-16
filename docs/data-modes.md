@@ -165,7 +165,9 @@ In either mode, `series.dataIdx` takes precedence over `cursor.dataIdx` for that
 
 `cursor.idxs` stores per-series lookup results. `cursor.idx` is not a native shared nearest-X result in mode 2. A mode-2 callback cannot assume that its `closestIdx` and `xValue` arguments contain the mode-1 candidate.
 
-The callback can derive coordinates from the cursor position and the relevant scales. Specialized shapes can also supply custom cursor-marker bounds and legend content.
+`cursor.move(self, left, top)` receives the incoming position in CSS pixels. Use its `left` and `top` arguments when refining that position. The tuple it returns becomes `self.cursor.left` and `self.cursor.top` before uPlot calls `dataIdx`, so a hit test can read the refined position there. If a plugin needs the previous position during a hit test, capture it in `cursor.move` before returning the new tuple.
+
+Specialized shapes can also supply custom cursor-marker bounds and legend content.
 
 Core does not build a spatial index automatically. `valToIdx()` and `posToIdx()` retain shared-X assumptions and are not general mode-2 facet lookup helpers.
 
