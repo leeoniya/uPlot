@@ -10,6 +10,11 @@ export const pointsPath = FEAT_POINTS ? points() : null;
 
 export const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 
+export function initStrokeFill(style) {
+	style.stroke = fnOrSelf(style.stroke);
+	style.fill   = fnOrSelf(style.fill);
+}
+
 export function initSeriesPaths(s, pxAlign) {
 	s.width  = s.width ?? 1;
 	s.paths  = s.paths || linearPath || retNull;
@@ -22,7 +27,7 @@ export function initSeriesPaths(s, pxAlign) {
 	s._stroke = s._fill = s._paths = s._focus = null;
 
 	let _ptDia = ptDia(max(1, s.width), 1);
-	let points = s.points = assign({}, {
+	let points = s.points = assign({
 		shape: 1,
 		size: _ptDia,
 		width: max(1, _ptDia * .2),
@@ -34,8 +39,7 @@ export function initSeriesPaths(s, pxAlign) {
 	}, s.points);
 	points.show   = fnOrSelf(points.show);
 	points.filter = fnOrSelf(points.filter);
-	points.fill   = fnOrSelf(points.fill);
-	points.stroke = fnOrSelf(points.stroke);
+	initStrokeFill(points);
 	points.paths  = fnOrSelf(points.paths);
 	points.pxAlign = s.pxAlign;
 }

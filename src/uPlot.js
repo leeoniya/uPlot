@@ -197,6 +197,7 @@ import {
 	seriesIdxMatcher,
 	pointsPath,
 	initSeriesPaths,
+	initStrokeFill,
 	initBand,
 	stackData,
 	stackStrokeOrder,
@@ -724,8 +725,7 @@ export default function uPlot(opts, data, then) {
 			let markers = view.markers;
 			markers.width  = fnOrSelf(markers.width);
 			markers.dash   = fnOrSelf(markers.dash);
-			markers.stroke = fnOrSelf(markers.stroke);
-			markers.fill   = fnOrSelf(markers.fill);
+			initStrokeFill(markers);
 		}
 	}
 
@@ -966,14 +966,20 @@ export default function uPlot(opts, data, then) {
 
 	self.setSize = setSize;
 
-	function sizeAxes(ori, sizes) {
+	function sizeAxes(ori, sizes, reserve) {
 		let changed = false;
 
 		axes.forEach((axis, i) => {
 			if (axis._show && axis.side % 2 == ori) {
-				let size = ceil(axis.size(self, ori == 0 ? null : axis._values, i));
-				changed = changed || size != axis._size;
-				axis._size = size;
+				// Reserve from hints, not previous measurements, so ticks don't depend on resize history.
+				let size;
+				if (reserve)
+					size = axis._sizeHint;
+				else {
+					size = ceil(axis.size(self, ori == 0 ? null : axis._values, i));
+					changed ||= size != axis._size;
+					axis._size = size;
+				}
 				sizes[axis.side] += max(0, size + (axis.label != null ? axis.labelSize : 0));
 			}
 		});
@@ -981,33 +987,29 @@ export default function uPlot(opts, data, then) {
 		return changed;
 	}
 
-	function reserveVerticalAxes(sizes) {
-		// Do not use previous measurements: tick selection must not depend on resize history.
-		for (let axis of axes) {
-			if (axis._show && axis.side % 2 == 1)
-				sizes[axis.side] += max(0, axis._sizeHint + (axis.label != null ? axis.labelSize : 0));
-		}
-	}
-
 	function calcPlotDim(ori, sizes) {
 		let start = ori == 0 ? 3 : 0;
 		let end = ori == 0 ? 1 : 2;
 		let off = sizes[start] + _padding[start];
 		let dim = (ori == 0 ? fullWidCss : fullHgtCss) - off - sizes[end] - _padding[end];
+		let pxOff = incrRound(off * pxRatio, 0.5);
+		let pxDim = incrRound(dim * pxRatio, 0.5);
 		let bb = self.bbox;
 
 		if (ori == 0) {
 			plotLftCss = off;
 			plotWidCss = dim;
-			plotLft = bb.left  = incrRound(off * pxRatio, 0.5);
-			plotWid = bb.width = incrRound(dim * pxRatio, 0.5);
+			plotLft = bb.left  = pxOff;
+			plotWid = bb.width = pxDim;
 		}
 		else {
 			plotTopCss = off;
 			plotHgtCss = dim;
-			plotTop = bb.top    = incrRound(off * pxRatio, 0.5);
-			plotHgt = bb.height = incrRound(dim * pxRatio, 0.5);
+			plotTop = bb.top    = pxOff;
+			plotHgt = bb.height = pxDim;
 		}
+
+		return dim;
 	}
 
 	function resetPaths(s) {
@@ -1033,7 +1035,9 @@ export default function uPlot(opts, data, then) {
 		shouldSelectLegend ||= hasLegendSelection();
 	}
 
-	function rangeYScales(ori, dim, changedY) {
+	function calcTicks(ori, sizes, changedY) {
+		let dim = calcPlotDim(ori, sizes);
+
 		for (let k in scales) {
 			let sc = scales[k];
 			if (sc._rawY == null || sc.ori != ori)
@@ -1053,6 +1057,8 @@ export default function uPlot(opts, data, then) {
 				changedY.push(k);
 			}
 		}
+
+		axesCalc(self, ori, dim, data0, _timeAxisSplits);
 	}
 
 	function updateLayout() {
@@ -1094,25 +1100,17 @@ export default function uPlot(opts, data, then) {
 
 		if (early) {
 			// Freeze horizontal ticks before their label heights determine the vertical layout.
-			reserveVerticalAxes(sizes);
-			calcPlotDim(0, sizes);
-			rangeYScales(0, plotWidCss, changedY);
-			axesCalc(self, 0, plotWidCss, data0, _timeAxisSplits);
+			sizeAxes(1, sizes, true);
+			calcTicks(0, sizes, changedY);
 			axesChanged = sizeAxes(0, sizes) || axesChanged;
 			sizes[1] = sizes[3] = 0;
 		}
 
 		// Height is final before vertical tick selection and measurement.
-		calcPlotDim(1, sizes);
-		rangeYScales(1, plotHgtCss, changedY);
-		axesCalc(self, 1, plotHgtCss, data0, _timeAxisSplits);
-
+		calcTicks(1, sizes, changedY);
 		axesChanged = sizeAxes(1, sizes) || axesChanged;
-		if (!early) {
-			calcPlotDim(0, sizes);
-			rangeYScales(0, plotWidCss, changedY);
-			axesCalc(self, 0, plotWidCss, data0, _timeAxisSplits);
-		}
+		if (!early)
+			calcTicks(0, sizes, changedY);
 
 		// Overflow changes only width, not the selected ticks or axis sizes.
 		resolvePadding(self, sizes[3], sizes[1]);
@@ -1233,9 +1231,8 @@ export default function uPlot(opts, data, then) {
 	let points = cursor.points;
 
 	points.size   = fnOrSelf(points.size);
-	points.stroke = fnOrSelf(points.stroke);
 	points.width  = fnOrSelf(points.width);
-	points.fill   = fnOrSelf(points.fill);
+	initStrokeFill(points);
 
 	const focus = self.focus = assign({alpha: 0.3, promote: false}, opts.focus, cursor.focus);
 
@@ -1616,22 +1613,26 @@ export default function uPlot(opts, data, then) {
 	let ctxStroke, ctxFill, ctxWidth, ctxDash, ctxJoin, ctxCap, ctxFont, ctxAlign, ctxBaseline;
 	let ctxAlpha;
 
-	function setCtxStroke(stroke, width, dash, cap, join) {
+	function setCtxStroke(stroke, width, dash, cap) {
 		stroke ??= transparent;
 		dash   ??= EMPTY_ARR;
 		cap    ??= "butt"; // (‿|‿)
-		join   ??= "round";
 
 		if (stroke != ctxStroke)
 			ctx.strokeStyle = ctxStroke = stroke;
 		if (width != ctxWidth)
 			ctx.lineWidth = ctxWidth = width;
-		if (join != ctxJoin)
-			ctx.lineJoin = ctxJoin = join;
+		if (ctxJoin == null)
+			ctx.lineJoin = ctxJoin = "round";
 		if (cap != ctxCap)
 			ctx.lineCap = ctxCap = cap;
 		if (dash != ctxDash)
 			ctx.setLineDash(ctxDash = dash);
+	}
+
+	function translateOffset(offset) {
+		if (offset != 0)
+			ctx.translate(offset, offset);
 	}
 
 	function setFontStyle(font, fill, align, baseline) {
@@ -2098,7 +2099,7 @@ export default function uPlot(opts, data, then) {
 					boundsClip = new Path2D();
 					boundsClip.rect(plotLft - width / 2, plotTop - width / 2, plotWid + width, plotHgt + width);
 				}
-				offset != 0 && ctx.translate(offset, offset);
+				translateOffset(offset);
 			}
 
 			let isolatedSi = !_points && (sj == null || bandClip) ? si : null;
@@ -2106,7 +2107,8 @@ export default function uPlot(opts, data, then) {
 				boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, b, offset);
 		} while (bi != -1 && (bi = nextBand[bi]) != -1);
 
-		painted && offset != 0 && ctx.translate(-offset, -offset);
+		if (painted)
+			translateOffset(-offset);
 	}
 
 	function isolatedFillPaths(si, band, offset) {
@@ -2241,9 +2243,7 @@ export default function uPlot(opts, data, then) {
 		let stroke = lines.stroke(self, axisIdx);
 		let offset = pxAlign == 1 ? (width % 2) / 2 : 0;
 
-		if (offset != 0)
-			ctx.translate(offset, offset);
-
+		translateOffset(offset);
 		setCtxStroke(stroke, width, lines.dash, lines.cap);
 		ctx.beginPath();
 
@@ -2264,8 +2264,7 @@ export default function uPlot(opts, data, then) {
 
 		ctx.stroke();
 
-		if (offset != 0)
-			ctx.translate(-offset, -offset);
+		translateOffset(-offset);
 	}
 
 	function drawAxesGrid() {

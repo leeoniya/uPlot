@@ -265,24 +265,23 @@ export function costlyLerp(i, idx0, idx1, _dirX, dataY) {
 */
 
 function rect(ori) {
-	let roundRect = ori == 0 ?
-		(p, x, y, w, h, endRad, baseRad) => { p.roundRect(x, y, w, h, [endRad, endRad, baseRad, baseRad]); } :
-		// Negative height preserves the winding of the transposed path.
-		(p, x, y, w, h, endRad, baseRad) => { p.roundRect(y, x + w, h, -w, [endRad, baseRad, baseRad, endRad]); };
-
-	let rect = ori == 0 ?
-		(p, x, y, w, h) => { p.rect(x, y, w, h); } :
-		(p, y, x, h, w) => { p.rect(x, y, w, h); };
-
-
 	return (p, x, y, w, h, endRad = 0, baseRad = 0) => {
-		if (endRad == 0 && baseRad == 0)
-			rect(p, x, y, w, h);
+		if (endRad == 0 && baseRad == 0) {
+			if (ori == 0)
+				p.rect(x, y, w, h);
+			else
+				p.rect(y, x, h, w);
+		}
 		else {
-			endRad  = min(endRad,  w / 2, h / 2);
-			baseRad = min(baseRad, w / 2, h / 2);
+			let limit = min(w, h) / 2;
+			endRad  = min(endRad, limit);
+			baseRad = min(baseRad, limit);
 
-			roundRect(p, x, y, w, h, endRad, baseRad);
+			if (ori == 0)
+				p.roundRect(x, y, w, h, [endRad, endRad, baseRad, baseRad]);
+			else
+				// Negative height preserves the winding of the transposed path.
+				p.roundRect(y, x + w, h, -w, [endRad, baseRad, baseRad, endRad]);
 		}
 	};
 }
