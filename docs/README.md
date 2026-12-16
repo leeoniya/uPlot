@@ -555,6 +555,28 @@ For flat zero data, an explicit upper zero endpoint uses a negative fallback. Ex
 The positional `rangeNum(min, max, mult, zeroAffinity)` form uses `mult` as padding. Its `zeroAffinity` flag enables or disables the default zero affinity.
 The [axis-ranging policy](investigations/minimal-axis-ranging-plan.md#minimum-range-padding) explains tick-aware padding and unsupported inputs.
 
+##### Logarithmic Range Limits
+
+On numeric log scales (`distr: 3`, `time: false`), `range` uses the same hard limits and soft activation rules.
+Use positive limits. The scale ignores nonpositive soft limits.
+On each side without an active soft limit, the scale uses its normal log bounds before hard clipping.
+The linear options `pad` and `zeroIf` do not apply.
+
+As on linear scales, `flat` defaults to `1e-7`. Set `flat: 0` to disable the relative threshold.
+If `max - min <= flat * max`, the log scale calculates automatic bounds from the rounded midpoint.
+If those bounds exclude data, the scale uses the original extrema instead.
+Soft limits still use the raw data. Hard limits still clip the result.
+The linear cutoff of `1e-24` does not apply. For example, `[1e-30, 1e-29]` spans a full decade.
+
+For example, `range: { min: { soft: 5 }, max: { soft: 80 } }` gives these base-10 bounds:
+
+- Data `[6, 70]` keeps both limits: `[5, 80]`.
+- Data `[2, 70]` crosses only the lower limit: `[1, 80]`.
+- Data `[1, 100]` crosses both limits: `[1, 100]`.
+
+A partial range such as `[null, 80]` fixes the upper bound and leaves the lower bound automatic.
+If hard limits leave no distinct log positions, the scale has no display range.
+
 ##### Soft-limit Migration
 
 `Range.SoftMode` and `Range.Limit.mode` are removed. The following changes apply to range configuration:

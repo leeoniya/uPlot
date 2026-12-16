@@ -7,12 +7,13 @@ const data = [[0, 1, 2], [10, 20, 30]];
 
 const nextCommit = () => Promise.resolve();
 
-function makePlot({ data: plotData = data, scales = {}, mode = 1, interactive = false } = {}) {
+function makePlot({ data: plotData = data, scales = {}, mode = 1, interactive = false, axes } = {}) {
 	return new uPlot({
 		width: 400,
 		height: 300,
 		mode,
 		dom: { uplot: interactive },
+		axes,
 		scales: {
 			x: { time: false, ...scales.x },
 			y: { ...scales.y },
@@ -58,6 +59,132 @@ describe('scale range policy', () => {
 				});
 			}
 		}
+	});
+
+	describe('logarithmic limits (#769)', () => {
+		for (const mode of [1, 2]) {
+			for (const logExp of [false, true]) {
+				it(`reevaluates each soft limit against the raw data (mode ${mode}, logExp: ${logExp})`, async t => {
+					const range = { min: { soft: 5 }, max: { soft: 80 } };
+					const toData = values => mode == 1 ? [[0, 1], values] : [null, [[0, 1], values]];
+					const u = makePlot({
+						mode, data: toData([1, 100]),
+						scales: { y: { distr: 3, range } },
+						axes: [{}, { logExp }],
+					});
+					t.after(() => u.destroy());
+					await nextCommit();
+					const { y } = u.scales;
+					assert.deepEqual([y.min, y.max], [1, 100]);
+					if (!logExp)
+						assert.equal(u.axes[1]._splits.length, 19);
+
+					for (const [values, expected] of [
+						[[6, 70], [5, 80]],
+						[[2, 70], [1, 80]],
+						[[6, 90], [5, 100]],
+						[[1, 100], [1, 100]],
+					]) {
+						u.setData(toData(values));
+						await nextCommit();
+						assert.deepEqual([y.min, y.max], expected);
+						assert.ok(u.axes[1]._splits.length > 0);
+						for (const v of values)
+							assert.ok(Number.isFinite(u.valToPos(v, 'y')));
+					}
+				});
+			}
+
+			it(`applies log limits on both axes (mode ${mode})`, async t => {
+				const values = [[3, 31], [3, 31]];
+				for (const [range, expected] of [
+					[{}, [2, 32]],
+					[{ zeroIf: 1, min: { pad: 1 }, max: { pad: 1 } }, [2, 32]],
+					[[null, null], [2, 32]],
+					[[null, 24], [2, 24]],
+					[[5, null], [5, 32]],
+					[{ min: { soft: 0 }, max: { soft: 45 } }, [2, 45]],
+					[{ min: { hard: 4, soft: 1 }, max: { hard: 25, soft: 50 } }, [4, 25]],
+				]) {
+					const scale = { distr: 3, log: 2, range };
+					const u = makePlot({ mode, data: mode == 1 ? values : [null, values], scales: { x: scale, y: scale } });
+					t.after(() => u.destroy());
+					await nextCommit();
+					for (const key of ['x', 'y']) {
+						const sc = u.scales[key];
+						assert.deepEqual([sc.min, sc.max], expected, `${key}: ${JSON.stringify(range)}`);
+						assert.ok(Number.isFinite(u.valToPos(8, key)));
+					}
+				}
+			});
+		}
+
+		it('keeps noise at a power of ten from filling half the plot below a soft maximum', async t => {
+			const values = [100, 100.000001];
+			const range = { max: { soft: 100.000002 } };
+			const u = makePlot({ data: [[0, 1], values], scales: { y: { distr: 3, range } } });
+			t.after(() => u.destroy());
+			await nextCommit();
+			const { y } = u.scales;
+			assert.deepEqual([y.min, y.max], [10, 100.000002]);
+			assert.ok(Math.abs(u.valToPos(values[1], 'y') - u.valToPos(values[0], 'y')) < 1);
+
+			// The raw maximum crosses the soft limit even though the midpoint still rounds to 100.
+			u.setData([[0, 1], [100, 100.000003]]);
+			await nextCommit();
+			assert.deepEqual([y.min, y.max], [10, 1000]);
+		});
+
+		for (const base of [2, 10]) {
+			it(`uses the relative flat threshold for base ${base} without the linear cutoff`, async t => {
+				for (const [range, values, expected] of [
+					[undefined, [1, 1.00000001], [1 / base, base]],
+					[{}, [1, 1.00000001], [1 / base, base]],
+					[{ flat: 0 }, [1, 1.00000001], [1, base]],
+					[{ flat: 0.01 }, [1, 1.001], [1 / base, base]],
+					[{ flat: 0.01 }, [1, 1.02], [1, base]],
+					[{ flat: 0.99 }, [1, 100], base == 10 ? [1, 100] : [1, 128]],
+					[{ min: { hard: 0.75 }, max: { soft: 1.01 } }, [1, 1.00000001], [0.75, 1.01]],
+					[{ min: { soft: 1 }, max: { soft: 1.01 } }, [1, 1.00000001], [1, 1.01]],
+					[{}, [1e-30, 1e-29], base == 10 ? [1e-30, 1e-29] : [2 ** -100, 2 ** -96]],
+				]) {
+					const u = makePlot({ data: [[0, 1], values], scales: { y: { distr: 3, log: base, range } } });
+					t.after(() => u.destroy());
+					await nextCommit();
+					assert.deepEqual([u.scales.y.min, u.scales.y.max], expected, `${values}: ${JSON.stringify(range)}`);
+				}
+			});
+		}
+
+		it('expands coincident log positions unless hard limits prevent it', async t => {
+			const values = [100000, 100000.00000000003];
+			for (const limit of ['soft', 'hard']) {
+				const range = { min: { [limit]: values[0] }, max: { [limit]: values[1] } };
+				const u = makePlot({ data: [[0, 1], values], scales: { y: { distr: 3, range } } });
+				t.after(() => u.destroy());
+				await nextCommit();
+				if (limit == 'soft')
+					assert.ok(Number.isFinite(u.valToPos(values[0], 'y')));
+				else
+					assert.deepEqual([u.scales.y.min, u.scales.y.max], [null, null]);
+			}
+		});
+
+		it('keeps flat and fully clipped ranges usable and clears empty log data', async t => {
+			const range = { min: { hard: 2 }, max: { hard: 60 } };
+			const u = makePlot({ scales: { y: { distr: 3, range } } });
+			t.after(() => u.destroy());
+			await nextCommit();
+			for (const values of [[10, 10], [200, 300], [0.1, 0.2], [0, -1]]) {
+				u.setData([[0, 1], values]);
+				await nextCommit();
+				const { min, max } = u.scales.y;
+				if (values[1] <= 0)
+					assert.deepEqual([min, max], [null, null]);
+				else
+					assert.ok(2 <= min && min < max && max <= 60, `${values}: ${min}, ${max}`);
+			}
+		});
 	});
 
 	describe('setRange', () => {

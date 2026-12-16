@@ -41,6 +41,7 @@ import {
 	getMinMax,
 	getMinMaxAsinh,
 	rangeNum,
+	rangeConfig,
 	rangeLog,
 	rangeAsinh,
 	incrRound,
@@ -284,18 +285,16 @@ function makeSnapX(ms) {
 
 // Default numeric Y ranges use padding even when the data is not flat.
 // TODO: also account for incrs when snapping to ensure top of axis gets a tick & value
-function makeSnapNum(cfg) {
-	return (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg, true);
+function makeSnapNum(cfg, logBase) {
+	return (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeConfig(dataMin, dataMax, cfg, logBase);
 }
 
-function makeSnapLog(range) {
-	return (self, dataMin, dataMax, key) => dataMin == null ? nullNullTuple : range(dataMin, dataMax, self.scales[key].log, true);
+function snapAsinh(self, dataMin, dataMax, key) {
+	return dataMin == null ? nullNullTuple : rangeAsinh(dataMin, dataMax, self.scales[key].log, true);
 }
 
 const snapNumX = makeSnapX();
-const snapNumY = makeSnapNum(rangePad);
-const snapLog = makeSnapLog(rangeLog);
-const snapAsinh = makeSnapLog(rangeAsinh);
+const snapNumY = makeSnapNum(rangeYAuto);
 
 function pxRatioFont(font, pxRatio) {
 	let fontSize, fontSizeCss;
@@ -595,8 +594,9 @@ export default function uPlot(opts, data, then) {
 				let rangeYPolicy = rn == null ? rangeYAuto : null;
 
 				let rangeIsArr = isArr(rn);
+				let logBase = !isTime && sc.distr == 3 ? sc.log : null;
 
-				if (scaleKey != xScaleKey || (mode == 2 && !isTime)) {
+				if (scaleKey != xScaleKey || (mode == 2 && !isTime) || logBase) {
 					// if range array has null limits, it should be auto
 					if (rangeIsArr && (rn[0] == null || rn[1] == null)) {
 						let [min, max] = rn;
@@ -611,13 +611,13 @@ export default function uPlot(opts, data, then) {
 					if (!rangeIsArr && isObj(rn)) {
 						if (rn.flat == null)
 							rangeYPolicy = rn;
-						rn = makeSnapNum(rn);
+						rn = makeSnapNum(rn, logBase);
 					}
 				}
 
 				sc.range = fnOrSelf(rn || (
 					isTime ? snapTimeX :
-					sc.distr == 3 ? snapLog :
+					logBase ? makeSnapNum(null, logBase) :
 					sc.distr == 4 ? snapAsinh :
 					scaleKey == xScaleKey ? snapNumX : snapNumY
 				));

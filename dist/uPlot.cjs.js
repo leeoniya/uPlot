@@ -119,10 +119,10 @@ const _eqRange = {
 	max: _eqRangePart
 };
 function rangeNum(_min, _max, mult, zeroAffinity) {
-	if (isObj(mult)) return _rangeNum(_min, _max, mult);
+	if (isObj(mult)) return rangeConfig(_min, _max, mult);
 	_eqRangePart.pad = mult;
 	_eqRange.zeroIf = zeroAffinity ? rangeZeroIf : 0;
-	return _rangeNum(_min, _max, _eqRange);
+	return rangeConfig(_min, _max, _eqRange);
 }
 function hasData(data, idx0, idx1) {
 	idx0 ??= 0;
@@ -133,35 +133,53 @@ function hasData(data, idx0, idx1) {
 	}
 	return false;
 }
-function _rangeNum(_min, _max, cfg) {
-	let cmin = cfg.min ?? autoRangePart;
-	let cmax = cfg.max ?? autoRangePart;
-	let zeroIf = cfg.zeroIf ?? .1;
-	let padMin = cmin.pad ?? .1;
-	let padMax = cmax.pad ?? .1;
-	let hardMin = cmin.hard ?? -1e400;
-	let hardMax = cmax.hard ?? 1e400;
-	let [minAnchor, maxAnchor] = rangeAnchors(_min, _max, cmin.soft, cmax.soft, zeroIf);
+function rangeConfig(dataMin, dataMax, cfg, logBase) {
+	let _min = dataMin;
+	let _max = dataMax;
 	let delta = _max - _min;
 	let scalarMax = max(abs(_min), abs(_max));
-	let flat = scalarMax * (cfg.flat ?? 1e-7);
-	if (delta < 1e-24 || delta <= flat) {
-		if (delta > 0 && delta <= flat) {
-			_min = _max = incrRound(_min + delta / 2, pow10(floor(log10(flat))));
-			scalarMax = abs(_min);
+	let flat = scalarMax * (cfg?.flat ?? 1e-7);
+	if (delta > 0 && delta <= flat) {
+		let mid = incrRound(_min + delta / 2, pow10(floor(log10(flat))));
+		if (!logBase || mid / logBase <= _min && mid * logBase >= _max) {
+			_min = _max = mid;
+			scalarMax = abs(mid);
+			delta = 0;
 		}
-		delta = 0;
 	}
-	let nonZeroDelta = delta || scalarMax || 1e3;
-	let mag = log10(nonZeroDelta);
-	let incr = pow10(floor(mag) - 1);
-	let _padMin = nonZeroDelta * (delta == 0 ? _min == 0 ? .1 : 1 : padMin);
-	let _newMin = incrRoundDn(_min - _padMin, incr);
-	let minLim = min(hardMax, max(hardMin, minAnchor ?? _newMin));
-	let _padMax = nonZeroDelta * (delta == 0 ? _max == 0 ? .1 : 1 : padMax);
-	let _newMax = incrRoundUp(_max + _padMax, incr);
-	let maxLim = max(hardMin, min(hardMax, maxAnchor ?? _newMax));
-	if (minLim == maxLim) {
+	if (cfg == null) return rangeLog(_min, _max, logBase, true);
+	let cmin = cfg.min ?? autoRangePart;
+	let cmax = cfg.max ?? autoRangePart;
+	let zeroIf = logBase ? 0 : cfg.zeroIf ?? .1;
+	let hardMin = cmin.hard ?? -1e400;
+	let hardMax = cmax.hard ?? 1e400;
+	let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, zeroIf);
+	let lo, hi;
+	if (logBase) {
+		if (_min <= 0 || hardMax <= 0) return nullNullTuple;
+		if (minAnchor <= 0) minAnchor = null;
+		[lo, hi] = rangeLog(_min, _max, logBase, true);
+	} else {
+		let padMin = cmin.pad ?? .1;
+		let padMax = cmax.pad ?? .1;
+		if (delta < 1e-24) delta = 0;
+		let nonZeroDelta = delta || scalarMax || 1e3;
+		let mag = log10(nonZeroDelta);
+		let incr = pow10(floor(mag) - 1);
+		let _padMin = nonZeroDelta * (delta == 0 ? _min == 0 ? .1 : 1 : padMin);
+		let _padMax = nonZeroDelta * (delta == 0 ? _max == 0 ? .1 : 1 : padMax);
+		lo = incrRoundDn(_min - _padMin, incr);
+		hi = incrRoundUp(_max + _padMax, incr);
+	}
+	let minLim = clamp(minAnchor ?? lo, hardMin, hardMax);
+	let maxLim = clamp(maxAnchor ?? hi, hardMin, hardMax);
+	if (logBase) {
+		if (log10(minLim) == log10(maxLim)) {
+			if (log10(hardMin) == log10(hardMax)) return nullNullTuple;
+			minLim /= logBase;
+			maxLim *= logBase;
+		}
+	} else if (minLim == maxLim) {
 		if (minLim == 0) {
 			if (hardMax == 0) minLim = -100;
 			else maxLim = 100;
@@ -3083,16 +3101,14 @@ function makeSnapX(ms) {
 		return sc.distr == 3 ? rangeLog(dataMin, dataMax, sc.log, false) : sc.distr == 4 ? rangeAsinh(dataMin, dataMax, sc.log, false) : [dataMin, dataMax + round(86400 / ms)];
 	};
 }
-function makeSnapNum(cfg) {
-	return (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeNum(dataMin, dataMax, cfg, true);
+function makeSnapNum(cfg, logBase) {
+	return (self, dataMin, dataMax) => dataMin == null ? nullNullTuple : rangeConfig(dataMin, dataMax, cfg, logBase);
 }
-function makeSnapLog(range) {
-	return (self, dataMin, dataMax, key) => dataMin == null ? nullNullTuple : range(dataMin, dataMax, self.scales[key].log, true);
+function snapAsinh(self, dataMin, dataMax, key) {
+	return dataMin == null ? nullNullTuple : rangeAsinh(dataMin, dataMax, self.scales[key].log, true);
 }
 const snapNumX = makeSnapX();
-const snapNumY = makeSnapNum(rangePad);
-const snapLog = makeSnapLog(rangeLog);
-const snapAsinh = makeSnapLog(rangeAsinh);
+const snapNumY = makeSnapNum(rangeYAuto);
 function pxRatioFont(font, pxRatio) {
 	let fontSize, fontSizeCss;
 	font = font.replace(/(\d*\.?\d+)px\b/, (m, p1) => (fontSize = round((fontSizeCss = +p1) * pxRatio)) + "px");
@@ -3287,7 +3303,8 @@ function uPlot(opts, data, then) {
 				let rn = sc.range;
 				let rangeYPolicy = rn == null ? rangeYAuto : null;
 				let rangeIsArr = isArr(rn);
-				if (scaleKey != xScaleKey || mode == 2 && !isTime) {
+				let logBase = !isTime && sc.distr == 3 ? sc.log : null;
+				if (scaleKey != xScaleKey || mode == 2 && !isTime || logBase) {
 					if (rangeIsArr && (rn[0] == null || rn[1] == null)) {
 						let [min, max] = rn;
 						rn = {
@@ -3305,10 +3322,10 @@ function uPlot(opts, data, then) {
 					}
 					if (!rangeIsArr && isObj(rn)) {
 						if (rn.flat == null) rangeYPolicy = rn;
-						rn = makeSnapNum(rn);
+						rn = makeSnapNum(rn, logBase);
 					}
 				}
-				sc.range = fnOrSelf(rn || (isTime ? snapTimeX : sc.distr == 3 ? snapLog : sc.distr == 4 ? snapAsinh : scaleKey == xScaleKey ? snapNumX : snapNumY));
+				sc.range = fnOrSelf(rn || (isTime ? snapTimeX : logBase ? makeSnapNum(null, logBase) : sc.distr == 4 ? snapAsinh : scaleKey == xScaleKey ? snapNumX : snapNumY));
 				if (scaleOpts.asinh == null && (rangeIsArr || sc.auto === false)) sc.asinh = 1;
 				sc.auto = fnOrSelf(sc.auto);
 				sc._policyY = rangeYPolicy;

@@ -155,13 +155,14 @@ The existing increment range ends at 32 decimal places. Requests beyond that ran
 There is no BigInt fallback, arbitrary-precision parser, or near-machine-limit directional correction.
 The power cache contains 65 entries for exponents `-32` through `32`, rather than all floating-point exponents.
 
-`Range.Config.flat` sets the relative flatness threshold for linear ranges, with a default of `1e-7`.
+`Range.Config.flat` sets the relative flatness threshold for linear and log scales. The default is `1e-7`.
 A span is flat when it is at most `flat * max(abs(min), abs(max))`.
 The default preserves the legacy flat ranges in the `no-data` demo.
-Nonzero relatively flat spans use a rounded midpoint before padding, so decimal residue does not enlarge the fallback range.
+For a nonzero span below the threshold, the scale uses a rounded midpoint for automatic bounds.
+The raw extrema determine which soft limits apply.
 
 A value of `1e-12` preserves the reported Grafana variations. The Grafana range tests explicitly use this threshold.
-A value of `0` disables relative flattening, but retains the `1e-24` absolute floor and the fallback for constant data.
+A value of `0` disables relative flattening. Both scales still expand constant data. Only linear scales use the `1e-24` absolute floor.
 This is an intentional display-precision limit, not an attempt to preserve every representable variation.
 The positional `rangeNum(min, max, pad, zeroAffinity)` API uses the default threshold.
 

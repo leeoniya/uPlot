@@ -182,12 +182,12 @@ const _eqRange = {
 // TODO: also account for incrs when snapping to ensure top of axis gets a tick & value
 export function rangeNum(_min, _max, mult, zeroAffinity) {
 	if (isObj(mult))
-		return _rangeNum(_min, _max, mult);
+		return rangeConfig(_min, _max, mult);
 
 	_eqRangePart.pad = mult;
 	_eqRange.zeroIf = zeroAffinity ? rangeZeroIf : 0;
 
-	return _rangeNum(_min, _max, _eqRange);
+	return rangeConfig(_min, _max, _eqRange);
 }
 
 // checks if given index range in an array contains a non-null value
@@ -205,48 +205,76 @@ export function hasData(data, idx0, idx1) {
 	return false;
 }
 
-function _rangeNum(_min, _max, cfg) {
+export function rangeConfig(dataMin, dataMax, cfg, logBase) {
+	let _min = dataMin;
+	let _max = dataMax;
+	let delta = _max - _min;
+	let scalarMax = max(abs(_min), abs(_max));
+	let flat = scalarMax * (cfg?.flat ?? 1e-7);
+
+	if (delta > 0 && delta <= flat) {
+		let mid = incrRound(_min + delta / 2, pow10(floor(log10(flat))));
+		// A large custom threshold must not let the log fallback exclude data.
+		if (!logBase || mid / logBase <= _min && mid * logBase >= _max) {
+			_min = _max = mid;
+			scalarMax = abs(mid);
+			delta = 0;
+		}
+	}
+
+	// An unconfigured log scale has no anchors or hard limits to apply.
+	if (cfg == null)
+		return rangeLog(_min, _max, logBase, true);
+
 	let cmin = cfg.min ?? autoRangePart;
 	let cmax = cfg.max ?? autoRangePart;
-	let zeroIf = cfg.zeroIf ?? rangeZeroIf;
-
-	let padMin = cmin.pad ?? rangePad;
-	let padMax = cmax.pad ?? rangePad;
+	let zeroIf = logBase ? 0 : cfg.zeroIf ?? rangeZeroIf;
 
 	let hardMin = cmin.hard ?? -inf;
 	let hardMax = cmax.hard ??  inf;
 
-	let [minAnchor, maxAnchor] = rangeAnchors(_min, _max, cmin.soft, cmax.soft, zeroIf);
+	let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, zeroIf);
 
-	let delta = _max - _min;
-	let scalarMax = max(abs(_min), abs(_max));
+	let lo, hi;
+	if (logBase) {
+		if (_min <= 0 || hardMax <= 0)
+			return nullNullTuple;
 
-	let flat = scalarMax * (cfg.flat ?? 1e-7);
+		// Use full powers instead of additive padding. Zero is never a log anchor.
+		if (minAnchor <= 0)
+			minAnchor = null;
+		[lo, hi] = rangeLog(_min, _max, logBase, true);
+	}
+	else {
+		let padMin = cmin.pad ?? rangePad;
+		let padMax = cmax.pad ?? rangePad;
 
-	if (delta < 1e-24 || delta <= flat) {
-		// Normalize only relatively flat data, so padding does not amplify residue.
-		if (delta > 0 && delta <= flat) {
-			_min = _max = incrRound(_min + delta / 2, pow10(floor(log10(flat))));
-			scalarMax = abs(_min);
-		}
+		if (delta < 1e-24)
+			delta = 0;
 
-		delta = 0;
+		let nonZeroDelta = delta || scalarMax || 1e3;
+		let mag          = log10(nonZeroDelta);
+		let incr         = pow10(floor(mag) - 1);
+
+		let _padMin = nonZeroDelta * (delta == 0 ? (_min == 0 ? .1 : 1) : padMin);
+		let _padMax = nonZeroDelta * (delta == 0 ? (_max == 0 ? .1 : 1) : padMax);
+		lo = incrRoundDn(_min - _padMin, incr);
+		hi = incrRoundUp(_max + _padMax, incr);
 	}
 
-	let nonZeroDelta = delta || scalarMax || 1e3;
-	let mag          = log10(nonZeroDelta);
-	let incr         = pow10(floor(mag) - 1);
+	let minLim = clamp(minAnchor ?? lo, hardMin, hardMax);
+	let maxLim = clamp(maxAnchor ?? hi, hardMin, hardMax);
 
-	let _padMin  = nonZeroDelta * (delta == 0 ? (_min == 0 ? .1 : 1) : padMin);
-	let _newMin  = incrRoundDn(_min - _padMin, incr);
-	let minLim   = min(hardMax, max(hardMin, minAnchor ?? _newMin));
-
-	let _padMax  = nonZeroDelta * (delta == 0 ? (_max == 0 ? .1 : 1) : padMax);
-	let _newMax  = incrRoundUp(_max + _padMax, incr);
-	let maxLim   = max(hardMin, min(hardMax, maxAnchor ?? _newMax));
-
-	// Retain a usable range if padding cannot separate the bounds.
-	if (minLim == maxLim) {
+	// Distinct bounds can coincide in display space. Both log bases use log10 for positions.
+	if (logBase) {
+		if (log10(minLim) == log10(maxLim)) {
+			if (log10(hardMin) == log10(hardMax))
+				return nullNullTuple;
+			minLim /= logBase;
+			maxLim *= logBase;
+		}
+	}
+	else if (minLim == maxLim) {
 		if (minLim == 0) {
 			if (hardMax == 0)
 				minLim = -100;
