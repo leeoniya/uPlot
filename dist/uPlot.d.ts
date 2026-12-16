@@ -716,8 +716,11 @@ declare namespace uPlot {
 			key: string;
 			/** determines if series toggling and focus via cursor is synced across charts */
 			setSeries?: boolean; // true
-			/** sets the x and y scales to sync by values. null will sync by relative (%) position */
-			scales?: Sync.Scales; // [xScaleKey, null]
+			/**
+			 * Scale keys to sync by value. A null key syncs by relative (%) position.
+			 * Defaults to the x scale and first series' y scale in mode 1, or the first series' two facet scales in mode 2.
+			 */
+			scales?: Sync.Scales;
 			/** fns that match x and y scale keys and seriesIdxs between publisher and subscriber */
 			match?: Sync.Match;
 			/** event filters */
