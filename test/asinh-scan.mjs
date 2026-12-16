@@ -34,8 +34,7 @@ function makePlot(mode, values, scale = {}, series = {}, extraFacets = []) {
 		mode,
 		drawOrder: [],
 		axes: [],
-		cursor: { show: false },
-		legend: { show: false },
+		dom: { uplot: false },
 		scales: {
 			x: { time: false },
 			// A static range array defaults asinh to 1, bypassing adaptive selection.
@@ -54,8 +53,7 @@ function makeTogglePlot(mode, inputs, hidden = []) {
 		mode,
 		drawOrder: [],
 		axes: [],
-		cursor: { show: false },
-		legend: { show: false },
+		dom: { uplot: false },
 		scales: {
 			x: { time: false, range: (u, min, max) => [min, max] },
 			y: { distr: 4, range: () => [-100, 100] },
@@ -426,7 +424,7 @@ describe('asinh scale scan', () => {
 			const data = mode == 1 ? [x, ...keys.map(() => values)] : [null, ...keys.map(() => [x, values])];
 			const u = new uPlot({
 				width: 400, height: 200, mode, scales,
-				axes: [], drawOrder: [], cursor: { show: false }, legend: { show: false },
+				axes: [], drawOrder: [], dom: { uplot: false },
 				series: [{}, ...keys.map(scale => mode == 1 ? { scale } : { facets: [{ scale: 'x' }, { scale }] })],
 			}, data, document.body);
 			try {
@@ -582,8 +580,7 @@ describe('asinh scale scan', () => {
 			height: 200,
 			drawOrder: [],
 			axes: [],
-			cursor: { show: false },
-			legend: { show: false },
+			dom: { uplot: false },
 			scales: {
 				x: { time: false, distr: 4, range: (u, min, max) => [min, max], scan: (...args) => {
 					calls.push(args);
@@ -620,8 +617,7 @@ describe('asinh scale scan', () => {
 				height: 200,
 				drawOrder: [],
 				axes: [],
-				cursor: { show: false },
-				legend: { show: false },
+				dom: { uplot: false },
 				scales: {
 					x: { time: false, distr: 4, asinh, scan: { minAbs: 2 }, range: (u, min, max) => [min, max] },
 					y: { range: [0, 10] },
@@ -672,8 +668,7 @@ describe('asinh scale scan', () => {
 				mode,
 				drawOrder: [],
 				axes: [],
-				cursor: { show: false },
-				legend: { show: false },
+				dom: { uplot: false },
 				scales: {
 					x: { time: false, distr: 4, asinh: 2, scan: { minAbs: 2 }, range: () => [-10, 10] },
 					y: { range: [0, 10] },

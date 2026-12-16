@@ -45,24 +45,43 @@ function referenceAnchors(x, limit) {
 function reference(data, span, robustnessIters = 0, x = Array.from(data, (_, i) => i), maxFits = data.length) {
 	const positions = Array.from({length: data.length}, (_, i) => i).filter(i => Number.isFinite(data[i]));
 	const count = Math.min(positions.length, Math.max(4, Math.ceil(span * positions.length)));
-	let fitted = Array.from(data, y => Number.isFinite(y) ? y : null);
-	let robust = Array.from(data, () => 1);
+	const fitted = Array.from(data, y => Number.isFinite(y) ? y : null);
 	if (positions.length < 3) return fitted;
 	const fitCount = count <= 16 ? positions.length : Math.min(positions.length, maxFits);
 	const anchors = referenceAnchors(positions.map(i => x[i]), fitCount).map(i => positions[i]);
 
+	function neighborhood(target) {
+		const neighbors = positions.slice().sort((a, b) => Math.abs(x[a] - x[target]) - Math.abs(x[b] - x[target]) || a - b).slice(0, count);
+		const offsets = neighbors.map(j => x[j] - x[target]);
+		const radius = Math.abs(offsets.at(-1));
+		const kernel = offsets.map(dx => (1 - (Math.abs(dx) / radius) ** 3) ** 3);
+		return {neighbors, offsets, kernel};
+	}
+
+	// Only residual weights change between passes. Single-pass fits need no cache.
+	const neighborhoods = robustnessIters ? anchors.map(neighborhood) : null;
+	const weights = new Array(count);
+	let robust;
 	for (let iteration = 0; iteration <= robustnessIters; iteration++) {
-		for (const target of anchors) {
-			const neighbors = positions.slice().sort((a, b) => Math.abs(x[a] - x[target]) - Math.abs(x[b] - x[target]) || a - b).slice(0, count);
-			const offsets = neighbors.map(j => x[j] - x[target]);
-			const radius = Math.max(...offsets.map(Math.abs));
-			const weights = neighbors.map((j, k) => (1 - (Math.abs(offsets[k]) / radius) ** 3) ** 3 * robust[j]);
-			const sum = weights.reduce((a, b) => a + b, 0);
+		for (let a = 0; a < anchors.length; a++) {
+			const target = anchors[a];
+			const {neighbors, offsets, kernel} = neighborhoods?.[a] ?? neighborhood(target);
+			let sum = 0, sumX = 0, sumY = 0;
+			for (let k = 0; k < count; k++) {
+				const j = neighbors[k];
+				const weight = weights[k] = iteration === 0 ? kernel[k] : kernel[k] * robust[j];
+				sum += weight;
+				sumX += weight * offsets[k];
+				sumY += weight * data[j];
+			}
 			if (sum === 0) continue;
-			const meanX = offsets.reduce((total, dx, k) => total + weights[k] * dx, 0) / sum;
-			const meanY = neighbors.reduce((total, j, k) => total + weights[k] * data[j], 0) / sum;
-			const variance = offsets.reduce((total, dx, k) => total + weights[k] * (dx - meanX) ** 2, 0);
-			const covariance = neighbors.reduce((total, j, k) => total + weights[k] * (offsets[k] - meanX) * (data[j] - meanY), 0);
+			const meanX = sumX / sum, meanY = sumY / sum;
+			let variance = 0, covariance = 0;
+			for (let k = 0; k < count; k++) {
+				const dx = offsets[k] - meanX;
+				variance += weights[k] * dx ** 2;
+				covariance += weights[k] * dx * (data[neighbors[k]] - meanY);
+			}
 			fitted[target] = meanY - (variance > 0 ? covariance / variance * meanX : 0);
 		}
 		for (let a = 1; a < anchors.length; a++) {
@@ -98,8 +117,7 @@ function anchorList(selectAnchors, x, limit) {
 }
 
 // Count source-level operations without adding a public instrumentation API.
-function instrument() {
-	const work = {passes: 0, fits: 0, local: 0, support: 0, anchorSteps: 0, windowMoves: 0, interpolated: 0, residuals: 0, partitions: 0, fallbacks: 0, selections: 0, selectionLength: 0};
+function compileProbe() {
 	let instrumented = source;
 	function insert(needle, replacement) {
 		assert.ok(instrumented.includes(needle), `missing instrumentation target: ${needle}`);
@@ -121,8 +139,15 @@ function instrument() {
 	insert('for (let i = start + 1; i < end; i++) {', 'for (let i = start + 1; i < end; i++) { work.interpolated++;');
 	insert('residuals[i] = abs(ys[i] - fitted[i]);', 'work.residuals++; residuals[i] = abs(ys[i] - fitted[i]);');
 	// Bind once rather than looking up a VM global on every counted loop iteration.
+	return new vm.Script('const work = counters;\n' + instrumented);
+}
+
+let probe;
+function instrument() {
+	const work = {passes: 0, fits: 0, local: 0, support: 0, anchorSteps: 0, windowMoves: 0, interpolated: 0, residuals: 0, partitions: 0, fallbacks: 0, selections: 0, selectionLength: 0};
 	const scope = vm.createContext({counters: work});
-	vm.runInContext('const work = counters;\n' + instrumented, scope);
+	probe ??= compileProbe();
+	probe.runInContext(scope);
 	return {work, loess: scope.loess, createLoess: scope.createLoess, selectMedian: scope.selectMedian, selectAnchors: scope.selectAnchors, sortRange: scope.sortRange};
 }
 
@@ -325,7 +350,8 @@ describe('standalone LOESS smoothing', () => {
 		positions.forEach((x, i) => { data[x] = i % 3 === 0 ? 12 : i * i / 3; });
 		const actual = smooth(data, {span: 0.6, robustnessIters: 0});
 		closeArray(actual, reference(data, 0.6));
-		assert.ok(positions.some(x => Math.abs(actual[x] - reference(data, 1)[x]) > 0.1));
+		const fullSpan = reference(data, 1);
+		assert.ok(positions.some(x => Math.abs(actual[x] - fullSpan[x]) > 0.1));
 		const compressed = smooth(positions.map(x => data[x]), {span: 0.6, robustnessIters: 0});
 		assert.ok(positions.some((x, i) => Math.abs(actual[x] - compressed[i]) > 0.1));
 	});

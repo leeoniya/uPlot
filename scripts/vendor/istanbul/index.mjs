@@ -167,8 +167,9 @@ class Visitor {
 		this.switches = new WeakMap();
 	}
 
-	increment(type, id, index) {
-		let target = member(member(call(this.name), type), id);
+	increment(type, id, index, hoisted = false) {
+		const table = this.cacheCounters && !hoisted ? identifier(this.name + '_' + type) : member(call(this.name), type);
+		let target = member(table, id);
 		if (index !== undefined) target = member(target, index);
 		return { type: 'UpdateExpression', operator: '++', argument: target, prefix: false };
 	}
@@ -232,7 +233,9 @@ class Visitor {
 		const decl = node.id?.loc ?? { start, end: { line: start.line, column: start.column + 1 } };
 		const id = this.coverage.newFunction(node.id?.name, decl, node.body.loc);
 		const offset = node.body.body.findIndex(item => item.directive == null);
-		node.body.body.splice(offset < 0 ? node.body.body.length : offset, 0, statement(this.increment('f', id)));
+		// A circular import can call a hoisted function before the module preamble runs.
+		const entry = this.increment('f', id, undefined, node.type === 'FunctionDeclaration');
+		node.body.body.splice(offset < 0 ? node.body.body.length : offset, 0, statement(entry));
 	}
 
 	logical(node, parent) {
@@ -315,6 +318,9 @@ class Visitor {
 		for (const prop of childKeys(node)) {
 			const child = node[prop];
 			if (Array.isArray(child)) {
+				// Parameter expressions run even before the function entry counter.
+				const cacheCounters = this.cacheCounters;
+				if (prop === 'params' && node.type === 'FunctionDeclaration') this.cacheCounters = false;
 				let expanded;
 				for (let i = 0; i < child.length; i++) {
 					const item = child[i];
@@ -327,6 +333,7 @@ class Visitor {
 					if (expanded) expanded.push(result);
 					else child[i] = result;
 				}
+				this.cacheCounters = cacheCounters;
 				if (expanded) node[prop] = expanded;
 			}
 			else if (child && typeof child.type === 'string') {
@@ -367,6 +374,12 @@ class Instrumenter {
 			this.sourceMap = null;
 			return source;
 		}
+		// Module-local aliases avoid a helper call and property lookup at every hit.
+		// Keep scripts free of extra globals and fall back if an alias could be shadowed.
+		visitor.cacheCounters = this.opts.esModules;
+		if (visitor.cacheCounters) scan(ast, node => {
+			if (node.type === 'Identifier' && node.name.startsWith(visitor.name + '_')) visitor.cacheCounters = false;
+		});
 		attachHints(ast, comments, source);
 		visitor.visit(ast);
 		visitor.coverage.freeze();
@@ -377,6 +390,7 @@ class Instrumenter {
 		const global = this.opts.coverageGlobalScopeFunc
 			? '(new ((function(){}).constructor)(' + JSON.stringify('return ' + this.opts.coverageGlobalScope) + '))()'
 			: this.opts.coverageGlobalScope;
+		const tables = visitor.cacheCounters ? ['s', 'f', 'b'] : [];
 		const preamble = `function ${visitor.name}() {
 			var path = ${JSON.stringify(filename)};
 			var hash = ${JSON.stringify(digest)};
@@ -386,9 +400,11 @@ class Instrumenter {
 			var coverage = global[gcv] || (global[gcv] = {});
 			if (!coverage[path] || coverage[path].hash !== hash) coverage[path] = coverageData;
 			var actualCoverage = coverage[path];
+			${tables.map(key => `${visitor.name}_${key} = actualCoverage.${key};`).join('\n')}
 			${visitor.name} = function() { return actualCoverage; };
 			return actualCoverage;
 		}
+		${tables.map(key => `var ${visitor.name}_${key};`).join('\n')}
 		${visitor.name}();`;
 		const injected = parseSource(preamble).ast.body;
 		let metadata;

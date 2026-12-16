@@ -4,12 +4,13 @@ import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { closestIdx } from '../src/utils.js';
 
-function makePlot({ scale = {}, data = [[10], [1]], key = 'x', mode = 1, ms } = {}) {
+function makePlot({ scale = {}, data = [[10], [1]], key = 'x', mode = 1, ms, interactive = false } = {}) {
 	return new uPlot({
 		width: 400,
 		height: 300,
 		mode,
 		ms,
+		dom: { uplot: interactive },
 		scales: { [key]: { time: false, ...scale } },
 		series: mode == 1 ? [{ scale: key }, { stroke: 'blue' }] : [
 			{},
@@ -187,7 +188,7 @@ describe('single-point X range', () => {
 	]) {
 		it(`passes raw ${name} extrema to a custom range on every rerange`, async () => {
 			const calls = [];
-			const u = makePlot({ scale: { ...scale, range: paddedRange(calls) }, key, mode });
+			const u = makePlot({ scale: { ...scale, range: paddedRange(calls) }, key, mode, interactive: true });
 			const raw = x => scale.distr == 2 ? 0 : x;
 			try {
 				await Promise.resolve();

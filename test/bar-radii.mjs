@@ -113,7 +113,7 @@ describe('bar value and baseline radii', () => {
 							const paths = uPlot.paths.bars({radius: variant.radius, size: [0.6, 40], disp});
 							const u = new uPlot({
 								width: 400, height: 300, pxRatio: 1,
-								axes: [], cursor: {show: false}, legend: {show: false},
+								axes: [], dom: {uplot: false},
 								scales: {
 									x: {time: false, ori: horizontal ? 1 : 0, dir: xDir, range: [-0.5, 3.5]},
 									y: {ori: horizontal ? 0 : 1, dir, range: [-10, 10]},

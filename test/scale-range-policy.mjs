@@ -7,11 +7,12 @@ const data = [[0, 1, 2], [10, 20, 30]];
 
 const nextCommit = () => Promise.resolve();
 
-function makePlot({ data: plotData = data, scales = {}, mode = 1 } = {}) {
+function makePlot({ data: plotData = data, scales = {}, mode = 1, interactive = false } = {}) {
 	return new uPlot({
 		width: 400,
 		height: 300,
 		mode,
+		dom: { uplot: interactive },
 		scales: {
 			x: { time: false, ...scales.x },
 			y: { ...scales.y },
@@ -95,7 +96,7 @@ describe('scale range policy', () => {
 
 		for (const mode of [1, 2]) {
 			it(`#755 mode ${mode}: hiding and showing the last series preserves a manual zoom`, async t => {
-				const u = makePlot({mode, data: mode == 1 ? data : [null, data]});
+				const u = makePlot({mode, data: mode == 1 ? data : [null, data], interactive: true});
 				t.after(() => u.destroy());
 				await nextCommit();
 				const {x, y} = u.scales;
@@ -171,6 +172,7 @@ describe('scale range policy', () => {
 		it('mode 2: a redraw or reused X range does not lock X, and facet invalidation does not reset Y', async t => {
 			const u = new uPlot({
 				width: 400, height: 300, mode: 2,
+				dom: { uplot: false },
 				scales: {x: {time: false, auto: false, scan: true}, y: {min: 11, max: 22}},
 				series: [{}, {}, {}],
 			}, [null, data, [[3, 4], [100, 200]]], document.body);
@@ -260,7 +262,7 @@ describe('scale range policy', () => {
 
 		it('ranges setData autoscaling and double-click reset, but not an explicit zoom', async () => {
 			const calls = [];
-			const u = makePlot({ scales: { x: { range: paddedRange(calls) } } });
+			const u = makePlot({ scales: { x: { range: paddedRange(calls) } }, interactive: true });
 			try {
 				await nextCommit();
 				calls.length = 0;

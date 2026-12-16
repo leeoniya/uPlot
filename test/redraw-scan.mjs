@@ -37,8 +37,7 @@ function makePlot(mode, ordinal = false, extraY = null) {
 		height: 200,
 		mode,
 		axes: [],
-		cursor: { show: false },
-		legend: { show: false },
+		dom: { uplot: false },
 		scales: {
 			x: {
 				time: false,

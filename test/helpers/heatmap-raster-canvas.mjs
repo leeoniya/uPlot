@@ -10,7 +10,7 @@ export function installRasterCanvas(t, transfers) {
 
 	function wrap(canvas, base) {
 		let width, height, pixels, pathRect, clip;
-		const stack = [];
+		const stack = [], runs = [];
 		function bitmap() {
 			if (width !== canvas.width || height !== canvas.height) {
 				width = canvas.width;
@@ -28,6 +28,23 @@ export function installRasterCanvas(t, transfers) {
 		}
 		function fill(x, y, w, h, color) {
 			rows(x, y, w, h, (dst, py, l, r) => dst.fill(color, py * width + l, py * width + r));
+		}
+		// Every row uses the same [source column, exclusive end] pairs. Sample
+		// destination centers directly to preserve ties on fractional stretches.
+		function sampleColumns(x, w, sw, l, r) {
+			if (sw === 1) {
+				runs.push(0, r);
+				return;
+			}
+			let previous;
+			for (let px = l; px < r; px++) {
+				const col = Math.floor((px + .5 - x) / w * sw);
+				if (col !== previous) {
+					runs.push(col, 0);
+					previous = col;
+				}
+				runs[runs.length - 1] = px + 1;
+			}
 		}
 		return Object.setPrototypeOf({
 			canvas, fillStyle: '#000000', imageSmoothingEnabled: true,
@@ -72,29 +89,29 @@ export function installRasterCanvas(t, transfers) {
 				transfers?.blits.push({source, canvas});
 				const image = source.getContext('2d').getImageData(sx, sy, sw, sh), src = image.data, rgba = words(image);
 				const dst = new Uint8ClampedArray(bitmap().buffer);
+				runs.length = 0;
 				rows(x, y, w, h, (pixels, py, l, r) => {
+					if (!runs.length) sampleColumns(x, w, sw, l, r);
 					const row = Math.floor((py + .5 - y) / h * sh) * sw, dy = py * width;
 					const cy = clip == null ? 1 : Math.max(0, Math.min(py + 1, clip[3]) - Math.max(py, clip[1]));
-					// A stretched one-texel column has the same source color across the row.
-					if (sw === 1) {
-						const alpha = src[4 * row + 3];
-						if (alpha === 0) return;
-						if (alpha === 255 && cy === 1 && (clip == null || l >= clip[0] && r <= clip[2])) {
-							pixels.fill(rgba[row], dy + l, dy + r);
-							return;
+					for (let i = 0, start = l; i < runs.length; i += 2) {
+						const texel = row + runs[i], end = runs[i + 1], s = 4 * texel;
+						const opacity = src[s + 3];
+						if (opacity === 255 && cy === 1 && (clip == null || start >= clip[0] && end <= clip[2])) {
+							if (end === start + 1) pixels[dy + start] = rgba[texel];
+							else pixels.fill(rgba[texel], dy + start, dy + end);
 						}
-					}
-					for (let px = l; px < r; px++) {
-						const texel = row + Math.floor((px + .5 - x) / w * sw), s = 4 * texel;
-						const coverage = clip == null ? 1 : cy * Math.max(0, Math.min(px + 1, clip[2]) - Math.max(px, clip[0]));
-						const alpha = coverage * src[s + 3] / 255;
-						if (!alpha) continue;
-						if (alpha === 1) pixels[dy + px] = rgba[texel];
-						else {
-							const d = 4 * (dy + px), under = (1 - alpha) * dst[d + 3] / 255, out = alpha + under;
-							for (let c = 0; c < 3; c++) dst[d + c] = (alpha * src[s + c] + under * dst[d + c]) / out;
-							dst[d + 3] = out * 255;
+						else if (opacity) {
+							for (let px = start; px < end; px++) {
+								const coverage = clip == null ? 1 : cy * Math.max(0, Math.min(px + 1, clip[2]) - Math.max(px, clip[0]));
+								const alpha = coverage * opacity / 255;
+								if (!alpha) continue;
+								const d = 4 * (dy + px), under = (1 - alpha) * dst[d + 3] / 255, out = alpha + under;
+								for (let c = 0; c < 3; c++) dst[d + c] = (alpha * src[s + c] + under * dst[d + c]) / out;
+								dst[d + 3] = out * 255;
+							}
 						}
+						start = end;
 					}
 				});
 			},

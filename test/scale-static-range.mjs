@@ -15,6 +15,7 @@ function plot(mode, scales = {}) {
 		width: 400,
 		height: 300,
 		mode,
+		legend: { show: false },
 		scales: {
 			x: { time: false, ...scales.x },
 			y: { range: [1, 10], ...scales.y },

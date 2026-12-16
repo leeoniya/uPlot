@@ -57,9 +57,7 @@ function makePlot(mode, distr, cache, source, input, optionData) {
 		mode,
 		cache,
 		axes: [],
-		cursor: { show: false },
-		legend: { show: false },
-		select: { show: false },
+		dom: { uplot: false },
 		scales: { x: { time: false, distr } },
 		series: input.map((entry, i) => i == 0 ? {} : {
 			stroke: 'blue',

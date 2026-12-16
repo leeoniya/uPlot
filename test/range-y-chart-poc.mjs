@@ -20,8 +20,7 @@ function makePlot({
 	const scans = [];
 	const u = new uPlot({
 		width, height, pxRatio, mode, padding,
-		cursor: { show: false },
-		legend: { show: false },
+		dom: { uplot: false },
 		scales: {
 			x: { time: false, ...x },
 			y: {

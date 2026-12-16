@@ -186,7 +186,7 @@ function makeFixture({
 	}
 	f.u = new Plot({
 		width, height: 240, pxRatio, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
-		cursor: { show: false }, legend: { show: false },
+		dom: { uplot: false },
 		stack: stacked ? { groups: [{ series: order, dir }] } : undefined,
 		bands,
 		scales: { x: { time: false, range: xRange }, y: { range: [-12, 12] } },

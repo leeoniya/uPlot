@@ -13,6 +13,7 @@ function plot(mode, y, values, scales = {}) {
 		width: 600,
 		height: 400,
 		mode,
+		dom: { uplot: false },
 		scales: {
 			x: { time: false },
 			y: { distr: 4, range: () => [-10, 10], ...y },

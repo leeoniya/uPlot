@@ -140,7 +140,7 @@ describe('integrated stacking', () => {
 				},
 			}))];
 			const u = new uPlot({
-				width: 400, height: 300, axes: [], cursor: {show: false},
+				width: 400, height: 300, axes: [], dom: {uplot: false},
 				stack: {groups: [{series: members, dir: 1}], percent},
 				scales: {x: {time: false}, y: {range: [0, 20]}},
 				series: [{}, ...members.map(() => ({show: false}))],
@@ -232,7 +232,7 @@ describe('integrated stacking', () => {
 				let rangeInput;
 				let hideFromDraw = false;
 				const u = new uPlot({
-					width: 400, height: 300, pxRatio: 1, axes: [], cursor: {show: false},
+					width: 400, height: 300, pxRatio: 1, axes: [], dom: {uplot: false},
 					stack: {groups: [{series: [1, 2, 3], dir}], percent},
 					scales: {
 						x: {time: false},
@@ -342,7 +342,7 @@ describe('integrated stacking', () => {
 			const members = Array.from({length: 9}, (_, i) => i + 1);
 			const data = [[0, 1, 2], ...members.map(() => [dir, 0, null])];
 			const u = new uPlot({
-				width: 400, height: 300, axes: [], cursor: {show: false},
+				width: 400, height: 300, axes: [], dom: {uplot: false},
 				stack: {groups: [{series: members, dir}], percent: true},
 				scales: {x: {time: false}},
 				series: [{}, ...members.map(() => ({}))],
@@ -401,7 +401,7 @@ describe('integrated stacking', () => {
 			const paths = dir == 0 ? uPlot.paths.bars() : uPlot.paths.linear();
 			const linear = uPlot.paths.linear();
 			const u = new uPlot({
-				width: 400, height: 300, pxRatio: 1, axes: [], cursor: {show: false},
+				width: 400, height: 300, pxRatio: 1, axes: [], dom: {uplot: false},
 				stack: {groups: [{series: [1, 2], dir}, {series: [3, 4], dir}]},
 				scales: {
 					x: {time: false, range: range('x')},

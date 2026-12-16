@@ -5,12 +5,12 @@ import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { asinhAxisSplits, log10AxisValsFilt, log2AxisValsFilt } from '../src/opts.js';
 
+const plotOptions = { width: 600, height: 400, dom: { uplot: false } };
 const data = [[1, 2, 3], [-100, 1, 100]];
 
 function plot(scales, mode = 1) {
 	return new uPlot({
-		width: 600,
-		height: 400,
+		...plotOptions,
 		mode,
 		scales: { x: { time: false }, ...scales },
 		series: [{}, { stroke: 'blue' }],
@@ -45,8 +45,7 @@ describe('asinh range safeguards', () => {
 			const toData = values => mode == 1 ? values : [null, values];
 			const zeros = toData([[0, 0, 0], [0, 0, 0]]);
 			const u = new uPlot({
-				width: 600,
-				height: 400,
+				...plotOptions,
 				mode,
 				scales: { x: { time: false, distr: 4 }, y: { distr: 4 } },
 				series: [{}, { paths: () => null }],
@@ -149,7 +148,7 @@ describe('asinh label thinning', () => {
 				for (const dir of [1, -1]) {
 					const limit = threshold * base ** 12;
 					const u = new uPlot({
-						width: 600,
+						...plotOptions,
 						height: 150,
 						scales: {
 							x: { time: false },
@@ -310,8 +309,7 @@ describe('adaptive asinh', () => {
 				? { scale: 'other' }
 				: { facets: [{ scale: 'x' }, { scale: 'other' }] }];
 			const u = new uPlot({
-				width: 600,
-				height: 400,
+				...plotOptions,
 				mode,
 				series,
 				scales: {
@@ -348,8 +346,7 @@ describe('adaptive asinh', () => {
 		it(`respects series visibility and scan participation (mode ${mode})`, async () => {
 			const aligned = [[1, 2, 3], [2, 4, 8], [-0.25, 1, 2], [0.001, 0.002, 0.003]];
 			const u = new uPlot({
-				width: 600,
-				height: 400,
+				...plotOptions,
 				mode,
 				scales: { x: { time: false }, y: { distr: 4, range: () => [-10, 10] } },
 				series: [{}, { paths: () => null }, { show: false, scan: true, paths: () => null }, { scan: false, paths: () => null }],
@@ -465,8 +462,7 @@ describe('adaptive asinh', () => {
 			const cells = [x, [-8, -4, -2], [-4, -2, -0.25], [1e-6, 1e-6, 1e-6], [1e-12, 1e-12, 1e-12]];
 			const otherSeries = [x, [-0.5, 3, 6]];
 			const u = new uPlot({
-				width: 600,
-				height: 400,
+				...plotOptions,
 				mode: 2,
 				scales: {
 					x: { time: false, ori: 1 - ori },
@@ -500,8 +496,7 @@ describe('adaptive asinh', () => {
 
 	it('respects scan participation on individual mode-2 facets', async () => {
 		const u = new uPlot({
-			width: 600,
-			height: 400,
+			...plotOptions,
 			mode: 2,
 			scales: { x: { time: false }, y: { distr: 4, range: () => [-10, 10] } },
 			series: [{}, {
@@ -526,8 +521,7 @@ describe('adaptive asinh', () => {
 
 	it('scans the matching X facet in mode 2', async () => {
 		const u = new uPlot({
-			width: 600,
-			height: 400,
+			...plotOptions,
 			mode: 2,
 			scales: { x: { time: false, distr: 4, range: () => [0, 10] } },
 			series: [{}, { paths: () => null }],

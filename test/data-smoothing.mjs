@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import vm from 'node:vm';
@@ -6,11 +6,15 @@ import { Window } from 'happy-dom';
 
 const demoUrl = new URL('../demos/data-smoothing.html', import.meta.url);
 const html = readFileSync(demoUrl, 'utf8');
-const scripts = Array.from(html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g), ([, attrs, source]) => ({
-	src: attrs.match(/\bsrc=["']([^"']+)["']/)?.[1],
-	source,
-}));
 const plotSrc = '../dist/uPlot.iife.js';
+// Reuse compiled code, not the globals or fitter state of a previous demo.
+const scripts = Array.from(html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g), ([, attrs, source]) => {
+	const src = attrs.match(/\bsrc=["']([^"']+)["']/)?.[1];
+	const script = src === plotSrc ? null : new vm.Script(src ? readFileSync(new URL(src, demoUrl), 'utf8') : source, {filename: src ?? demoUrl.pathname});
+	return {src, script};
+});
+let controlsWindow;
+after(() => controlsWindow?.happyDOM.close());
 const synthetic = () => Array.from({length: 201}, (_, i) =>
 	16000 + 3000 * Math.sin(i / 13) + 500 * Math.cos(i * 1.7) + (i % 47 === 0 ? 9000 : 0));
 
@@ -61,7 +65,7 @@ function setContextGlobal(context, name, value) {
 
 async function loadDemo(t, {data = synthetic(), window: hostWindow, Plot, realQuantiles = false} = {}) {
 	if (realQuantiles) assert.equal(process.env.TEST_QUANTILE_GAM, '1', 'real quantile fits require explicit opt-in');
-	const window = hostWindow ?? new Window({settings: {errorCapture: 'disabled'}});
+	const window = hostWindow ?? (controlsWindow ??= new Window({settings: {errorCapture: 'disabled'}}));
 	const original = data.slice();
 	const existingNodes = new Set(window.document.body.childNodes);
 	const charts = [];
@@ -71,13 +75,13 @@ async function loadDemo(t, {data = synthetic(), window: hostWindow, Plot, realQu
 	const timers = fakeTimers();
 	const fetched = [];
 	let nextGamResponse;
-	t.after(async () => {
+	t.after(() => {
 		timers.pending.clear();
 		for (const chart of charts) chart.plot?.destroy();
 		for (const node of Array.from(window.document.body.childNodes)) {
 			if (!existingNodes.has(node)) node.remove();
 		}
-		if (!hostWindow) await window.happyDOM.close();
+		if (!hostWindow) assert.equal(window.document.body.childNodes.length, 0);
 	});
 
 	class Chart {
@@ -131,11 +135,11 @@ async function loadDemo(t, {data = synthetic(), window: hostWindow, Plot, realQu
 	});
 
 	// Load every classic script in page order; only quantile fitting is stubbed by default.
-	for (const {src, source} of scripts) {
+	for (const {src, script} of scripts) {
 		if (src === plotSrc)
 			context.uPlot = Chart;
 		else if (src) {
-			vm.runInContext(readFileSync(new URL(src, demoUrl), 'utf8'), context, {filename: src});
+			script.runInContext(context);
 			for (const [file, kind, name, factory] of [
 				['/loess.js', 'loess', 'loess', 'createLoess'],
 				['/mean-gam.js', 'mean', 'meanGAM', 'createMeanGAM'],
@@ -187,7 +191,7 @@ async function loadDemo(t, {data = synthetic(), window: hostWindow, Plot, realQu
 			}
 		}
 		else
-			await vm.runInContext(source, context, {filename: demoUrl.pathname});
+			await script.runInContext(context);
 	}
 	assert.deepEqual(fetched, ['./data/taxi-trips.json']);
 	assert.equal(charts.length, 8);
@@ -375,14 +379,14 @@ describe('data smoothing demo controls', () => {
 			assert.equal(sources.filter(value => value === src).length, 1);
 			assert.ok(scripts.findIndex(script => script.src === src) < scripts.findIndex(script => !script.src));
 			const context = vm.createContext({});
-			vm.runInContext(readFileSync(new URL(src, demoUrl), 'utf8'), context, {filename: src});
+			scripts.find(item => item.src === src).script.runInContext(context);
 			assert.deepEqual(Object.keys(context).sort(), names.slice().sort());
 			for (const name of names) assert.equal(typeof context[name], 'function');
 			assert.equal(typeof context[names[1]](), 'function');
 		}
 		const context = vm.createContext({});
-		for (const src of sources.filter(src => src !== plotSrc))
-			vm.runInContext(readFileSync(new URL(src, demoUrl), 'utf8'), context, {filename: src});
+		for (const {src, script} of scripts)
+			if (src && src !== plotSrc) script.runInContext(context);
 		for (const name of ['smooth', 'sgg', 'dbscan1d', 'prepareDbscan1d', 'prepareDoubleMad', 'loess', 'createLoess', 'meanGAM', 'createMeanGAM', 'quantileGAM', 'createQuantileGAM'])
 			assert.equal(vm.runInContext(`typeof ${name}`, context), 'function', name);
 	});

@@ -67,6 +67,7 @@ describe('barChartPlugin', () => {
 			height: 450,
 			pxRatio: 1,
 			series: [{}, { fill: 'royalblue' }],
+			legend: { show: false },
 			...chartOptions,
 			plugins: [plugin, {
 				hooks: {
@@ -668,6 +669,7 @@ describe('barChartPlugin', () => {
 						const original = structuredClone(data);
 						const { u } = mount(data, { orientation }, {
 							pxRatio, series: [{}, {}, {}, {}, {}],
+							legend: { show: true },
 							stack: { groups: mode == 'grouped' ? [] : [{ series: [4, 3], dir: 0 }, { series: [1, 2], dir: 0 }], percent: mode == 'percent' },
 						});
 						await Promise.resolve();
@@ -1022,6 +1024,7 @@ describe('barChartPlugin', () => {
 		it('selects shown stack members including missing and zero values, but not hidden series or empty data', async () => {
 			const { u } = mount([['A', 'B'], [8, 8], [null, 2], [0, -3], [undefined, 4]], { hoverMode: 'group' }, {
 				series: [{}, { show: false }, {}, {}, {}],
+				legend: { show: true },
 				stack: { groups: [{ series: [1, 2], dir: 1 }, { series: [3, 4], dir: -1 }] },
 			});
 			await Promise.resolve();
@@ -2076,6 +2079,7 @@ describe('barChartPlugin', () => {
 					orientation, labelRotation: orientation === 'vertical' ? -35 : 0,
 				}, {
 					pxRatio: 1.25, series: [{}, {}, {}], axes: [{ grid: { show: true } }, {}],
+					legend: { show: true },
 				});
 				await Promise.resolve();
 				assertDensity(u, 0);

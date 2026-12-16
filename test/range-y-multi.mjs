@@ -60,7 +60,7 @@ function makePlot({ count = 2, pxRatio = 1, opposite = false, plotData, shared =
 
 	const u = new uPlot({
 		width: 700, height: 413, pxRatio, mode: 1, padding: [0, 0, 0, 0],
-		cursor: { show: false }, legend: { show: false },
+		dom: { uplot: false },
 		scales, axes, series,
 		hooks: { setScale: [(u, key) => {
 			if (keys.includes(key))

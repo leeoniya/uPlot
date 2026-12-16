@@ -56,7 +56,7 @@ describe('bar width limits and stroke suppression', () => {
 		it(name, async () => {
 			const u = new uPlot({
 				width: 200, height: 200, pxRatio: 1, padding: [0, 0, 0, 0],
-				axes: [{show: false}, {show: false}], cursor: {show: false}, legend: {show: false},
+				axes: [{show: false}, {show: false}], dom: {uplot: false},
 				scales: {x: {time: false, range: [0, 10]}, y: {range: [0, 10]}},
 				series: [{}, {paths: () => null, width, pxAlign: 0, fill: 'red', stroke: 'blue', points: {show: false}}],
 			}, data, document.body);
@@ -91,7 +91,7 @@ it('reprojects full-domain spacing on zoom and refreshes it after same-array dat
 	const columns = [[0, 1, 4, 8], [2, undefined, 3, 4], [2, null, 3, 4]];
 	const u = new uPlot({
 		width: 400, height: 200, pxRatio: 1, padding: [0, 0, 0, 0],
-		axes: [{show: false}, {show: false}],
+		axes: [{show: false}, {show: false}], dom: {uplot: false},
 		scales: {x: {time: false, range: [0, 10]}, y: {range: [0, 5]}},
 		series: [{}, bars(), bars()],
 	}, columns, document.body);
@@ -114,7 +114,7 @@ it('reports overlapping outside edges for coincident borders at fractional DPR',
 	const paths = uPlot.paths.bars({size: [1], each: (u, si, di, ...box) => boxes.push(box)});
 	const u = new uPlot({
 		width: 200, height: 200, pxRatio: 1.5, padding: [0, 0, 0, 0],
-		axes: [{show: false}, {show: false}], cursor: {show: false}, legend: {show: false},
+		axes: [{show: false}, {show: false}], dom: {uplot: false},
 		scales: {x: {time: false, range: [-1, 4]}, y: {range: [0, 10]}},
 		series: [{}, {paths, width: 1, stroke: 'blue', fill: 'red', points: {show: false}}],
 	}, data, document.body);
@@ -137,7 +137,7 @@ describe('leading and trailing bar gaps', () => {
 						// Only bar options vary within this cell; keep its DOM and fixed scales.
 						const u = new uPlot({
 							width: 400, height: 240, pxRatio, padding: [0, 0, 0, 0],
-							axes: [], cursor: {show: false}, legend: {show: false},
+							axes: [], dom: {uplot: false},
 							scales: {
 								x: {time: false, ori, dir, range: [-1, 4]},
 								y: {ori: 1 - ori, range: [0, 10]},

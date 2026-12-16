@@ -1,13 +1,16 @@
-import { it } from 'node:test';
+import { after, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { panZoomPlugin } from '../../demos/lib/panZoomPlugin.js';
 
+// Keep the mount window distinct from the global scheduler. Each test owns its RAF queue.
+let win;
+after(() => win?.happyDOM.close());
+
 async function mount(t, rules = {}, xScale = {}, axes = [{scale: 'time', size: 20}, {scale: 'y', size: 40}]) {
-	// A separate mount window makes accidentally scheduling on the global window observable.
-	const win = new Window({settings: {errorCapture: 'disabled'}});
+	win ??= new Window({settings: {errorCapture: 'disabled'}});
 	const frames = new Map();
 	let id = 0;
 	t.mock.method(win, 'requestAnimationFrame', fn => { frames.set(++id, fn); return id; });
@@ -28,7 +31,10 @@ async function mount(t, rules = {}, xScale = {}, axes = [{scale: 'time', size: 2
 			changes.push(structuredClone(ranges));
 		}})],
 	}, [[xScale.min ?? 0, xScale.max ?? 100], [0, 100]], win.document.body);
-	t.after(() => { u.destroy(); return win.happyDOM.close(); });
+	t.after(() => {
+		u.destroy();
+		assert.equal(win.document.body.childNodes.length, 0, 'remove the chart before reusing the window');
+	});
 	await Promise.resolve();
 	const {over} = u;
 	const rect = new DOMRect(53, 71, u.bbox.width / u.pxRatio, u.bbox.height / u.pxRatio);

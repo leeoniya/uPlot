@@ -60,7 +60,7 @@ function plot(kind, builder, data = [[0, 1, 2, 3, 4], [2, 3, 4, 3, 2]], extra = 
 		: {paths: () => null, pxAlign: 0, points: {show: true, paths: builder, size: 10, width: 2, fill: 'gray', stroke: 'black'}};
 	return new uPlot({
 		width: 400, height: 250, pxRatio: 1,
-		axes: [], cursor: {show: false}, legend: {show: false},
+		axes: [], dom: {uplot: false},
 		scales: {x: {time: false, range: [-1, 5]}, y: {range: [-1, 6]}},
 		series: [{}, style],
 		...extra,

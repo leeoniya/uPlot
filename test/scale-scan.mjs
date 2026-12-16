@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
+const plotOptions = { width: 400, height: 300, dom: { uplot: false } };
 const initialData = [[0, 1, 2], [10, 20, 30]];
 
 function createPlot(scale, calls) {
 	return new uPlot({
-		width: 400,
-		height: 300,
+		...plotOptions,
 		scales: {
 			x: { time: false },
 			y: {
@@ -72,13 +72,10 @@ function participationPlot(mode, candidate, added, extraData = []) {
 	}
 
 	const u = new uPlot({
-		width: 400,
-		height: 300,
+		...plotOptions,
 		mode,
 		axes: [],
 		drawOrder: [],
-		cursor: { show: false },
-		legend: { show: false },
 		scales: {
 			x: { time: false, range: (u, min, max) => [min, max] },
 			y: { range: (u, min, max) => [min, max] },
@@ -142,8 +139,7 @@ describe('series and facet scan participation', () => {
 	for (const { name, opts, scan, xScan = scan } of participationCases) {
 		it(`aligned shared X is always scanned: series[0] ${name} (scan: ${xScan})`, async () => {
 			const u = new uPlot({
-				width: 400,
-				height: 300,
+				...plotOptions,
 				scales: { x: { time: false } },
 				series: [opts, { stroke: 'blue' }],
 			}, initialData, document.body);
@@ -259,8 +255,7 @@ describe('scale scan', () => {
 	it('scans faceted data independently of auto', async () => {
 		const calls = [];
 		const u = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			mode: 2,
 			scales: {
 				x: { time: false },
@@ -287,8 +282,7 @@ describe('scale scan', () => {
 
 	it('uses the explicitly caching public scanner as the current-window callback', async () => {
 		const u = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			scales: {
 				x: { time: false },
 				y: {
@@ -315,8 +309,7 @@ describe('scale scan', () => {
 
 	it('scans aligned scale data without mutating series extrema', async () => {
 		const u = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			scales: {
 				x: { time: false },
 			},
@@ -363,8 +356,7 @@ describe('scale scan', () => {
 
 	it('scans matching facets with per-array index defaults and clamping', async () => {
 		const u = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			mode: 2,
 			scales: {
 				x: { time: false },
@@ -401,8 +393,7 @@ describe('scale scan', () => {
 
 	it('does not infer per-series caches from a custom aggregate', async () => {
 		const u = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			scales: {
 				x: { time: false },
 				y: {
@@ -425,8 +416,7 @@ describe('scale scan', () => {
 	it('passes empty scan context once and supports positive-only log scanning', async () => {
 		const emptyCalls = [];
 		const empty = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			scales: {
 				x: { time: false },
 				y: {
@@ -452,8 +442,7 @@ describe('scale scan', () => {
 		}
 
 		const log = new uPlot({
-			width: 400,
-			height: 300,
+			...plotOptions,
 			scales: {
 				x: { time: false },
 				y: { distr: 3 },

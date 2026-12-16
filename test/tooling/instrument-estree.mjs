@@ -538,6 +538,25 @@ describe('ESTree instrumentation', () => {
 		});
 	}
 
+	for (const args of ['', '0']) {
+		it(`counts hoisted calls before module evaluation: choose(${args})`, () => {
+			const source = 'function choose(x = 1) { return x ? 2 : 3; } const later = () => choose(0);';
+			const { code } = instrument(source, { esModules: true });
+			// Simulate a cyclic importer calling the declaration before the preamble.
+			const context = execute(`globalThis.first = choose(${args});\n${code}\nglobalThis.second = later();`);
+			assert.deepEqual([context.first, context.second], [args ? 3 : 2, 3]);
+			assert.deepEqual(plain(counters(context.__coverage__[filename])), {
+				s: { 0: 2, 1: 1, 2: 1 }, f: { 0: 2, 1: 1 }, b: { 0: [args ? 0 : 1], 1: args ? [0, 2] : [1, 1] },
+			});
+		});
+	}
+
+	it('does not shadow a module counter table with a user binding', () => {
+		const name = 'cov_' + parseInt(createHash('sha1').update(filename).digest('hex').slice(0, 12), 16).toString(36);
+		const { coverage } = runtime(`function read(${name}_s) { return ${name}_s; } globalThis.result = read(42);`, { esModules: true });
+		assert.deepEqual(plain(coverage.s), { 0: 1, 1: 1 });
+	});
+
 	it('honors ignored class methods', () => {
 		const { coverage } = runtime('class Example { skipped() { return 1; } kept() { return 2; } } globalThis.result = [new Example().skipped(), new Example().kept()];', {
 			ignoreClassMethods: ['skipped'],

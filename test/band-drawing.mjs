@@ -117,7 +117,7 @@ function makePlot({ count = 5, bands = [], hidden = [], stack, focus = {}, serie
 	const u = new Plot({
 		width: 400, height: 240, pxRatio,
 		axes: [{ show: false }, { show: false }],
-		cursor: { show: false }, legend: { show: false },
+		dom: { uplot: false },
 		scales: { x: { time: false, range: xRange, ...scales.x }, y: { range: [0, count + 2], ...scales.y } },
 		bands, stack, focus,
 		series: [{}, ...Array.from({ length: count }, (_, idx) => ({
@@ -1003,7 +1003,7 @@ describe('band-local drawing', () => {
 			const u = new ProbedPlot({
 				width: 400, height: 240, pxRatio: 1,
 				axes: [{ show: false }, { show: false }],
-				cursor: { show: false }, legend: { show: false },
+				dom: { uplot: false },
 				scales: { x: { time: false, range: [0, 2] }, y: { range: [0, 2] } },
 				series: [{}, { show: false }],
 			}, [[0, 1, 2], [1, 2, 1]], document.body);

@@ -19,6 +19,17 @@ const fixture = () => dataFor(
 	[[80, 20, 100, 'E']],
 );
 
+// Compile once, but evaluate with a new tracked index and demo scope on each mount.
+const pluginSource = readFileSync(new URL('../../demos/lib/scatterPlugin.js', import.meta.url), 'utf8')
+	.replace(/^import[^\n]+;\s*$/gm, '').replace('export function scatterPlugin', 'function scatterPlugin');
+const createTrackedPlugin = new Function('uPlot', 'Flatbush', pluginSource + '\nreturn scatterPlugin;');
+const html = readFileSync(new URL('../../demos/scatter.html', import.meta.url), 'utf8');
+const script = html.match(/<script\b[^>]*type="module"[^>]*>([^]*?)<\/script>/)?.[1];
+assert.ok(script, 'scatter demo has an inline module');
+const source = script.replace(/^\s*import\s+[^\n]+;\s*$/gm, '').replace(/let points\s*=\s*10000\s*;/, 'let points = 4;');
+const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
+const runDemo = new AsyncFunction('uPlot', 'scatterPlugin', 'readText', source + '\nreturn {u: u2, shapeToggle, host};');
+
 async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, levels = false, weightHeight = false, configure = () => {}} = {}) {
 	const indexes = [], titles = [];
 	let scatter = null;
@@ -102,18 +113,8 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 		return new uPlot(opts, data, target);
 	}
 	Object.assign(DemoPlot, uPlot);
-	// Exercise the plugin source with a tracked index, without adding a test-only plugin option.
-	const pluginSource = readFileSync(new URL('../../demos/lib/scatterPlugin.js', import.meta.url), 'utf8')
-		.replace(/^import[^\n]+;\s*$/gm, '').replace('export function scatterPlugin', 'function scatterPlugin');
-	const trackedPlugin = new Function('uPlot', 'Flatbush', pluginSource + '\nreturn scatterPlugin;')(uPlot, TrackedFlatbush);
-
-	const html = readFileSync(new URL('../../demos/scatter.html', import.meta.url), 'utf8');
-	const script = html.match(/<script\b[^>]*type="module"[^>]*>([^]*?)<\/script>/)?.[1];
-	assert.ok(script, 'scatter demo has an inline module');
-	const source = script.replace(/^\s*import\s+[^\n]+;\s*$/gm, '').replace(/let points\s*=\s*10000\s*;/, 'let points = 4;');
-	const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-	const run = new AsyncFunction('uPlot', 'scatterPlugin', 'readText', source + '\nreturn {u: u2, shapeToggle, host};');
-	const {u, shapeToggle, host} = await run(DemoPlot, trackedPlugin, weightHeight ? readText : () => '');
+	const trackedPlugin = createTrackedPlugin(uPlot, TrackedFlatbush);
+	const {u, shapeToggle, host} = await runDemo(DemoPlot, trackedPlugin, weightHeight ? readText : () => '');
 	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level', 'Weight vs. Height']);
 	return {
 		u, scatter, levelPlot, weightHeightPlot, shapeToggle, indexes,

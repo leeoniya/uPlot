@@ -52,8 +52,7 @@ function makePlot(values, { mode = 1, key = 'y', sorted, log = false, time = fal
 		mode,
 		ms: 1,
 		axes: [],
-		cursor: { show: false },
-		legend: { show: false },
+		dom: { uplot: false },
 		// Fixed ranges prevent initialization from populating the extrema caches.
 		scales: {
 			x: { time: key == 'x' && time, range: [1, values.length + 1] },
@@ -162,8 +161,7 @@ describe('scale scan element-access cost', () => {
 			height: 200,
 			mode: 2,
 			axes: [],
-			cursor: { show: false },
-			legend: { show: false },
+			dom: { uplot: false },
 			scales: {
 				x: { time: true, range: [0, 400000] },
 				y: { range: [0, 2] },
@@ -216,8 +214,7 @@ describe('scale scan element-access cost', () => {
 					height: 200,
 					ms: 1,
 					axes: [],
-					cursor: { show: false },
-					legend: { show: false },
+					dom: { uplot: false },
 					scales: {
 						x: {
 							scan,

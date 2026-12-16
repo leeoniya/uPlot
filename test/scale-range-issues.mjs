@@ -10,6 +10,7 @@ function makePlot(opts, data) {
 	return new uPlot({
 		width: 400,
 		height: 300,
+		legend: { show: false },
 		series: [{}, { stroke: 'blue' }],
 		...opts,
 	}, data, document.body);
