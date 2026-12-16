@@ -3204,6 +3204,7 @@ var uPlot = (function() {
 			});
 		});
 		const xScaleKey = mode == 2 ? series[1].facets[0].scale : series[0].scale;
+		const yScaleKey = mode == 2 ? series[1].facets[1].scale : series[1]?.scale ?? null;
 		const drawOrderMap = {
 			axes: drawAxesGrid,
 			series: () => {
@@ -5263,9 +5264,9 @@ var uPlot = (function() {
 				let [matchXKeys, matchYKeys] = syncOpts.match;
 				let rotSrc = syncOptsSrc._rotated;
 				let xDim = xIsH ? plotWidCss : plotHgtCss, yDim = xIsH ? plotHgtCss : plotWidCss, _xDim = rotSrc ? _h : _w, _yDim = rotSrc ? _w : _h, _xPos = rotSrc ? _t : _l, _yPos = rotSrc ? _l : _t;
-				if (xKeySrc != null) _l = matchXKeys(xKey, xKeySrc) ? getPos(xValSrc, scales[xKey], xDim, 0) : -10;
+				if (xKeySrc != null) _l = xKey != null && matchXKeys(xKey, xKeySrc) ? getPos(xValSrc, scales[xKey], xDim, 0) : -10;
 				else _l = xDim * (_xPos / _xDim);
-				if (yKeySrc != null) _t = matchYKeys(yKey, yKeySrc) ? getPos(yValSrc, scales[yKey], yDim, 0) : -10;
+				if (yKeySrc != null) _t = yKey != null && matchYKeys(yKey, yKeySrc) ? getPos(yValSrc, scales[yKey], yDim, 0) : -10;
 				else _t = yDim * (_yPos / _yDim);
 				if (!xIsH) {
 					let __l = _l;
@@ -5443,7 +5444,7 @@ var uPlot = (function() {
 				pub: retTrue,
 				sub: retTrue
 			},
-			scales: [xScaleKey, series[1] ? mode == 2 ? series[1].facets[1].scale : series[1].scale : null],
+			scales: [xScaleKey, yScaleKey],
 			match: [
 				retEq,
 				retEq,

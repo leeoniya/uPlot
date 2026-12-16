@@ -531,6 +531,7 @@ export default function uPlot(opts, data, then) {
 	});
 
 	const xScaleKey = mode == 2 ? series[1].facets[0].scale : series[0].scale;
+	const yScaleKey = mode == 2 ? series[1].facets[1].scale : series[1]?.scale ?? null;
 
 	const drawOrderMap = {
 		axes: drawAxesGrid,
@@ -3593,12 +3594,12 @@ export default function uPlot(opts, data, then) {
 				_yPos = rotSrc ? _l : _t;
 
 			if (xKeySrc != null)
-				_l = matchXKeys(xKey, xKeySrc) ? getPos(xValSrc, scales[xKey], xDim, 0) : -10;
+				_l = xKey != null && matchXKeys(xKey, xKeySrc) ? getPos(xValSrc, scales[xKey], xDim, 0) : -10;
 			else
 				_l = xDim * (_xPos/_xDim);
 
 			if (yKeySrc != null)
-				_t = matchYKeys(yKey, yKeySrc) ? getPos(yValSrc, scales[yKey], yDim, 0) : -10;
+				_t = yKey != null && matchYKeys(yKey, yKeySrc) ? getPos(yValSrc, scales[yKey], yDim, 0) : -10;
 			else
 				_t = yDim * (_yPos/_yDim);
 
@@ -3877,7 +3878,7 @@ export default function uPlot(opts, data, then) {
 			pub: retTrue,
 			sub: retTrue,
 		},
-		scales: [xScaleKey, series[1] ? (mode == 2 ? series[1].facets[1].scale : series[1].scale) : null],
+		scales: [xScaleKey, yScaleKey],
 		match: [retEq, retEq, seriesIdxMatcher],
 		values: [null, null],
 	}, cursor.sync);
