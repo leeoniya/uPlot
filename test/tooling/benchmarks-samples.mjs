@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Window } from 'happy-dom';
 import { captureBenchmarkSamples } from '../../scripts/benchmarks-samples.mjs';
+import { benchmarkRounds, expectedInstances } from '../../scripts/benchmarks-schedule.mjs';
 import { createWebGPUCapture } from '../../scripts/bench-webgpu.mjs';
 import { destroyChart as destroyChartGPU } from '../../bench/chartgpu.mjs';
 import { destroyChart as destroyDeckGL } from '../../bench/deckgl.mjs';
@@ -146,7 +147,7 @@ function collectorClock() {
 	};
 	const clearTimer = id => timers.delete(id);
 	const context = {
-		performance, SAMPLE_TIMEOUT_MS, abortable,
+		performance, SAMPLE_TIMEOUT_MS, abortable, benchmarkRounds,
 		setTimeout: setTimer, clearTimeout: clearTimer,
 		createSampleWatchdog: (callback, options) => createSampleWatchdog(callback, {...options, setTimer, clearTimer}),
 	};
@@ -206,7 +207,8 @@ function browserFixture(options = {}) {
 		}])),
 				benchmarkWebGL: options.webgl,
 						benchmarkWebGPU: options.webgpu,
-		WARMUPS: 3, ROUNDS: 7, dpr: 2, WIDTH: 1920, HEIGHT: 600, RESIZE_WIDTH: 1200, RESIZE_HEIGHT: 400, VIEWPORT_HEIGHT: 900, IDLE_MS: 200, ROWS: 55550,
+		benchmarkRounds, expectedInstances,
+		WARMUPS: 2, ROUNDS: 7, dpr: 2, WIDTH: 1920, HEIGHT: 600, RESIZE_WIDTH: 1200, RESIZE_HEIGHT: 400, VIEWPORT_HEIGHT: 900, IDLE_MS: 200, ROWS: 55550,
 		packed: [7, 'epoch', 'idl', 'recv', 'send', 'writ', 'used', 'free', 10, 50, 2, 3, 4, 25, 75,
 			11, 40, 2, 4, 4, 30, 70, 12, 30, 2, 5, 4, 35, 65],
 		crypto: {randomUUID: () => 'browser-capture'},
@@ -255,7 +257,7 @@ function browserFixture(options = {}) {
 		finishMicrotask: async () => { events.push('microtask'); clock += 2; },
 		settle: async () => { events.push('settle'); clock += 100; await options.settle?.(); },
 		nextFrame: async () => { clock += 16; return clock; },
-		setTimeout: resolve => { clock += 200; resolve(); },
+		setTimeout: (resolve, ms) => { clock += ms; options.onTimer?.(ms); resolve(); },
 		validateChart: sample => {
 			assert.ok(sample.chart);
 			events.push('validateChart');
@@ -269,6 +271,11 @@ function browserFixture(options = {}) {
 			options.teardown?.();
 		},
 	};
+	if (options.onTimer) {
+		context.waitFrame = context.nextFrame;
+		const source = browserSource.slice(browserSource.indexOf('async function settle('), browserSource.indexOf('if (typeof Path2D'));
+		context.settle = runInNewContext(source + '\nsettle;', context);
+	}
 	context.smallPacked = smallLifecycleData(context.packed);
 	const sampleState = runInNewContext(browserSource.slice(browserSource.indexOf('let invoked = null;')) + '\n(() => state)', context);
 	return {api: context.benchmarkLifecycle, runTrace: context.runBenchmarkTrace, context, events, marks,
@@ -309,6 +316,41 @@ function deckGLFixture(dpr = 2) {
 
 describe('shared browser sample lifecycle', () => {
 	for (const raf of [false, true]) {
+		it(`fixes warmup and run counts after one or two probes and waits 200 ms only inside operations (${raf ? 'rAF' : 'CDP'})`, async () => {
+			for (const [variant, warmupMs, warmups, rounds] of [
+				['uplot', [999, 349], 3, 7],
+				['flot', [349, 1000], 3, 7],
+				['uplot', [999, 350], 2, 3],
+				['flot', [999, 1200], 2, 3],
+				['uplot', [1000], 1, 2],
+			]) {
+				const windows = variant === 'flot' ? 3 : 4;
+				const timers = [];
+				const costs = [...warmupMs];
+				const fake = browserFixture({variants: [variant], onTimer: ms => timers.push(ms), construct(sample) {
+					// Two frames per window plus three 7 ms chart operations. Hover adds 450 ms of pacing.
+					if (sample.operation === 'data-update')
+						fake.advance((costs.shift() ?? 3000) - windows * 32 - 3 * 7);
+				}});
+				const report = raf ? await fake.runTrace({raf}) : await captureBenchmarkSamples({},
+					async (_, expression) => structuredClone(await runInNewContext(expression, fake.context)));
+				assert.deepEqual(structuredClone(report.sessionPlan), {warmupMs, costMs: Math.min(...warmupMs), warmups, rounds});
+				assert.equal(report.warmups, warmups);
+				assert.equal(report.rounds, rounds);
+				assert.equal(report.samples.length, warmups + rounds);
+				for (const [i, sample] of report.samples.entries()) {
+					for (const entry of [sample, ...sample.phases]) {
+						assert.equal(entry.round, i - warmups);
+						assert.equal(entry.warmup, i < warmups);
+					}
+				}
+				assert.equal(report.expectedInstances[variant], warmups + rounds);
+				assert.equal(report.expectedInstances.warmupSamples, warmups);
+				assert.equal(report.expectedInstances.measuredSamples, rounds);
+				assert.equal(report.expectedInstances.operationWindows, windows * (warmups + rounds));
+				assert.deepEqual(timers, Array(windows * (warmups + rounds)).fill(200));
+			}
+		});
 		it(`retains only hover targets and measures input with nine fixed waits, never verification (${raf ? 'rAF' : 'normal'})`, async () => {
 			let retained, input, host, hoverPlan;
 			const fake = browserFixture({variants: ['uplot'],
@@ -392,7 +434,7 @@ describe('shared browser sample lifecycle', () => {
 			assert.equal(report.hoverProtocol, 'hover-ten-v3');
 			assert.equal(report.hover.count, 10);
 			assert.equal(report.hover.intervalMs, 50);
-			assert.equal(report.expectedInstances.operationWindows, 110);
+			assert.equal(report.expectedInstances.operationWindows, 99);
 			let id = 0;
 			for (const sample of report.samples) {
 				const operations = ['small-init', 'data-update', 'resize', ...(sample.variant === 'flot' ? [] : ['hover-10'])];
@@ -403,7 +445,7 @@ describe('shared browser sample lifecycle', () => {
 				if (sample.variant !== 'flot')
 					assert.deepEqual(structuredClone(sample.phases[3].hover), {count: 10, intervalMs: 50});
 			}
-			assert.equal(fake.events.filter(event => event === 'getHoverPlan').length, 10);
+			assert.equal(fake.events.filter(event => event === 'getHoverPlan').length, 9);
 		});
 	}
 
@@ -1086,7 +1128,7 @@ describe('shared browser sample lifecycle', () => {
 		assert.equal(report.source.demos.deckgl, '/bench/deckgl.mjs');
 		assert.match(report.source.dataRepresentations.deckgl, /Float64Array columns.*full PathLayer.*no sampling/);
 		assert.equal(report.source.strokeWidthDevicePixels.deckgl, 1);
-		assert.equal(report.expectedInstances.deckgl, 10);
+		assert.equal(report.expectedInstances.deckgl, 9);
 		assert.equal(report.expectedInstances.measuredDeckgl, 7);
 	});
 
@@ -1302,7 +1344,7 @@ describe('shared browser sample lifecycle', () => {
 		assert.equal(begin.captureId, 'browser-capture');
 		assert.equal(begin.source.uplot, '/dist/uPlot.iife.min.js');
 		assert.equal(begin.source.uplotCss, '/dist/uPlot.min.css');
-		assert.deepEqual(structuredClone(begin.config), {variants: ['uplot', 'chartjs', 'idle'], dpr: 2, warmups: 3, rounds: 7, lifecycle: true, operations: ['small-init', 'data-update', 'resize', 'hover-10'], hoverVariants});
+		assert.deepEqual(structuredClone(begin.config), {variants: ['uplot', 'chartjs', 'idle'], dpr: 2, warmups: 2, rounds: 7, lifecycle: true, operations: ['small-init', 'data-update', 'resize', 'hover-10'], hoverVariants});
 		assert.equal(begin.hoverProtocol, 'hover-ten-v3');
 		assert.equal(begin.hover.count, 10);
 		assert.equal(begin.hover.intervalMs, 50);
@@ -1310,9 +1352,9 @@ describe('shared browser sample lifecycle', () => {
 		assert.equal(begin.resizeProtocol, 'retained-resize-v1');
 		assert.deepEqual(structuredClone(begin.lifecycle.resizeSize), {width: 1200, height: 400});
 		assert.deepEqual(structuredClone(begin.lifecycle.operations), ['small-init', 'data-update', 'resize', 'hover-10']);
-		assert.equal(begin.expectedInstances.operationWindows, 120);
-		assert.equal(begin.expectedInstances.samples, 30);
-		assert.equal(begin.expectedInstances.chartCreations, 20);
+		assert.equal(begin.expectedInstances.operationWindows, 108);
+		assert.equal(begin.expectedInstances.samples, 27);
+		assert.equal(begin.expectedInstances.chartCreations, 18);
 		assert.equal(begin.expectedInstances.d3, 0);
 		assert.equal(await fake.api.setup('uplot', 'sample-0'), undefined);
 		assert.equal(await fake.api.prepare(), undefined);
@@ -1669,8 +1711,8 @@ describe('shared browser sample lifecycle', () => {
 			construct: sample => { sample.chart.getWebGLContexts = () => assert.fail('rAF must not enumerate GL contexts'); },
 		});
 		const report = await raf.runTrace({raf: true});
-		assert.equal(report.samples.length, 30);
-		assert.equal(report.samples.filter(sample => sample.warmup).length, 9);
+		assert.equal(report.samples.length, 27);
+		assert.equal(report.samples.filter(sample => sample.warmup).length, 6);
 				assert.ok(report.samples.every(sample => !Object.hasOwn(sample, 'webgl')));
 		assert.equal(report.raf.enabled, true);
 		assert.equal(report.raf.frameIntervalsMs.length, 16);
@@ -1693,12 +1735,12 @@ describe('shared browser sample lifecycle', () => {
 		const report = await fake.runTrace({raf: true});
 		assert.deepEqual(boundaries, Array.from(report.samples).flatMap(({variant}) =>
 			Array.from({length: hoverVariants.includes(variant) ? 5 : 4}, () => [{phase: 'start', variant}, {phase: 'end', variant}]).flat()));
-		assert.equal(boundaries.length, 300);
-		assert.equal(fake.events.filter(event => event === 'setup').length, 30);
-		assert.equal(fake.events.filter(event => event === 'teardown').length, 30);
+		assert.equal(boundaries.length, 270);
+		assert.equal(fake.events.filter(event => event === 'setup').length, 27);
+		assert.equal(fake.events.filter(event => event === 'teardown').length, 27);
 		assert.equal(report.raf.frameIntervalsMs.length, 16);
 		assert.ok(report.samples.every(sample => sample.raf1Ms === 23 && sample.postJsRaf1Ms === 16));
-		assert.equal(fake.marks.filter(mark => /:sample-/.test(mark.name)).length, 360);
+		assert.equal(fake.marks.filter(mark => /:sample-/.test(mark.name)).length, 324);
 	});
 
 	it('defaults to runnable manifest variants, preserves query variants, and blocks unavailable libraries', () => {
@@ -1962,17 +2004,17 @@ describe('shared sample capture', () => {
 			return structuredClone(await runInNewContext(expression, fake.context));
 		});
 		assert.equal(report.captureId, 'browser-capture');
-		assert.equal(report.samples.length, 30);
-		assert.equal(fake.marks.length, 361);
+		assert.equal(report.samples.length, 27);
+		assert.equal(fake.marks.length, 325);
 		assert.equal(report.resizeProtocol, 'retained-resize-v1');
 		assert.deepEqual(report.lifecycle.resizeSize, {width: 1200, height: 400});
 		assert.equal(report.phase, 'chart-population');
 		report.samples.forEach((sample, index) => {
 			const {phases, ...update} = sample;
-			assert.deepEqual(update, {...timing(sample.variant, `sample-${index * 4 + 1}`, 2), operation: 'data-update', round: Math.floor(index / 3) - 3, warmup: index < 9});
+			assert.deepEqual(update, {...timing(sample.variant, `sample-${index * 4 + 1}`, 2), operation: 'data-update', round: Math.floor(index / 3) - 2, warmup: index < 6});
 			assert.deepEqual(phases.map(phase => phase.operation), operations);
 			assert.deepEqual(phases.map(phase => phase.id), [0, 1, 2, 3].map(offset => `sample-${index * 4 + offset}`));
-			assert.deepEqual(phases.map(phase => phase.warmup), operations.map(() => index < 9));
+			assert.deepEqual(phases.map(phase => phase.warmup), operations.map(() => index < 6));
 			assert.equal(phases[0].dataPrepMs, 3);
 			assert.equal(phases[2].dataPrepMs, 0);
 			assert.equal(phases[2].prepAndInitMs, phases[2].jsMs);

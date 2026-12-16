@@ -458,6 +458,7 @@ describe('dashboard benchmark suite', () => {
 			const raw = JSON.parse(readFileSync(join(directory, variantReportName(mode, values.variant, {dashboard})), 'utf8'));
 			assert.deepEqual(raw.runner.benchmark, benchmarkVariantMetadata(variant, {dashboard}));
 			assert.equal(Object.hasOwn(raw.runner.sourceSha256, '/bench/data.json'), !dashboard);
+			assert.equal(Object.hasOwn(raw.runner.sourceSha256, '/scripts/benchmarks-schedule.mjs'), !dashboard);
 		}
 	});
 });

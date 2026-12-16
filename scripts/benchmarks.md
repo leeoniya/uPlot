@@ -642,11 +642,30 @@ Each variant uses a fresh browser with only its library and required demo depend
 Adjusted memory uses each browser's own blank checkpoint and requires no separate idle report.
 The main table omits the explicit idle diagnostic.
 
-Each library has 3 warmup sessions and 7 measured sessions.
+Each single-chart variant runs one to three warmup sessions.
 Each session creates a two-point chart, updates it with the full dataset, then resizes it to 1200×400.
 Supported variants then measure ten mouse moves with 50 ms between each acknowledgment and the next move.
 
-The benchmark retains its rendering-settling waits and command timeouts.
+The runner adds the operation windows (`windowMs`) and subtracts the 200 ms timer per operation.
+For `hover-10`, it also subtracts the nine 50 ms intervals. The result estimates elapsed time, not thread work or CPU time.
+
+If the first estimate is at least 1000 ms, the runner starts measurements after one warmup.
+Otherwise, the lower of the first two estimates determines the session counts.
+Fast variants get a third warmup for JIT optimization. This warmup does not change the counts or contribute to the measurements.
+The JSON field `sessionPlan` records the estimates that determined the counts and the number of warmup and measured sessions.
+
+| Warmup estimate | Warmups | Measured sessions (`runs`) | Pause before the next variant |
+| --- | ---: | ---: | ---: |
+| Lower of first two below 350 ms | 3 | 7 | None |
+| Lower of first two at least 350 ms | 2 | 3 | 1 s |
+| First at least 1000 ms | 1 | 2 | 3 s |
+
+The suite also pauses for 3 seconds after a sample timeout. These pauses occur between browsers, outside trace and memory capture.
+The pauses reduce sustained load but do not guarantee a constant CPU temperature.
+Use the shorter runs for approximate rankings. Fewer sessions give more variable means and fewer chances to observe a low memory value.
+
+Setup, preparation, and teardown each wait for two animation frames without an extra timer.
+Each operation retains its full settling interval, graphics completion checks, and timeout.
 An interactive terminal shows one table that updates in place after each library finishes.
 All implementations of a library stay together in the table.
 Trace and combined tables rank each library group by the lowest `update ms` among its implementations, before display rounding.
@@ -1112,6 +1131,7 @@ Measured context evidence resolves conditional labels only with the required met
 
 By default, the combined table shows these measurements in this order:
 
+- `runs`: Number of measured sessions for this variant. Older reports without `sessionPlan` omit this column.
 - `prep ms`: Preparation of the full dataset.
 - `init ms`: Total tracked thread work for host setup and two-point chart initialization, including deferred rendering and graphics completion checks.
 - `update ms`: Total tracked thread work for the full-data update and rendering, including deferred work and graphics completion checks.
@@ -1128,13 +1148,13 @@ With `--verbose`, current trace and combined tables also show these columns betw
 - `gpu ms`: GPU-process main-thread work in the update window.
 
 The flag does not remove metrics from full rows or JSON. It does not change sorting, aggregation, warnings, or capture.
-Trace-only tables omit the memory columns. Memory-only tables show `peak MB` and `retained MB` after the four metadata columns.
+Trace-only tables omit the memory columns. Memory-only tables show `peak MB` and `retained MB` after `runs`.
 
 A one-space gap between separate borders follows `retained MB` only before `resize ms`, `resize rAF ms`, or `hover10 ms`.
 This gap separates memory through the data update from the panel for later timing-only operations.
 Tables without a following resize or hover column have no extra boundary.
 
-For each variant and DPR, the table excludes three warmups and uses seven measured sessions.
+For each variant and DPR, the table excludes warmups and uses all measured sessions.
 Every `ms` column shows the arithmetic mean of its finite values. This includes all rAF timings, the verbose `main ms` and `gpu ms` columns, and the optional `present ms` column.
 
 Zero counts as a measurement. Absent or invalid values, including `null` and nonfinite numbers, count as missing. They do not contribute to the mean, minimum, maximum, or valid count.
@@ -1181,7 +1201,7 @@ The `BeginMainFrame` for that commit must start at or after adapter readiness (`
 The commit and feedback must identify the same frame, and both must finish before or at phase end.
 The compositor must report successful presentation of the full content. The analyzer does not substitute a later commit.
 Missing, ambiguous, partial, or unsupported frame data gives `null` for that session.
-The table shows the arithmetic mean of the finite latencies from the seven measured sessions. Without a finite latency, the metric is unavailable.
+The table shows the arithmetic mean of the finite latencies from the measured sessions. Without a finite latency, the metric is unavailable.
 
 For example, suppose the update starts at 10 ms and the adapter is ready at 14 ms. Full-content presentation for the matching commit occurs at 25 ms.
 The session latency is 15 ms (25 minus 10), not 11 ms from readiness.

@@ -24,17 +24,20 @@ if (selectedVariant && !ALL_VARIANTS.includes(selectedVariant))
 const VARIANTS = selectedVariant ? [selectedVariant] : [...benchmarkVariants, 'idle'];
 for (const variant of VARIANTS)
 	assertBenchmarkAvailable(variant, globalThis.benchmarkLightningChartOptions);
-const WARMUPS = 3;
+const WARMUPS = 2;
 const ROUNDS = 7;
+const {benchmarkRounds, expectedInstances} = await import('/scripts/benchmarks-schedule.mjs');
 const IDLE_MS = 200;
 // The rAF timestamp describes the frame, not when this callback actually ran.
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
 const waitFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
-async function settle() {
+// Only the operation window needs the extra time for deferred chart work.
+async function settle(idleMs = 0) {
 	await waitFrame();
 	await waitFrame();
-	await new Promise(resolve => setTimeout(resolve, IDLE_MS));
+	if (idleMs)
+		await new Promise(resolve => setTimeout(resolve, idleMs));
 }
 
 if (typeof Path2D !== 'function' ||
@@ -511,10 +514,10 @@ globalThis.benchmarkLifecycle = {
 		performance.mark('benchmark:capture:' + captureId);
 		// Suppress original demo timers, including delayed Flot hooks, for this page.
 		console.time = console.timeEnd = () => {};
-		return {
-			...reportMetadata(raf), captureId, env: environment(),
-			config: {variants: [...VARIANTS], dpr, warmups: WARMUPS, rounds: ROUNDS, lifecycle: true, operations: OPERATIONS, hoverVariants},
-		};
+		const config = {variants: [...VARIANTS], dpr, warmups: WARMUPS, rounds: ROUNDS, lifecycle: true, operations: OPERATIONS, hoverVariants};
+		// Suite workers have one variant per browser. Keep multi-variant diagnostics balanced.
+		if (VARIANTS.length === 1) config.adaptive = true;
+		return {...reportMetadata(raf), captureId, env: environment(), config, expectedInstances: expectedInstances(config)};
 	},
 	async setup(variant, id) {
 		if (invoked !== 'samples' || state || lifecycleBusy)
@@ -615,7 +618,7 @@ globalThis.benchmarkLifecycle = {
 			else {
 				for (const gl of state.chart?.getWebGLContexts?.() ?? [])
 					globalThis.benchmarkWebGL?.track(gl);
-				await settle();
+				await settle(IDLE_MS);
 			}
 			const webgl = !rafMode ? await globalThis.benchmarkWebGL?.complete({webgl1Finish: true, retainContexts: true, includeContextInfo: false}) : undefined;
 			const gpuChart = state.variant === 'chartgpu' || state.variant === 'vertexa' || state.variant === 'deckgl-webgpu';
@@ -681,11 +684,7 @@ globalThis.runBenchmarkTrace = async function runBenchmarkTrace({raf = false} = 
 		}
 	}
 	const boundary = (phase, variant) => globalThis.benchmarkSampleBoundary?.(JSON.stringify({phase, variant}));
-	for (let round = -WARMUPS; round < ROUNDS; round++) {
-		const turn = round + WARMUPS;
-		const offset = turn % VARIANTS.length;
-		const ordered = [...VARIANTS.slice(offset), ...VARIANTS.slice(0, offset)];
-		if (turn % 2) ordered.reverse();
+	for (const {round, ordered} of benchmarkRounds(config, metadata, samples)) {
 		for (const variant of ordered) {
 			const phases = [];
 			boundary('start', variant);
@@ -737,7 +736,7 @@ function reportMetadata(raf = false) {
 		viewport: [WIDTH, VIEWPORT_HEIGHT],
 		chartCssSize: [WIDTH, HEIGHT],
 		markerPattern: 'benchmark:<id>:start|js-end|end',
-		roundConvention: 'Warmups -3..-1; measured rounds 0..6. IDs include warmups in chronological order.',
+		roundConvention: 'Warmups run from -warmups through -1. Measured rounds start at 0. IDs include warmups in chronological order.',
 		order: 'Rotate variants by round and reverse on alternate rounds; one actual browser DPR per capture.',
 		source: {
 			uplot: '/dist/uPlot.iife.min.js',
@@ -794,18 +793,7 @@ function reportMetadata(raf = false) {
 			strokeWidthDevicePixels: {uplot: 1, swiftplot: 1, d3: 1, 'd3-minmax': 1, 'd3-svg-minmax': 1, chartgpu: 1, deckgl: 1},
 			strokeWidthCssPixels: {chartjs: 1, echarts: 1},
 		},
-		expectedInstances: {
-			operationWindows: VARIANTS.reduce((sum, variant) => sum + operationsFor(variant).length, 0) * (WARMUPS + ROUNDS),
-						samples: VARIANTS.length * (WARMUPS + ROUNDS), warmupSamples: VARIANTS.length * WARMUPS, measuredSamples: VARIANTS.length * ROUNDS,
-			chartCreations: VARIANTS.filter(variant => variant !== 'idle').length * (WARMUPS + ROUNDS),
-			measuredChartCreations: VARIANTS.filter(variant => variant !== 'idle').length * ROUNDS,
-			...Object.fromEntries(ALL_VARIANTS.filter(variant => variant !== 'idle').flatMap(variant => [
-				[variant, VARIANTS.includes(variant) ? WARMUPS + ROUNDS : 0],
-				['measured' + variant[0].toUpperCase() + variant.slice(1), VARIANTS.includes(variant) ? ROUNDS : 0],
-			])),
-			perDprVariant: {warmup: 3, measured: 7},
-			perChartCanvases: {uplot: 1, d3: 2, 'd3-minmax': 2, 'd3-svg-minmax': 0, chartjs: 1, echarts: 'renderer-managed layers', flot: 2, dygraphs: 2, idle: 0},
-		},
+
 		timing: {
 			unit: 'milliseconds',
 			dataPrepMs: 'performance.now() around prepData(smallPacked) or prepData(packed), before validation and settling. The table uses full-data preparation. Resize and hover data preparation is zero. Idle preparation measures a no-op.',
@@ -817,16 +805,16 @@ function reportMetadata(raf = false) {
 			resizeMs: 'Trace/combined: mean tracked thread work in the complete resize window. It includes host sizing, deferred rendering and graphics completion. It excludes preparation and teardown.',
 			resizeRafMs: 'rAF-only: mean latency from resize start to the first callback after readiness. This callback does not prove paint or GPU completion.',
 			initRafMs: 'rAF-only: init rAF ms shows mean latency from small-init start to the first callback after readiness. It does not measure settled thread work or prove paint completion.',
-			aggregation: 'Trace, combined, and rAF tables exclude the three warmups. For each variant and DPR, each duration uses the arithmetic mean of its finite values across seven measured sessions. Zero counts as a duration. Missing values do not. Phase totals count overlapping work only once per thread in each session, before averaging. Memory columns still use minima. JSON retains phase samples, minima, maxima, means, and valid and missing counts.',
+			aggregation: 'Trace, combined, and rAF tables exclude warmups. For each variant and DPR, each duration uses the arithmetic mean of its finite values across measured sessions. Zero counts as a duration. Missing values do not. Phase totals count overlapping work only once per thread in each session, before averaging. Memory columns still use minima. JSON retains phase samples, minima, maxima, means, and valid and missing counts.',
 			windowMs: 'Start through js-end, two requestAnimationFrame callbacks, a 200ms timeout, and WebGL/WebGPU completion validation in trace/memory mode.',
 			raf1Ms: 'Start to performance.now() at the first post-readiness rAF callback entry; rAF mode only. Async operations can span earlier frames.',
 			postJsRaf1Ms: 'js-end to that same first callback entry; rAF mode only.',
-			settling: {animationFrames: 2, idleMs: IDLE_MS, beforeStart: true, afterJsEnd: true},
+			settling: {animationFrames: 2, idleMs: IDLE_MS, beforeStart: true, beforeStartIdleMs: 0, afterJsEnd: true},
 			drain: 'In rAF mode the extra post-JS frame is unmeasured draining before the 200ms wait. It is included only in the trace window, not the rAF latency fields.',
 		},
 
 		limitations: [
-			'Each session creates a chart with two points per series, updates it with the full dataset, then resizes it to 1200x400 and hovers ten distinct points when supported. Three warmup sessions precede seven measured sessions.',
+			'Each session creates a chart with two points per series, updates it with the full dataset, then resizes it to 1200x400 and hovers ten distinct points when supported. Single-variant captures use one warmup for slow charts, two for medium charts, and three for fast charts. Only the first one or two determine the run count. The cost excludes fixed settling timers and mouse spacing.',
 			'Resize preserves chart identity, source data, title/margin conventions and fixed sampling targets. Width-dependent geometry may change. The browser viewport remains 1920x900.',
 			'HTML demos still construct directly with full data. Small-to-full population is neither direct populated startup nor steady-state full-to-full replacement. Updates include full-size allocation costs.',
 						'Async initialization waits for the library completion promise/event inside init and trace spans. This can include timers, frames, and deferred interaction setup, not just drawing CPU work.',

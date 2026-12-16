@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { SAMPLE_TIMEOUT_MS, SAMPLE_TIMEOUT_EXIT_CODE } from './bench-sample-timeout.mjs';
 import { FRAME_PRESENTATION_PROTOCOL } from './bench-frame-presentation.mjs';
 import { traceAccountingProtocol } from './bench-trace-policy.mjs';
@@ -126,6 +127,7 @@ function benchmarkView(report) {
 	assertCompatibleWorkloads([report, ...report.reports]);
 	assertCompatibleReports(report.reports, report.measurements, report);
 	const {trace, memory, raf} = report.measurements;
+	const showRuns = report.reports.some(raw => raw.sessionPlan);
 	const resize = report.reports.some(raw => raw.resizeProtocol === 'retained-resize-v1');
 	const hover = report.reports.find(raw => raw.hoverProtocol)?.hover;
 	const resizeLabel = raf ? 'resize rAF ms' : 'resize ms';
@@ -143,6 +145,7 @@ function benchmarkView(report) {
 		const group = analysis => analysis?.groups?.find(group => group.variant === variant && group.dpr === dpr);
 		const measured = raw.samples.filter(sample => !sample.warmup).length;
 		const row = {variant, ...metadataFor(variant, raw.runner.benchmark, raw.samples)};
+		if (showRuns) row.runs = measured;
 		const issues = [];
 		const metric = (label, stats, statistic = 'mean') => {
 			const value = stats?.[statistic];
@@ -202,6 +205,7 @@ function benchmarkView(report) {
 	});
 
 	const columns = [
+		...(showRuns ? ['runs'] : []),
 		...(trace || raf ? ['prep ms', initLabel, ...(raf ? ['update ms'] : [])] : []),
 		...(trace ? ['main ms', 'gpu ms', workLabel] : []),
 		...(presentation ? ['present ms'] : []),
@@ -386,7 +390,8 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 	gpu = gpu || vulkan;
 	const variants = variant === null ? [...(dashboard ? dashboardVariants : VARIANTS), ...(lightningOptions?.license?.trim() ? ['lightningchart'] : [])]
 		: [variant];
-	const {outputDirectory = cache} = dependencies;
+	const {outputDirectory = cache, coolDown = delay} = dependencies;
+	const cooling = dashboard ? null : {afterThreeRuns: 1000, afterTwoRuns: 3000, afterTimeout: 3000};
 	const display = dependencies.display ?? createBenchmarkDisplay({verbose});
 	const worker = dependencies.runWorker ?? (request => runWorker(request, dependencies));
 	mkdirSync(outputDirectory, {recursive: true});
@@ -401,10 +406,10 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 		protocol: {
 			freshBrowserPerVariant: true, selectedDependenciesOnly: true, variants,
 			perBrowserBaseline: 'Retained and peak process memory subtract the same browser report\'s blank checkpoint. No idle or cross-browser controls are used.',
-			coolingBetweenVariantsMs: 0,
+			coolingBetweenVariantsMs: cooling ?? 0,
 			tracing: measurements.trace, gpuSpecificMemory: false, sampleTimeoutMs: SAMPLE_TIMEOUT_MS,
 			blankAndLoaded: 'One cold checkpoint each per browser, not a round aggregate.',
-			lifecycle: dashboard ? 'Three warmup sessions and seven measured sessions. Each session initializes 20 charts with five series and two rows each, then updates the retained charts to 300 rows per series. The 4x5 grid uses 480x216 tiles in a 1920x1080 viewport. Reports use dashboard-v1, chart-population, and settled-work-v1. The only operations are small-init and data-update. No resize or hover occurs.' : 'Three warmup sessions and seven measured sessions. Each session initializes a two-point chart, updates it with the full dataset, then resizes the retained chart to 1200x400. Reports use chart-population, settled-work-v1 initialization, retained-resize-v1 resize, and hover-ten-v3. lifecycle.resizeSize records width and height. Observable Plot rebuilds during update and resize. Supported variants, including idle, then perform hover-10. Unsupported variants have only three phases.',
+			lifecycle: dashboard ? 'Three warmup sessions and seven measured sessions. Each session initializes 20 charts with five series and two rows each, then updates the retained charts to 300 rows per series. The 4x5 grid uses 480x216 tiles in a 1920x1080 viewport. Reports use dashboard-v1, chart-population, and settled-work-v1. The only operations are small-init and data-update. No resize or hover occurs.' : 'Warmup cost is the sum of operation windows minus fixed settling timers and hover spacing. A first cost of at least 1000 ms selects one warmup and two measurements. Otherwise the lower of the first two costs selects three warmups and seven measurements below 350 ms, or two warmups and three measurements. Each session initializes a two-point chart, updates it with the full dataset, then resizes the retained chart to 1200x400. Reports use chart-population, settled-work-v1 initialization, retained-resize-v1 resize, and hover-ten-v3. lifecycle.resizeSize records width and height. Observable Plot rebuilds during update and resize. Supported variants, including idle, then perform hover-10. Unsupported variants have only three phases.',
 			hover: dashboard ? 'No hover operation occurs.' : 'hover.variants records supported variants, including idle. hover.count is 10 and hover.intervalMs is 50. One hover-10 window covers 10 mousemoves and the final settle/fence. Hover-ten-v3 sends all ten coordinate targets through one browser binding. Node sends ten CDP dispatches with nine 50 ms waits, each after the preceding CDP acknowledgment. Node sends one browser Runtime.evaluate completion acknowledgment after the tenth dispatch acknowledgment. No catch-up, per-point renderer timer, renderer acknowledgment, or rAF occurs. No value verification or harness DOM/canvas reads occur in this window. Batching reduces input-bridge overhead but does not eliminate it. Node scheduling is outside measured browser threads. Idle spacing is not thread work, but rAF wall latency includes at least 450 ms of spacing. Target preparation and bounds validation occur outside the window. Diagnostic verification never runs during capture or preflight. Reports retain count and interval without verification evidence. The result is cumulative, not a per-point average. Unsupported variants have no hover marker or sample and show a blank cell.',
 			timingColumns: timingColumns(dashboard),
 			memoryColumns: dashboard ? 'Dashboard process-memory reports use memoryProtocol through-update-v1. After baseline GC, peak covers initialization, preparation, and data-update through the live checkpoint. Forced GC and live follow settled data-update with all 20 charts and their full prepared inputs alive. No process reads or forced GC occur after live. No cleanup snapshot occurs, but all charts are destroyed. Each browser supplies its own blank memory baseline.' : 'Lifecycle process-memory reports use memoryProtocol through-update-v1. After baseline GC, peak covers small-init, full-data preparation, and data-update through the live checkpoint. Forced GC and the live checkpoint follow settled data-update immediately, before resize preparation, with the chart and full prepared input alive. No process reads or forced GC occur after this checkpoint. Resize and hover are timing-only. No cleanup snapshot occurs, but chart destruction still runs.',
@@ -418,7 +423,12 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 	const save = () => writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
 	save();
 	try {
+		let pauseMs = 0;
 		for (const name of variants) {
+			if (pauseMs) {
+				await coolDown(pauseMs);
+				pauseMs = 0;
+			}
 			report.progress.current = name;
 			save();
 			display.update({...benchmarkView(report), status: `Starting ${name} (${processed() + 1}/${variants.length})...`});
@@ -455,8 +465,10 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 					throw error;
 				const message = error instanceof Error ? error.message : String(error);
 				const timedOut = error?.code === 'BENCHMARK_SAMPLE_TIMEOUT';
-				if (timedOut)
+				if (timedOut) {
+					pauseMs = cooling?.afterTimeout ?? 0;
 					report.timeouts.push({variant: name, dpr, timeoutMs: SAMPLE_TIMEOUT_MS, error: message});
+				}
 				else
 					report.failures.push({variant: name, dpr, error: message});
 				report.progress.current = null;
@@ -465,6 +477,9 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 				display.update({...benchmarkView(report), status: `${timedOut ? message : `Failed ${name}`} (${processed()}/${variants.length}).`, final: report.complete});
 				continue;
 			}
+			const runs = reports.at(-1).sessionPlan?.rounds;
+			if (cooling && runs === 2) pauseMs = cooling.afterTwoRuns;
+			if (cooling && runs === 3) pauseMs = cooling.afterThreeRuns;
 			report.reports = reports;
 			report.adjustedAnalysis = adjustedAnalysis;
 			report.progress.completed.push(name);

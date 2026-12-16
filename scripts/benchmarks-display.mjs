@@ -174,7 +174,7 @@ function formatTable(rows, colorDepth, verbose, legendWidth) {
 	const cells = rows.map(row => columns.map(key => key === 'variant' ? cell(benchmarkVariantLabel(row[key] ?? ''))
 		: key === 'sampling' && row[key] === 'none' ? ''
 		: key === 'lossy' ? cell(typeof row[key] === 'string' ? row[key] : row[key] === true ? '*' : row[key] === false ? '' : '?')
-		: Number.isFinite(row[key]) ? row[key].toFixed(1)
+		: Number.isFinite(row[key]) ? row[key].toFixed(key === 'runs' ? 0 : 1)
 		: cell(typeof row[key] === 'string' ? row[key] : 'unavailable')));
 	const headers = columns.map(cell);
 	const widths = headers.map((header, i) => Math.max(width(header), ...cells.map(row => width(row[i]))));

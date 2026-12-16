@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { benchmarkRounds } from './benchmarks-schedule.mjs';
 import { SAMPLE_TIMEOUT_MS, createSampleWatchdog, abortable } from './bench-sample-timeout.mjs';
 
 const COMMAND_TIMEOUT_MS = 30000;
@@ -42,12 +43,7 @@ export async function captureBenchmarkSamples(page, evaluate, {processRead = nul
 		config.hoverVariants.some(variant => typeof variant !== 'string' || !variant) ||
 		new Set(config.hoverVariants).size !== config.hoverVariants.length))
 		throw new Error('Invalid benchmark hover capabilities.');
-	for (let round = 0 - config.warmups; round < config.rounds; round++) {
-		const turn = round + config.warmups;
-		const offset = turn % config.variants.length;
-		const ordered = [...config.variants.slice(offset), ...config.variants.slice(0, offset)];
-		if (turn % 2)
-			ordered.reverse();
+	for (const {round, ordered} of benchmarkRounds(config, metadata, samples)) {
 		for (const variant of ordered) {
 			let signal = watchdog.start(variant);
 			const nextBudget = () => {

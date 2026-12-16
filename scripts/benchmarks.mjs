@@ -130,7 +130,11 @@ On Linux, the default suite and explicit chartgpu, vertexa, timechart, webgl-plo
 Opt-in renderer comparisons: deckgl-webgpu, victory-canvas (DPR 1), and visx-canvas.
 Other runs keep Chrome's default backend unless overridden.
 Each variant gets a fresh browser with only its own library and demo dependencies.
-Each library has 3 warmup sessions and 7 measured sessions. There is no inter-library cooling pause.
+Warmup cost is the sum of operation windows minus fixed settling timers and hover spacing.
+If the first warmup costs at least 1000 ms, the runner starts 2 measured sessions (runs) immediately.
+Otherwise, the faster of two warmups sets the count. Below 350 ms, the runner adds a third warmup before 7 runs.
+Other variants use 2 warmups and 3 runs.
+Before the next variant, the suite pauses for 1 second after 3 runs or 3 seconds after 2 runs or a sample timeout.
 A session creates a two-point chart, updates it with the full dataset, then resizes it to 1200x400.
 Observable Plot rebuilds the figure during update and resize. The other adapters retain the chart.
 Supported variants then hover ten distinct datapoints, cycling through the three series.
@@ -143,7 +147,7 @@ A library timeout kills Chrome, discards the incomplete trace, shows '-' for all
 Library errors also show '-' and continue; details remain in the suite JSON.
 Ordinary errors or timeouts in explicit idle diagnostics also continue the suite.
 Cancellation and suite infrastructure failures still stop the suite.
-All timing columns, including rAF, show the arithmetic mean of the finite durations across the seven measured sessions. The three warmups do not count.
+All timing columns, including rAF, show the arithmetic mean of the finite durations across measured sessions. Warmups do not count.
 For each phase, the table averages the session totals. Each total counts overlapping work only once per thread and includes observed main-thread and selected background GC.
 JSON retains phase samples, minima, maxima, means, and valid and missing counts. Memory columns still use minima.
 Progress, partial results, and a cumulative table update after each library finishes.
@@ -152,6 +156,7 @@ Trace and combined tables rank each group by the lowest update ms among its impl
 CLI selection, filenames, progress, warnings, and JSON retain full variant IDs.
 Columns start with variant, context, sampling, lossy. '*' flags potentially lossy reduction; '?' means unverified or missing classification.
 A blank lossy cell means no configured reduction or verified bucket-extrema preservation, not pixel-identical output.
+The runs column shows the measured session count after lossy. Older reports without sessionPlan omit it.
 Default combined measurement columns: prep ms, init ms, update ms, peak MB, retained MB, resize ms, hover10 ms.
 Use --present with trace or combined mode to collect frame events and show present ms after update ms.
 Use --verbose to show main ms and gpu ms before update ms in live tables and saved summaries.
@@ -352,8 +357,10 @@ for (const dependency of dependencies) {
 	dependency.sha256 = createHash('sha256').update(source).digest('hex');
 }
 files.set('/bench.mjs', readFileSync(new URL(values.dashboard ? 'bench/dashboard/browser.mjs' : 'scripts/benchmarks-trace-browser.mjs', root), 'utf8'));
-if (!values.dashboard)
+if (!values.dashboard) {
+	files.set('/scripts/benchmarks-schedule.mjs', readFileSync(new URL('scripts/benchmarks-schedule.mjs', root), 'utf8'));
 	files.set('/bench/data.json', readFileSync(new URL('bench/data.json', root), 'utf8'));
+}
 files.set('/bench/runtime-assets.json', JSON.stringify(dependencies.filter(dep => dep.type === 'wasm')
 	.map(dep => ({...dep, url: dep.route}))));
 files.set('/bench/module-assets.json', JSON.stringify(moduleDependencies

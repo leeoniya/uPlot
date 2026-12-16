@@ -130,6 +130,7 @@ function harness(options = {}) {
 		events, requests, tables, frames,
 		dependencies: {
 			outputDirectory: directory,
+			coolDown: async ms => events.push(`cool ${ms}`),
 			display: {update: frame => {
 				frames.push(structuredClone(frame));
 				events.push(frame.status);
@@ -1198,6 +1199,24 @@ describe('benchmark backend selection', () => {
 });
 
 describe('benchmark suite modes and workers', () => {
+	it('shows measured runs and cools between expensive variants, never after the last one', async () => {
+		const h = harness();
+		const pauses = [];
+		h.dependencies.coolDown = async ms => pauses.push([h.requests.at(-1).variant, ms]);
+		h.dependencies.runWorker = async request => {
+			h.requests.push(request);
+			const [warmups, rounds] = request.variant === variants[1] ? [2, 3] : request.variant === variants[2] || request.variant === variants.at(-1) ? [1, 2] : [3, 7];
+			const raw = browser(request.variant, request.measurements, request.dpr, request.requestedBackend,
+				Array.from({length: rounds + warmups}, (_, i) => i - warmups));
+			raw.sessionPlan = {warmups, rounds};
+			return raw;
+		};
+		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
+		assert.deepEqual(pauses, [[variants[1], 1000], [variants[2], 3000]]);
+		for (const rows of [h.frames.at(-1).rows, offline(report).tables[0]])
+			assert.deepEqual(rows.slice(0, 3).map(row => row.runs), [7, 3, 2]);
+	});
+
 	for (const measurements of [combined, {trace: true}, {memory: true}, {raf: true}]) {
 		it(`continues after a library timeout and preserves dash rows in ${benchmarkMode(measurements)} summaries`, async () => {
 			const mode = benchmarkMode(measurements);
@@ -1229,6 +1248,7 @@ describe('benchmark suite modes and workers', () => {
 			assert.equal(report.progress.current, null);
 			assert.equal('error' in report, false);
 			assert.deepEqual(report.timeouts.map(entry => entry.variant), timedOutVariants);
+			assert.deepEqual(h.events.filter(event => event.startsWith('cool ')), ['cool 3000']);
 			assert.deepEqual(report.progress.completed, variants.filter(id => !timedOutVariants.includes(id)));
 			assert.deepEqual(report.reports.map(raw => raw.runner.variant), report.progress.completed);
 			assert.equal(h.frames.at(-1).final, true, 'last-library timeout completes the suite');
@@ -1445,7 +1465,7 @@ describe('benchmark suite modes and workers', () => {
 			status: `Completed ${variants.at(-1)} (${variants.length}/${variants.length}).`, final: true,
 		});
 		assert.deepEqual(saved(), result);
-		assert.equal(result.protocol.coolingBetweenVariantsMs, 0);
+		assert.deepEqual(result.protocol.coolingBetweenVariantsMs, {afterThreeRuns: 1000, afterTwoRuns: 3000, afterTimeout: 3000});
 		assert.equal(result.protocol.freshBrowserPerVariant, true);
 		assert.equal(h.requests[0].args.includes('--gpu'), false);
 	});
