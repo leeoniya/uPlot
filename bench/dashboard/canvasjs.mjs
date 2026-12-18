@@ -10,7 +10,7 @@ export function makeChart(input, host, wait) {
 		legend: {verticalAlign: 'top'},
 		data: SERIES.map(({label, color}, i) => ({
 			name: label, color, showInLegend: true, type: 'line', xValueType: 'dateTime',
-			markerSize: 0, dataPoints: input[i],
+			lineThickness: 1, markerSize: 0, dataPoints: input[i],
 		})),
 	});
 	try {

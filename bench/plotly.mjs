@@ -45,7 +45,7 @@ function chartLayout(data) {
 			? {type: 'date', range: [data[0][0], data[0][data[0].length - 1]]}
 			: {type: 'date', autorange: true},
 		yaxis: {side: 'left', ticksuffix: '%', autorange: true},
-		yaxis2: {side: 'right', overlaying: 'y', ticksuffix: ' MB', autorange: true, showgrid: false},
+		yaxis2: {side: 'right', overlaying: 'y', ticksuffix: ' MB', autorange: true, showgrid: false, zeroline: false},
 		legend: {orientation: 'h', y: 1.1},
 	};
 }

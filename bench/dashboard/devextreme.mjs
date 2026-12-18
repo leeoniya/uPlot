@@ -19,7 +19,7 @@ export async function makeChartWithOptions(input, host, wait, {sampled = false} 
 			animation: {enabled: false}, tooltip: {enabled: true},
 			dataPrepareSettings: {sortingMethod: false},
 			commonSeriesSettings: {
-				type: 'line', argumentField: 'time',
+				type: 'line', width: 1, argumentField: 'time',
 				point: {visible: false},
 				aggregation: sampled ? {enabled: true, method: 'avg'} : {enabled: false},
 			},

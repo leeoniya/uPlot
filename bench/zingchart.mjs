@@ -39,6 +39,7 @@ function makeChart(data, host, wait) {
 					mode: 'fast',
 					// Do not let the renderer skip samples when points outnumber pixels.
 					'sampling-step': 1,
+					'smart-sampling': false,
 					'max-trackers': 0,
 					'line-width': 1 / devicePixelRatio,
 					shadow: false,

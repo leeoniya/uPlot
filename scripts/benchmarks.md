@@ -9,7 +9,8 @@ Unless a section explicitly describes the dashboard, chart configuration and lif
 The HTML demos and benchmark import the same `bench/<variant>.mjs` modules.
 The [dependency manifest](../bench/demo-dependencies.mjs) defines the variants, dependency pins, execution order, metadata, and restrictions.
 
-The default single-chart suite contains 59 chart variants, including `echarts-gl`. Its adapter calculates axis ranges for the GL polylines.
+The default single-chart suite contains 60 chart variants, including `g2-webgl` and `echarts-gl`.
+The `echarts-gl` adapter calculates axis ranges for the GL polylines.
 The [candidate inventory](../docs/investigations/benchmark-candidates.md) lists the 13 additions, dependency pins, and exclusions.
 Three single-chart renderers require explicit selection: `deckgl-webgpu`, `victory-canvas`, and `visx-canvas`.
 For example, `bun run bench --variant deckgl-webgpu --raf` measures the deck.gl WebGPU backend.
@@ -19,7 +20,8 @@ No mode runs `idle` automatically. `--variant NAME` selects only that variant.
 Explicit `--variant idle` runs a diagnostic. No timing or memory result subtracts idle measurements.
 
 Sampled and renderer variants share their base adapters.
-G2 WebGL and Google Charts are disabled for benchmarks because of timeouts.
+
+[Google Charts](#why-google-charts-is-standalone-only) exceeds the five-second limit per operation after it fires `ready`.
 JSCharting is standalone-only because vendor cleanup retains charts and listeners across samples.
 
 Each module exports `prepData(packed)` and `makeChart(data, host, wait)`.
@@ -146,17 +148,17 @@ The modules use these performance choices:
 | `d3-svg-minmax` | The same SVG renderer, with the shared min/max reducer and density threshold. `d3.path()` receives reduced commands and builds SVG path strings. |
 | `chartjs` | Numeric points, `parsing: false`, `normalized: true`, native min/max sampling, and no animation or point markers. |
 | `echarts` | One interleaved typed buffer, explicit dimensions, native min/max sampling, and no animation or point markers. |
-| `flot` | Native XY pairs and canvas lines, with automatic ranges on two y axes. |
+| `flot` | Native XY pairs and canvas lines, with automatic ranges on two y axes. `redrawOverlayInterval: 0` removes the fixed delay before the overlay callback. |
 | `dygraphs` | Numeric timestamp rows and `Dygraph.dateTicker`, without per-row Date objects or CSV parsing. |
 | `apexcharts` | Native Canvas addon with `dataReducer.enabled: false`. The pinned scalar-line reducer only supports LTTB. |
 | `apexcharts-sampled` | The same Canvas addon with native LTTB enabled, `targetPoints: 1920`, and `threshold: 3840`. |
-| `highcharts` | Boost with typed data columns. `useGPUTranslations: false` avoids Float32 precision loss for epoch-millisecond timestamps. |
+| `highcharts` | Boost with typed data columns. `useGPUTranslations: false` avoids Float32 precision loss for epoch-millisecond timestamps. `chunkSize: 65536` lets Boost prepare hover data in one pass per series. |
 | `lightweight` | Native line conflation (`enableConflation: true`), two automatic axes, and a custom legend with visibility controls and attribution. |
 | `plotly` | WebGL `scattergl` line traces with typed arrays. |
 | `plotly-svg` | SVG `scatter` line traces with the same typed arrays. Native line simplification keeps its default. |
 | `highcharts-svg` | SVG lines with the same typed data columns and `boost.enabled: false`. |
 | `canvasjs` | Native canvas line chart, without animation or point markers. |
-| `zingchart` | Canvas output, fast mode, `sampling-step: 1`, no trackers, no point markers, and no tooltips. |
+| `zingchart` | Canvas output in fast mode, without trackers, point markers, or tooltips. Both `sampling-step: 1` and `smart-sampling: false` are necessary to draw every segment. |
 | `amcharts` | `groupData: false` disables date grouping. `minDistance: 0` disables distance-based line simplification. `exactLocationX: true` uses original timestamps. |
 | `amcharts-sampled` | Native date grouping with `groupCount: 1920`, average values, and one-minute, ten-minute, and one-hour intervals. `minDistance: 1`. No `exactLocationX` override. |
 | `bokeh` | WebGL lines, Float64 columns, separate automatic y ranges, and no level-of-detail sampling. Canvas fallback causes an error. |
@@ -166,11 +168,11 @@ The modules use these performance choices:
 | `deckgl` | D3 automatic time and independent y axes, with full-data deck.gl `PathLayer` lines. Scaling occurs inside initialization. No sampling. Explicit WebGL2. |
 | `agcharts` | Community Canvas lines, native line aggregation, keyed axes, no point markers, and no Enterprise modules. |
 | `vega` | Canvas lines from one wide dataset, independent y scales, and no sampling or fold transform. Native `autosize.resize` refits the axes on replacement. |
-| `scichart` | WebGL/WASM lines, Float64 input, native `Auto` resampling (observed MinMax-equivalent), and full native data retention. |
+| `scichart` | WebGL/WASM lines, Float64 input, native `Auto` resampling (observed MinMax-equivalent), and full native data retention. No axis bands, minor grid lines, or minor ticks. |
 | `lightningchart` | Progressive Float64 x data, native zoom-dependent grouping, no automatic sorting, and full input retention. |
 | `billboard` | Canvas lines, named columns, native `y`/`y2`, no animation or markers, and `boost.useWorker: false`. |
-| `g2` | Canvas lines from wide rows, shared percentage-scale keys, a separate TCP scale key, explicit `fill: 'none'`, and no animation. |
-| `g2-webgl` | Standalone only. The same G2 configuration with `G.WebGL.Renderer`, three native GPU path checks, and renderer-owned context capture. |
+| `g2` | Canvas lines from wide rows, shared percentage-scale keys, a separate TCP scale key, and `fill: 'none'`. The adapter disables animation for the view, marks, and legend navigator. |
+| `g2-webgl` | The same G2 configuration with `G.WebGL.Renderer`, three native GPU path checks, and renderer-owned context capture. |
 | `syncfusion` | Canvas lines from a shared chart data source, Date input, native pixel-tolerance reduction, and no animation or markers. |
 | `devextreme` | Continuous datetime axis, `aggregation: {enabled: false}`, and `synchronizeMultiAxes: false`. |
 | `devextreme-sampled` | Native average aggregation with `aggregationGroupWidth: 1`. The continuous datetime axis and independent value axes remain unchanged. |
@@ -181,6 +183,9 @@ The modules use these performance choices:
 | `fusiontime` | Specialized timeseries renderer, only one-minute bins, average aggregation, and `multiCanvas: false` for both axes in one plot. |
 | `fusiontime-sampled` | Native default calendar bins through omission of `xAxis.binning`. Average aggregation and `multiCanvas: false` remain unchanged. |
 | `googlecharts` | Classic `LineChart`, datetime column, native `targetAxisIndex`, and no startup animation or markers. |
+| `elastic` | Canvas lines with `point.visible: 'never'` and `animateData: false`. Native M4 reduction keeps the first, minimum, maximum, and last values in each pixel column. |
+| `timechart` | Native WebGL line strips, one device pixel wide, instead of triangle strips for thick lines. |
+| `c3` | SVG lines with `xSort: false` for chronological input. `tick.fit: false` lets the time scale select the ticks. |
 | `recharts` | SVG lines, public calendar ticks from `d3-scale`, continuous time scale, independent `yAxisId` values, and no animation or markers. |
 | `muicharts` | Community SVG `LineChart` with stable axis and series definitions. Updates replace the dataset. No animation or markers. |
 | `financialcharts` | Canvas lines, continuous `scaleTime()`, `plotFull: true`, and two native Chart contexts at the same origin. |
@@ -214,6 +219,7 @@ Each pair shares preparation, automatic dual axes, cleanup, and all 55,550 rows 
 
 Bokeh Canvas loads the same core, GL, and plotting API bundles as Bokeh WebGL to control library-load costs.
 The Canvas backend does not create WebGL contexts, despite the loaded GL bundle.
+Both Bokeh variants use one native tooltip for all three series. A single hit test identifies the shared timestamp.
 d3fc Canvas shares the original SVG axes, cursor, and full Float64 columns. Both modes use one-physical-pixel line widths.
 
 The `deckgl` adapter is a deck.gl+D3 composition, not a complete chart API from deck.gl.
@@ -234,17 +240,29 @@ An explicit deck.gl-only run uses Chrome's default backend unless `--vulkan` is 
 The default Linux suite still requests Vulkan for every worker because it includes ChartGPU.
 
 G2 WebGL loads production UMD bundles in global order `G2`, `G`, then `G.WebGL`.
-Its adapter requires three native GPU line paths and exposes the renderer-owned context through `getWebGLContexts()` without a probe context.
-The harness captures this context and applies its existing completion protocol, including WebGL2 fences.
+Both G2 variants set `fill: 'none'` on each line. Without it, the WebGL renderer triangulates an invisible polygon for each series.
+The full-data benchmark exceeded the five-second limit without this setting.
+Both adapters await `chart.render()`, `chart.changeData()`, and `chart.changeSize()` on the same chart.
 
+The WebGL adapter requires three native GPU line paths and exposes the renderer-owned context through `getWebGLContexts()` without a probe context.
+If neither WebGL2 nor WebGL1 is available, the adapter reports a context creation error instead of waiting for `render()`.
+Trace and memory runs check GPU completion, including WebGL2 fences. The rAF pass does not add a fence.
 
 Recharts generates `scaleTime().domain([data[0].time, data[data.length - 1].time]).ticks(12).map(Number)` inside `makeChart()` and supplies public `XAxis.ticks`.
 Recharts 3.11.3 otherwise selects data timestamps for this time axis.
 The adapter supplies calendar ticks through the public API and retains all input rows and data-derived bounds.
+A fixed legend width prevents a second redraw of all three paths on resize.
 
 The FusionTime base sets `minute: [1]` and empty arrays for `year`, `month`, `day`, `hour`, `second`, and `millisecond` in `xAxis.binning`.
 Average aggregation remains enabled. The current minute-aligned fixture has one observation per bin, so the average does not combine observations.
 Multiple observations within a minute can merge and hide peaks. This configuration does not preserve arbitrary sub-minute data.
+
+Both FusionTime variants use `timeSpread` to show the full initial interval. `connectNullData` joins the two endpoints across empty bins.
+The sampled variant passes numeric timestamps without `format: '%Q'`.
+With `%Q`, FusionTime 4.2.3 can reuse the initial timestamp gap as the minimum calendar bin after a data update.
+
+C3 0.7.20 creates 166,650 invisible SVG circles for the full fixture despite `point.show: false`.
+Some internal transitions still run for 250 ms despite `transition.duration: 0`.
 
 These configurations do not provide identical rendering or interaction features.
 Input retention and disabled reducers do not guarantee preservation of every visible feature.
@@ -443,7 +461,9 @@ Each chart has five same-unit signals on one Y axis and 300 rows per series: 30,
 `bench/dashboard/common.mjs` generates deterministic, independent inputs. It does not use the original packed data.
 The lifecycle validates and freezes the canonical frames at fixture load, before session capture and baselines.
 In memory modes, the blank checkpoint precedes fixture load.
-Charts have no point markers or animation. Adapters use native legends where available and small custom legends where necessary.
+At DPR 1, the target is a one-pixel line without animation or persistent point markers.
+uPlot keeps its default point visibility, so the two endpoints can appear during initialization.
+Adapters use native legends where available and small custom legends where necessary.
 
 Every mode uses three warmup sessions and seven measured sessions per variant.
 `small-init` creates all charts with the first and last source rows, so the two-row input retains the full time range.
@@ -478,7 +498,7 @@ No process reads or forced GC occur after `live`.
 
 The dashboard has 46 chart adapters: 45 default variants plus license-gated LightningChart.
 They reuse pinned vendors, native updates, cleanup, readiness helpers, and the existing React helpers where applicable.
-The suite skips `g2-webgl`, `googlecharts`, `jscharting`, and unlicensed LightningChart.
+The dashboard uses G2 Canvas only. It skips `googlecharts`, `jscharting`, and unlicensed LightningChart.
 
 Highcharts retains native Boost thresholds and uses SVG at 300 rows. Its dashboard metadata records SVG rather than WebGL.
 
@@ -696,7 +716,7 @@ npm run bench -- --variant chartjs
 Variants run from lowest to highest `init ms + update ms + resize ms` in the reference run.
 The sum excludes preparation and hover for all variants. The results table still shows `hover10 ms` for variants that support hover.
 This puts lighter variants before sustained heavy workloads, regardless of library grouping. The dashboard uses a separate order.
-`benchmarkRestrictions` excludes G2 WebGL, Google Charts, and JSCharting without disabling their standalone demos.
+`benchmarkRestrictions` excludes Google Charts and JSCharting without disabling their standalone demos.
 Explicit benchmark selection also rejects these variants and reports the reason.
 `chartgpu` is also selectable. `lightningchart` requires a runtime key.
 
@@ -709,6 +729,27 @@ npm run bench -- --variant idle
 The diagnostic is optional in every mode. It does not supply an offset for memory subtraction.
 
 Default suite reports include the skipped variants and their reasons.
+
+### Why Google Charts is standalone-only
+
+The [standalone demo](../bench/GoogleCharts.html) reports completion at the `ready` event.
+After `ready`, Google Charts 52 builds an offscreen HTML table for accessibility on each redraw.
+The full dataset produces 55,550 rows and 222,200 data cells.
+The [five-second limit](#operation-timeout) includes this work and the browser layout that follows.
+
+A diagnostic run in Chrome Headless Shell 159 used a temporary adapter that kept the same chart for updates and resizes.
+Both columns show elapsed time from the start of the chart operation.
+
+| Operation | Time to `ready` | Time through settling |
+| --- | ---: | ---: |
+| Two-row initialization | 91 ms | 338 ms |
+| Full-data update | 1,443 ms | 7,673 ms |
+| Resize | 775 ms | 7,649 ms |
+
+With fixed column widths and `white-space: nowrap`, Chrome kept the table in its accessibility tree.
+The update and resize still exceeded five seconds.
+With `content-visibility: auto` on the offscreen wrapper, the update took 3,490 ms and the resize took 2,353 ms.
+However, Chrome omitted the table from its accessibility tree, so the demo does not use this workaround.
 
 ### ChartGPU demo and default-suite benchmark
 
@@ -879,7 +920,7 @@ The supported set contains 24 chart variants:
 | Highcharts | `highcharts-svg` | Shared tooltip |
 | Plotly | `plotly`, `plotly-svg` | Shared-x hover labels |
 | Lightweight Charts | `lightweight` | Live legend |
-| Bokeh | `bokeh`, `bokeh-canvas` | Native nearest-point tooltips |
+| Bokeh | `bokeh`, `bokeh-canvas` | One shared native tooltip at the nearest timestamp |
 | CanvasJS | `canvasjs` | Native tooltip |
 | ApexCharts | `apexcharts` | Native shared-x tooltip |
 | Billboard | `billboard` | Native grouped tooltip |
@@ -1094,7 +1135,7 @@ The labels also cover existing native reduction:
 
 | Sampling label | Configuration |
 | --- | --- |
-| `minmax` | uPlot and SwiftPlot reduce paths by pixel column. Chart.js and ECharts use native min/max sampling. SciChart uses `Auto` resampling (observed MinMax-equivalent). |
+| `minmax` | uPlot, SwiftPlot, and Elastic Charts reduce paths by pixel column. Chart.js and ECharts use native min/max sampling. SciChart uses `Auto` resampling (observed MinMax-equivalent). |
 | `pixel-distance` | Highcharts Boost reduction. |
 | `pixel-tolerance` | Syncfusion line reduction. |
 | `conflation` | Lightweight Charts line conflation. |
@@ -1238,7 +1279,7 @@ The table omits the index, sample-count, and DPR columns. Sample counts and DPR 
 Variant names and the `context`, `sampling`, and `lossy` columns align left without quotes. Numeric columns align right and show one decimal place.
 The JSON retains full measurement precision.
 
-Interactive terminals use one smooth color-scale algorithm independently for each eligible column in the current displayed rows:
+The HTML table and interactive terminals use a separate color scale for each of these columns:
 
 - `init ms`, `update ms`, `resize ms`, `hover10 ms`, and the optional `present ms` in trace and combined tables.
 - `peak MB` and `retained MB` in memory-only and combined tables.
@@ -1293,7 +1334,8 @@ Unknown or unavailable contexts remain uncolored.
 Truecolor terminals show the continuous RGB scale.
 For 256-color terminals, each interpolated RGB color maps to the nearest color in the fixed xterm color cube or grayscale palette.
 This approximation does not use separate, manually selected bands.
-Redirected output, basic-color terminals, `TERM=dumb`, and any `NO_COLOR` value disable colors. JSON remains uncolored.
+Redirected output, basic-color terminals, `TERM=dumb`, and any `NO_COLOR` value disable terminal colors. JSON remains uncolored.
+The HTML table always uses the truecolor palette.
 Trace `update ms` sums selected host-thread wall work, not elapsed frame latency.
 
 Terminal dimensions and line wrapping affect cursor erasure, not whether an interactive table is shown.
@@ -1365,6 +1407,12 @@ Completion checks add overhead to the measured windows.
 ## Saved results
 
 Reports and compressed traces are in `.cache/benchmarks/`. This cache is disposable.
+
+After each variant, the runner saves a standalone HTML table beside the suite JSON report.
+The files have the same name except for the extension. For example, the default Linux suite writes `results-chrome-combined-vulkan.html`.
+The HTML table uses the same rows, columns, and colors as the truecolor terminal table.
+`--summarize-only` regenerates the HTML table from saved samples. `--verbose` adds `main ms` and `gpu ms` to both tables.
+
 Dashboard filenames include `dashboard-` before the mode, as defined by the naming helpers in `scripts/benchmarks-suite.mjs`:
 
 | Dashboard output | Default Chrome backend | Vulkan |

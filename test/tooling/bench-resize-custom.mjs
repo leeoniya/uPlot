@@ -207,11 +207,11 @@ function deckMock() {
 		constructor(props) {
 			this.props = props; this.width = props.width; this.height = props.height; this.buffers = [];
 			this.device = {getDefaultCanvasContext: () => ({setDrawingBufferSize: (...size) => this.buffers.push(size)})};
-			instances.push(this); queueMicrotask(() => this.redraw());
+			instances.push(this); queueMicrotask(() => this.renderFrame());
 		}
-		setProps(props) { Object.assign(this.props, props); }
-		redraw() { this.props.onAfterRender({gl: this.props.gl}); }
-		finishResize() { this.width = this.props.width; this.height = this.props.height; this.redraw(); }
+		setProps(props) { Object.assign(this.props, props); queueMicrotask(() => this.renderFrame()); }
+		renderFrame() { this.props.onAfterRender({gl: this.props.gl}); }
+		finishResize() { this.width = this.props.width; this.height = this.props.height; this.renderFrame(); }
 		finalize() {}
 	}
 	return {instances, Deck, PathLayer: class { constructor(props) { this.props = props; } }, OrthographicView: class {}, COORDINATE_SYSTEM: {CARTESIAN: 0}};
@@ -222,7 +222,8 @@ test('Deck: retains wrapper/context, rebuilds paths and waits for the resized vi
 	const ids = instance.props.layers.map(l => l.props.id), before = instance.props.layers[0].props.data[0].at(-2);
 	const wait = {textContent: 'waiting'}; let done = false;
 	const resizing = adapter.resizeChart(chart, target, host, wait).then(value => { done = true; return value; });
-	await Promise.resolve(); assert.equal(done, false); assert.equal(wait.textContent, 'waiting');
+	await new Promise(resolve => setImmediate(resolve));
+	assert.equal(done, false); assert.equal(wait.textContent, 'waiting');
 	assert.equal(instance.props.width, 1050); assert.equal(instance.props.height, 300);
 	assert.equal(canvas.attrs.width, 2100); assert.equal(canvas.attrs.height, 600);
 	assert.deepEqual(instance.buffers, [[2100, 600]]);

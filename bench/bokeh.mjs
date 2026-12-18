@@ -57,7 +57,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {outputBac
 	pctRange.renderers = renderers.slice(0, 2);
 	mbRange.renderers = renderers.slice(2);
 	plot.add_tools(new Bokeh.HoverTool({
-		renderers,
+		// All three values share one source and x coordinate. One hit test supplies the whole tooltip.
+		renderers: [renderers[0]],
 		mode: 'vline',
 		line_policy: 'nearest',
 		tooltips: [
@@ -159,7 +160,8 @@ export function getHoverPlan(chart, input, host) {
 			y: rect.top + views[seriesIndex].coordinates.y_scale.compute(input[fields[seriesIndex]][index]) * sy,
 		})),
 		verify(target) {
-			const {seriesIndex} = target, renderer = renderers[seriesIndex], glyph = views[seriesIndex].glyph;
+			const {seriesIndex} = target, renderer = renderers[0], anchor = views[0].glyph;
+			const glyph = views[seriesIndex].glyph;
 			const selection = renderer.get_selection_manager().inspectors.get(renderer);
 			const tooltip = hover.ttmodels.get(renderer), mouse = hover._current_sxy;
 			if (chart.is_destroyed || !hover.model.active || !mouse || !tooltip?.visible || !tooltip.position || !selection?.line_indices.length)
@@ -167,12 +169,12 @@ export function getHoverPlan(chart, input, host) {
 			// vline/nearest selects the closer x endpoint (ties go to the next).
 			// With no filters, the last hit segment supplies the tooltip position.
 			const segment = selection.line_indices.at(-1);
-			const index = Math.abs(glyph.sx[segment] - mouse[0]) < Math.abs(glyph.sx[segment + 1] - mouse[0]) ? segment : segment + 1;
+			const index = Math.abs(anchor.sx[segment] - mouse[0]) < Math.abs(anchor.sx[segment + 1] - mouse[0]) ? segment : segment + 1;
 			const value = input[fields[seriesIndex]][index], data = renderer.data_source.data;
 			if (!nearHoverIndex(index, target, tolerance) || !Number.isFinite(value) ||
 				data.x[index] !== input.x[index] || data[fields[seriesIndex]][index] !== value ||
 				glyph.x[index] !== input.x[index] || glyph.y[index] !== value ||
-				tooltip.position[0] !== glyph.sx[index] || tooltip.position[1] !== glyph.sy[index])
+				tooltip.position[0] !== anchor.sx[index] || tooltip.position[1] !== anchor.sy[index])
 				return null;
 			// Each native tooltip entry is a table with Time, CPU, RAM, TCP rows.
 			const table = tooltip.content.lastElementChild;

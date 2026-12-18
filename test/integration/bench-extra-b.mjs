@@ -204,6 +204,7 @@ describe('additional benchmark adapters B', () => {
 					const config = options.data;
 					assert.equal(config.plot.mode, 'fast');
 					assert.equal(config.plot['sampling-step'], 1);
+					assert.equal(config.plot['smart-sampling'], false);
 					assert.equal(config.plot.marker.visible, false);
 					assert.equal(config.plot['max-trackers'], 0);
 					assert.deepEqual(config.plot.animation, {effect: 0, speed: 0});

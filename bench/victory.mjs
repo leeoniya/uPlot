@@ -35,7 +35,8 @@ function build(data, React, chart, {width, height}, canvas = false) {
 		h(VictoryAxis, {...common, domain: percent, tickCount: 10}),
 		h(VictoryAxis, {...common, dependentAxis: true, domain: percent, tickFormat: v => `${v}%`, style: {grid: {stroke: '#ddd'}}}),
 		h(VictoryAxis, {...common, dependentAxis: true, orientation: 'right', domain: mb, tickFormat: v => `${v} MB`}),
-		...data.map((points, i) => h(VictoryLine, {...common, key: i, data: points,
+		// The fixture is already in chronological order.
+		...data.map((points, i) => h(VictoryLine, {...common, key: i, data: points, sortKey: null,
 					...(canvas ? {groupComponent: h(benchmarkVictory.CanvasGroup, {width, height: common.height}), dataComponent: h(FreshCanvasCurve)}
 						: {groupComponent: h('g', {className: 'benchmark-line'})}),
 			domain: i === 2 ? mb : percent, style: {data: {stroke: colors[i], strokeWidth: 1}}})),

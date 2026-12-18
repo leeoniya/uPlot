@@ -106,12 +106,15 @@ function fcMock() {
 function deckMock() {
 	return {Deck: class {
 		constructor(props) {
-			this.props = props; this.width = props.width; this.height = props.height;
+			this.props = {};
 			this.device = {getDefaultCanvasContext: () => ({setDrawingBufferSize() {}})};
-			queueMicrotask(() => this.redraw());
+			this.setProps(props);
 		}
-		setProps(props) { Object.assign(this.props, props); this.width = props.width ?? this.width; this.height = props.height ?? this.height; }
-		redraw() { this.props.onAfterRender({gl: this.props.gl}); }
+		setProps(props) {
+			Object.assign(this.props, props);
+			this.width = this.props.width; this.height = this.props.height;
+			queueMicrotask(() => this.props.onAfterRender({gl: this.props.gl}));
+		}
 		finalize() {}
 	}, PathLayer: class {}, OrthographicView: class {}, COORDINATE_SYSTEM: {CARTESIAN: 0}};
 }

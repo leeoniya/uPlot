@@ -5,7 +5,7 @@ import {prepData as nivo} from '../../bench/nivo.mjs';
 import {prepData as timechart} from '../../bench/timechart.mjs';
 import * as plot from '../../bench/observable-plot.mjs';
 import * as echartsGL from '../../bench/echarts-gl.mjs';
-import {prepData as c3} from '../../bench/c3.mjs';
+import * as c3 from '../../bench/c3.mjs';
 import {prepData as vertexa} from '../../bench/vertexa.mjs';
 import {sharedLabels} from '../../bench/server-events.mjs';
 
@@ -17,11 +17,25 @@ it('scales only TCP on the single-axis adapters, without changing time spacing o
 		assert.deepEqual(series.map(s => s.data.map(p => p.y)), [[17, 1], [25, 50], [87.95 * 0.48, 0]]);
 		for (const s of series) assert.equal(+s.data[1].x - +s.data[0].x, 180000);
 	}
-	assert.equal(c3(packed)[3][1], 87.95);
+	assert.equal(c3.prepData(packed)[3][1], 87.95);
 	assert.deepEqual(vertexa(packed).map(t => t.yaxis), ['y', 'y', 'y2']);
 	assert.equal(vertexa(packed)[2].y[0], 87.95);
 	assert.deepEqual(Object.keys(benchmarkMetadata).filter(id => benchmarkMetadata[id].yAxis === 'shared').sort(),
 		['nivo', 'nivo-canvas', 'observable-plot', 'timechart']);
+});
+
+it('uses the sorted C3 input directly and lets the time scale choose ticks', t => {
+	const previous = globalThis.c3;
+	t.after(() => { if (previous) globalThis.c3 = previous; else delete globalThis.c3; });
+	globalThis.c3 = {generate: options => options};
+	const columns = c3.prepData(packed);
+	const options = c3.makeChart(columns, {});
+	assert.equal(options.data.columns, columns);
+	assert.equal(options.data.xSort, false);
+	assert.deepEqual(options.axis.x.tick, {fit: false, format: '%b %d'});
+	assert.equal(options.transition.duration, 0);
+	assert.equal(options.point.show, false);
+	assert.equal(options.interaction.enabled, false);
 });
 
 it('charges Observable Plot replacement to update and resize, and keeps raw MB for its tooltip', t => {
@@ -82,6 +96,7 @@ it('calculates separate ECharts GL ranges from each replacement without scaling 
 		function checkOptions() {
 			assert.deepEqual([spec.xAxis.min, spec.xAxis.max], domain);
 			assert.deepEqual(spec.yAxis.map(a => [a.min, a.max]), maxima.map(max => [0, max]));
+			assert.deepEqual(spec.yAxis.map(a => a.splitLine.show), [true, false]);
 			assert.deepEqual(spec.series.map(s => s.yAxisIndex), [0, 0, 1]);
 			for (const [i, s] of spec.series.entries()) {
 				assert.equal(s.type, 'linesGL');

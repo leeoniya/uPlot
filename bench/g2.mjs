@@ -19,7 +19,7 @@ function makeChart(data, host, wait, runtimeOptions) {
 	return makeChartWithOptions(data, host, wait, runtimeOptions);
 }
 
-async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer} = {}) {
+async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer, renderFailure} = {}) {
 	let chart;
 	try {
 		// Omitting renderer preserves G2's built-in Canvas renderer.
@@ -33,7 +33,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer}
 				x: {type: 'time', nice: false},
 				color: {type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']},
 			},
-			legend: {color: {position: 'bottom'}},
+			// The legend navigator animates independently of the view and marks.
+			legend: {color: {position: 'bottom', navAnimate: {duration: 0}}},
 			children: ['cpu', 'ram', 'tcp'].map((key, i) => ({
 				type: 'line',
 				encode: {x: 'time', y: key, color: {type: 'constant', value: ['CPU', 'RAM', 'TCP Out'][i]}},
@@ -48,7 +49,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer}
 				animate: false,
 			})),
 		});
-		await chart.render();
+		const ready = chart.render();
+		await (renderFailure ? Promise.race([ready, renderFailure]) : ready);
 		if (wait)
 			wait.textContent = 'Done!';
 		return chart;

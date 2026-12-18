@@ -26,6 +26,7 @@ for (const [id, rowsOf] of Object.entries(formats)) {
 		const {prepData} = await import(`../../bench/${id}.mjs`);
 		const data = prepData(packed);
 		assert.deepEqual(rowsOf(data), id === 'nivo' || id === 'timechart' ? sharedAxis(expected) : expected);
+		if (id === 'graph2d') assert.ok(data.every((item, i) => item.id === i));
 	});
 }
 

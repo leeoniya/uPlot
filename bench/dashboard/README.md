@@ -251,7 +251,8 @@ Do not call it during capture or preflight.
 
 The suite applies these restrictions:
 
-- `g2-webgl` and `googlecharts` remain disabled after benchmark timeouts.
+- The dashboard uses G2 Canvas. Only the single-chart suite includes `g2-webgl`.
+- `googlecharts` remains disabled because full-data operations exceeded the five-second limit.
 - `jscharting` remains disabled because repeated samples retain destroyed charts and listeners.
 - `lightningchart` requires `LIGHTNINGCHART_LICENSE`. Without a key, the suite records a skip and explicit selection fails.
 

@@ -226,7 +226,11 @@ describe('grammar benchmark adapters', () => {
 		assert.deepEqual(o.scale.x, {type: 'time', nice: false});
 		autoDomain(o.scale.x);
 		assert.deepEqual(o.scale.color, {type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']});
-		assert.deepEqual(o.legend, {color: {position: 'bottom'}});
+		assert.deepEqual(o.legend, {color: {position: 'bottom', navAnimate: {duration: 0}}});
+		for (const options of [o, ...o.children]) {
+			assert.notEqual(options.tooltip, false);
+			assert.notEqual(options.interaction?.tooltip, false);
+		}
 		assert.deepEqual(o.children.map(s => s.encode.y), ['cpu', 'ram', 'tcp']);
 		assert.deepEqual(o.children.map(s => s.encode.color), ['CPU', 'RAM', 'TCP Out'].map(value => ({type: 'constant', value})));
 		assert.deepEqual(o.children.map(s => s.scale.y.key), ['percent', 'percent', 'tcp']);

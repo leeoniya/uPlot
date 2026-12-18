@@ -433,11 +433,11 @@ describe('native benchmark resize hooks', () => {
 		assert.equal(f.wait.textContent, 'waiting');
 	});
 
-	it('Lightweight: forces resize repaint, fits existing data, then waits for the queued frame', async () => {
+	it('Lightweight: batches resize with fitting existing data and waits for the queued frame', async () => {
 		const f = fixture(), calls = [], frames = [];
 		globalThis.requestAnimationFrame = fn => { calls.push('raf'); frames.push(fn); };
 		const chart = {
-			resize(width, height, force) { f.assertHost(); assert.deepEqual([width, height, force], [1200, 400, true]); calls.push('resize'); },
+			resize(...args) { f.assertHost(); assert.deepEqual(args, [1200, 400]); calls.push('resize'); },
 			timeScale() { return {fitContent() { calls.push('fit'); }}; },
 			addSeries: forbidden,
 		};

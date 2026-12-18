@@ -69,10 +69,7 @@ export async function updateChart(chart, input, host, wait) {
 	await ready(chart, resolve => {
 		chart.onRender = rendered(chart, resolve);
 		return () => { chart.onRender = null; };
-	}, () => {
-		chart.instance.setProps({layers: layers(chart, input)});
-		chart.instance.redraw(true);
-	});
+	}, () => chart.instance.setProps({layers: layers(chart, input)}));
 	done(wait);
 }
 

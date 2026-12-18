@@ -273,7 +273,7 @@ export const demoRestrictions = {
 };
 
 export const benchmarkRestrictions = {
-	'g2-webgl': 'Disabled after full-data benchmark timeouts, including with fill disabled. The standalone demo remains available.',
+
 	googlecharts: 'Disabled after benchmark timeouts. The standalone demo remains available.',
 	jscharting: 'JSCharting 3.4.0 retains destroyed charts and window listeners. Repeated samples accumulate hundreds of MB. The standalone demo remains available.',
 };
@@ -387,6 +387,7 @@ export const benchmarkVariants = [
 	'nivo',
 	'c3',
 	'devextreme',
+	'g2-webgl',
 	'kendo',
 	'fusiontime',
 ];
@@ -399,7 +400,7 @@ export const benchmarkMetadata = {
 	'deckgl-webgpu': {sampling: 'none', context: 'webgpu', lossy: false},
 	'echarts-gl': {sampling: 'none', context: 'webgl', lossy: false, axisRanges: 'adapter-calculated', update: 'clear-and-redraw', resize: 'clear-and-redraw'},
 	'webgl-plot': {sampling: 'none', context: 'webgl2', lossy: false},
-	'elastic': {sampling: 'none', context: '2d', lossy: false},
+	'elastic': {sampling: 'minmax', context: '2d', lossy: false},
 	graph2d: {sampling: 'native sampling', context: 'svg', lossy: true},
 	vchart: {sampling: 'LTTB', context: '2d', lossy: true},
 	'chartist': {sampling: 'none', context: 'svg', lossy: false},

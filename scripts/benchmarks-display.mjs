@@ -48,6 +48,8 @@ export function countTerminalLines(text, columns) {
 }
 
 const spreadLimits = [1.5, 2, 4, 8, 16];
+const scaleLabels = ['Minimum', ...spreadLimits.map(limit => `${limit}× cap`)];
+const minScaleWidth = 61;
 const scaleColors = [
 	[34, 197, 94], [132, 204, 22], [250, 204, 21],
 	[249, 115, 22], [239, 41, 41], [185, 28, 28],
@@ -93,11 +95,11 @@ function metricStops(rows, column) {
 }
 
 const contextColors = new Map([
-	['2d', ['96;165;250', 75]],
-	['svg', ['249;115;22', 202]],
-	['webgl', ['250;204;21', 220]],
-	['webgl2', ['244;114;182', 212]],
-	['webgpu', ['192;132;252', 183]],
+	['2d', {rgb: [96, 165, 250], palette: 75}],
+	['svg', {rgb: [249, 115, 22], palette: 202}],
+	['webgl', {rgb: [250, 204, 21], palette: 220}],
+	['webgl2', {rgb: [244, 114, 182], palette: 212}],
+	['webgpu', {rgb: [192, 132, 252], palette: 183}],
 ]);
 
 // Unknown depth and basic 16-color terminals stay plain. FORCE_COLOR cannot
@@ -112,8 +114,8 @@ export function benchmarkDisplayColorDepth({stream = process.stdout, env = proce
 function colorText(text, color, colorDepth) {
 	if (!color || !(colorDepth >= 8))
 		return text;
-	const [rgb, palette] = color;
-	return `\x1b[${colorDepth >= 24 ? `38;2;${rgb}` : `38;5;${palette}`}m${text}\x1b[39m`;
+	const {rgb, palette} = color;
+	return `\x1b[${colorDepth >= 24 ? `38;2;${rgb.join(';')}` : `38;5;${palette ?? nearestXterm(rgb)}`}m${text}\x1b[39m`;
 }
 
 function blendColor(index, position) {
@@ -123,36 +125,33 @@ function blendColor(index, position) {
 function formatColorScale(colorDepth, length) {
 	const positions = scaleColors.map((_, i) => Math.round(i * (length - 1) / spreadLimits.length));
 	const labels = Array(length).fill(' ');
-	const names = ['Minimum', ...spreadLimits.map(limit => `${limit}× cap`)];
-	for (const [i, name] of names.entries()) {
+	for (const [i, name] of scaleLabels.entries()) {
 		const start = Math.max(0, Math.min(length - name.length, positions[i] - Math.floor(name.length / 2)));
 		labels.splice(start, name.length, ...name);
 	}
 	const bar = Array.from({length}, (_, i) => {
 		const index = Math.max(0, positions.findIndex(position => position >= i) - 1);
 		const rgb = blendColor(index, (i - positions[index]) / (positions[index + 1] - positions[index]));
-		return colorText('█', [rgb.join(';'), colorDepth >= 24 ? null : nearestXterm(rgb)], colorDepth);
+		return colorText('█', {rgb}, colorDepth);
 	}).join('');
 	return bar + '\n' + labels.join('') + '\n';
 }
 
-function colorMetric(text, value, stops, colorDepth) {
-	if (!Number.isFinite(value) || value <= 0 || !(colorDepth >= 8))
-		return text;
-	let rgb = scaleColors.at(-1);
+function metricColor(value, stops) {
+	if (!stops || !Number.isFinite(value) || value <= 0)
+		return;
 	for (let i = 1; i < stops.length; i++) {
 		if (value <= stops[i].value) {
 			// Subtract logs rather than divide values: extreme ratios can overflow.
 			const position = Math.max(0, Math.min(1,
 				(Math.log(value) - stops[i - 1].log) / (stops[i].log - stops[i - 1].log)));
-			rgb = blendColor(i - 1, position);
-			break;
+			return {rgb: blendColor(i - 1, position)};
 		}
 	}
-	return colorText(text, [rgb.join(';'), colorDepth >= 24 ? null : nearestXterm(rgb)], colorDepth);
+	return {rgb: scaleColors.at(-1)};
 }
 
-function formatTable(rows, colorDepth, verbose, legendWidth) {
+function prepareTable(rows, verbose, colored) {
 	const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
 	const metadata = ['variant', 'context', 'sampling', 'lossy'];
 	const columns = [...metadata.filter(key => keys.includes(key)),
@@ -162,40 +161,47 @@ function formatTable(rows, colorDepth, verbose, legendWidth) {
 	// Only trace and combined rows contain main ms, even when the display hides it.
 	const metrics = ['peak MB', 'retained MB', ...(keys.includes('main ms') ? ['init ms', 'update ms', 'present ms', 'resize ms', 'hover10 ms'] : [])];
 	const scales = new Map();
-	if (colorDepth >= 8) {
+	if (colored) {
 		for (const column of metrics) {
 			const stops = metricStops(rows, column);
 			if (stops)
 				scales.set(column, stops);
 		}
 	}
-	const width = text => [...cellWidths(text)].reduce((sum, size) => sum + size, 0);
 	const cell = value => clean(value).replace(/\n/g, ' ');
-	const cells = rows.map(row => columns.map(key => key === 'variant' ? cell(benchmarkVariantLabel(row[key] ?? ''))
-		: key === 'sampling' && row[key] === 'none' ? ''
-		: key === 'lossy' ? cell(typeof row[key] === 'string' ? row[key] : row[key] === true ? '*' : row[key] === false ? '' : '?')
-		: Number.isFinite(row[key]) ? row[key].toFixed(1)
-		: cell(typeof row[key] === 'string' ? row[key] : 'unavailable')));
-	const headers = columns.map(cell);
-	const widths = headers.map((header, i) => Math.max(width(header), ...cells.map(row => width(row[i]))));
-	const join = (values, middle, double) => values.map((value, i) =>
-		(i ? divided && i === split ? double : middle : '') + value).join('');
-	const border = (left, middle, double, right) => left + join(widths.map(size => '─'.repeat(size + 2)), middle, double) + right + '\n';
-	const line = (values, row) => '│ ' + join(values.map((value, i) => {
-		const padding = ' '.repeat(widths[i] - width(value));
-		if (row && columns[i] === 'context')
-			value = colorText(value, contextColors.get(row.context), colorDepth);
-		else if (row && scales.has(columns[i]))
-			value = colorMetric(value, row[columns[i]], scales.get(columns[i]), colorDepth);
-		return metadata.includes(columns[i]) ? value + padding : padding + value;
-	}), ' │ ', ' │ │ ') + ' │\n';
-	const top = border('┌', '┬', '┐ ┌', '┐');
-	const scaleWidth = Math.max(61, dimension(legendWidth) || top.length - 1);
-	return (scales.size ? formatColorScale(colorDepth, scaleWidth) : '') + top + line(headers) + border('├', '┼', '┤ ├', '┤') + cells.map((values, i) => line(values, rows[i])).join('') + border('└', '┴', '┘ └', '┘');
+	const headers = columns.map(key => ({text: cell(key), left: metadata.includes(key)}));
+	const cells = rows.map(row => columns.map(key => {
+		const value = row[key];
+		const text = key === 'variant' ? cell(benchmarkVariantLabel(value ?? ''))
+			: key === 'sampling' && value === 'none' ? ''
+			: key === 'lossy' ? cell(typeof value === 'string' ? value : value === true ? '*' : value === false ? '' : '?')
+			: Number.isFinite(value) ? value.toFixed(1)
+			: cell(typeof value === 'string' ? value : 'unavailable');
+		const color = key === 'context' ? contextColors.get(value) : metricColor(value, scales.get(key));
+		return {text, color};
+	}));
+	return {headers, cells, split: divided ? split : -1, hasScale: scales.size > 0};
 }
 
-export function formatBenchmarkDisplay({rows = [], status = '', warnings = []} = {}, {colorDepth = 0, verbose = false, legendWidth} = {}) {
-	let text = (rows.length ? formatTable(rows, colorDepth, verbose, legendWidth) : '') + terminated(clean(status));
+function formatTable(rows, colorDepth, verbose, legendWidth) {
+	const {headers, cells, split, hasScale} = prepareTable(rows, verbose, colorDepth >= 8);
+	const width = text => [...cellWidths(text)].reduce((sum, size) => sum + size, 0);
+	const widths = headers.map((header, i) => Math.max(width(header.text), ...cells.map(row => width(row[i].text))));
+	const join = (values, middle, double) => values.map((value, i) =>
+		(i ? i === split ? double : middle : '') + value).join('');
+	const border = (left, middle, double, right) => left + join(widths.map(size => '─'.repeat(size + 2)), middle, double) + right + '\n';
+	const line = values => '│ ' + join(values.map(({text, color}, i) => {
+		const padding = ' '.repeat(widths[i] - width(text));
+		const value = colorText(text, color, colorDepth);
+		return headers[i].left ? value + padding : padding + value;
+	}), ' │ ', ' │ │ ') + ' │\n';
+	const top = border('┌', '┬', '┐ ┌', '┐');
+	const scaleWidth = Math.max(minScaleWidth, dimension(legendWidth) || top.length - 1);
+	return (hasScale ? formatColorScale(colorDepth, scaleWidth) : '') + top + line(headers) + border('├', '┼', '┤ ├', '┤') + cells.map(line).join('') + border('└', '┴', '┘ └', '┘');
+}
+
+function formatWarnings(warnings) {
+	let text = '';
 	const unique = [...new Set(warnings.map(warning => clean(warning).replace(/\s+/g, ' ').trim()).filter(Boolean))];
 	for (const warning of unique) {
 		const chars = Array.from(warning);
@@ -203,6 +209,57 @@ export function formatBenchmarkDisplay({rows = [], status = '', warnings = []} =
 	}
 
 	return text;
+}
+
+export function formatBenchmarkDisplay({rows = [], status = '', warnings = []} = {}, {colorDepth = 0, verbose = false, legendWidth} = {}) {
+	return (rows.length ? formatTable(rows, colorDepth, verbose, legendWidth) : '') + terminated(clean(status)) + formatWarnings(warnings);
+}
+
+const escapeHtml = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+export function formatBenchmarkHtml({rows = [], warnings = []} = {}, {verbose = false} = {}) {
+	const {headers, cells, split, hasScale} = prepareTable(rows, verbose, true);
+	const line = (values, tag) => '<tr>' + values.map(({text, color}, i) => {
+		const position = headers[i].left ? ' class="meta"' : i === split ? ' class="split"' : '';
+		const style = color ? ` style="color:rgb(${color.rgb})"` : '';
+		return `<${tag}${position}${style}>${escapeHtml(text)}</${tag}>`;
+	}).join('') + '</tr>';
+	const legend = hasScale ? `<caption>
+	<div style="height:1em;background:linear-gradient(to right,${scaleColors.map(rgb => `rgb(${rgb})`).join(',')})"></div>
+	<div class="labels">${scaleLabels.map(label => `<span>${label}</span>`).join('')}</div>
+</caption>` : '';
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uPlot benchmark results</title>
+<style>
+body { --bg: #101216; --line: 1px solid #a0a6ae; margin: 1rem; background: var(--bg); color: #e5e7eb; font: 14px/1.4 monospace; }
+table { border-spacing: 0; }
+.labels { display: grid; grid-template-columns: .5fr repeat(${scaleLabels.length - 2}, 1fr) .5fr; min-width: ${minScaleWidth}ch; text-align: center; white-space: nowrap; }
+.labels :first-child, .meta { text-align: left; }
+.labels :last-child, th, td { text-align: right; }
+th, td { padding: 0 1ch; border-right: var(--line); font-weight: normal; white-space: pre; }
+th:first-child, td:first-child { border-left: var(--line); }
+th { border-top: var(--line); }
+th, tr:last-child td { border-bottom: var(--line); }
+.split { position: relative; padding-left: 2ch; }
+.split::before { content: ""; position: absolute; inset: -1px auto -1px 0; width: 1ch; background: var(--bg); border-right: var(--line); }
+pre { font: inherit; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+${rows.length ? `<table>${legend}
+<thead>${line(headers, 'th')}</thead>
+<tbody>
+${cells.map(row => line(row, 'td')).join('\n')}
+</tbody>
+</table>` : 'No benchmark results.'}
+${warnings.length ? `<pre>${escapeHtml(formatWarnings(warnings))}</pre>` : ''}
+</body>
+</html>
+`;
 }
 
 export function createBenchmarkDisplay({stream = process.stdout, env = process.env, verbose = false} = {}) {
@@ -224,7 +281,7 @@ export function createBenchmarkDisplay({stream = process.stdout, env = process.e
 			// Capture the first table's border once, even if no numeric scale is available yet.
 			if (legendWidth === undefined && rows.length && (tty || final)) {
 				const start = text.indexOf('┌');
-				legendWidth = Math.max(61, text.indexOf('\n', start) - start);
+				legendWidth = Math.max(minScaleWidth, text.indexOf('\n', start) - start);
 			}
 			let erase = '';
 

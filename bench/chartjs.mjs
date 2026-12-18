@@ -102,6 +102,7 @@ function makeChart(data, host, wait) {
 					type: 'linear',
 					stacked: false,
 					position: 'right',
+					grid: {drawOnChartArea: false},
 					title: {
 						display: true,
 						text: 'MB'

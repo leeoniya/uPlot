@@ -69,6 +69,7 @@ function makeChart(data, host, wait) {
 			{
 				type: "value",
 				position: "right",
+				splitLine: {show: false},
 				axisLabel: {
 					formatter: "{value} MB"
 				}

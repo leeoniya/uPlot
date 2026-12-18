@@ -2,6 +2,8 @@ import {describe, it, beforeEach, afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {cachedChromeBinary} from '../../scripts/chrome-headless-shell.mjs';
+import {smallLifecycleData} from '../../bench/lifecycle-data.mjs';
+import * as elastic from '../../bench/elastic.mjs';
 import * as recharts from '../../bench/recharts.mjs';
 import * as muicharts from '../../bench/muicharts.mjs';
 import * as financialcharts from '../../bench/financialcharts.mjs';
@@ -52,6 +54,7 @@ function mockRuntime() {
 						return [hookState, next => { hookState = next; root.render(currentTree); }];
 					};
 					state.tree = commit(tree);
+					walk(state.tree, 'ElasticSettings')[0]?.props.onRenderChange(true);
 					const canvas = walk(state.tree, 'ChartCanvas')[0];
 					if (canvas) canvas.props.ref({props: canvas.props, state: {plotData: canvas.props.data, chartConfigs: [{}, {}]}, getCanvasContexts: () => ({axes: {}})});
 				},
@@ -59,6 +62,7 @@ function mockRuntime() {
 			};
 			return root;
 		}},
+		benchmarkElastic: {Chart: 'ElasticChart', Settings: 'ElasticSettings', Axis: 'ElasticAxis', LineSeries: 'ElasticLine'},
 		benchmarkRecharts: Object.fromEntries(['LineChart', 'Line', 'XAxis', 'YAxis', 'CartesianGrid', 'Legend', 'Tooltip'].map(name => [name, name])),
 		benchmarkMuiCharts: {LineChart: 'MuiLineChart'},
 		benchmarkFinancialCharts: Object.fromEntries(['ChartCanvas', 'Chart', 'XAxis', 'YAxis', 'LineSeries'].map(name => [name, name])),
@@ -139,9 +143,30 @@ describe('framework benchmark adapters', () => {
 		});
 	}
 
+	it('Elastic keeps three lines without markers or data animations through update and resize', async () => {
+		const initial = elastic.prepData(smallLifecycleData(packed)), full = elastic.prepData(packed);
+		const chart = await elastic.makeChart(initial, state.host);
+		function check(data) {
+			const settings = walk(state.tree, 'ElasticSettings')[0].props;
+			assert.equal(settings.animateData, false);
+			assert.equal(settings.theme.lineSeriesStyle.point.visible, 'never');
+			const lines = walk(state.tree, 'ElasticLine').map(node => node.props);
+			assert.deepEqual(lines.map(line => line.groupId), ['pct', 'pct', 'mb']);
+			assert.deepEqual(lines.map(line => line.yAccessors[0]), ['cpu', 'ram', 'tcp']);
+			for (const line of lines) assert.equal(line.data, data);
+		}
+		check(initial);
+		await elastic.updateChart(chart, full);
+		check(full);
+		await elastic.resizeChart(chart, {width: 1200, height: 400});
+		check(full);
+		elastic.destroyChart(chart);
+	});
+
 	it('Recharts uses continuous time, native independent auto axes, and unanimated unmarked lines', async () => {
 		await recharts.makeChart(recharts.prepData(small), state.host);
 		assert.equal(walk(state.tree, 'LineChart')[0].props.width, 1920);
+		assert.equal(walk(state.tree, 'Legend')[0].props.width, 320);
 		const x = walk(state.tree, 'XAxis')[0].props;
 		assert.equal(x.type, 'number'); assert.equal(x.scale, 'time');
 		assert.deepEqual(x.domain, ['dataMin', 'dataMax']);

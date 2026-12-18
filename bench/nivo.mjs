@@ -19,6 +19,9 @@ export function validateInput(series, count) {
 		throw new Error('Nivo requires three complete time series.');
 }
 
+// Nivo formats every point even with points and interaction disabled. Axes use separate formatters.
+const skipPointFormat = () => '';
+
 export function makeLineChart(component, data, host, wait) {
 	const Line = requireFramework('benchmarkNivo')[component];
 	return mountLifecycleReact(data, host, (data, React, chart, {width, height}) =>
@@ -26,6 +29,7 @@ export function makeLineChart(component, data, host, wait) {
 			width, height: height - 40, data, margin: {top: 30, right: 32, bottom: 36, left: 60},
 			xScale: {type: 'time', format: 'native', precision: 'minute'},
 			yScale: {type: 'linear', min: 'auto', max: 'auto', stacked: false},
+			xFormat: skipPointFormat, yFormat: skipPointFormat,
 			axisBottom: {format: '%b %d', tickValues: 10}, enableGridX: false,
 			colors, curve: 'linear', lineWidth: 1, enablePoints: false, animate: false,
 			isInteractive: false, legends: [{anchor: 'top-left', direction: 'row', translateY: -25,

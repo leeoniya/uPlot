@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict';
 import {it} from 'node:test';
-import {updateChart} from '../../bench/timechart.mjs';
+import {makeChart, updateChart} from '../../bench/timechart.mjs';
+
+it('TimeChart uses native line strips one device pixel wide for all three series', async t => {
+	const globals = {
+		TimeChart: class {
+			static LineType = {NativeLine: 1};
+			constructor(element, options) { this.options = options; }
+		},
+		document: {createElement: () => ({style: {}})},
+		d3: {scaleUtc() {}}, devicePixelRatio: 2, requestAnimationFrame: queueMicrotask,
+	};
+	for (const [key, value] of Object.entries(globals)) {
+		const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+		t.after(() => {
+			if (previous) Object.defineProperty(globalThis, key, previous);
+			else delete globalThis[key];
+		});
+		globalThis[key] = value;
+	}
+	const series = Array.from({length: 3}, () => ({data: [{x: 0, y: 0}, {x: 1, y: 1}]}));
+	const {chart} = await makeChart({baseTime: 0, series}, {append() {}});
+	assert.equal(chart.options.lineWidth, 0.5);
+	assert.deepEqual(chart.options.series.map(s => s.lineType), [1, 1, 1]);
+});
 
 // Observe the public mutations that TimeChart uses to track GPU uploads.
 class TrackedPoints extends Array {

@@ -63,8 +63,9 @@ export async function makeChart(input, host, wait) {
 				return () => clearInterval(poll);
 			}, () => {}, timeoutMs);
 		}
-		surface.xAxes.add(new DateTimeNumericAxis(wasmContext, {id: 'time', autoRange: EAutoRange.Always}));
-		surface.yAxes.add(new NumericAxis(wasmContext, {id: 'value', axisAlignment: EAxisAlignment.Left, autoRange: EAutoRange.Always}));
+		const axis = {autoRange: EAutoRange.Always, drawMajorBands: false, drawMinorGridLines: false, drawMinorTickLines: false};
+		surface.xAxes.add(new DateTimeNumericAxis(wasmContext, {...axis, id: 'time'}));
+		surface.yAxes.add(new NumericAxis(wasmContext, {...axis, id: 'value', axisAlignment: EAxisAlignment.Left}));
 		SERIES.forEach(({label, color}, i) => {
 			const dataSeries = new XyDataSeries(wasmContext, {dataSeriesName: label, capacity: input.x.length,
 				isSorted: true, dataEvenlySpacedInX: true, containsNaN: false});

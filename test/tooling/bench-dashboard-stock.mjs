@@ -103,7 +103,7 @@ function vendor(id) {
 				s.chart = this;
 				// getJSONData() returns normalized keys, not the constructor's camelCase keys.
 				const normalize = source => Object.fromEntries(Object.entries(source).map(([key, value]) => [key.toLowerCase(), value]));
-				s.source = normalize(config.dataSource);
+				s.source = {...normalize(config.dataSource), chart: normalize(config.dataSource.chart)};
 				Object.assign(this, {addEventListener: s.on, removeEventListener: s.off, dispose: s.dispose, render: s.check,
 					getJSONData: () => s.source, setJSONData(source) { s.check(); s.source = normalize(source); }});
 				s.corruptSeries = () => s.source.yaxis[0].plot.pop();
@@ -293,10 +293,14 @@ function configuration(id, s) {
 		const source = s.config.dataSource;
 		assert.equal(source.chart.animation, 0); assert.equal(source.yAxis.length, 1);
 		assert.equal(source.xAxis.binning === undefined, sampled);
+		assert.deepEqual(source.chart.timeSpread, {unit: 'minute', multiplier: 300});
 		assert.equal(source.legend.enabled, true);
 		assert.equal(source.legend.position, 'top');
 		assert.notEqual(source.tooltip?.enabled, false);
 		assert.equal(s.store.schema.length, 6);
+		assert.equal(s.store.schema[0].format, sampled ? undefined : '%Q');
+		assert.equal(source.plotConfig.line.connectNullData, true);
+		assert.equal(source.plotConfig.line.style.line['stroke-width'], 1);
 		assert.deepEqual(source.yAxis[0].plot.map(p => p.value), SERIES.map(s => s.label));
 		assert.ok(source.yAxis[0].plot.every(p => p.type === 'line'));
 		assert.equal(source.plotConfig.line.style.anchor.opacity, 0);
@@ -335,6 +339,7 @@ function configuration(id, s) {
 		assert.ok(s.chart.spec.children.every(mark => mark.type === 'line' && mark.scale.y.key === 'y' && mark.animate === false));
 		assert.equal(s.chart.spec.scale.color.domain.length, 5);
 		assert.equal(s.chart.spec.legend.color.position, 'top');
+		assert.equal(s.chart.spec.legend.color.navAnimate.duration, 0);
 		for (const options of [s.chart.spec, ...s.chart.spec.children]) {
 			assert.notEqual(options.tooltip, false);
 			assert.notEqual(options.interaction?.tooltip, false);
@@ -365,6 +370,9 @@ function configuration(id, s) {
 	else {
 		assert.equal(s.config.output, 'canvas');
 		assert.equal(s.config.data.plot['sampling-step'], 1);
+		assert.equal(s.config.data.plot['smart-sampling'], false);
+		assert.equal(s.config.data.plot['line-width'], 1);
+		assert.equal(s.config.data.plot.shadow, false);
 		assert.equal(s.config.data.plot.marker.visible, false);
 		assert.equal(s.config.data.plot.animation.speed, 0);
 		assert.equal(s.config.data['scale-y-2'], undefined);
@@ -498,6 +506,12 @@ describe('dashboard stock/native adapters', () => {
 			input = freeze(adapter.prepData(dashboardData()[0]));
 			const updating = adapter.updateChart(handle, input, element); env.states[0].complete(); await updating;
 			adapter.validateChart(handle, input, {rows: 300});
+			if (id.startsWith('fusiontime')) {
+				const wider = input.map(([time, ...values], i) => [time + i * 60000, ...values]);
+				const replacing = adapter.updateChart(handle, wider, element); env.states[0].complete(); await replacing;
+				assert.deepEqual(handle.chart.getJSONData().chart.timespread, {unit: 'minute', multiplier: 599});
+				adapter.validateChart(handle, wider, {rows: 300});
+			}
 			adapter.destroyChart(handle);
 		});
 	}

@@ -345,14 +345,14 @@ describe('benchmark trace availability checks', () => {
 		}
 	});
 
-	for (const id of ['chartgpu', 'deckgl', 'swiftplot']) {
+	for (const id of ['chartgpu', 'deckgl', 'swiftplot', 'g2-webgl']) {
 		it(`permits explicitly selected ${id}`, async () => {
 			assert.deepEqual([...await check(id)], [id]);
 		});
 	}
 
-	it('rejects timeout-prone variants before fixture/runtime setup', async () => {
-		for (const variant of ['g2-webgl', 'googlecharts'])
+	it('rejects restricted variants before fixture/runtime setup', async () => {
+		for (const variant of Object.keys(benchmarkRestrictions))
 			await assert.rejects(check(variant), error =>
 				error.message === `${variant}: ${benchmarkRestrictions[variant]}`);
 	});
@@ -361,7 +361,7 @@ describe('benchmark trace availability checks', () => {
 		const selected = [...await check(null)];
 		assert.deepEqual(selected, [...benchmarkVariants, 'idle']);
 		assert.ok(selected.includes('swiftplot'));
-		assert.equal(selected.includes('g2-webgl'), false);
+		assert.equal(selected.includes('g2-webgl'), true);
 		assert.equal(selected.includes('googlecharts'), false);
 		assert.equal(selected.includes('jscharting'), false);
 		assert.equal(selected.includes('lightningchart'), false);

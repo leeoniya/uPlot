@@ -143,14 +143,13 @@ export async function makeChart(data, host, wait) {
 			});
 		}
 		const {wasmContext} = result;
-		chart.xAxes.add(new DateTimeNumericAxis(wasmContext, {id: 'time', autoRange: EAutoRange.Always}));
+		const axis = {autoRange: EAutoRange.Always, drawMajorBands: false, drawMinorGridLines: false, drawMinorTickLines: false};
+		chart.xAxes.add(new DateTimeNumericAxis(wasmContext, {...axis, id: 'time'}));
 		chart.yAxes.add(new NumericAxis(wasmContext, {
-			id: 'percent', axisTitle: 'CPU / RAM (%)',
-			axisAlignment: EAxisAlignment.Left, autoRange: EAutoRange.Always,
+			...axis, id: 'percent', axisTitle: 'CPU / RAM (%)', axisAlignment: EAxisAlignment.Left,
 		}));
 		chart.yAxes.add(new NumericAxis(wasmContext, {
-			id: 'tcp', axisTitle: 'TCP Out (MB)',
-			axisAlignment: EAxisAlignment.Right, autoRange: EAutoRange.Always,
+			...axis, id: 'tcp', axisTitle: 'TCP Out (MB)', axisAlignment: EAxisAlignment.Right, drawMajorGridLines: false,
 		}));
 
 		for (const [name, values, yAxisId, stroke] of [

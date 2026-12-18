@@ -62,6 +62,9 @@ describe('bench-lifecycle-native contracts', () => {
 			created++;
 			chart.data = data;
 			assert.equal(options.yaxes.length, 2);
+			assert.notEqual(options.yaxes[0].gridLines, false);
+			assert.equal(options.yaxes[1].gridLines, false);
+			assert.equal(options.interaction.redrawOverlayInterval, 0);
 			assert.deepEqual(options.hooks.drawOverlay, []);
 			return chart;
 		}});
@@ -147,6 +150,10 @@ describe('bench-lifecycle-native contracts', () => {
 		const wait = {textContent: 'waiting'}, initial = lightweight.makeLifecycleChart(lightweight.prepData(smallLifecycleData(packed)), host, wait);
 		await pending(initial, wait);
 		assert.equal(lines.length, 3); assert.ok(lines.every(line => line.data.length === 2));
+		for (const {options} of lines) {
+			assert.equal(options.lastValueVisible, false);
+			assert.equal(options.title, undefined);
+		}
 		frames.shift()(); assert.equal(await initial, chart);
 		for (let pass = 0; pass < 2; pass++) {
 			const input = lightweight.prepData(packed);

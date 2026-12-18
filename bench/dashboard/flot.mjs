@@ -7,6 +7,7 @@ export async function makeChart(input, host, wait) {
 	let complete;
 	const ready = new Promise(resolve => { complete = resolve; });
 	const chart = $.plot($(host), SERIES.map(({label, color}, i) => ({label, color, data: input[i]})), {
+		interaction: {redrawOverlayInterval: 0},
 		xaxis: {mode: 'time', timeBase: 'milliseconds'},
 		yaxes: [{position: 'left'}],
 		series: {lines: {show: true}, points: {show: false}},

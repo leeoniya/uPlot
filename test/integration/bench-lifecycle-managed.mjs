@@ -112,6 +112,20 @@ const root = new URL('../../', import.meta.url);
 						const small = adapter.prepData(smallLifecycleData(packed));
 						chart = await bounded((adapter.makeLifecycleChart ?? adapter.makeChart)(small, host, wait), 'small-init');
 						const native = chart.chart ?? chart;
+						const table = id.startsWith('fusiontime') ? chart.store.getDataTable() : null;
+						const checkFusionLines = input => {
+							const {start, end} = native.getTimeSelection();
+							check(+start === input[0][0] && +end === input.at(-1)[0], 'FusionTime must show the full time range');
+							// The DataTable can hold every row while the chart still shows only two bins.
+							const sampled = id === 'fusiontime-sampled' && input.length > 2;
+							for (const color of ['#ff0000', '#0000ff', '#008000']) {
+								const paths = host.querySelectorAll('g[class$="-line-plot-meso"] path[stroke="' + color + '"]');
+								const segments = Math.max(...Array.from(paths, path => path.getAttribute('d').match(/L/g)?.length ?? 0));
+								check(sampled ? segments > 1 && segments < input.length - 1 : segments === input.length - 1,
+									'Unexpected FusionTime segment count for ' + color + ': ' + segments);
+							}
+						};
+						if (table) checkFusionLines(small);
 						const canvases = [...host.querySelectorAll('canvas')];
 						const report = {initialRows: 2, canvases: canvases.length, updates: []};
 						const rows = () => {
@@ -136,7 +150,7 @@ const root = new URL('../../', import.meta.url);
 							}
 							if (id.startsWith('anychart')) return [chart.chart.grouping().enabled(), chart.chart.scrollerGrouping().enabled()];
 							if (id.startsWith('devextreme')) return chart.option('commonSeriesSettings').aggregation;
-							if (id.startsWith('fusiontime')) return chart.getJSONData().xAxis;
+							if (id.startsWith('fusiontime')) return native.getBinning();
 							return null;
 						};
 						const sampling = JSON.stringify(settings());
@@ -172,8 +186,9 @@ const root = new URL('../../', import.meta.url);
 							if (id.startsWith('devextreme')) actual = chart.option('dataSource');
 							if (id === 'agcharts') actual = chart.getOptions().data;
 							if (id.startsWith('fusiontime')) {
-								check(chart.getJSONData().data === chart.store.getDataTable(), 'FusionTime rebound to a different table');
-								actual = chart.store.getDataTable().getData().data.map(row => row.slice(0, 4));
+								checkFusionLines(input);
+								check(native.getJSONData().data === table && chart.store.getDataTable() === table, 'FusionTime rebound to a different table');
+								actual = table.getData().data.map(row => row.slice(0, 4));
 							}
 							if (id === 'syncfusion') {
 								chart.series.forEach((series, s) => {

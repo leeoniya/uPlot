@@ -16,7 +16,7 @@ export async function makeChartWithOptions(input, host, wait, {sampling = false}
 			dataReducer: sampling ? {enabled: true, targetPoints: 1920, threshold: 3840} : {enabled: false},
 		},
 		series: seriesData(input), colors: SERIES.map(series => series.color),
-		dataLabels: {enabled: false}, stroke: {curve: 'straight'},
+		dataLabels: {enabled: false}, stroke: {curve: 'straight', width: 1},
 		markers: {size: 0, hover: {size: 0}},
 		xaxis: {type: 'datetime'},
 		legend: {position: 'top'},

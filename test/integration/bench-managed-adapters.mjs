@@ -211,7 +211,7 @@ describe('managed benchmark adapters', () => {
 				assert.equal(source.chart.multiCanvas, false);
 				assert.equal(source.chart.animation, 0);
 				assert.equal(source.chart.enableUTC, true);
-				assert.deepEqual(mock.schema[0], {name: 'Time', type: 'date', format: '%Q'});
+				assert.deepEqual(mock.schema[0], sampled ? {name: 'Time', type: 'date'} : {name: 'Time', type: 'date', format: '%Q'});
 				assert.deepEqual(source.xAxis, sampled ? {plot: 'Time'} : {
 					plot: 'Time',
 					binning: {year: [], month: [], day: [], hour: [], minute: [1], second: [], millisecond: []},
@@ -228,6 +228,7 @@ describe('managed benchmark adapters', () => {
 				]);
 				source.yAxis.forEach(autoDomain);
 				assert.equal(source.navigator.enabled, false);
+				assert.equal(source.plotConfig.line.connectNullData, true);
 				assert.equal(source.plotConfig.line.style.line['stroke-width'], 0.5);
 				for (const name of ['anchor', 'anchor:hover', 'anchor:highlight'])
 					assert.equal(source.plotConfig.line.style[name].opacity, 0);

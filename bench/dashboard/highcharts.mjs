@@ -36,7 +36,7 @@ export function makeChartWithOptions(input, host, wait, {boost = {}} = {}) {
 				legend: {verticalAlign: 'top'},
 				tooltip: {shared: true, animation: false},
 				plotOptions: {series: {
-					animation: false,
+					animation: false, lineWidth: 1,
 					marker: {enabled: false, states: {hover: {enabled: false}}},
 					events: {renderedCanvas() { complete(this); }},
 				}},

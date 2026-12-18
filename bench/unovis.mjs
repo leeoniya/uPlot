@@ -15,7 +15,8 @@ export async function makeChart(data, host, wait) {
 			el.style.cssText = 'position:absolute;inset:0 auto auto 0'; plot.append(el);
 			const components = (right ? [2] : [0, 1]).map(i => new Line({x: d => d.time, y: d => d[keys[i]],
 				curveType: 'linear', color: colors[i], lineWidth: 1}));
-			charts.push(new XYContainer(el, {components, width: 1920, height: 576, duration: 0,
+			// The harness resizes explicitly. Fit mode would redraw again on ResizeObserver.
+			charts.push(new XYContainer(el, {components, width: 1920, height: 576, sizing: 'extend', duration: 0,
 				margin: {top: 10, bottom: 35, left: 65, right: 75}, autoMargin: false,
 				xScale: benchmarkD3Scale.scaleUtc(), xAxis: right ? undefined : new Axis({type: 'x', gridLine: false, tickFormat: calendarLabel}),
 				yAxis: new Axis({type: 'y', position: right ? 'right' : 'left', gridLine: !right,

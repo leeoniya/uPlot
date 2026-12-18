@@ -13,6 +13,7 @@ import { summarizeBenchmarkTraceSamples, TRACE_HEADLINES } from '../../scripts/a
 import { TRACE_ACCOUNTING } from '../../scripts/bench-trace-policy.mjs';
 import { FRAME_PRESENTATION_PROTOCOL } from '../../scripts/bench-frame-presentation.mjs';
 import { benchmarkMode, resolveBenchmarkVulkan, variantReportName, suiteReportName, benchmarkVariantMetadata, runBenchmarkSuite, summarizeSavedBenchmarks } from '../../scripts/benchmarks-suite.mjs';
+import { formatBenchmarkHtml } from '../../scripts/benchmarks-display.mjs';
 import { lifecycleOperations } from '../../scripts/benchmarks-phases.mjs';
 import { demoDependencies, benchmarkMetadata, benchmarkVariants, benchmarkLibraryName, benchmarkVariantLabel, demoRestrictions, benchmarkRestrictions } from '../../bench/demo-dependencies.mjs';
 
@@ -761,13 +762,14 @@ describe('benchmark execution order', () => {
 			nivo: [14, 1630.6, 2215.6],
 			zingchart: [56, 975.6, 963.8],
 			g2: [46.7, 1277.2, 1476.5],
+			'g2-webgl': [499.4, 3121.4, 2993.9],
 			graph2d: [33, 2662.8, 33.7],
 			c3: [24.2, 2997.9, 1169.2],
 			kendo: [19.5, 4185.4, 4561.7],
 		};
 		const total = ([init, update, resize]) => init + update + resize;
 		const expected = Object.keys(referenceMs).sort((a, b) => total(referenceMs[a]) - total(referenceMs[b]));
-		assert.equal(expected.length, 59);
+		assert.equal(expected.length, 60);
 		assert.deepEqual(benchmarkVariants, expected);
 		const h = harness();
 		const report = await runBenchmarkSuite({trace: true, vulkan: false}, h.dependencies);
@@ -897,10 +899,10 @@ describe('benchmark library grouping', () => {
 });
 
 describe('benchmark metadata snapshots', () => {
-	it('covers all 67 demo IDs and 59 default variants without idle', () => {
+	it('covers all 67 demo IDs and 60 default variants without idle', () => {
 		assert.equal(Object.keys(benchmarkMetadata).length, 67);
 		assert.deepEqual(Object.keys(benchmarkMetadata).sort(), Object.keys(demoDependencies).sort());
-		assert.equal(variants.length, 59);
+		assert.equal(variants.length, 60);
 		assert.equal(new Set(variants).size, variants.length);
 		assert.equal(variants.includes('idle'), false);
 		assert.equal(new Set(benchmarkVariants.map(benchmarkLibraryName)).size, 44);
@@ -934,7 +936,7 @@ describe('benchmark metadata snapshots', () => {
 		const unknown = new Set(['lightningchart']);
 		for (const [id, metadata] of Object.entries(benchmarkMetadata))
 			assert.equal(metadata.lossy, unknown.has(id) ? null : lossy.has(id), id);
-		for (const id of ['uplot', 'uplot-release', 'chartjs', 'echarts', 'swiftplot'])
+		for (const id of ['uplot', 'uplot-release', 'chartjs', 'echarts', 'swiftplot', 'elastic'])
 			assert.deepEqual(benchmarkMetadata[id], {sampling: 'minmax', context: '2d', lossy: false});
 		assert.deepEqual(benchmarkMetadata.agcharts, {sampling: 'aggregation', context: '2d', lossy: false});
 		assert.deepEqual(benchmarkMetadata.scichart, {sampling: 'minmax', context: 'webgl2', lossy: false});
@@ -1430,6 +1432,7 @@ describe('benchmark suite modes and workers', () => {
 			assert.equal(frame.status, `Starting ${request.variant} (${partial.progress.completed.length + 1}/${variants.length})...`);
 			assert.notEqual(frame.final, true);
 			assert.deepEqual(frame.rows.map(row => row.variant), groupedVariants(partial.progress.completed));
+			assert.equal(readFileSync(join(directory, 'results-chrome-combined.html'), 'utf8'), formatBenchmarkHtml(frame));
 			assert.deepEqual(frame.warnings, []);
 			assert.deepEqual(partial.skipped, skipped);
 			if (request.variant === variants[0])
@@ -1444,7 +1447,7 @@ describe('benchmark suite modes and workers', () => {
 		const result = await runBenchmarkSuite({vulkan: false}, h.dependencies);
 		assert.deepEqual(result.progress.completed, variants);
 		assert.deepEqual(result.protocol.variants.slice(-12), variants.slice(-12));
-		assert.deepEqual(result.skipped.map(entry => entry.variant), ['lightningchart', 'g2-webgl', 'googlecharts', 'jscharting']);
+		assert.deepEqual(result.skipped.map(entry => entry.variant), ['lightningchart', 'googlecharts', 'jscharting']);
 		assert.ok(result.protocol.variants.includes('swiftplot'));
 		assert.equal('idleFirst' in result.protocol, false);
 		assert.equal('sameRunControlsOnly' in result.protocol, false);
@@ -1836,6 +1839,17 @@ describe('benchmark verbosity', () => {
 });
 
 describe('benchmark table and offline summary', () => {
+	it('saves the live HTML table beside the suite JSON and refreshes it for a plain verbose summary', async () => {
+		const h = harness();
+		await runBenchmarkSuite({variant: 'uplot', vulkan: true}, h.dependencies);
+		const file = join(directory, 'results-chrome-combined-vulkan.html');
+		const frame = h.frames.at(-1);
+		assert.equal(readFileSync(file, 'utf8'), formatBenchmarkHtml(frame));
+		assert.equal(existsSync(join(directory, 'results-chrome-combined.html')), false);
+		capture(() => summarizeSavedBenchmarks({vulkan: true, verbose: true}, undefined, {outputDirectory: directory}));
+		assert.equal(readFileSync(file, 'utf8'), formatBenchmarkHtml(frame, {verbose: true}));
+	});
+
 	const colorCases = [
 		[10, '34;197;94', 41], [15, '132;204;22', 112], [16, '142;204;22', 112],
 		[32, '250;204;21', 220], [33, '250;202;21', 220], [132, '249;115;22', 202],

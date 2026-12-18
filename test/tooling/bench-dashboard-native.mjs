@@ -213,10 +213,11 @@ function checkOptions(id, r) {
 			assert.deepEqual(o.legend, {}); assert.deepEqual(o.tooltip, {trigger: 'axis', confine: true});
 			assert.equal(o.xAxis.type, 'time');
 			assert.deepEqual(o.series.map(s => s.name), SERIES.map(s => s.label));
-			assert.ok(o.series.every(s => s.sampling === 'minmax' && s.showSymbol === false &&
+			assert.ok(o.series.every(s => s.sampling === 'minmax' && s.lineStyle.width === 1 && s.showSymbol === false &&
 				s.silent === undefined && s.emphasis === undefined)); break;
 		case 'flot':
 			assert.equal(o.yaxes.length, 1); assert.equal(o.legend.noColumns, 5);
+			assert.equal(o.interaction.redrawOverlayInterval, 0);
 			assert.equal(o.grid.hoverable, true); assert.equal(o.grid.autoHighlight, undefined);
 			assert.equal(o.xaxis.mode, 'time'); assert.equal(o.series.points.show, false); break;
 		case 'dygraphs':
@@ -227,17 +228,18 @@ function checkOptions(id, r) {
 			assert.deepEqual(Object.keys(o.axes), ['x', 'y']); assert.deepEqual(o.legend, {position: 'top'});
 			assert.equal(o.axes.x.type, 'time');
 			assert.equal(o.tooltip, undefined, 'keep native tooltips enabled');
-			assert.ok(o.series.every(s => s.yKeyAxis === 'y' && !s.marker.enabled)); break;
+			assert.ok(o.series.every(s => s.yKeyAxis === 'y' && s.strokeWidth === 1 && !s.marker.enabled)); break;
 		case 'canvasjs':
 			assert.equal(o.animationEnabled, false); assert.equal(o.zoomEnabled, undefined); assert.equal(o.axisY2, undefined);
 			assert.deepEqual(o.legend, {verticalAlign: 'top'});
 			assert.equal(o.toolTip, undefined, 'keep native tooltips enabled');
-			assert.ok(o.data.every(s => s.showInLegend && s.markerSize === 0 && s.type === 'line')); break;
+			assert.ok(o.data.every(s => s.showInLegend && s.lineThickness === 1 && s.markerSize === 0 && s.type === 'line')); break;
 		case 'kendo':
 			assert.equal(o.renderAs, 'canvas'); assert.equal(o.transitions, false); assert.deepEqual(o.legend, {position: 'top'});
 			assert.deepEqual(o.tooltip, {visible: true});
 			assert.equal(o.seriesDefaults.highlight, undefined, 'keep native hover highlighting');
 			assert.equal(o.seriesDefaults.type, 'scatterLine'); assert.equal(o.seriesDefaults.markers.visible, false);
+
 			assert.equal(o.xAxis.type, 'date'); assert.equal(o.yAxis, undefined); break;
 		case 'syncfusion':
 			assert.equal(o.enableCanvas, true); assert.equal(o.axes, undefined); assert.deepEqual(o.legendSettings, {position: 'Top'});
@@ -247,6 +249,7 @@ function checkOptions(id, r) {
 				!s.animation.enable && !s.marker.visible && s.type === 'Line')); break;
 		case 'devextreme':
 			assert.equal(o.animation.enabled, false); assert.equal(o.commonSeriesSettings.point.visible, false);
+			assert.equal(o.commonSeriesSettings.width, 1);
 			assert.equal(o.valueAxis, undefined, 'use the native single value axis');
 			assert.deepEqual(o.legend, {verticalAlignment: 'top', horizontalAlignment: 'center'});
 			assert.equal(o.argumentAxis.argumentType, 'datetime'); assert.deepEqual(o.tooltip, {enabled: true});

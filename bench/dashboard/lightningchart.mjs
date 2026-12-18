@@ -25,7 +25,7 @@ export async function makeChart(input, host, wait) {
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('LightningChart timeoutMs must be positive and finite.');
 	const chart = handle(host, 'LightningChart', false);
 	chart.timeoutMs = timeoutMs;
-	const {lightningChart, Themes, LegendPosition, AxisTickStrategies, AxisScrollStrategies, SolidLine, SolidFill, ColorHEX} = lcjs;
+	const {lightningChart, Themes, disableThemeEffects, LegendPosition, AxisTickStrategies, AxisScrollStrategies, SolidLine, SolidFill, ColorHEX} = lcjs;
 	try {
 		const canvas = chart.canvas = host.ownerDocument.createElement('canvas');
 		Object.assign(canvas.style, {position: 'absolute', left: '0px', top: '0px', width: `${WIDTH}px`, height: `${HEIGHT}px`});
@@ -43,7 +43,7 @@ export async function makeChart(input, host, wait) {
 			webgl: {version: 'webgl2'},
 			sharedContextOptions: {canvas, noCanvasStyles: true, noCanvasTransform: true, useIndividualCanvas: false},
 		});
-		chart.instance = chart.owner.ChartXY({container: chart.plot, theme: Themes.light,
+		chart.instance = chart.owner.ChartXY({container: chart.plot, theme: disableThemeEffects(Themes.light),
 			defaultAxisX: {type: 'linear-highPrecision'}, legend: {position: LegendPosition.TopCenter}});
 		chart.instance.setAnimationsEnabled(false).setTitle('').setCursorMode('show-all');
 		const xAxis = chart.instance.getDefaultAxisX().setTickStrategy(AxisTickStrategies.DateTime).setScrollStrategy(AxisScrollStrategies.fitting);

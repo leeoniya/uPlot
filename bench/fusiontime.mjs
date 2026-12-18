@@ -15,6 +15,11 @@ function prepData(packed) {
 	return rows;
 }
 
+// FusionTime counts both endpoint minutes in the displayed interval.
+function minuteSpread(rows) {
+	return {unit: 'minute', multiplier: (rows.at(-1)[0] - rows[0][0]) / 60000 + 1};
+}
+
 function makeChart(data, host, wait, runtimeOptions) {
 	return makeChartWithOptions(data, host, wait, runtimeOptions);
 }
@@ -28,7 +33,9 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 		// DataStore appends _row_id to input rows. Copy inside timed init so
 		// repeated samples can reuse prepData's output without vendor mutation.
 		const table = store.createDataTable(data.map(row => row.slice()), [
-			{name: 'Time', type: 'date', format: '%Q'},
+			// With native calendar bins, %Q makes 4.2.3 cache the gap between the first two
+			// timestamps as the minimum bin. Numeric epochs need no parser in this mode.
+			{name: 'Time', type: 'date', ...(sampled ? {} : {format: '%Q'})},
 			{name: 'CPU', type: 'number'},
 			{name: 'RAM', type: 'number'},
 			{name: 'TCP Out', type: 'number'},
@@ -45,6 +52,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 					animation: 0,
 					multiCanvas: false,
 					enableUTC: true,
+					// Otherwise a two-row chart can omit the first endpoint.
+					...(data.length === 2 ? {timeSpread: minuteSpread(data)} : {}),
 					paletteColors: '#ff0000,#0000ff,#008000',
 				},
 				caption: {text: 'Server Events'},
@@ -59,8 +68,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 					{plot: [line('CPU'), line('RAM')], orientation: 'left', format: {suffix: '%'}},
 					{plot: [line('TCP Out')], orientation: 'right', format: {suffix: ' MB'}},
 				],
-				// No persistent anchors; native styles also suppress hover markers.
-				plotConfig: {line: {style: {
+				// The two initial rows have empty calendar bins between them.
+				plotConfig: {line: {connectNullData: true, style: {
 					line: {'stroke-width': 1 / devicePixelRatio},
 					anchor: {opacity: 0},
 					'anchor:hover': {opacity: 0},
@@ -119,9 +128,11 @@ async function updateChart(handle, input, host, wait) {
 			// An empty query selects all rows. Keep the DataStore and its original table.
 			store.deleteRows([]);
 			store.appendRows(input.map(row => row.slice()));
-			// Empty charts have no data-engine subscriptions yet. Rebind through the
-			// public chart API so the first population follows the same update path.
-			chart.setJSONData({...chart.getJSONData(), data: store.getDataTable()});
+			const source = {...chart.getJSONData(), data: store.getDataTable()};
+			// getJSONData lowercases keys. A stale timeSpread can discard older rows.
+			if (source.chart.timespread && input.length >= 2)
+				source.chart = {...source.chart, timespread: minuteSpread(input)};
+			chart.setJSONData(source);
 		});
 		if (wait) wait.textContent = 'Done!';
 	}

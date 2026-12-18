@@ -111,9 +111,11 @@ function vendors() {
 		axisLeft: axisFn, axisRight: axisFn, axisBottom: axisFn, color: () => ({r: 1, g: 2, b: 3})};
 	globalThis.deck = {COORDINATE_SYSTEM: {CARTESIAN: 0}, OrthographicView: class {}, PathLayer: class { constructor(props) { this.props = props; } },
 		Deck: class {
-			constructor(props) { state.created++; this.props = props; queueMicrotask(() => this.redraw()); }
-			setProps(props) { Object.assign(this.props, props); }
-			redraw() { if (!state.held) this.props.onAfterRender({gl: state.context}); }
+			constructor(props) { state.created++; this.props = {}; this.setProps(props); }
+			setProps(props) {
+				Object.assign(this.props, props);
+				if (!state.held) queueMicrotask(() => this.props.onAfterRender({gl: state.context}));
+			}
 			finalize() { state.destroyed++; }
 		},
 	};
@@ -206,10 +208,20 @@ describe('benchmark lifecycle core exports', () => {
 					assert.deepEqual(seriesData(id, chart).map(a => a.length), [111100, 111100, 111100]);
 					assert.ok(seriesData(id, chart).every(a => a.every(Number.isFinite)));
 				}
+				if (id === 'chartjs') {
+					assert.notEqual(chart.options.scales.y.grid?.drawOnChartArea, false);
+					assert.equal(chart.options.scales.y2.grid.drawOnChartArea, false);
+				}
+				if (id === 'echarts') {
+					assert.notEqual(chart.options.yAxis[0].splitLine?.show, false);
+					assert.equal(chart.options.yAxis[1].splitLine.show, false);
+				}
 				if (id.startsWith('plotly')) {
 					assert.deepEqual(chart.layout.xaxis.range, [input[0][0], input[0].at(-1)]);
 					assert.equal(chart.layout.yaxis.autorange, true);
 					assert.equal(chart.layout.yaxis2.autorange, true);
+					assert.equal(chart.layout.yaxis2.showgrid, false);
+					assert.equal(chart.layout.yaxis2.zeroline, false);
 				}
 			}
 			dispose(id, chart);

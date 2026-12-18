@@ -30,7 +30,8 @@ function buildChart(data, React, chart, {width, height}) {
 			h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], tickFormatter: calendarLabel, tickCount: 12, ticks}),
 			h(C.YAxis, {yAxisId: 'percent', orientation: 'left', domain: ['auto', 'auto'], tickFormatter: value => `${value}%`, width: 65}),
 			h(C.YAxis, {yAxisId: 'mb', orientation: 'right', domain: ['auto', 'auto'], tickFormatter: value => `${value} MB`, width: 75}),
-			h(C.Legend, {verticalAlign: 'top', height: 30}),
+			// A changing legend width triggers a second layout and redraw of all three paths.
+			h(C.Legend, {verticalAlign: 'top', width: 320, height: 30, wrapperStyle: {left: '50%', transform: 'translateX(-50%)'}}),
 			h(C.Tooltip, {labelFormatter: calendarLabel, isAnimationActive: false}),
 			C.useXAxisScale && C.useYAxisScale && C.usePlotArea && h(HoverScales, {React, C, chart, data, width, height: height - 40}),
 			...['cpu', 'ram', 'tcp'].map((key, i) => h(C.Line, {

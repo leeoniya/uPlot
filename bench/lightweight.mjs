@@ -61,7 +61,6 @@ function makeChart(data, host, wait) {
 	try {
 		for (let i = 0; i < names.length; i++) {
 			const line = chart.addSeries(LightweightCharts.LineSeries, {
-				title: names[i],
 				color: colors[i],
 				lineWidth: 1,
 				priceScaleId: i === 2 ? 'right' : 'left',
@@ -69,6 +68,7 @@ function makeChart(data, host, wait) {
 				pointMarkersVisible: false,
 				lastPriceAnimation: LightweightCharts.LastPriceAnimationMode.Disabled,
 				priceLineVisible: false,
+				lastValueVisible: false,
 			});
 			line.setData(data[i]);
 			series.push(line);
@@ -140,8 +140,8 @@ function updateChart(chart, input, host, wait) {
 }
 
 export function resizeChart(chart, {width, height}, host, wait) {
-	chart.resize(width, height, true);
-	// Preserve the benchmark's all-data view without calling setData again.
+	// Let resize and fitContent share the queued draw.
+	chart.resize(width, height);
 	chart.timeScale().fitContent();
 	return rendered(chart, wait);
 }

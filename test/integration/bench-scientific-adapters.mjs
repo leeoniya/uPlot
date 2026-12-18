@@ -180,6 +180,12 @@ describe('scientific benchmark adapters', () => {
 		const axes = [...mock.chart.xAxes.items, ...mock.chart.yAxes.items].map(axis => axis.options);
 		assert.deepEqual(axes.map(axis => axis.autoRange), ['Always', 'Always', 'Always']);
 		assert.deepEqual(axes.slice(1).map(axis => axis.axisAlignment), ['Left', 'Right']);
+		for (const axis of axes) {
+			assert.equal(axis.drawMajorBands, false);
+			assert.equal(axis.drawMinorGridLines, false);
+			assert.equal(axis.drawMinorTickLines, false);
+		}
+		assert.equal(axes[2].drawMajorGridLines, false);
 		const lines = mock.chart.renderableSeries.items.map(line => line.options);
 		assert.deepEqual(lines.map(line => line.yAxisId), ['percent', 'percent', 'tcp']);
 		for (let i = 0; i < 3; i++) {

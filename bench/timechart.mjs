@@ -23,8 +23,10 @@ export async function makeChart({baseTime, series}, host, wait) {
 	Object.assign(element.style, {width: '1920px', height: '576px'});
 	host.append(title, element);
 	// TimeChart installs its own array prototype to track uploads. Give it an owned array.
-	const chart = new TimeChart(element, {baseTime, series: series.map(s => ({...s, data: s.data.slice()})),
-		lineWidth: 1, xRange: 'auto', yRange: 'auto', xScaleType: d3.scaleUtc});
+	const chart = new TimeChart(element, {baseTime,
+		// One-pixel lines need no thick-line triangle strips.
+		series: series.map(s => ({...s, lineType: TimeChart.LineType.NativeLine, data: s.data.slice()})),
+		lineWidth: 1 / devicePixelRatio, xRange: 'auto', yRange: 'auto', xScaleType: d3.scaleUtc});
 	await frame();
 	if (wait) wait.textContent = 'Done!';
 	return {element, chart};

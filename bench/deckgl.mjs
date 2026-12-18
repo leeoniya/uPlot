@@ -307,8 +307,8 @@ async function renderChange(chart, change, wait) {
 		await new Promise((resolve, reject) => {
 			const props = change();
 			pendingRenders.set(chart, {resolve, reject, width: props.width, height: props.height});
+			// Deck applies new layers on its next frame. A forced redraw would render the old layers.
 			chart.deck.setProps(props);
-			chart.deck.redraw(true);
 		});
 		if (chart.error) throw chart.error;
 		if (wait) wait.textContent = 'Done!';

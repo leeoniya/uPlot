@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { stripVTControlCharacters } from 'node:util';
-import { createBenchmarkDisplay, formatBenchmarkDisplay, countTerminalLines, benchmarkDisplayColorDepth } from '../../scripts/benchmarks-display.mjs';
+import { Window } from 'happy-dom';
+import { createBenchmarkDisplay, formatBenchmarkDisplay, formatBenchmarkHtml, countTerminalLines, benchmarkDisplayColorDepth } from '../../scripts/benchmarks-display.mjs';
 import { benchmarkLibraryName, benchmarkMetadata } from '../../bench/demo-dependencies.mjs';
 
 const one = [{variant: 'uplot', ms: 1.25}];
@@ -100,6 +101,44 @@ describe('benchmark display colors', () => {
 	};
 	const color = (rgb, depth) => depth === 24 ? `38;2;${rgb.join(';')}` : `38;5;${nearest(rgb)}`;
 	const expected = (values, depth, logs) => values.map(value => [color(rgbAt(value, logs), depth), value.toFixed(1)]);
+
+	it('matches truecolor terminal cells and scale stops in the standalone HTML table', t => {
+		const window = new Window();
+		t.after(() => window.happyDOM.close());
+		const rows = [
+			{variant: 'd3-svg', context: 'svg', sampling: 'none', lossy: false, 'prep ms': 1, 'main ms': 2, 'gpu ms': 3,
+				'init ms': 0, 'update ms': 0.011, 'present ms': 15, 'peak MB': 20, 'retained MB': 10, 'resize ms': 3, 'hover10 ms': ''},
+			{variant: 'uplot', context: '2d', sampling: 'minmax', lossy: true, 'prep ms': 2, 'main ms': 3, 'gpu ms': 4,
+				'init ms': 5, 'update ms': 0.013, 'present ms': 10, 'peak MB': 18, 'retained MB': -1, 'resize ms': '-', 'hover10 ms': 5},
+		];
+		for (const verbose of [false, true]) {
+			const html = formatBenchmarkHtml({rows}, {verbose});
+			assert.doesNotMatch(html, /\x1b/);
+			const doc = new window.DOMParser().parseFromString(html, 'text/html');
+			assert.deepEqual(Array.from(doc.querySelectorAll('caption span'), label => label.textContent),
+				['Minimum', '1.5× cap', '2× cap', '4× cap', '8× cap', '16× cap']);
+			const gradient = doc.querySelector('caption div').style.background;
+			assert.match(gradient, /linear-gradient/);
+			assert.deepEqual(gradient.match(/\d+/g).map(Number), rgbs.flat());
+			const terminal = formatBenchmarkDisplay({rows}, {verbose, colorDepth: 24});
+			const expected = tableText(terminal).split('\n').filter(line => line.startsWith('│'))
+				.map(line => line.split(/│ │|│/).slice(1, -1).map(cell => cell.trim()));
+			const actual = Array.from(doc.querySelectorAll('tr'), row => Array.from(row.cells, cell => {
+				const rgb = cell.style.color.match(/\d+/g);
+				return rgb ? `\x1b[38;2;${rgb.join(';')}m${cell.textContent}\x1b[39m` : cell.textContent;
+			}));
+			assert.deepEqual(actual, expected);
+			assert.equal(doc.querySelector('th.split').textContent, 'resize ms');
+		}
+	});
+
+	it('escapes HTML labels, cells, and warnings and omits the gradient without a numeric scale', () => {
+		const html = formatBenchmarkHtml({rows: [{variant: '<b>A & B</b>', context: 'svg', 'rAF <ms>': 3}], warnings: ['\x1b[31m<script>']});
+		assert.doesNotMatch(html, /<caption>|linear-gradient|<b>|<script>|\x1b/);
+		assert.match(html, /&lt;b&gt;A &amp; B&lt;\/b&gt;/);
+		assert.match(html, /rAF &lt;ms&gt;/);
+		assert.match(html, /Warning: &lt;script&gt;/);
+	});
 
 	for (const colorDepth of [8, 24]) for (const width of [61, 62, 64, 80, 137]) {
 		it(`renders a ${width}-cell legend with exact stops, RGB intermediates, and aligned labels at depth ${colorDepth}`, () => {

@@ -46,8 +46,7 @@ function evaluate(files, id, extra = {}) {
 function expectedExports(id) {
 	const names = ['makeChart', 'prepData'];
 	if (!oldVariants.includes(id) && id !== 'uplot-release') names.push('destroyChart');
-	if (!['jscharting', 'googlecharts', 'g2-webgl'].includes(id)) names.push('updateChart');
-	if (!['jscharting', 'googlecharts'].includes(id)) names.push('resizeChart');
+	if (!['jscharting', 'googlecharts'].includes(id)) names.push('updateChart', 'resizeChart');
 	if (['uplot', 'uplot-release', 'd3', 'chartjs', 'dygraphs', 'apexcharts', 'highcharts', 'lightweight', 'plotly',
 		'canvasjs', 'bokeh', 'd3fc', 'deckgl', 'billboard', 'devextreme', 'anychart', 'recharts', 'd3-svg',
 		'd3-minmax', 'd3-svg-minmax', 'plotly-svg', 'highcharts-svg', 'bokeh-canvas', 'd3fc-canvas', 'swiftplot'].includes(id))
@@ -282,7 +281,8 @@ describe('benchmark demo sources', () => {
 		const {exports, wait} = evaluate(files, 'flot', {$});
 		assert.equal(exports.makeChart(data, host, wait), plot);
 		assert.equal(wait.textContent, 'not started');
-		assert.deepEqual(Object.keys(options), ['xaxis', 'yaxes', 'hooks']);
+		assert.deepEqual(Object.keys(options), ['interaction', 'xaxis', 'yaxes', 'hooks']);
+		assert.equal(options.interaction.redrawOverlayInterval, 0);
 		assert.deepEqual(Array.from(options.yaxes, axis => axis.position), ['left', 'right']);
 		assert.equal(options.yaxes[0].tickFormatter(25.5), '25.5%');
 		assert.equal(options.yaxes[1].tickFormatter(6.25), '6.25 MB');

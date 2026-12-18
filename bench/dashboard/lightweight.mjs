@@ -12,9 +12,9 @@ export async function makeChart(input, host, wait) {
 			leftPriceScale: {visible: true, autoScale: true}, rightPriceScale: {visible: false},
 			timeScale: {timeVisible: true, secondsVisible: false, minBarSpacing: 0.0001, enableConflation: true},
 		});
-		chart.series = SERIES.map(({label, color}) => chart.instance.addSeries(LightweightCharts.LineSeries, {
-			title: label, color, lineWidth: 1, priceScaleId: 'left', pointMarkersVisible: false,
-			lastPriceAnimation: LightweightCharts.LastPriceAnimationMode.Disabled, priceLineVisible: false,
+		chart.series = SERIES.map(({color}) => chart.instance.addSeries(LightweightCharts.LineSeries, {
+			color, lineWidth: 1, priceScaleId: 'left', pointMarkersVisible: false,
+			lastPriceAnimation: LightweightCharts.LastPriceAnimationMode.Disabled, priceLineVisible: false, lastValueVisible: false,
 		}));
 		await updateChart(chart, input, host, wait);
 		return chart;

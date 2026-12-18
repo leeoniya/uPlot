@@ -206,6 +206,8 @@ describe('benchmark WebGL adapters', () => {
 			assert.deepEqual(renderer.x, {field: 'x'});
 		}
 		assert.equal(mock.tools[0].mode, 'vline');
+		assert.deepEqual(mock.tools[0].renderers, [renderers[0]]);
+		assert.equal(mock.tools[0].tooltips.length, 4);
 		mock.finish();
 		assert.equal(await pending, mock.view);
 		assert.equal(wait.textContent, 'Done!');

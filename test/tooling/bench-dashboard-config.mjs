@@ -170,11 +170,12 @@ function checkConfig(id, r) {
 		assert.equal(o.options.events, undefined, 'keep native pointer events');
 		assert.deepEqual(o.options.interaction, {intersect: false});
 		assert.deepEqual(o.options.plugins.decimation, {enabled: true, algorithm: 'min-max'});
-		assert.deepEqual(o.data.datasets.map(s => [s.label, s.borderColor, s.pointRadius]), SERIES.map(s => [s.label, s.color, 0]));
+		assert.deepEqual(o.data.datasets.map(s => [s.label, s.borderColor, s.pointRadius, s.borderWidth]), SERIES.map(s => [s.label, s.color, 0, 1]));
 	}
 	else if (id.startsWith('apexcharts')) {
 		assert.equal(o.chart.width, WIDTH); assert.equal(o.chart.height, HEIGHT);
 		assert.equal(o.chart.renderer, 'canvas'); assert.equal(o.chart.animations.enabled, false);
+		assert.deepEqual(o.stroke, {curve: 'straight', width: 1});
 		assert.deepEqual(o.chart.dataReducer, id.endsWith('-sampled') ? {enabled: true, targetPoints: 1920, threshold: 3840} : {enabled: false});
 		assert.equal(o.yaxis, undefined); assert.deepEqual(o.legend, {position: 'top'}); assert.equal(o.markers.size, 0);
 		assert.equal(o.xaxis.type, 'datetime');
@@ -187,6 +188,7 @@ function checkConfig(id, r) {
 		assert.equal(o.chart.animation, false); assert.deepEqual(o.legend, {verticalAlign: 'top'});
 		assert.equal(o.xAxis.type, 'datetime');
 		assert.deepEqual(o.tooltip, {shared: true, animation: false});
+		assert.equal(o.plotOptions.series.lineWidth, 1);
 		assert.equal(o.plotOptions.series.enableMouseTracking, undefined, 'keep native mouse tracking');
 		assert.equal(o.plotOptions.series.states, undefined, 'keep native series hover states');
 		assert.equal(Array.isArray(o.yAxis), false); assert.equal(o.plotOptions.series.marker.enabled, false);

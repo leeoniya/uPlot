@@ -15,9 +15,10 @@ export function prepData(packed) {
 }
 export function makeChart(columns, host, wait) {
 	const chart = c3.generate({bindto: host, size: {width: 1920, height: 600}, title: {text: 'Server Events'},
-		data: {x: 'time', columns, names: {cpu: 'CPU', ram: 'RAM', tcp: 'TCP Out'},
+		data: {x: 'time', xSort: false, columns, names: {cpu: 'CPU', ram: 'RAM', tcp: 'TCP Out'},
 			axes: {cpu: 'y', ram: 'y', tcp: 'y2'}, colors: {cpu: 'red', ram: 'blue', tcp: 'green'}},
-		axis: {x: {type: 'timeseries', tick: {count: 10, format: '%b %d'}},
+		// A tick count makes C3 collect and sort every timestamp even with fit disabled.
+		axis: {x: {type: 'timeseries', tick: {fit: false, format: '%b %d'}},
 			y: {tick: {format: v => `${v}%`}}, y2: {show: true, tick: {format: v => `${v} MB`}}},
 		grid: {y: {show: true}}, point: {show: false}, transition: {duration: 0},
 		// C3 creates one invisible DOM event rectangle per timestamp for its native interaction layer.

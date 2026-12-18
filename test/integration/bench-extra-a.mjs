@@ -141,6 +141,8 @@ describe('extra benchmark adapters A', () => {
 			const load = () => options.chart.events.load.call(chart);
 			const rendered = series => options.plotOptions.series.events.renderedCanvas.call(series);
 			assert.equal(options.boost.useGPUTranslations, false);
+			assert.ok(options.boost.chunkSize >= 55550);
+			assert.equal(options.yAxis[1].gridLineWidth, 0);
 			assert.deepEqual(options.series.map(s => s.yAxis), [0, 0, 1]);
 			autoAxes(options.yAxis);
 			if (loadFirst) load();

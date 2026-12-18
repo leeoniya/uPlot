@@ -65,13 +65,15 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {boost = {}} = {
 				boost: {
 					// Float32 GPU translations lose small increments in epoch milliseconds.
 					useGPUTranslations: false,
+					// Process the full series in one pass instead of spreading hover setup across frames.
+					chunkSize: 65536,
 					...boost,
 				},
 				title: {text: 'Server Events'},
 				xAxis: {type: 'datetime'},
 				yAxis: [
 					{title: {text: '%'}, labels: {format: '{value} %'}},
-					{title: {text: 'MB'}, labels: {format: '{value} MB'}, opposite: true},
+					{title: {text: 'MB'}, labels: {format: '{value} MB'}, opposite: true, gridLineWidth: 0},
 				],
 				tooltip: {shared: true, valueDecimals: 2, animation: false},
 				plotOptions: {
@@ -80,7 +82,7 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {boost = {}} = {
 						// SVG's first mousemove must build the native search tree synchronously.
 						...(boost.enabled === false ? {kdNow: true} : {}),
 						events: {
-							// Boost processes hover points in chunks after drawing. Do not
+							// Boost processes hover points after drawing. Do not
 							// report completion at the earlier chart render event.
 							renderedCanvas() {
 								complete(this);

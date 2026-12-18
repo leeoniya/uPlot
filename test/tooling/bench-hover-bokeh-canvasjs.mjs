@@ -44,7 +44,7 @@ function bokehFixture(length = 11001) {
 		coordinates: {x_scale: {compute: xPixel}, y_scale: {compute: y => yPixel(y, s)}},
 		glyph: {x: xs.slice(), y: ys[s].slice(), sx: Float64Array.from(xs, xPixel), sy: Float64Array.from(ys[s], y => yPixel(y, s))},
 	}));
-	const tooltipHosts = renderers.map(() => element());
+	const tooltipHosts = [element()];
 	const contents = tooltipHosts.map(tooltipHost => {
 		const content = element(), inner = element();
 		inner.root = {host: tooltipHost};
@@ -52,18 +52,19 @@ function bokehFixture(length = 11001) {
 		return content;
 	});
 	const tooltips = contents.map(content => ({content, visible: true, position: null}));
-	const hover = {model: {type: 'HoverTool', active: true}, ttmodels: new Map(renderers.map((r, s) => [r, tooltips[s]])), _current_sxy: null};
+	const hover = {model: {type: 'HoverTool', active: true}, ttmodels: new Map([[renderers[0], tooltips[0]]]), _current_sxy: null};
 	const chart = {
 		model: {renderers, lod_threshold: null},
 		canvas_view: {el: canvas, bbox: {width: 1200, height: 400}},
 		renderer_views: new Map(renderers.map((r, s) => [r, views[s]])),
 		tool_views: new Map([[hover.model, hover]]),
 	};
-	const select = (target, index = target.index, s = target.seriesIndex) => {
+	const select = (target, index = target.index, rendererIndex = 0) => {
 		manager.inspectors.clear();
-		manager.inspectors.set(renderers[s], {line_indices: [index - 1]});
+		manager.inspectors.set(renderers[rendererIndex], {line_indices: [index - 1]});
+		const s = target.seriesIndex;
 		hover._current_sxy = [xPixel(xs[index]), yPixel(ys[s][index], s), 'xy'];
-		tooltips[s].position = [views[s].glyph.sx[index], views[s].glyph.sy[index]];
+		tooltips[0].position = [views[0].glyph.sx[index], views[0].glyph.sy[index]];
 		const table = element();
 		table.append(element('Time: date'));
 		for (let field = 0; field < 3; field++) {
@@ -73,13 +74,13 @@ function bokehFixture(length = 11001) {
 			value.selector = '[data-value]';
 			row.append(label); row.append(value); table.append(row);
 		}
-		contents[s].textContent = '';
-		contents[s].append(table);
+		contents[0].textContent = '';
+		contents[0].append(table);
 	};
 	return {input, host, chart, canvas, select, hover, manager, renderers, views, tooltips, tooltipHosts, xPixel,
 		value: (i, s) => input[fields[s]][i], x: i => input.x[i],
-		staleText(s = 0) { contents[s].lastElementChild.children[s + 1].children[1].textContent = '999999%'; },
-		hide(s = 0) { tooltipHosts[s].style.display = 'none'; },
+		staleText(s = 0) { contents[0].lastElementChild.children[s + 1].children[1].textContent = '999999%'; },
+		hide() { tooltipHosts[0].style.display = 'none'; },
 		clear() { manager.inspectors.clear(); },
 		wrongValue(s = 0, i = 1000) { views[s].glyph.y[i] += 1; },
 	};

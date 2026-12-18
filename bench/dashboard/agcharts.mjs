@@ -12,7 +12,7 @@ export async function makeChart(input, host, wait) {
 			// Community has no animation module; retain native line aggregation.
 			series: SERIES.map(({id, label, color}) => ({
 				type: 'line', xKey: 'time', xKeyAxis: 'x', yKey: id, yKeyAxis: 'y',
-				yName: label, stroke: color,
+				yName: label, stroke: color, strokeWidth: 1,
 				marker: {enabled: false},
 			})),
 			axes: {x: {type: 'time', position: 'bottom'}, y: {type: 'number', position: 'left'}},

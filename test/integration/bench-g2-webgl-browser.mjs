@@ -75,7 +75,7 @@ async function smokeSample() {
 			nodeName: element.nodeName,
 			fillIsNone: element.parsedStyle.fill?.isNone === true,
 			fillDrawcalls: (element.renderable3D?.drawcalls ?? []).filter(call => call instanceof InstancedFillDrawcall).length,
-			commands: element.parsedStyle.path?.absolutePath?.length,
+			commands: element.parsedStyle.d?.absolutePath?.length,
 			drawcalls: (element.renderable3D?.drawcalls ?? []).map(drawcall => ({
 				kind: drawcall instanceof InstancedPathDrawcall ? 'InstancedPathDrawcall'
 					: drawcall instanceof InstancedLineDrawcall ? 'InstancedLineDrawcall' : drawcall.constructor.name,
@@ -90,7 +90,7 @@ async function smokeSample() {
 		capture.begin();
 		const data = adapter.prepData(packed);
 		check(data.length === 200, 'Expected only 200 rows');
-		chart = await adapter.makeChart(data, host, wait);
+		chart = await adapter.makeChart([data[0], data.at(-1)], host, wait);
 		report.adapterMs = performance.now() - start;
 		check(wait.textContent === 'Done!', 'Adapter did not report readiness');
 
@@ -98,8 +98,10 @@ async function smokeSample() {
 		for (const context of chart.getWebGLContexts()) capture.track(context);
 		report.initial = await capture.complete({timeoutMs: 1000, webgl1Finish: true});
 		check(report.initial.status === 'complete', 'Initial GPU completion failed');
-		// No reconstruction or getContext acquisition: only explicit adapter registration.
+		const initialContext = gl;
 		capture.begin();
+		await adapter.updateChart(chart, data, host);
+		check(chart.getWebGLContexts()[0] === initialContext, 'Update replaced the WebGL context');
 		for (const context of chart.getWebGLContexts()) capture.track(context);
 		report.reused = await capture.complete({timeoutMs: 1000, webgl1Finish: true});
 		check(report.reused.status === 'complete' && report.reused.contexts.length === 1, 'Reused context completion failed');
@@ -136,7 +138,7 @@ async function smokeSample() {
 }
 
 (process.env.TEST_G2_WEBGL_BROWSER === '1' ? describe : describe.skip)('G2 WebGL cached-browser smoke', function() {
-	it('renders 200 rows natively, fences reused contexts, and destroys the chart within 5s', {timeout: 55000}, async () => {
+	it('updates two rows to 200 on the same WebGL context and destroys the chart within 5s', {timeout: 55000}, async () => {
 		let browser, client, server, profile, totalTimer, sampleTimer;
 		let log = '', phase = 'loading cached files';
 		const exceptions = [];
@@ -227,7 +229,8 @@ async function smokeSample() {
 			assert.equal(report.error, undefined);
 			assert.equal(report.cleanupError, undefined);
 			assert.equal(report.paths.length, 3);
-			assert.ok(report.paths.every(path => path.nodeName === 'path' && path.drawcalls.some(call => call.kind === 'InstancedPathDrawcall')));
+			assert.ok(report.paths.every(path => path.nodeName === 'path' && path.commands === report.rows &&
+				path.drawcalls.some(call => call.kind === 'InstancedPathDrawcall')));
 			assert.ok(report.paths.every(path => path.fillIsNone && path.fillDrawcalls === 0), 'Line series must not generate invisible fill geometry');
 			assert.ok(report.totalMs < sampleMs);
 			assert.deepEqual(exceptions, [], 'Uncaught browser exceptions');

@@ -102,6 +102,7 @@ Saved summaries require explicit matching requestedBackend metadata and sampling
 Each operation has a five-second budget. Library errors or timeouts leave unavailable metrics and continue the suite.
 Ordinary errors or timeouts in explicit idle diagnostics also continue the suite. Cancellation and infrastructure failures stop the suite.
 Reports use results-chrome-dashboard-<mode>[-vulkan][-variant].json in .cache/benchmarks.
+Each suite also saves a truecolor HTML table beside its JSON report. --summarize-only regenerates the table.
 Traces use trace-chrome-dashboard-<mode>[-vulkan]-<variant>.json with the capture compression suffix.
 Single-chart reports use separate paths. Temporary Chrome profiles use the system temporary directory.`);
 	process.exit(0);
@@ -262,6 +263,7 @@ Pinned demo dependencies remain cached. Stable lookup errors stop the run rather
 CHROME_BIN overrides the browser and skips update checks. --install-only updates the browser without a benchmark.
 Automatic browser installation requires Linux x64 and unzip.
 Results and compressed traces go to .cache/benchmarks. Each mode has its own default report files.
+Each suite also saves a truecolor HTML table beside its JSON report. --summarize-only regenerates the table.
 Use --vulkan to enable GPU and request Vulkan on any platform. Use --no-vulkan to disable automatic Vulkan selection.
 These flags cannot be combined. Vulkan reports and traces use separate filenames and backend metadata.
 Use --summarize-only with any command to summarize its saved suite report without starting Chrome.

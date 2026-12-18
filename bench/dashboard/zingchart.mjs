@@ -18,7 +18,8 @@ export async function makeChart(input, host, wait) {
 					type: 'line',
 					legend: {layout: '1x5', align: 'center', 'vertical-align': 'top'},
 					plot: {
-						mode: 'fast', 'sampling-step': 1,
+						mode: 'fast', 'sampling-step': 1, 'smart-sampling': false,
+						'line-width': 1, shadow: false,
 						marker: {visible: false}, animation: {effect: 0, speed: 0},
 					},
 					'scale-x': {transform: {type: 'date', all: '%H:%i'}},

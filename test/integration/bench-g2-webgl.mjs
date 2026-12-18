@@ -82,7 +82,7 @@ function checkConfig(state, host) {
 	assert.deepEqual(o.scale.x, {type: 'time', nice: false});
 	autoDomain(o.scale.x);
 	assert.deepEqual(o.scale.color, {type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']});
-	assert.deepEqual(o.legend, {color: {position: 'bottom'}});
+	assert.deepEqual(o.legend, {color: {position: 'bottom', navAnimate: {duration: 0}}});
 	assert.deepEqual(o.children.map(mark => mark.encode.y), ['cpu', 'ram', 'tcp']);
 	assert.deepEqual(o.children.map(mark => mark.encode.color), ['CPU', 'RAM', 'TCP Out'].map(value => ({type: 'constant', value})));
 	assert.deepEqual(o.children.map(mark => mark.scale.y.key), ['percent', 'percent', 'tcp']);
@@ -159,7 +159,7 @@ describe('G2 WebGL benchmark adapter (no browser)', () => {
 		checkConfig(alternate, host);
 		assert.equal(alternate.constructorOptions.renderer, alternate.renderers[0]);
 		// Default targets are WebGL2 then WebGL1; do not force a software backend.
-		assert.deepEqual(alternate.rendererArgs, []);
+		assert.deepEqual(Object.keys(alternate.rendererArgs[0]), ['onContextCreationError']);
 		assert.equal(JSON.stringify(alternate.options), JSON.stringify(plain.options));
 		webgl.destroyChart(chart);
 	});
@@ -188,6 +188,51 @@ describe('G2 WebGL benchmark adapter (no browser)', () => {
 		state.surface.getContextService = () => assert.fail('must not access a destroyed renderer');
 		assert.deepEqual(chart.getWebGLContexts(), []);
 		assert.equal(state.destroyed, 1);
+	});
+
+	it('rejects failed context creation even when G2 leaves render pending and cleanup throws', async () => {
+		const state = vendor({ready: new Promise(() => {}), cleanupError: new Error('cleanup failed')});
+		state.gl = null;
+		const wait = {textContent: 'Rendering...'};
+		const pending = webgl.makeChart(data, {}, wait);
+		state.rendererArgs[0].onContextCreationError({statusMessage: 'disabled by browser'});
+		await assert.rejects(pending, /G2 WebGL context creation failed: disabled by browser/);
+		assert.equal(state.destroyed, 1);
+		assert.equal(wait.textContent, 'Rendering...');
+	});
+
+	it('allows WebGL1 fallback after a failed WebGL2 request', async () => {
+		const {promise, resolve} = Promise.withResolvers();
+		const state = vendor({ready: promise});
+		const pending = webgl.makeChart(data, {});
+		state.gl = null;
+		state.rendererArgs[0].onContextCreationError({statusMessage: 'no WebGL2'});
+		await Promise.resolve();
+		state.gl = {isContextLost: () => false};
+		setTimeout(resolve, 0);
+		const chart = await pending;
+		assert.deepEqual(chart.getWebGLContexts(), [state.gl]);
+		webgl.destroyChart(chart);
+	});
+
+	it('awaits the full-data update on the same chart and WebGL context', async () => {
+		const state = vendor();
+		const host = {};
+		const chart = await webgl.makeChart([data[0], data.at(-1)], host);
+		const {promise, resolve} = Promise.withResolvers();
+		let input;
+		chart.changeData = rows => { input = rows; return promise; };
+		const wait = {textContent: 'Rendering...'};
+		const pending = webgl.updateChart(chart, data, host, wait);
+		await Promise.resolve();
+		assert.equal(input, data);
+		assert.equal(wait.textContent, 'Rendering...');
+		resolve();
+		await pending;
+		assert.equal(wait.textContent, 'Done!');
+		assert.deepEqual(chart.getWebGLContexts(), [state.gl]);
+		assert.equal(state.charts.length, 1);
+		webgl.destroyChart(chart);
 	});
 
 	it('creates a fresh renderer for each chart while reusing frozen prepared data', async () => {
@@ -237,9 +282,10 @@ describe('G2 WebGL benchmark adapter (no browser)', () => {
 		});
 	}
 
-	it('exports callable Canvas and WebGL APIs with shared resize support', () => {
+	it('exports callable Canvas and WebGL APIs with shared update and resize support', () => {
 		assert.deepEqual(Object.keys(canvas), ['destroyChart', 'makeChart', 'makeChartWithOptions', 'prepData', 'resizeChart', 'updateChart']);
-		assert.deepEqual(Object.keys(webgl), ['destroyChart', 'makeChart', 'prepData', 'resizeChart']);
+		assert.deepEqual(Object.keys(webgl), ['destroyChart', 'makeChart', 'prepData', 'resizeChart', 'updateChart']);
+		assert.equal(webgl.updateChart, canvas.updateChart);
 		for (const api of [canvas, webgl])
 			for (const value of Object.values(api)) assert.equal(typeof value, 'function');
 		assert.equal(webgl.resizeChart, canvas.resizeChart);

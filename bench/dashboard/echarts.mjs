@@ -13,7 +13,7 @@ export function makeChart(input, host, wait) {
 			xAxis: {type: 'time'}, yAxis: {type: 'value'},
 			series: SERIES.map(({id, label, color}) => ({
 				id, name: label, type: 'line', showSymbol: false,
-				sampling: 'minmax', lineStyle: {color}, itemStyle: {color},
+				sampling: 'minmax', lineStyle: {color, width: 1}, itemStyle: {color},
 				encode: {x: 'time', y: id},
 			})),
 		}, {notMerge: true});

@@ -14,7 +14,7 @@ export function makeChart(input, host, wait) {
 		chart = new Chart(canvas.getContext('2d'), {
 			type: 'line',
 			data: {datasets: SERIES.map(({label, color}, i) => ({
-				label, data: input[i], yAxisID: 'y', borderColor: color,
+				label, data: input[i], yAxisID: 'y', borderColor: color, borderWidth: 1,
 				pointRadius: 0, pointHoverRadius: 0, fill: false,
 			}))},
 			options: {

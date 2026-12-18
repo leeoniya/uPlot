@@ -8,8 +8,8 @@ function build(data, React, chart, {width, height}) {
 	let done;
 	chart.renderComplete = new Promise(resolve => { done = resolve; });
 	return h(React.Fragment, null, title(React), h(E.Chart, {size: [width, height - 40]},
-		h(E.Settings, {showLegend: true, onRenderChange: rendered => { if (rendered) done(); },
-			theme: {lineSeriesStyle: {line: {strokeWidth: 1}, point: {visible: false}}}}),
+		h(E.Settings, {showLegend: true, animateData: false, onRenderChange: rendered => { if (rendered) done(); },
+			theme: {lineSeriesStyle: {line: {strokeWidth: 1}, point: {visible: 'never'}}}}),
 		h(E.Axis, {id: 'time', position: 'bottom', tickFormat: calendarLabel}),
 		h(E.Axis, {id: 'percent', groupId: 'pct', position: 'left', tickFormat: v => `${v}%`, showGridLines: true}),
 		h(E.Axis, {id: 'mb', groupId: 'mb', position: 'right', tickFormat: v => `${v} MB`}),

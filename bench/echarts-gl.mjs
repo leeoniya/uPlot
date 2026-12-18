@@ -26,7 +26,8 @@ function options(paths, maxima) {
 		polyline: true, lineStyle: {width: 1, opacity: 1, color: colors[i]}, data: [{coords}]}));
 	return {animation: false, legend: {}, color: colors, grid: {top: 50, bottom: 40, left: 70, right: 75},
 		xAxis: {type: 'time', min: paths[0][0][0], max: paths[0].at(-1)[0]},
-		yAxis: maxima.map((max, i) => ({type: 'value', min: 0, max: max || 1, axisLabel: {formatter: i ? '{value} MB' : '{value} %'}})), series};
+		yAxis: maxima.map((max, i) => ({type: 'value', min: 0, max: max || 1,
+			splitLine: {show: i === 0}, axisLabel: {formatter: i ? '{value} MB' : '{value} %'}})), series};
 }
 
 export function makeChart(input, host, wait) {

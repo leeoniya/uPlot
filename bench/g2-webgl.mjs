@@ -1,13 +1,24 @@
 // Load G2, g-lite (G), then g-webgl (G.WebGL), all production UMD.
 import {makeChartWithOptions, destroyChart} from './g2.mjs';
 
-export {prepData, destroyChart, resizeChart} from './g2.mjs';
+export {prepData, destroyChart, updateChart, resizeChart} from './g2.mjs';
 
 export async function makeChart(data, host, wait, runtimeOptions) {
-	const renderer = new G.WebGL.Renderer();
+	const {promise: renderFailure, reject} = Promise.withResolvers();
+	let timer;
+	const renderer = new G.WebGL.Renderer({
+		onContextCreationError(event) {
+			// G2 leaves render() pending on failure. Let the renderer try WebGL1
+			// and finish asynchronous device setup before reporting a WebGL2 error.
+			timer ??= setTimeout(() => {
+				if (!renderer.getPlugin('device-renderer').getDevice()?.gl)
+					reject(new Error(`G2 WebGL context creation failed: ${event.statusMessage || 'WebGL is unavailable.'}`));
+			}, 0);
+		},
+	});
 	let chart;
 	try {
-		chart = await makeChartWithOptions(data, host, undefined, runtimeOptions, {renderer});
+		chart = await makeChartWithOptions(data, host, undefined, runtimeOptions, {renderer, renderFailure});
 		let canvas = chart.getContext().canvas;
 		const device = renderer.getPlugin('device-renderer').getDevice();
 		const context = canvas.getContextService().getContext();
@@ -39,4 +50,5 @@ export async function makeChart(data, host, wait, runtimeOptions) {
 		try { if (chart) destroyChart(chart); }
 		finally { throw error; }
 	}
+	finally { clearTimeout(timer); }
 }

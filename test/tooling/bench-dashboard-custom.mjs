@@ -82,9 +82,11 @@ function fcMock() {
 function deckMock() {
 	const control = {auto: true};
 	class Deck {
-		constructor(props) { this.props = props; control.instance = this; if (control.auto) queueMicrotask(() => this.redraw()); }
-		setProps(props) { Object.assign(this.props, props); }
-		redraw() { if (control.auto) this.props.onAfterRender({gl: this.props.gl}); }
+		constructor(props) { control.instance = this; this.props = {}; this.setProps(props); }
+		setProps(props) {
+			Object.assign(this.props, props);
+			if (control.auto) queueMicrotask(() => this.props.onAfterRender({gl: this.props.gl}));
+		}
 		finalize() { this.finalized = true; }
 	}
 	return Object.assign(control, {Deck, PathLayer: class { constructor(props) { this.props = props; } }, OrthographicView: class {}, COORDINATE_SYSTEM: {CARTESIAN: 1}});
@@ -161,7 +163,8 @@ function gpuMock() {
 function lightningMock() {
 	const control = {auto: true};
 	const axis = () => { const a = {}; for (const key of ['setTickStrategy', 'setScrollStrategy', 'setAnimationsEnabled']) a[key] = () => a; return a; };
-	const api = {Themes: {light: {}}, disableThemeEffects: t => t, LegendPosition: {TopCenter: 7}, AxisTickStrategies: {DateTime: 1}, AxisScrollStrategies: {fitting: 1},
+	const api = {Themes: {light: {effect: 'glow'}}, disableThemeEffects: theme => ({...theme, effect: undefined}),
+		LegendPosition: {TopCenter: 7}, AxisTickStrategies: {DateTime: 1}, AxisScrollStrategies: {fitting: 1},
 		SolidLine: class { constructor(options) { this.options = options; } }, SolidFill: class {}, ColorHEX: c => c,
 		lightningChart(options) {
 			control.options = options; options.sharedContextOptions.canvas.getContext('webgl2');
@@ -254,13 +257,21 @@ describe('dashboard custom adapters (native API mocks; no browser)', () => {
 				const native = chart.instance;
 				if (name === 'lightweight') {
 					assert.equal(native.options.crosshair, undefined, 'retain the native crosshair defaults');
+					assert.deepEqual(Array.from(chart.element.querySelectorAll('span'), node => node.textContent), SERIES.map(s => s.label));
 					for (const series of chart.series) {
 						assert.notEqual(series.options.crosshairMarkerVisible, false);
 						assert.equal(series.options.pointMarkersVisible, false);
 						assert.equal(series.options.lastPriceAnimation, LightweightCharts.LastPriceAnimationMode.Disabled);
+						assert.equal(series.options.lastValueVisible, false);
+						assert.equal(series.options.title, undefined);
 					}
 				}
 				else if (name === 'scichart') {
+					for (const {options} of [...native.xAxes.asArray(), ...native.yAxes.asArray()]) {
+						assert.equal(options.drawMajorBands, false);
+						assert.equal(options.drawMinorGridLines, false);
+						assert.equal(options.drawMinorTickLines, false);
+					}
 					assert.deepEqual(native.chartModifiers.asArray(), modifiers);
 					assert.equal(modifiers.length, 2);
 					const legend = modifiers.find(modifier => modifier instanceof SciChart.LegendModifier);
@@ -280,6 +291,7 @@ describe('dashboard custom adapters (native API mocks; no browser)', () => {
 					assert.equal(native.getRenderMode(), 'auto', 'native hover frames resume after checked submission');
 				}
 				else {
+					assert.equal(native.options.theme.effect, undefined);
 					assert.equal(native.options.legend.position, lcjs.LegendPosition.TopCenter);
 					assert.notEqual(native.options.legend.visible, false);
 					assert.equal(native.cursorMode, 'show-all');

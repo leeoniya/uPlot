@@ -33,7 +33,7 @@ Observable Plot reports `update: 'rebuild'` and `resize: 'rebuild'`. Its **updat
 - **Victory Canvas in the default suite:** The [upstream guide](https://github.com/FormidableLabs/victory/blob/main/website/docs/api/victory-canvas.mdx) advises against production use. The default suite keeps SVG. The separate `victory-canvas` comparison requires explicit selection.
 - **Observable Plot with retained marks:** The [update guide](https://github.com/observablehq/plot/blob/main/docs/getting-started.md) describes plot replacement. The benchmark does not patch generated SVG or save an extra full-data plot.
 
-The existing exclusions for G2 WebGL, Google Charts, and JSCharting remain in the [manifest](../../bench/demo-dependencies.mjs). Their timeouts and cleanup problems do not depend on axis count. LightningChart still requires a runtime license.
+The [manifest](../../bench/demo-dependencies.mjs) excludes Google Charts and JSCharting from benchmarks. Their timeouts and cleanup problems do not depend on axis count. LightningChart still requires a runtime license.
 
 ## Validation and delivery
 

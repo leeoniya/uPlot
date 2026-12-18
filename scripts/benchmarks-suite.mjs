@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { summarizeAdjustedProcessMemory, assertCompatibleMemoryReports } from './analyze-benchmarks-process-memory.mjs';
-import { createBenchmarkDisplay, formatBenchmarkDisplay, benchmarkDisplayColorDepth } from './benchmarks-display.mjs';
+import { createBenchmarkDisplay, formatBenchmarkDisplay, formatBenchmarkHtml, benchmarkDisplayColorDepth } from './benchmarks-display.mjs';
 import { demoDependencies, benchmarkVariants, dashboardVariants, benchmarkMetadata, benchmarkLibraryName, demoRestrictions, benchmarkRestrictions, assertBenchmarkAvailable } from '../bench/demo-dependencies.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -249,6 +249,12 @@ function benchmarkView(report) {
 	})), warnings};
 }
 
+function saveSuiteReport(output, report, view, verbose) {
+	writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
+	if (view)
+		writeFileSync(output.replace(/\.json$/, '') + '.html', formatBenchmarkHtml(view, {verbose}));
+}
+
 export function summarizeSavedBenchmarks(options, output, {platform = process.platform, outputDirectory = cache} = {}) {
 	const vulkan = resolveBenchmarkVulkan(options, platform);
 	const {dashboard = false} = options;
@@ -289,9 +295,10 @@ export function summarizeSavedBenchmarks(options, output, {platform = process.pl
 	}
 	if (measurements.memory)
 		report.adjustedAnalysis = summarizeAdjustedProcessMemory(report.reports);
-	const {rows, warnings} = benchmarkView(report);
-	writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
 	const {verbose = false} = options;
+	const view = benchmarkView(report);
+	saveSuiteReport(output, report, view, verbose);
+	const {rows, warnings} = view;
 	if (rows.length)
 		console.log(formatBenchmarkDisplay({rows}, {colorDepth: benchmarkDisplayColorDepth(), verbose}).trimEnd());
 	for (const warning of warnings)
@@ -420,8 +427,13 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 		reports: [], timeouts: [], failures: [], adjustedAnalysis: measurements.memory ? summarizeAdjustedProcessMemory([]) : null,
 	};
 	const processed = () => report.progress.completed.length + report.timeouts.length + report.failures.length;
-	const save = () => writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
-	save();
+	let view = benchmarkView(report);
+	const showResults = (status, final = report.complete) => {
+		view = benchmarkView(report);
+		saveSuiteReport(output, report, view, verbose);
+		display.update({...view, status, final});
+	};
+	saveSuiteReport(output, report, view, verbose);
 	try {
 		let pauseMs = 0;
 		for (const name of variants) {
@@ -430,8 +442,8 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 				pauseMs = 0;
 			}
 			report.progress.current = name;
-			save();
-			display.update({...benchmarkView(report), status: `Starting ${name} (${processed() + 1}/${variants.length})...`});
+			saveSuiteReport(output, report);
+			display.update({...view, status: `Starting ${name} (${processed() + 1}/${variants.length})...`});
 			const variantOutput = resolve(outputDirectory, variantReportName(mode, name, {vulkan, dashboard}));
 			// A successful worker must produce this run's report, never a cached predecessor.
 			rmSync(variantOutput, {force: true});
@@ -473,8 +485,7 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 					report.failures.push({variant: name, dpr, error: message});
 				report.progress.current = null;
 				report.complete = processed() === variants.length;
-				save();
-				display.update({...benchmarkView(report), status: `${timedOut ? message : `Failed ${name}`} (${processed()}/${variants.length}).`, final: report.complete});
+				showResults(`${timedOut ? message : `Failed ${name}`} (${processed()}/${variants.length}).`);
 				continue;
 			}
 			const runs = reports.at(-1).sessionPlan?.rounds;
@@ -485,16 +496,14 @@ export async function runBenchmarkSuite({trace, memory, raf, present = false, dp
 			report.progress.completed.push(name);
 			report.progress.current = null;
 			report.complete = processed() === variants.length;
-			save();
-			display.update({...benchmarkView(report), status: `Completed ${name} (${processed()}/${variants.length}).`, final: report.complete});
+			showResults(`Completed ${name} (${processed()}/${variants.length}).`);
 		}
 	}
 	catch (error) {
 		report.complete = false;
 		report.progress.failed = report.progress.current;
 		report.error = error instanceof Error ? error.message : String(error);
-		save();
-		display.update({...benchmarkView(report), status: `Benchmark suite incomplete. Partial report saved: ${output}`, final: true});
+		showResults(`Benchmark suite incomplete. Partial report saved: ${output}`, true);
 		throw error;
 	}
 	return report;

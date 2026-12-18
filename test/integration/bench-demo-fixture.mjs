@@ -137,11 +137,11 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 	});
 
 	it('registers each default runnable variant and excludes restricted adapters and idle', () => {
-		assert.equal(benchmarkVariants.length, 59);
-		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release|gl))+$/, ''))).size, 44);
+		assert.equal(benchmarkVariants.length, 60);
+		assert.equal(new Set(benchmarkVariants.map(id => id.replace(/(?:-(?:sampled|svg|canvas|minmax|release|gl|webgl))+$/, ''))).size, 44);
 		assert.equal(Object.keys(demoDependencies).length, 67);
 		assert.deepEqual(Object.keys(demoRestrictions), ['lightningchart']);
-		assert.deepEqual(Object.keys(benchmarkRestrictions), ['g2-webgl', 'googlecharts', 'jscharting']);
+		assert.deepEqual(Object.keys(benchmarkRestrictions), ['googlecharts', 'jscharting']);
 
 		assert.equal(new Set(benchmarkVariants).size, benchmarkVariants.length);
 		assert.deepEqual(new Set(benchmarkVariants), new Set(Object.keys(demoDependencies)
@@ -154,12 +154,11 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 		}
 	});
 
-	it('keeps timeout-prone standalone demos available but rejects benchmark runs', () => {
-		for (const id of ['g2-webgl', 'googlecharts']) {
-			assert.doesNotThrow(() => assertDemoAvailable(id));
-			assert.throws(() => assertBenchmarkAvailable(id), error =>
-				error.message === `${id}: ${benchmarkRestrictions[id]}` && /timeouts/.test(error.message));
-		}
+	it('keeps Google Charts standalone and permits G2 WebGL only in the single-chart benchmark', () => {
+		assert.doesNotThrow(() => assertDemoAvailable('googlecharts'));
+		assert.throws(() => assertBenchmarkAvailable('googlecharts'), /googlecharts: .*timeouts/);
+		assert.ok(benchmarkVariants.includes('g2-webgl'));
+		assert.throws(() => assertBenchmarkAvailable('g2-webgl', undefined, true), /No dashboard benchmark/);
 	});
 
 	it('pins deck.gl after D3 and permits standalone and benchmark selection', () => {

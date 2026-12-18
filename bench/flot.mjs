@@ -37,10 +37,12 @@ function createChart(data, host, wait, lifecycle) {
 		{label: 'RAM', data: data[1], yaxis: 1},
 		{label: 'TCP Out', data: data[2], yaxis: 2},
 	], {
+		// Keep the overlay callback asynchronous without a fixed 60 Hz delay.
+		interaction: {redrawOverlayInterval: 0},
 		xaxis: { mode: "time", timeBase: "milliseconds"},
 		yaxes: [
 			{position: 'left', tickFormatter: value => value + '%'},
-			{position: 'right', tickFormatter: value => value + ' MB'},
+			{position: 'right', gridLines: false, tickFormatter: value => value + ' MB'},
 		],
 		hooks: {
 			drawOverlay: lifecycle ? [] : [

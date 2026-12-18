@@ -33,7 +33,7 @@ Separate image checks confirmed three line colors after resize on all four backe
 | deck.gl 9.4.2, WebGL2 | `deckgl-webgpu` | Both adapters use the same D3 projection, axes, and `PathLayer`. The [WebGPU backend](https://github.com/visgl/deck.gl/blob/v9.4.2/docs/developer-guide/webgpu.md) requires matching deck.gl and luma.gl modules. The adapter checks the actual device and waits for the initial queue submission to finish. Trace and memory runs also check queue completion after each draw. |
 | Victory 38.1.1, SVG | `victory-canvas` | Each `VictoryLine` uses a native `CanvasGroup` and `CanvasCurve`. The adapter starts a new path before each draw because the curve clears pixels but retains the previous path. Native canvases use DPR 1. The [guide](https://github.com/FormidableLabs/victory/blob/main/website/docs/api/victory-canvas.mdx) advises against production use. |
 | visx 4.0.0, SVG | `visx-canvas` | Both adapters share visx scales and SVG axes. The Canvas adapter calls the [visx `line()` factory](https://cdn.jsdelivr.net/npm/@visx/shape@4.0.0/esm/util/D3ShapeFactories.js) and draws all three paths on one DPR-scaled canvas. This is a composition, not a built-in renderer switch. |
-| AntV G2 5.4.9, Canvas 2D | WebGL or WebGPU | `g2-webgl` already has a demo. Full-data updates timed out. The [G2 guide](https://github.com/antvis/G2/blob/v5.4.9/site/docs/manual/extra-topics/plugin/renderer.en.md) documents Canvas, SVG, and WebGL. The lower-level [`@antv/g-webgpu`](https://www.npmjs.com/package/@antv/g-webgpu) package alone does not establish G2 line support or completion on this fixture. |
+| AntV G2 5.4.9, Canvas 2D | `g2-webgl` | The default single-chart suite includes both renderers. The [G2 guide](https://github.com/antvis/G2/blob/v5.4.9/site/docs/manual/extra-topics/plugin/renderer.en.md) documents Canvas, SVG, and WebGL. The lower-level [`@antv/g-webgpu`](https://www.npmjs.com/package/@antv/g-webgpu) package alone does not establish G2 line support or completion on this fixture. |
 | MUI X Charts 9.19.0, SVG | Premium WebGL | The [pinned guide](https://github.com/mui/mui-x/blob/v9.19.0/docs/data/charts/performance/performance.md) lists bars, scatter plots, and heatmaps. It does not list lines. A scatter plot does not meet this workload. |
 | Vega 6.4.0, Canvas 2D | WebGL plug-in | The [plug-in guide](https://cdn.jsdelivr.net/npm/vega-webgl-renderer@1.0.0-beta.2/README.md) targets Vega 3 beta. It does not establish compatibility with Vega 6. Keep the built-in Canvas renderer. |
 
@@ -265,7 +265,7 @@ G2 WebGL loads `G2`, `G`, then `G.WebGL` from the pinned production UMD bundles.
 It requires an active renderer-owned context and three native GPU line paths. It rejects Canvas fallback and creates no probe context.
 `getWebGLContexts()` exposes the renderer context for completion checks.
 Internal path checks require review after a version change.
-The manifest excludes G2 WebGL from benchmarks because of full-data timeouts. Its standalone demo remains available.
+Both G2 variants use `changeData()` and `changeSize()` on the same chart. The dashboard uses only the Canvas variant.
 
 ### Syncfusion, DevExtreme, JSCharting, and Kendo
 

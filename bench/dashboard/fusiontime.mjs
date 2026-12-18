@@ -16,19 +16,26 @@ export async function makeChartWithOptions(input, host, wait, {sampled = false} 
 		const store = handle.store = new FusionCharts.DataStore();
 		// DataStore appends row IDs. Each chart owns its copy, including during updates.
 		const table = store.createDataTable(input.map(row => row.slice()), [
-			{name: 'Time', type: 'date', format: '%Q'},
+			// Do not lock native calendar bins to the two-row interval (see ../fusiontime.mjs).
+			{name: 'Time', type: 'date', ...(sampled ? {} : {format: '%Q'})},
 			...SERIES.map(({label}) => ({name: label, type: 'number'})),
 		], {enableUTC: true});
 		const chart = handle.chart = new FusionCharts({
 			type: 'timeseries', renderAt: host, width: WIDTH, height: HEIGHT, dataFormat: 'json',
 			dataSource: {
-				chart: {animation: 0, multiCanvas: false, enableUTC: true, paletteColors: SERIES.map(s => s.color).join(',')},
+				chart: {
+					animation: 0, multiCanvas: false, enableUTC: true, paletteColors: SERIES.map(s => s.color).join(','),
+					...(input.length === 2 ? {
+						timeSpread: {unit: 'minute', multiplier: (input[1][0] - input[0][0]) / 60000 + 1},
+					} : {}),
+				},
 				data: table,
 				xAxis: {plot: 'Time', ...(sampled ? {} : {
 					binning: {year: [], month: [], day: [], hour: [], minute: [1], second: [], millisecond: []},
 				})},
 				yAxis: [{plot: SERIES.map(({label}) => ({value: label, type: 'line', aggregation: 'average'})), orientation: 'left'}],
-				plotConfig: {line: {style: {
+				plotConfig: {line: {connectNullData: true, style: {
+					line: {'stroke-width': 1},
 					anchor: {opacity: 0}, 'anchor:hover': {opacity: 0}, 'anchor:highlight': {opacity: 0},
 				}}},
 				navigator: {enabled: false},
