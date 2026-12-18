@@ -64,6 +64,7 @@
 					}
 
 					let rafPending = false;
+					let rafId, touchIds;
 
 					function zoom() {
 						rafPending = false;
@@ -103,35 +104,64 @@
 						});
 					}
 
+					function resetGesture(e) {
+						if (rafPending) {
+							cancelAnimationFrame(rafId);
+							zoom();
+						}
+
+						rect = over.getBoundingClientRect();
+						touchIds = Array.from(e.touches, t => t.identifier);
+						storePos(fr, e);
+						oxRange = u.scales.x.max - u.scales.x.min;
+						oyRange = u.scales.y.max - u.scales.y.min;
+						xVal = u.posToVal(fr.x, "x");
+						yVal = u.posToVal(fr.y, "y");
+					}
+
 					function touchmove(e) {
-						storePos(to, e);
+						if (e.touches.length != touchIds.length ||
+							Array.from(e.touches).some((t, i) => t.identifier != touchIds[i])) {
+							resetGesture(e);
+							return;
+						}
+
+						let next = {};
+						storePos(next, e);
+
+						if (next.d == 0)
+							return;
+
+						if (fr.d == 0) {
+							resetGesture(e);
+							return;
+						}
+
+						Object.assign(to, next);
 
 						if (!rafPending) {
 							rafPending = true;
-							requestAnimationFrame(zoom);
+							rafId = requestAnimationFrame(zoom);
 						}
 					}
 
 					over.addEventListener("touchstart", function(e) {
-						rect = over.getBoundingClientRect();
-
-						storePos(fr, e);
-
-						oxRange = u.scales.x.max - u.scales.x.min;
-						oyRange = u.scales.y.max - u.scales.y.min;
-
-						let left = fr.x;
-						let top = fr.y;
-
-						xVal = u.posToVal(left, "x");
-						yVal = u.posToVal(top, "y");
+						resetGesture(e);
 
 						document.addEventListener("touchmove", touchmove, {passive: true});
 					});
 
-					over.addEventListener("touchend", function(e) {
+					function touchend(e) {
+						if (e.targetTouches.length > 0) {
+							resetGesture(e);
+							return;
+						}
+
 						document.removeEventListener("touchmove", touchmove, {passive: true});
-					});
+					}
+
+					over.addEventListener("touchend", touchend);
+					over.addEventListener("touchcancel", touchend);
 				}
 
 				return {
