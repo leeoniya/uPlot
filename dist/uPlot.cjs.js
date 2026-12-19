@@ -5572,6 +5572,9 @@ function uPlot(opts, data, then) {
 uPlot.assign = assign;
 uPlot.fmtNum = fmtNum;
 uPlot.numDec = numDec;
+uPlot.numSplits = numAxisSplits;
+uPlot.logSplits = logAxisSplits;
+uPlot.asinhSplits = asinhAxisSplits;
 uPlot.rangeNum = rangeNum;
 uPlot.autoAxisSize = autoAxisSize;
 uPlot.rangeLog = rangeLog;

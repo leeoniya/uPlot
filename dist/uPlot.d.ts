@@ -185,6 +185,15 @@ declare class uPlot {
 	/** maximum decimal places needed for numeric splits */
 	static numDec(splits: readonly (number | null)[]): number;
 
+	/** Built-in linear numeric splits. With forceMin: true, ticks start at scaleMin instead of a multiple of foundIncr. */
+	static numSplits: uPlot.Axis.SplitsCallback;
+
+	/** Built-in logarithmic splits. This callback ignores forceMin. */
+	static logSplits: uPlot.Axis.SplitsCallback;
+
+	/** Built-in asinh splits. forceMin applies only when the entire range is in the linear region. */
+	static asinhSplits: uPlot.Axis.SplitsCallback;
+
 	/** creates an efficient formatter for Date objects from a template string, e.g. {YYYY}-{MM}-{DD} */
 	static fmtDate(tpl: string, names?: uPlot.DateNames): (date: Date) => string;
 
@@ -1383,7 +1392,9 @@ declare namespace uPlot {
 
 		export type Incrs = number[] | ((self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, fullDim: number, minSpace: number) => number[]);
 
-		export type Splits = number[] | ((self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, foundIncr: number, foundSpace: number) => number[]);
+		export type SplitsCallback = (self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, foundIncr: number, foundSpace: number, forceMin?: boolean) => number[];
+
+		export type Splits = number[] | SplitsCallback;
 
 		export type StaticValues = (string | number | null)[];
 

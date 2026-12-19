@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { fixedDec, genIncrs, guessDec } from '../src/utils.js';
-import { decIncrs, oneIncrs, numIncrs, wholeIncrs, numAxisSplits, logAxisSplits } from '../src/opts.js';
+import { decIncrs, oneIncrs, numIncrs, wholeIncrs, numAxisSplits, logAxisSplits, asinhAxisSplits } from '../src/opts.js';
 
 
 const multipliers = [
@@ -192,6 +192,12 @@ describe('precision: fixedDec generation and lookup', () => {
 			assert.deepEqual(u.axes[1]._splits, [0, .006, .012, .018, .024, .03]);
 		}
 		finally { u.destroy(); }
+	});
+
+	it('exposes the built-in split callbacks without wrappers', () => {
+		assert.equal(uPlot.numSplits, numAxisSplits);
+		assert.equal(uPlot.logSplits, logAxisSplits);
+		assert.equal(uPlot.asinhSplits, asinhAxisSplits);
 	});
 
 	it('registers an unknown increment before direct split generation', () => {

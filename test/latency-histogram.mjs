@@ -58,6 +58,25 @@ function assertRange(u, size, offset) {
 }
 
 describe('latency histogram controls', () => {
+	it('keeps ticks on offset bucket boundaries when a zoom starts inside a bucket', async () => {
+		const f = loadHistogram();
+		try {
+			await Promise.resolve();
+			const u = f.plots[0];
+			const offset = f.fixture.querySelector('#binoffset');
+			offset.value = '2';
+			offset.dispatchEvent(new Event('input', {bubbles: true}));
+			await Promise.resolve();
+
+			const min = 23.4, max = 74.9;
+			u.setScale('x', {min, max});
+			await Promise.resolve();
+			const visible = u.axes[0]._splits.filter(v => v >= min && v <= max);
+			assert.deepEqual(visible, [27, 32, 37, 42, 47, 52, 57, 62, 67, 72]);
+		}
+		finally { f.destroy(); }
+	});
+
 	for (const sizeFirst of [true, false]) {
 		it(`keeps bucket ticks inside the updated X range (${sizeFirst ? 'size' : 'offset'} first)`, async () => {
 			const f = loadHistogram();
@@ -69,17 +88,22 @@ describe('latency histogram controls', () => {
 				const changes = sizeFirst
 					? [['binsize', 7], ['binoffset', 17], ['binsize', 5], ['binoffset', 0]]
 					: [['binoffset', 17], ['binsize', 7], ['binoffset', 0], ['binsize', 5]];
+				const incrs = f.plots[0].axes[0].incrs;
 				let size = 5;
 				let offset = 0;
 				for (const [id, value] of changes) {
+					const before = incrs();
 					const input = f.fixture.querySelector('#' + id);
 					input.value = String(value);
 					input.dispatchEvent(new Event('input', {bubbles: true}));
 					await Promise.resolve();
 					if (id == 'binsize')
 						size = value;
-					else
+					else {
 						offset = value;
+						assert.equal(incrs(), before, 'offset changes reuse the cached increments');
+					}
+					assert.equal(incrs()[0], size);
 					assertRange(f.plots[0], size, offset);
 				}
 			}

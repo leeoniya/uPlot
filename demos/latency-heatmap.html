@@ -665,42 +665,33 @@
 		<script>
 			let bars = uPlot.paths.bars({align: 1, size: [1, Infinity], gap: 0});
 
+			const histRange = u => [
+				u.data[0][0],
+				u.data[0].at(-1) + bucketIncr,
+			];
+
+			const histScale = {
+				time: false,
+				scan: false,
+				dir: 1,
+				range: histRange,
+			};
+
+			const makeHistIncrs = () => [1,2,3,4,5,6,7,8,9,10].map(n => n * bucketIncr);
+			let histIncrs = makeHistIncrs();
+
+			const histAxis = {
+				incrs: () => histIncrs,
+				// A zoom can start inside a bucket. Keep ticks anchored to the first bucket.
+				splits: (u, i, min, max, incr, space) => uPlot.numSplits(u, i, ...histRange(u), incr, space, true),
+			};
+
 			const opts3 = {
 				width: 1800,
 				height: 600,
 				title: "Latency Histogram (align: 1, gap: 0, stroke: 2, border collapse)",
-				scales: {
-					x: {
-						time: false,
-						scan: false,
-						dir: 1,
-						range: (u) => [
-							u.data[0][0],
-							u.data[0][u.data[0].length - 1] + bucketIncr,
-						]
-					}
-				},
-				axes: [
-					{
-						incrs: () => [0,1,2,3,4,5,6,7,8,9,10].map(mult => mult * bucketIncr),
-					//	space: 0,
-						splits: (u, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace) => {
-							let minSpace = u.axes[axisIdx]._space;
-							let bucketWidth = u.valToPos(u.data[0][0] + bucketIncr, 'x') - u.valToPos(u.data[0][0], 'x');
-
-							let firstSplit = u.data[0][0];
-							let lastSplit = u.data[0][u.data[0].length - 1] + bucketIncr;
-
-							let splits = [];
-							let skip = Math.ceil(minSpace / bucketWidth);
-
-							for (let i = 0, s = firstSplit; s <= lastSplit; i++, s += bucketIncr)
-								!(i % skip) && splits.push(s);
-
-							return splits;
-						},
-					}
-				],
+				scales: {x: histScale},
+				axes: [histAxis],
 				series: [
 					{},
 					{
@@ -724,7 +715,12 @@
 			let curSizeEl = document.getElementById("cursize");
 
 			document.getElementById("binsize").oninput = e => {
-				bucketIncr = +e.target.value;
+				const size = +e.target.value;
+				if (size == bucketIncr)
+					return;
+
+				bucketIncr = size;
+				histIncrs = makeHistIncrs();
 				curSizeEl.textContent = bucketIncr;
 
 				console.time("aggAll");
@@ -758,41 +754,8 @@
 					width: 1800,
 					height: 600,
 					title: "Latency Histogram (align: 1, gap: [1.5, 1.5], stroke: 1)",
-					scales: {
-						x: {
-							time: false,
-							scan: false,
-							dir: 1,
-							range: (u) => [
-								u.data[0][0],
-								u.data[0][u.data[0].length - 1] + bucketIncr,
-							]
-						}
-					},
-					axes: [
-						{
-							grid: {
-								show: false,
-							},
-							incrs: () => [0,1,2,3,4,5,6,7,8,9,10].map(mult => mult * bucketIncr),
-						//	space: 0,
-							splits: (u, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace) => {
-								let minSpace = u.axes[axisIdx]._space;
-								let bucketWidth = u.valToPos(u.data[0][0] + bucketIncr, 'x') - u.valToPos(u.data[0][0], 'x');
-
-								let firstSplit = u.data[0][0];
-								let lastSplit = u.data[0][u.data[0].length - 1] + bucketIncr;
-
-								let splits = [];
-								let skip = Math.ceil(minSpace / bucketWidth);
-
-								for (let i = 0, s = firstSplit; s <= lastSplit; i++, s += bucketIncr)
-									!(i % skip) && splits.push(s);
-
-								return splits;
-							},
-						}
-					],
+					scales: {x: histScale},
+					axes: [{...histAxis, grid: {show: false}}],
 					series: [
 						{},
 						{

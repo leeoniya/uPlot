@@ -681,6 +681,10 @@ let opts = {
   For horizontal tick-aware ranging (`scale.axis`), `space` or its callback must supply a finite, positive target. The callback receives raw extrema, not display bounds.
 - `ramp` controls tick-count growth for tick-aware ranging. It accepts finite, nonnegative numbers and defaults to `1`. Use `ramp: 0` for two endpoint ticks.
 - `incrs` are divisors available for segmenting the axis to produce ticks. can also be a function of the form `(self) => divisors`.
+- `splits` accepts an array of tick positions or a callback `(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin = false) => number[]`.
+  - `uPlot.numSplits` starts linear ticks at the first multiple of `foundIncr` at or above `scaleMin`. With `forceMin` set to `true`, ticks start at `scaleMin`, as in the [latency histogram demo](../demos/latency-heatmap.html).
+  - `uPlot.logSplits` uses the logarithmic base of the scale and the `axis.logExp` option. It ignores `forceMin`.
+  - `uPlot.asinhSplits` uses the asinh threshold of the scale. `forceMin` applies only when the entire range is in the linear region.
 - `nice` controls calendar adjustments in the built-in time-axis splits. Its defaults are `{dst: true, first: false}`.
   - `dst: true` realigns multi-hour ticks to a local-midnight cadence across DST transitions. `false` keeps uniform elapsed-time intervals. Day-based ticks retain their local-midnight correction with either setting.
   - `first: true` enforces month-start ticks for multi-day increments and removes a preceding tick if the spacing is too small. `false` continues the cadence across month boundaries without forcing a tick on the first. Monthly and yearly increments are unchanged.
