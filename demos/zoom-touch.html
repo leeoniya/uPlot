@@ -22,123 +22,67 @@
 	<!--<script>TouchEmulator();</script>-->
 		<script src="../dist/uPlot.iife.js"></script>
 		<script>
-			function touchZoomPlugin(opts) {
-				function init(u, opts, data) {
+			function touchZoomPlugin() {
+				function init(u) {
 					let over = u.over;
-					let rect, oxRange, oyRange, xVal, yVal;
-					let fr = {x: 0, y: 0, dx: 0, dy: 0};
-					let to = {x: 0, y: 0, dx: 0, dy: 0};
+					let rect, xRange, yRange, xVal, yVal, startDist;
 
-					function storePos(t, e) {
-						let ts = e.touches;
 
-						let t0 = ts[0];
-						let t0x = t0.clientX - rect.left;
-						let t0y = t0.clientY - rect.top;
+					function update(e) {
+						// Only touches that started on the plot count, even after they move outside.
+						let ts = e.targetTouches;
+						if (ts.length == 0 || ts.length > 2)
+							return;
 
-						if (ts.length == 1) {
-							t.x = t0x;
-							t.y = t0y;
-							t.d = t.dx = t.dy = 1;
+						let a = ts[0], b = ts[1];
+						let x = a.clientX;
+						let y = a.clientY;
+						let dist = 1;
+
+						if (b) {
+							let dx = b.clientX - x;
+							let dy = b.clientY - y;
+							dist = Math.sqrt(dx * dx + dy * dy);
+							if (dist == 0)
+								return;
+
+							x += dx / 2;
+							y += dy / 2;
+						}
+
+						if (startDist == 0) {
+							rect = over.getBoundingClientRect();
+							startDist = dist;
+							xRange = u.scales.x.max - u.scales.x.min;
+							yRange = u.scales.y.max - u.scales.y.min;
+							xVal = u.posToVal(x - rect.left, "x");
+							yVal = u.posToVal(y - rect.top, "y");
 						}
 						else {
-							let t1 = e.touches[1];
-							let t1x = t1.clientX - rect.left;
-							let t1y = t1.clientY - rect.top;
+							let factor = startDist / dist;
+							let dx = xRange * factor;
+							let dy = yRange * factor;
+							let minX = xVal - (x - rect.left) / rect.width * dx;
+							let minY = yVal - (1 - (y - rect.top) / rect.height) * dy;
 
-							let xMin = Math.min(t0x, t1x);
-							let yMin = Math.min(t0y, t1y);
-							let xMax = Math.max(t0x, t1x);
-							let yMax = Math.max(t0y, t1y);
-
-							// midpts
-							t.y = (yMin+yMax)/2;
-							t.x = (xMin+xMax)/2;
-
-							t.dx = xMax - xMin;
-							t.dy = yMax - yMin;
-
-							// dist
-							t.d = Math.sqrt(t.dx * t.dx + t.dy * t.dy);
+							u.setRange("x", minX, minX + dx);
+							u.setRange("y", minY, minY + dy);
 						}
 					}
 
-					let rafPending = false;
-
-					function zoom() {
-						rafPending = false;
-
-						let left = to.x;
-						let top = to.y;
-
-						// non-uniform scaling
-					//	let xFactor = fr.dx / to.dx;
-					//	let yFactor = fr.dy / to.dy;
-
-						// uniform x/y scaling
-						let xFactor = fr.d / to.d;
-						let yFactor = fr.d / to.d;
-
-						let leftPct = left/rect.width;
-						let btmPct = 1 - top/rect.height;
-
-						let nxRange = oxRange * xFactor;
-						let nxMin = xVal - leftPct * nxRange;
-						let nxMax = nxMin + nxRange;
-
-						let nyRange = oyRange * yFactor;
-						let nyMin = yVal - btmPct * nyRange;
-						let nyMax = nyMin + nyRange;
-
-						u.batch(() => {
-							u.setScale("x", {
-								min: nxMin,
-								max: nxMax,
-							});
-
-							u.setScale("y", {
-								min: nyMin,
-								max: nyMax,
-							});
-						});
+					function change(e) {
+						startDist = 0;
+						update(e);
 					}
 
-					function touchmove(e) {
-						storePos(to, e);
-
-						if (!rafPending) {
-							rafPending = true;
-							requestAnimationFrame(zoom);
-						}
-					}
-
-					over.addEventListener("touchstart", function(e) {
-						rect = over.getBoundingClientRect();
-
-						storePos(fr, e);
-
-						oxRange = u.scales.x.max - u.scales.x.min;
-						oyRange = u.scales.y.max - u.scales.y.min;
-
-						let left = fr.x;
-						let top = fr.y;
-
-						xVal = u.posToVal(left, "x");
-						yVal = u.posToVal(top, "y");
-
-						document.addEventListener("touchmove", touchmove, {passive: true});
-					});
-
-					over.addEventListener("touchend", function(e) {
-						document.removeEventListener("touchmove", touchmove, {passive: true});
-					});
+					let opts = {passive: true};
+					over.addEventListener("touchstart", change, opts);
+					over.addEventListener("touchmove", update, opts);
+					over.addEventListener("touchend", change, opts);
+					over.addEventListener("touchcancel", change, opts);
 				}
 
-				return {
-					hooks: {
-						init
-					}
-				};
+				return {hooks: {init}};
 			}
 
 			function makeChart() {
