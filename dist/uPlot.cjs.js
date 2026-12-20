@@ -2099,11 +2099,7 @@ function addGap(gaps, fromX, toX) {
 	if (prevGap && prevGap[0] == fromX) prevGap[1] = toX;
 	else gaps.push([fromX, toX]);
 }
-function needsFill(series) {
-	return series._bandFill || series.fill != null && series.fill !== retNull;
-}
-function fillPath(line, pixelForY, lineTo, x0, x1) {
-	const { u, si, series, paths } = line;
+function fillPath({ u, si, series, paths, x0, x1, corners }, pixelForY, moveTo, lineTo) {
 	let fill = paths.stroke;
 	if (fill != null && series.stroke === retNull && !series._bandClip) paths.stroke = null;
 	else fill = new Path2D(fill);
@@ -2111,9 +2107,14 @@ function fillPath(line, pixelForY, lineTo, x0, x1) {
 	let base = paths._base = pixelForY(series.fillTo(u, si, series.min, series.max, series._bandFill ?? 0));
 	lineTo(fill, x1, base);
 	lineTo(fill, x0, base);
-	return fill;
+	if (corners) for (let j = 0; j < corners.length; j += 4) {
+		moveTo(fill, corners[j], corners[j + 1]);
+		lineTo(fill, corners[j + 2], corners[j + 3]);
+		lineTo(fill, corners[j + 2], base);
+		lineTo(fill, corners[j], base);
+	}
 }
-function refineGaps({ u, si, series, paths, idx0, idx1, gaps = [] }) {
+function refineGaps({ u, si, series, paths, idx0, idx1 }, gaps) {
 	const refined = paths.gaps = series.gaps(u, si, idx0, idx1, gaps);
 	if (refined !== gaps && paths._isolated) {
 		let same = refined.length == gaps.length;
@@ -2142,11 +2143,13 @@ function lineBuilder(opts, draw) {
 				flags: 1,
 				_isolated: align == 0 ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null
 			};
+			const filled = series._bandFill || series.fill != null && series.fill !== retNull;
 			const line = {
 				u,
 				si,
 				series,
 				paths,
+				filled,
 				xs,
 				ys,
 				idx0,
@@ -2161,9 +2164,10 @@ function lineBuilder(opts, draw) {
 			};
 			const splitAtGaps = draw(line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo);
 			if (!series.spanGaps) {
-				if (paths.gaps == null) refineGaps(line);
+				if (paths.gaps == null) refineGaps(line, []);
 				if (!splitAtGaps) paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);
 			}
+			if (filled) fillPath(line, pixelForY, moveTo, lineTo);
 			const clipDir = series._bandClip;
 			if (clipDir) {
 				const x0 = pixelForX(xs[first]);
@@ -2183,31 +2187,34 @@ function lineBuilder(opts, draw) {
 		});
 	};
 }
-function findGaps(line, pixelForX, cuts, start) {
-	const { paths, xs, ys, first, last, dir, align } = line;
-	const gaps = line.gaps = [];
+function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
+	const { u, series, paths, xs, ys, first, last, dir, align } = line;
+	const gaps = [];
+	let joined = false;
 	let run = first;
 	const stop = last + dir;
 	let isolated;
-	for (let i = start ?? run;; i = run) {
+	for (let i = start;; i = run) {
 		while (i != stop && ys[i] !== null) i += dir;
 		const before = i - dir;
 		if (before == run && ys[run] != null && paths._isolated) (isolated ??= paths._isolated = []).push(run);
 		if (i == stop) break;
-		let fr = i;
-		while (ys[i + dir] === null) i += dir;
+		let fr = i, next;
+		while ((next = ys[i + dir]) === null) i += dir;
 		run = i + dir;
-		const frPx = pixelForX(xs[align <= 0 ? before : fr]);
-		const toPx = pixelForX(xs[align >= 0 ? run : i]);
-		if (toPx >= frPx) gaps.push([frPx, toPx]);
-		if (cuts != null) {
-			if (ys[before] === void 0 || ys[run] === void 0) {
-				cuts.length = 0;
-				cuts = null;
-			} else cuts.push(fr, run);
+		let frPx = pixelForX(xs[align <= 0 ? before : fr]);
+		let toPx = pixelForX(xs[align >= 0 ? run : i]);
+		if (toPx >= frPx) {
+			if (startOffset != null) {
+				frPx += startOffset;
+				toPx += endOffset;
+			}
+			gaps.push([frPx, toPx]);
 		}
+		if (next === void 0 || ys[before] === void 0) joined = true;
 	}
-	return gaps;
+	refineGaps(line, gaps);
+	return u.mode == 1 && paths._isolated != null && !series._bandFill && !series._bandClip && !joined;
 }
 function pxOffset(width, pxAlign) {
 	let offset = width % 2 / 2;
@@ -2525,50 +2532,60 @@ function scanBucket(dataY, i, end, dir, bucket) {
 }
 function linear(opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
-		const { u, series, paths, xs, ys, first, last, dir, xDim, sx } = line;
+		const { u, series, paths, xs, ys, first, last, dir, xDim, sx, filled } = line;
 		const stop = last + dir;
 		const stroke = paths.stroke = new Path2D();
-		const filled = needsFill(series);
-		let cuts, corners;
+		let split = series.spanGaps ? false : null;
 		const span = (last - first) * dir;
 		const decimate = span >= xDim * 4;
 		const bucket = decimate ? /* @__PURE__ */ new Float64Array(4) : null;
-		const skipX = u.mode == 1 && dir == 1 && span >= xDim * 16;
-		let run = first, i = first, end = stop, j = 0, lastColumnX;
-		let detect = !series.spanGaps;
+		const stride = u.mode == 1 && dir == 1 ? (span / xDim | 0) - 1 : 0;
+		let run = first, i = first, lastColumnX;
 		while (true) {
 			if (decimate) {
 				let x = pixelForX(xs[i]);
 				let startPath = run == first ? lineTo : moveTo;
-				while (i != end) {
+				while (i != stop) {
 					let start = i, accX = x;
 					let limit = u.posToVal(accX + dir, sx.key, true);
-					if (skipX) while (i + 16 < end && xs[i + 16] < limit) i += 16;
-					while ((i += dir) != end) {
+					if (stride >= 8) {
+						let probe = i + stride;
+						if (probe < stop && xs[probe] < limit) i = probe;
+						while (i + 8 < stop && xs[i + 8] < limit) i += 8;
+					}
+					while ((i += dir) != stop) {
 						let val = xs[i];
 						if (dir == 1 ? val < limit : val > limit) continue;
 						x = pixelForX(val);
 						if (x != accX) break;
 					}
 					const flags = scanBucket(ys, start, i, dir, bucket);
-					if (detect && flags & GAP) {
-						i = start;
-						break;
+					if (flags & GAP) {
+						split ??= resolveGaps(line, pixelForX, start);
+						if (split && ys[start] === null) {
+							i = start;
+							break;
+						}
 					}
 					if (!(flags & PRESENT)) continue;
-					let inY = pixelForY(bucket[0]);
+					let entry = bucket[0], exit = bucket[3];
+					let inY = pixelForY(entry);
 					startPath(stroke, lastColumnX = accX, inY);
 					startPath = lineTo;
 					let minY = bucket[1], maxY = bucket[2];
-					if (i != end || minY != maxY) {
-						minY = pixelForY(minY);
-						maxY = pixelForY(maxY);
+					if (minY != maxY) {
+						let outY = pixelForY(exit);
+						minY = minY == entry ? inY : minY == exit ? outY : pixelForY(minY);
+						maxY = maxY == entry ? inY : maxY == exit ? outY : pixelForY(maxY);
 						if (minY != maxY) {
-							let outY = pixelForY(bucket[3]);
 							if (inY != minY && outY != minY) lineTo(stroke, accX, minY);
 							if (inY != maxY && outY != maxY) lineTo(stroke, accX, maxY);
 							lineTo(stroke, accX, outY);
 						}
+					}
+					if (split && flags & GAP && ys[i - dir] === null) {
+						i -= dir;
+						break;
 					}
 				}
 			} else {
@@ -2576,44 +2593,28 @@ function linear(opts) {
 					moveTo(stroke, pixelForX(xs[i]), pixelForY(ys[i]));
 					i += dir;
 				}
-				for (; i != end; i += dir) {
+				for (; i != stop; i += dir) {
 					let yVal = ys[i];
 					if (yVal != null) lineTo(stroke, pixelForX(xs[i]), pixelForY(yVal));
-					else if (detect && yVal === null) break;
+					else if (yVal === null && (split ??= resolveGaps(line, pixelForX, i))) break;
 				}
 			}
-			if (i != end) {
-				detect = false;
-				if (u.mode == 1 && paths._isolated && !series._bandFill && !series._bandClip) cuts = [];
-				findGaps(line, pixelForX, cuts, i);
-				if (cuts?.length) {
-					refineGaps(line);
-					if (!paths._isolated) cuts = null;
-					else if (filled) corners = [];
-				}
-				end = cuts?.[0] ?? stop;
-				if (i != end) continue;
+			if (i == stop) break;
+			if (filled) {
+				let end = i - dir;
+				while (ys[end] === null) end -= dir;
+				if (run != end) (line.corners ??= []).push(pixelForX(xs[run]), pixelForY(ys[run]), decimate ? lastColumnX : pixelForX(xs[end]), pixelForY(ys[end]));
 			}
-			if (end == stop) break;
-			if (corners && run != end - dir) corners.push(pixelForX(xs[run]), pixelForY(ys[run]), decimate ? lastColumnX : pixelForX(xs[end - dir]), pixelForY(ys[end - dir]));
-			i = run = cuts[j + 1];
-			j += 2;
-			end = cuts[j] ?? stop;
+			do
+				i += dir;
+			while (ys[i] === null);
+			run = i;
 		}
 		if (filled) {
-			let x1 = corners && decimate ? lastColumnX : pixelForX(xs[last]);
-			let fill = fillPath(line, pixelForY, lineTo, pixelForX(xs[run]), x1);
-			if (corners) {
-				let base = paths._base;
-				for (let j = 0; j < corners.length; j += 4) {
-					moveTo(fill, corners[j], corners[j + 1]);
-					lineTo(fill, corners[j + 2], corners[j + 3]);
-					lineTo(fill, corners[j + 2], base);
-					lineTo(fill, corners[j], base);
-				}
-			}
+			line.x0 = pixelForX(xs[run]);
+			line.x1 = run != first && decimate ? lastColumnX : pixelForX(xs[last]);
 		}
-		return cuts?.length > 0;
+		return split;
 	});
 }
 
@@ -2626,20 +2627,19 @@ function stepped(opts = EMPTY_OBJ) {
 		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff } = line;
 		const { pxRatio } = u;
 		const stroke = paths.stroke = new Path2D();
-		let hasGap = false;
+		let gapStart;
 		let prevYPos = pixelForY(ys[first]);
-		let firstXPos = pixelForX(xs[first]);
-		let prevXPos = firstXPos;
-		let firstXPosExt = firstXPos;
+		let prevXPos = pixelForX(xs[first]);
+		line.x0 = prevXPos;
 		if (extend && align == -1) {
-			firstXPosExt = xOff;
-			lineTo(stroke, firstXPosExt, prevYPos);
+			line.x0 = xOff;
+			lineTo(stroke, line.x0, prevYPos);
 		}
-		lineTo(stroke, firstXPos, prevYPos);
+		lineTo(stroke, prevXPos, prevYPos);
 		for (let i = first, stop = last + dir; i != stop; i += dir) {
 			let yVal1 = ys[i];
 			if (yVal1 == null) {
-				if (yVal1 === null) hasGap = true;
+				if (yVal1 === null) gapStart ??= i;
 				continue;
 			}
 			let x1 = pixelForX(xs[i]);
@@ -2650,21 +2650,16 @@ function stepped(opts = EMPTY_OBJ) {
 			prevYPos = y1;
 			prevXPos = x1;
 		}
-		let prevXPosExt = prevXPos;
+		line.x1 = prevXPos;
 		if (extend && align == 1) {
-			prevXPosExt = xOff + xDim;
-			lineTo(stroke, prevXPosExt, prevYPos);
+			line.x1 = xOff + xDim;
+			lineTo(stroke, line.x1, prevYPos);
 		}
-		if (needsFill(series)) fillPath(line, pixelForY, lineTo, firstXPosExt, prevXPosExt);
-		if (hasGap && !series.spanGaps) {
-			let gaps = findGaps(line, pixelForX);
+		if (gapStart != null && !series.spanGaps) {
 			let halfStroke = series.width * pxRatio / 2;
-			let startsOffset = ascDesc || align == 1 ? halfStroke : -halfStroke;
-			let endsOffset = ascDesc || align == -1 ? -halfStroke : halfStroke;
-			for (let i = 0; i < gaps.length; i++) {
-				gaps[i][0] += startsOffset;
-				gaps[i][1] += endsOffset;
-			}
+			let startOffset = ascDesc || align == 1 ? halfStroke : -halfStroke;
+			let endOffset = ascDesc || align == -1 ? -halfStroke : halfStroke;
+			resolveGaps(line, pixelForX, gapStart, startOffset, endOffset);
 		}
 	});
 }
@@ -2823,17 +2818,18 @@ function splineInterp(interp, opts) {
 		const { series, paths, xs, ys, first, last, dir } = line;
 		let xCoords = [];
 		let yCoords = [];
-		let hasGap = false;
+		let gapStart;
 		for (let i = first, stop = last + dir; i != stop; i += dir) {
 			let yVal = ys[i];
 			if (yVal != null) {
 				xCoords.push(pixelForX(xs[i]));
 				yCoords.push(pixelForY(yVal));
-			} else if (yVal === null) hasGap = true;
+			} else if (yVal === null) gapStart ??= i;
 		}
 		paths.stroke = interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, series.pxRound);
-		if (needsFill(series)) fillPath(line, pixelForY, lineTo, xCoords[0], xCoords[xCoords.length - 1]);
-		if (hasGap && !series.spanGaps) findGaps(line, pixelForX);
+		line.x0 = xCoords[0];
+		line.x1 = xCoords[xCoords.length - 1];
+		if (gapStart != null && !series.spanGaps) resolveGaps(line, pixelForX, gapStart);
 	});
 }
 

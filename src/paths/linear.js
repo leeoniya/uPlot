@@ -1,4 +1,4 @@
-import { lineBuilder, needsFill, fillPath, findGaps, refineGaps } from './utils.js';
+import { lineBuilder, resolveGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
@@ -46,19 +46,19 @@ function scanBucket(dataY, i, end, dir, bucket) {
 
 export function linear(opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
-		const { u, series, paths, xs, ys, first, last, dir, xDim, sx } = line;
+		const { u, series, paths, xs, ys, first, last, dir, xDim, sx, filled } = line;
 
 		const stop = last + dir;
 		const stroke = paths.stroke = new Path2D();
-		const filled = needsFill(series);
-		let cuts, corners;
+
+		// Decide once at the first null, before committing to a stroke break.
+		let split = series.spanGaps ? false : null;
 
 		const span = (last - first) * dir;
 		const decimate = span >= xDim * 4;
 		const bucket = decimate ? new Float64Array(4) : null;
-		const skipX = u.mode == 1 && dir == 1 && span >= xDim * 16;
-		let run = first, i = first, end = stop, j = 0, lastColumnX;
-		let detect = !series.spanGaps;
+		const stride = u.mode == 1 && dir == 1 ? (span / xDim | 0) - 1 : 0;
+		let run = first, i = first, lastColumnX;
 
 		while (true) {
 			if (decimate) {
@@ -66,17 +66,21 @@ export function linear(opts) {
 				let startPath = run == first ? lineTo : moveTo;
 
 				// Find each column's index range in X, keeping projections out of the Y extrema scan.
-				while (i != end) {
+				while (i != stop) {
 					let start = i, accX = x;
 					let limit = u.posToVal(accX + dir, sx.key, true);
 
 					// Aligned X is ascending. A probe below the limit also bounds every skipped value.
-					if (skipX) {
-						while (i + 16 < end && xs[i + 16] < limit)
-							i += 16;
+					if (stride >= 8) {
+						// Try near the end of a typical column before probing in fixed steps.
+						let probe = i + stride;
+						if (probe < stop && xs[probe] < limit)
+							i = probe;
+						while (i + 8 < stop && xs[i + 8] < limit)
+							i += 8;
 					}
 
-					while ((i += dir) != end) {
+					while ((i += dir) != stop) {
 						let val = xs[i];
 						if (dir == 1 ? val < limit : val > limit)
 							continue;
@@ -87,30 +91,41 @@ export function linear(opts) {
 					}
 
 					const flags = scanBucket(ys, start, i, dir, bucket);
-					if (detect && (flags & GAP)) {
-						i = start;
-						break;
+					// Only leading and trailing nulls break the stroke between columns.
+					if (flags & GAP) {
+						split ??= resolveGaps(line, pixelForX, start);
+						if (split && ys[start] === null) {
+							i = start;
+							break;
+						}
 					}
 					if (!(flags & PRESENT))
 						continue;
 
-					let inY = pixelForY(bucket[0]);
+					let entry = bucket[0], exit = bucket[3];
+					let inY = pixelForY(entry);
 					startPath(stroke, lastColumnX = accX, inY);
 					startPath = lineTo;
 
 					let minY = bucket[1], maxY = bucket[2];
-					if (i != end || minY != maxY) {
-						minY = pixelForY(minY);
-						maxY = pixelForY(maxY);
+					if (minY != maxY) {
+						// The endpoints often supply both extrema.
+						let outY = pixelForY(exit);
+						minY = minY == entry ? inY : minY == exit ? outY : pixelForY(minY);
+						maxY = maxY == entry ? inY : maxY == exit ? outY : pixelForY(maxY);
 
 						if (minY != maxY) {
-							let outY = pixelForY(bucket[3]);
 							if (inY != minY && outY != minY)
 								lineTo(stroke, accX, minY);
 							if (inY != maxY && outY != maxY)
 								lineTo(stroke, accX, maxY);
 							lineTo(stroke, accX, outY);
 						}
+					}
+
+					if (split && (flags & GAP) && ys[i - dir] === null) {
+						i -= dir;
+						break;
 					}
 				}
 			}
@@ -119,65 +134,38 @@ export function linear(opts) {
 					moveTo(stroke, pixelForX(xs[i]), pixelForY(ys[i]));
 					i += dir;
 				}
-				for (; i != end; i += dir) {
+				for (; i != stop; i += dir) {
 					let yVal = ys[i];
 					if (yVal != null)
 						lineTo(stroke, pixelForX(xs[i]), pixelForY(yVal));
-					else if (detect && yVal === null)
+					else if (yVal === null && (split ??= resolveGaps(line, pixelForX, i)))
 						break;
 				}
 			}
 
-			// At the first null, partition the remaining window before emitting its
-			// bucket. Gap-free redraws never scan again or allocate run metadata.
-			if (i != end) {
-				detect = false;
-				if (u.mode == 1 && paths._isolated && !series._bandFill && !series._bandClip)
-					cuts = [];
-				findGaps(line, pixelForX, cuts, i);
-				if (cuts?.length) {
-					// Splitting the stroke is irreversible. Changed gaps need a continuous path and a clip.
-					refineGaps(line);
-					if (!paths._isolated)
-						cuts = null;
-					else if (filled)
-						corners = [];
-				}
-				end = cuts?.[0] ?? stop;
-				if (i != end)
-					continue;
-			}
-
-			if (end == stop)
+			if (i == stop)
 				break;
-			if (corners && run != end - dir) {
-				corners.push(
-					pixelForX(xs[run]), pixelForY(ys[run]),
-					decimate ? lastColumnX : pixelForX(xs[end - dir]), pixelForY(ys[end - dir]),
-				);
+
+			if (filled) {
+				let end = i - dir;
+				while (ys[end] === null)
+					end -= dir;
+				if (run != end) {
+					(line.corners ??= []).push(
+						pixelForX(xs[run]), pixelForY(ys[run]),
+						decimate ? lastColumnX : pixelForX(xs[end]), pixelForY(ys[end]),
+					);
+				}
 			}
-			i = run = cuts[j + 1];
-			j += 2;
-			end = cuts[j] ?? stop;
+			do i += dir; while (ys[i] === null);
+			run = i;
 		}
 
 		if (filled) {
-			let x1 = corners && decimate ? lastColumnX : pixelForX(xs[last]);
-			let fill = fillPath(line, pixelForY, lineTo, pixelForX(xs[run]), x1);
-
-			// fill() closes each earlier run B -> A. An opposite A -> B edge
-			// cancels that chord, leaving the contour down to the baseline.
-			if (corners) {
-				let base = paths._base;
-				for (let j = 0; j < corners.length; j += 4) {
-					moveTo(fill, corners[j], corners[j + 1]);
-					lineTo(fill, corners[j + 2], corners[j + 3]);
-					lineTo(fill, corners[j + 2], base);
-					lineTo(fill, corners[j], base);
-				}
-			}
+			line.x0 = pixelForX(xs[run]);
+			line.x1 = run != first && decimate ? lastColumnX : pixelForX(xs[last]);
 		}
 
-		return cuts?.length > 0;
+		return split;
 	});
 }

@@ -1,4 +1,4 @@
-import { lineBuilder, needsFill, fillPath, findGaps } from './utils.js';
+import { lineBuilder, resolveGaps } from './utils.js';
 
 export function splineInterp(interp, opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
@@ -6,7 +6,7 @@ export function splineInterp(interp, opts) {
 
 		let xCoords = [];
 		let yCoords = [];
-		let hasGap = false;
+		let gapStart;
 
 		for (let i = first, stop = last + dir; i != stop; i += dir) {
 			let yVal = ys[i];
@@ -16,15 +16,15 @@ export function splineInterp(interp, opts) {
 				yCoords.push(pixelForY(yVal));
 			}
 			else if (yVal === null)
-				hasGap = true;
+				gapStart ??= i;
 		}
 
 		paths.stroke = interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, series.pxRound);
 
-		if (needsFill(series))
-			fillPath(line, pixelForY, lineTo, xCoords[0], xCoords[xCoords.length - 1]);
+		line.x0 = xCoords[0];
+		line.x1 = xCoords[xCoords.length - 1];
 
-		if (hasGap && !series.spanGaps)
-			findGaps(line, pixelForX);
+		if (gapStart != null && !series.spanGaps)
+			resolveGaps(line, pixelForX, gapStart);
 	});
 }

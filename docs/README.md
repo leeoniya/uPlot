@@ -134,6 +134,10 @@ gaps: (u, si, i0, i1, nullGaps) => {
 
 Equal intervals preserve the default stroke breaks and isolated samples. `[]` removes all detected gaps. `spanGaps: true` skips gap detection and the callback entirely.
 
+For each linear, stepped or spline series, the applicable callbacks run in this order: `gaps → fillTo → points.show → points.filter`. The gap callback can receive an empty list. Both point callbacks receive the final intervals. When uPlot reuses a cached path, it skips `gaps` and `fillTo` but still calls `points.show` and `points.filter`.
+
+For dense linear paths, uPlot draws one vertical envelope per output column. A `null` between valid samples in the same column does not split the envelope. With default gaps, a leading or trailing `null` still breaks the stroke between columns. Gap callbacks and isolated markers use the original samples, not the envelope.
+
 `uPlot.addGap()` modifies its destination list and can update its last pair. Use a separate mutable list for additional gaps. See [missing-data.js](../demos/missing-data.js).
 
 #### Isolated points

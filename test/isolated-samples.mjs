@@ -34,6 +34,41 @@ const builders = ['linear', 'spline', 'stepped'];
 const samples = [2, null, 3, 4, null, 0, null, 5, 6, null, 7];
 const noPoints = { show: false, filter: null };
 
+describe('line path callback order', () => {
+	for (const name of builders) {
+		it(name + ': resolves gaps before fillTo, with or without nulls', async t => {
+			const xs = [0, 1, 2, 3, 4];
+			const order = [];
+			let resolved;
+			const u = await plot(t, [xs, [1, 2, 3, 4, 5]], [{
+				paths: uPlot.paths[name](), width: 2, stroke: 'blue', fill: 'red',
+				gaps(u, si, lo, hi, gaps) {
+					order.push('gaps');
+					return resolved = gaps.map(pair => pair.slice());
+				},
+				fillTo() { order.push('fillTo'); return 0; },
+				points: {
+					show(u, si, lo, hi, gaps) { order.push('show'); assert.equal(gaps, resolved); return false; },
+					filter(u, si, show, gaps) { order.push('filter'); assert.equal(gaps, resolved); return null; },
+				},
+			}]);
+			const expected = ['gaps', 'fillTo', 'show', 'filter'];
+			assert.deepEqual(order, expected);
+			assert.deepEqual(resolved, []);
+
+			order.length = 0;
+			u.batch(() => u.setData([xs, [1, 2, null, 4, 5]]));
+			assert.deepEqual(order, expected);
+			const offset = name == 'stepped' ? 2 : 0;
+			assert.deepEqual(resolved, [[pos(u, 1, 'x') + offset, pos(u, 3, 'x') + offset]]);
+
+			order.length = 0;
+			u.batch(() => u.redraw(false));
+			assert.deepEqual(order, ['show', 'filter']);
+		});
+	}
+});
+
 describe('default series points at isolated samples', () => {
 	for (const name of builders) {
 		it(`${name}: marks only the interior and edge singletons at high density`, t =>

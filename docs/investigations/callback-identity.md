@@ -21,6 +21,7 @@ Four of the five recommendations are complete. The fixes add no public options.
 **Breaking changes:**
 
 - `series.gaps` callbacks must treat the detected list and each pair as read-only. See [the gap contract](#read-only-gap-contract).
+- Linear, stepped and spline paths [resolve gaps before `fillTo`](#resolve-gaps-before-fillto). A gap callback cannot rely on `fillTo` to set state for the same path build.
 - `points.show: false` now keeps isolated markers. To hide all markers, use `points: { show: false, filter: null }`. See [isolated points](#isolated-points).
 - An explicit `axis.splits` no longer disables `scale.axis`. To keep ordinary ranging, omit `scale.axis`. See [tick-aware ranges and custom splits](#tick-aware-ranges-and-custom-splits).
 
@@ -96,6 +97,7 @@ The scale records `scan: false` before normalization. The default asinh callback
 ### Rendering
 
 - The gap refiner returns its input or a replacement. The builder compares replacement intervals by value before it splits the stroke. Unchanged intervals preserve isolated markers and fill strips. No callback identity check or snapshot is necessary.
+- [Dense linear paths](#dense-linear-paths) use one envelope per output column. The builder no longer stores two indices for each possible stroke break. It [skips X reads and reuses projected Y coordinates](#adaptive-x-probes-and-y-coordinate-reuse).
 - The default point filter keeps isolated markers for any `false` result. It uses the indices from the line path, not the identity of `points.show`.
 - A nullish point stroke now uses the series fill. A point width of zero disables the outline.
 - Plain point builders share one function and the same geometry cache. Builders with `each`, display data or immediate painting still run on each draw.
@@ -250,7 +252,7 @@ With global 50px, the two charts in issue #1055 kept the same X bounds. Differen
 ### Other decisions
 
 - **Investigate `axis.incrs` separately.** Explicit increments still select ordinary ranging. Unlike `splits`, they constrain the grid that `rangeY()` uses to choose bounds. Removing the eligibility check alone would ignore the supplied increments.
-- **Consider internal paint flags.** `needsFill()` and `fillPath()` compare `series.fill` and `series.stroke` with `retNull` to avoid unnecessary geometry. Initialization could record whether each paint was supplied before callback normalization. Compare the extra per-series state and bundle cost before replacing the checks. A callback that returns `null` can still paint on `redraw(false)`, so a dynamic fill can require an extra `fillTo()` call.
+- **Consider internal paint flags.** `lineBuilder()` and `fillPath()` compare `series.fill` and `series.stroke` with `retNull` to avoid unnecessary geometry. Initialization could record whether each paint was supplied before callback normalization. Compare the extra per-series state and bundle cost before replacing the checks. A callback that returns `null` can still paint on `redraw(false)`, so a dynamic fill can require an extra `fillTo()` call.
 - **Keep numeric axis size hints.** A number gives layout an exact width in advance. A callback can depend on labels that layout selects later. The provisional width remains 50 CSS pixels for each such vertical axis.
 - **Keep static `auto: false` distinct.** It sets the default asinh threshold to `1`. An `auto` callback can change on each reset. Its first result cannot establish a permanent threshold policy.
 - **Keep stable series and facet references.** See the [cache decision](#cache-decision).
@@ -267,14 +269,22 @@ The series and facet caches retain object keys where the inputs stay stable for 
 
 The baseline was `eee269fe`. Rolldown 1.5.1 from `package-lock.json` reproduced its minified bundle byte for byte. The measurements use `dist/uPlot.iife.min.js` and Node `gzipSync` at level 9.
 
-| Bytes | Baseline | First fix | Flat snapshot | Read-only | Isolated points | Custom splits | Total change |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Minified | 77,784 | 77,923 | 78,103 | 77,960 | 77,919 | 77,789 | +5 (+0.01%) |
-| gzip-9 | 33,934 | 34,051 | 34,118 | 34,057 | 34,019 | 33,992 | +58 (+0.17%) |
+| Stage | Minified bytes | gzip-9 bytes |
+| --- | ---: | ---: |
+| Baseline | 77,784 | 33,934 |
+| First fix | 77,923 | 34,051 |
+| Flat snapshot | 78,103 | 34,118 |
+| Read-only gaps | 77,960 | 34,057 |
+| Isolated points | 77,919 | 34,019 |
+| Custom splits | 77,789 | 33,992 |
+| Dense envelope | 77,880 | 34,022 |
+| X/Y optimizations | 77,940 | 34,057 |
+| Gaps before `fillTo` | 77,803 | 33,974 |
+| **Total change** | **+19 (+0.02%)** | **+40 (+0.12%)** |
 
 `test/callback-identity.mjs` covers splitters, scans, point outlines, point caching and cross-realm objects. The layout, dense line, band, isolated sample and utility tests cover the other cases.
 
-`npm test` reported 4,962 passes, 0 failures, 18 skips and 12 TODOs across both workers. The cases cover fixed arrays, equal replacements, fractional endpoints, reversed X, gap alignment, empty input, bands and the missing-data demo. `test/isolated-samples.mjs` covers both plot modes, sparse and dense lines, cached redraws, resize, custom markers and filter overrides. TypeScript 5.9.3 passed the strict consumer tests, including `test/gaps-types.ts`.
+`node scripts/test.mjs --no-coverage --workers=1 'test/*.mjs' 'test/plugins/*.mjs'` reported 4,969 passes, 0 failures, 18 skips and 12 TODOs. The cases cover fixed arrays, equal replacements, fractional endpoints, reversed X, gap alignment, empty input, bands and the missing-data demo. `test/isolated-samples.mjs` covers both plot modes, sparse and dense lines, cached redraws, resize, custom markers and filter overrides. TypeScript 5.9.3 passed the strict consumer tests, including `test/gaps-types.ts`.
 
 ## Runtime cost of the first fix
 
@@ -298,7 +308,7 @@ The linear plots used 50,000 samples, a 1,200 × 400 canvas, DPR 1 and no axes, 
 | Redraw, return `[]` for 5,000 gaps | 1.537 | 2.059 | +34% | 29/30 |
 | `redraw(false)`, explicit `uPlot.paths.points()`, 1,500 points | 2.361 | 1.720 | −27% | 3/30 |
 
-A custom callback can edit an interval in place. The builder copies the intervals and records possible stroke cuts before it knows the result. Even a callback that returns `[]` pays both costs. In a separate 24-pair run, that redraw took 25% longer. The canvas alpha checksum matched the baseline.
+The first fix allowed a custom callback to edit an interval in place. The builder copied the intervals and recorded possible stroke cuts before it knew the result. Even a callback that returned `[]` paid both costs. In a separate 24-pair run, that redraw took 25% longer. The canvas alpha checksum matched the baseline.
 
 Unchanged gaps now split the linear stroke like the default. The extra runs cost more to build, but Firefox painted them faster without the clip. The revised alpha checksum matched the default, not the old callback output. With 1,000 gaps between 1,001 isolated samples, the old callback produced a blank canvas. The revised filled plot took 12.04 ms, close to the revised default of 11.99 ms.
 
@@ -336,13 +346,13 @@ For one edited endpoint, allocation fell from 1.19 MB to 0.88 MB per build. The 
 
 Short batches suggested a slowdown for default redraws with 5,000 gaps. Two longer runs did not reproduce it. Across 52 pairs, the median difference was +0.1% with 5,000 gaps and +1.6% without gaps.
 
-**Remaining cost:** The linear builder still records possible stroke cuts before the callback runs. In a separate 28-pair comparison with `eee269fe`, an edited endpoint cost 17% more time to build. A callback that returned `[]` cost 17% more time to redraw. Unchanged gaps took 66% less time to redraw because they no longer required the clip. If the only goal is to connect all samples, `spanGaps: true` already skips gap detection and the callback. Point callbacks then receive `null` instead of `[]`.
+**Cost at this stage:** The linear builder still recorded possible stroke cuts before the callback ran. In a separate 28-pair comparison with `eee269fe`, an edited endpoint cost 17% more time to build. A callback that returned `[]` cost 17% more time to redraw. Unchanged gaps took 66% less time to redraw because they no longer required the clip. If the only goal is to connect all samples, `spanGaps: true` already skips gap detection and the callback. Point callbacks then receive `null` instead of `[]`.
 
 ## Read-only gap contract
 
 `initSeriesPaths()` now normalizes `series.gaps` with `fnOrSelf()`. Before this change, `gaps: [[1, 3]]` threw `series.gaps is not a function`. A literal array now replaces the detected gaps exactly like a callback that returns the array. The coordinates are fixed canvas pixels. A callback can calculate new coordinates after zoom or resize.
 
-`refineGaps()` calls the configured refiner once, even for an empty input. `spanGaps: true` bypasses it. If the result is the input, no comparison is necessary. Otherwise, the builder compares lengths and endpoints where the result can affect the geometry. Equal replacements preserve stroke splits and isolated samples. No snapshot or `defaultGaps` identity check remains. The linear builder still collects provisional cuts.
+`refineGaps()` calls the configured refiner once, even for an empty input. `spanGaps: true` bypasses it. If the result is the input, no comparison is necessary. Otherwise, the builder compares lengths and endpoints where the result can affect the geometry. Equal replacements preserve stroke splits and isolated samples. No snapshot or `defaultGaps` identity check remains. The [dense envelope change](#dense-linear-paths) also removes the provisional cuts.
 
 **Migration:** The list and its pairs are read-only, including in point callbacks. TypeScript enforces this contract. JavaScript does not freeze every pair on each draw. An in-place edit can now leave the stroke and clip inconsistent. A callback must return a new list and replace each changed pair. `uPlot.addGap()` still needs a mutable destination because it can edit the last pair.
 
@@ -359,6 +369,143 @@ Both bundles used the same callbacks. The endpoint replacement copied the outer 
 | Return `[]` | −2% | −13% | −8% |
 
 The table shows the median percentage change within pairs. Small time differences varied between runs. With 25,000 gaps, both the unchanged and replacement cases took about 9% less time to build. The bundle shrank by 143 minified bytes and 61 gzip bytes relative to the flat snapshot.
+
+## Dense linear paths
+
+**Decision:** Restore the `1.6.32` rule for dense strokes. Each output column has one vertical envelope. For example, `[10, 20, null, 90, 100]` in one column draws a continuous stroke from 10 to 100. The interior `null` does not reset the extrema. Sparse paths still break at each run of `null` values.
+
+**Why keep breaks between columns?** In [#1109](https://github.com/leeoniya/uPlot/issues/1109), a clip hid the middle of a steep connector but left thin tails on a thick stroke. Commit `2bc4a707` separated the runs, even within a column. The new builder keeps the break for a leading or trailing `null` or a column of `null` values. It starts the next run with `moveTo()`, so the canvas never draws the connector.
+
+**What counts as a column?** The X scan still uses `u.posToVal(accX + dir, ...)` to skip projections. A column can include samples whose X coordinates round to different pixels. In one regression case, the stroke stays in column 0 and the callback receives `[0, 1]`. Gap coordinates and isolated sample indices still come from the original samples.
+
+### How the builder decides
+
+Before the callback changes, `series.gaps === defaultGaps` told the builder in advance that the intervals could not change. The first identity fix stored two indices per gap in `cuts` in case the callback preserved the intervals. A callback that returned `[]` paid for the entire array and discarded it.
+
+The linear builder decides once at the first gap. `resolveGaps()` collects the intervals and isolated indices. It calls `refineGaps()` before the first possible stroke break. Equal intervals permit separate runs. A change to the intervals selects a continuous stroke with the requested clip. Bands, facets, nonzero `alignGaps` and `undefined` neighbors of a gap retain the clip path.
+
+`scanBucket()` keeps the first, minimum, maximum and last valid values. Only the edges of the column determine whether to start or end a run. The builder stores fill corners only for runs that need them. It needs no cut array, shared buffer or extra full data scan.
+
+`test/issue-demos.mjs` covers both original #1109 examples. `test/dense-linear.mjs` covers leading and trailing gaps with a 3 px stroke and fill. It also covers interior gaps, isolated indices, reversed X and vertical plots.
+
+### Allocation per linear path build
+
+The comparison uses the saved callback patch, not `eee269fe`, as the reference. Node measured JavaScript allocations with V8 and canvas mocks. The table shows median bytes per build and the median percentage change within six pairs. Allocation fell in every pair. This probe does not measure retained memory or native canvas storage.
+
+| Case | Saved patch | Dense envelope | Paired change |
+| --- | ---: | ---: | ---: |
+| 5,000 gaps, default | 816,521 B | 552,873 B | −32.4% |
+| 5,000 gaps, replace the last endpoint | 889,495 B | 560,747 B | −37.2% |
+| 5,000 gaps, return `[]` | 818,606 B | 526,712 B | −35.9% |
+| 25,000 gaps, replace the last endpoint | 4,970,270 B | 3,527,668 B | −28.9% |
+
+The envelope change adds 91 minified bytes and 30 gzip bytes to the saved patch.
+
+### Firefox build time for dense paths
+
+Two short headless sessions compared the same bundles with 50,000 samples on a 1,200 × 400 canvas. The second session reversed the load order. Each session measured eight pairs after warmup. The percentages show the median change within pairs. Negative numbers mean less time to build the path. These measurements exclude painting.
+
+| Case | Session A | Session B | All pairs | Slower pairs |
+| --- | ---: | ---: | ---: | ---: |
+| No gaps | +18.9% | +1.4% | +6.9% | 9/16 |
+| 50 gaps, default | +0.9% | +30.8% | +11.6% | 9/16 |
+| 5,000 gaps, default | −61.2% | −67.1% | −62.9% | 0/16 |
+| 5,000 gaps, replace the last endpoint | −9.6% | −14.4% | −11.4% | 4/16 |
+| 5,000 gaps, return `[]` | −3.6% | −2.5% | −2.5% | 7/16 |
+
+The default path with 5,000 gaps took less time in every pair. It also draws fewer segments because the new envelope spans interior gaps. The other two 5,000-gap cases already used a continuous stroke. The no-gap and 50-gap results varied too much to rule out a regression on this VM.
+
+### Follow-up: no gaps and 50 gaps in Firefox and Chrome
+
+This comparison uses the saved callback patch and the dense envelope bundle. Both cases use 50,000 samples on a 1,200 × 400 canvas. The 50-gap case has one `null` every 1,000 samples. The benchmark measures path construction without painting.
+
+Each browser ran two sessions with 24 pairs per case after warmup. Only one browser ran at a time. Each session started at least 30 seconds after the previous browser closed. The benchmark alternated the execution order within each session. Session B reversed both the bundle load order and the case order.
+
+The table shows median changes within pairs. A positive value means that the envelope took longer. The last column counts pairs in which the envelope took longer.
+
+| Browser | Gaps | Session A | Session B | All pairs | Time per build, change | Slower pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Firefox 162.0.1 | 0 | +17.7% | +1.5% | +3.7% | +19.3 µs | 28/48 |
+| Firefox 162.0.1 | 50 | +7.9% | −1.7% | +3.8% | +20.6 µs | 27/48 |
+| Chrome Headless Shell 159.0.8154.112 | 0 | +1.1% | +2.9% | +1.8% | +3.6 µs | 26/48 |
+| Chrome Headless Shell 159.0.8154.112 | 50 | −2.8% | −4.8% | −3.9% | −15.4 µs | 15/48 |
+
+Firefox did not consistently reproduce the earlier +6.9% and +11.6% estimates. A small slowdown remains possible. Chrome showed little change without gaps and took less time with 50 gaps in both sessions.
+
+As a separate calculation, each pair and the next pair in reverse order form one group. The median changes for 0 and 50 gaps were +3.2% and +1.4% in Firefox and −0.3% and −2.9% in Chrome. These groups use the same samples, not additional runs.
+
+### Adaptive X probes and Y coordinate reuse
+
+**Implemented** in `src/paths/linear.js`. Before the callback order change, the rebuilt minified bundle matched this prototype byte for byte. The saved `callback-identity.patch` predates both the envelope and these optimizations.
+
+- **X:** For ascending aligned data, the builder probes near the expected end of each column. The probe distance is `floor(span / xDim) - 1` samples. For distances of at least eight, the builder tries this probe and then uses steps of eight. Each jump requires an X value below the existing column limit. The final walk still finds the exact boundary. Uneven spacing does not invalidate the result.
+- **Y:** The builder projects the entry and exit values once and reuses their pixel coordinates for equal extrema. A flat column needs only the entry projection. The builder still compares rounded coordinates before it emits each segment. This assumes that a scale transform returns the same coordinate for the same input. Custom transforms can receive fewer calls and a different call order.
+
+The regular fixture has 50,000 samples and 1,200 canvas pixels along X. The probe counted indexed X reads and calls to the Y projection. It compared the optimized builder with the first envelope implementation.
+
+| Gaps | X reads | Y projections |
+| ---: | ---: | ---: |
+| 0 | 15,199 → 4,399 | 4,734 → 2,481 |
+| 50 | 15,932 → 4,886 | 4,734 → 2,481 |
+
+The two optimizations add 60 minified bytes and 35 gzip-9 bytes to the first envelope bundle. They need no new cache, array or public option. The existing extrema scan and gap policy stay intact.
+
+**Timing:** Each browser ran two sessions of 20 rounds in opposite orders. A third session of 24 rounds compared only the optimized builder and the two references. Each round rotated the execution order. The browsers ran one at a time with at least 30 seconds between sessions. The table shows the median percentage change within pairs for path construction only. The last column counts rounds in which the optimized builder took less time than both references.
+
+| Browser | Gaps | vs. saved callback patch | vs. first envelope | Faster than both |
+| --- | ---: | ---: | ---: | ---: |
+| Firefox 162 | 0 | −6.9% | −7.0% | 39/64 |
+| Firefox 162 | 50 | −8.1% | −10.5% | 37/64 |
+| Chrome Headless Shell 159 | 0 | −6.6% | −8.1% | 46/64 |
+| Chrome Headless Shell 159 | 50 | −5.4% | −3.2% | 42/64 |
+
+**Limits:** In the first Firefox session without gaps, the optimized builder took 13.9% longer than the first envelope implementation. The other two took 8.4% and 10.0% less time. A separate fixture used uneven X spacing, rapidly changing Y values and 50 gaps. Across 40 pairs, the median change against the first envelope was +1.3% in Firefox and −1.9% in Chrome. The results favor regular data with few interior extrema. They do not establish a general redraw improvement.
+
+**Other trials:** Independent min/max comparisons and an early test for a leading `null` gave no consistent additional benefit. The early test also added one Y read per column without gaps.
+
+**Verification:** The prototype passed 277 focused tests, including both #1109 examples. In 1,132 fixture cases and 900 randomized cases, it matched the first envelope for paths, gap lists, isolated indices and gap callback counts. A new `test/dense-linear.mjs` case places the probe exactly on the next column boundary. It covers uneven X spacing, both orders of the endpoint extrema and a flat column.
+
+### Resolve gaps before `fillTo`
+
+**Implemented** in the three line builders and `src/paths/utils.js`. The comparison uses the previous bundle with adaptive X probes and Y coordinate reuse. The saved `callback-identity.patch` predates these changes.
+
+**Problem:** The previous linear builder called `gaps` first only when it needed the result to decide whether to split the stroke. Otherwise, `fillTo` ran first. Stepped and spline paths also called `fillTo` first. The data could change this order even with the same callbacks.
+
+**Rule:** For a nonempty path build, the callbacks that apply to that series run in this order: `gaps → fillTo → points.show → points.filter`. The order does not specify when each X or Y projection runs. It also does not force the builder to scan for gaps before it draws the first segment.
+
+- A refiner can add gaps to an empty list. A window with no valid samples builds no path and calls neither `gaps` nor `fillTo`.
+- `spanGaps: true` still bypasses gap detection and `gaps`. A path that needs no fill still skips `fillTo`.
+- On a cached redraw with reusable paths, only the two point callbacks run again from this sequence.
+
+**Implementation:** `resolveGaps()` collects the intervals and isolated indices and calls the refiner once. It returns whether a linear stroke can split. Linear paths still ask at the first affected column or null sample. Stepped and spline paths record the first null index so the gap scan can skip the earlier samples. The stepped builder supplies its offsets before refinement. The scanner applies them as it records each pair, not in a second loop over the list.
+
+`lineBuilder()` handles the empty gap list, the clip and the fill in one place. Each builder supplies its fill endpoints. Linear paths also supply the corners for earlier runs. This removes `splitGaps()`, `needsFill()`, the temporary `line.gaps` and `line.joined` fields, and three separate calls to `fillPath()`. The common code still needs the detected intervals and the read-only comparison. It adds no full data scan or public option.
+
+| Variant | Minified | gzip-9 | Change vs. previous bundle |
+| --- | ---: | ---: | ---: |
+| Previous bundle | 77,940 B | 34,057 B | — |
+| Resolve gaps separately in each builder | 77,924 B | 34,049 B | −16 / −8 B |
+| Share fill construction and keep the separate stepped adjustment | 77,899 B | 34,046 B | −41 / −11 B |
+| **Adopted:** Share fill construction and apply stepped offsets during detection | 77,803 B | 33,974 B | −137 / −83 B |
+
+The last version removes 15 net source lines. Its complete bundle is 19 minified bytes and 40 gzip-9 bytes larger than `eee269fe`.
+
+**Path construction time:** Two sessions per browser measured 14 pairs each. Two additional sessions measured 18 pairs each for the first three cases. The second session in each comparison reversed the bundle and case order. Only one browser ran at a time, with at least 30 seconds between sessions. The table shows median changes within pairs. Positive numbers mean more time. Counts show how often the candidate took longer. The times exclude painting.
+
+| Case | Firefox 162 | Slower pairs | Chrome Headless Shell 159 | Slower pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Dense linear, no gaps | −3.4% | 30/64 | −1.5% | 28/64 |
+| Dense linear, 50 gaps | +3.7% | 37/64 | +3.7% | 44/64 |
+| Dense linear, 5,000 gaps, fill | −2.4% | 30/64 | −0.4% | 31/64 |
+| Sparse linear, no gaps, fill | +2.4% | 15/28 | −7.3% | 9/28 |
+| Stepped, 1,000 gaps, fill | −1.8% | 14/28 | +1.5% | 15/28 |
+| Spline, 1,000 gaps, fill | −5.2% | 8/28 | −0.1% | 14/28 |
+
+**Remaining cost:** The 50-gap case took about 15 µs longer per build in Chrome and 21 µs longer in Firefox. All four Chrome sessions showed an increase (+6.6%, +3.2%, +3.6%, +3.7%). Firefox varied from −5.0% to +16.0%. The linear probe counted the same X reads, Y reads and Y projections as the previous bundle. These results do not isolate the cause. Local storage for fill corners did not consistently improve the filled case.
+
+**Verification:** The rebuilt minified bundle matches the benchmarked version byte for byte. All 298 focused tests passed, including both #1109 cases. All three new order tests failed on the previous code and passed with the new order.
+
+The order tests cover paths with and without gaps, stepped offsets, the intervals that point callbacks receive and cached redraws. A separate comparison covered 4,200 combinations of builders, modes, directions, alignment, gaps and band flags. All produced the same path commands, intervals and isolated indices as the previous bundle. The new code followed the specified order in all cases. The callbacks in this comparison did not share mutable state. Callbacks that depend on the old order can produce different output.
 
 ## Isolated points
 

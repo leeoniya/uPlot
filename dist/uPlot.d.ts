@@ -1278,6 +1278,7 @@ declare namespace uPlot {
 		alignGaps?: -1 | 0 | 1; // 0
 
 		/** Fixed intervals in canvas pixels or a callback that replaces the detected gaps.
+		 * Linear, stepped and spline paths call this callback before fillTo, even when nullGaps is empty.
 		 * The callback must not modify nullGaps or its pairs. Return the input or a new list in ascending pixel order.
 		 * With spanGaps: true, the series ignores this option. */
 		gaps?: Series.GapsRefiner;
