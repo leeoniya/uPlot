@@ -18,7 +18,7 @@ Four of the five recommendations are complete. The fixes add no public options.
 
 **Deferred:** [Axis spacing and tick-aware ranging](#deferred-axis-spacing-and-tick-aware-ranging). The split changes do not change which ranging policy `axis.space` selects.
 
-**Follow-up:** The [review of PR 1174](#review-of-the-other-changes-in-pr-1174) led to three scale fixes and [non-reentrant axis sizing](#numbers-reserve-space-callbacks-measure-labels). Point paint and cache changes remain separate.
+**Follow-up:** The [review of PR 1174](#review-of-the-other-changes-in-pr-1174) led to three scale fixes and [non-reentrant axis sizing](#numbers-reserve-space-callbacks-measure-labels). The [point review](#point-paint-and-geometry-review) covers [when to resolve point colors](#when-to-resolve-point-colors) and [read-only native paths](#read-only-native-paths).
 
 **Breaking changes:**
 
@@ -28,6 +28,8 @@ Four of the five recommendations are complete. The fixes add no public options.
 - An explicit `axis.splits` no longer disables `scale.axis`. To keep ordinary ranging, omit `scale.axis`. See [tick-aware ranges and custom splits](#tick-aware-ranges-and-custom-splits).
 - `scale.auto` controls implicit updates only. To disable scans, use `scan: false`. For a fixed asinh threshold, use `asinh: 1`. For ordinary bounds, omit `scale.axis`.
 - Horizontal `axis.size` callbacks receive formatted labels instead of `null`. For a fixed height, use a number instead of a callback.
+- Treat [native path results](#read-only-native-paths) as read-only. To add geometry, copy the path with `new Path2D(path)` first.
+- [Point colors](#when-to-resolve-point-colors) resolve after selection. The default point outline reuses the resolved series stroke. Use `series.stroke(u, i)` to evaluate current inputs between draws.
 
 These examples now work without a special option:
 
@@ -539,7 +541,7 @@ For eligible scales, `scale.axis` identifies the axis that determines the automa
 
 ## Deferred proposal: point cache option for custom builders
 
-`drawSeriesPart()` caches unfiltered geometry only when `p.paths === pointsPath`. Plain `uPlot.paths.points()` builders share that function. A wrapper can draw directly or run other code on each repaint, so the core still calls it.
+At `4023ed1f`, `drawSeriesPart()` cached unfiltered geometry only when `p.paths === pointsPath`. Plain `uPlot.paths.points()` builders shared that function. A wrapper can draw directly or run other code on each repaint, so the core still calls it.
 
 A possible `cacheable: true` on returned point paths can certify that the core can skip the entire builder on `redraw(false)`. Only unfiltered geometry with unchanged inputs qualifies. A wrapper with side effects must remove the flag. Immediate painting, `each` and dynamic display data still require a call. A non-null path alone cannot certify purity.
 
@@ -650,9 +652,7 @@ For ordinary bounds instead of tick-aware bounds, omit `scale.axis`. Two additio
 
 `demos/stream-data.html` and `demos/schottky-spectrum/schottky-waterfall.js` use static arrays for fixed ranges. The waterfall X range depends on `maxHistory`, so its callback uses `scan: false`.
 
-**Point paints and geometry.** `initSeriesPaths()` copies `s.stroke` to the default `points.stroke`. `drawSeries()` then calls both. With the legend and cursor off, an alternating callback painted a red line and blue markers on both builds. Each `redraw(false)` called it twice again. A possible rule is to inherit the resolved series stroke for that draw. An explicit point callback that returns `null` must still use the series fill. The legend can request paint before the first draw, so a read of `_stroke` alone is insufficient.
-
-A plain point builder reused geometry on `redraw(false)`. A forwarding wrapper rebuilt it. Moving the cache into the builder can preserve wrapper calls, but a wrapper can also change the returned `Path2D`. Reuse then risks an accumulation of edits. Keep the current cache boundary unless the contract defines who owns the geometry. The two `retNull` checks in `src/paths/utils.js` distinguish absent paint from paint that can appear on a cached redraw. A single `null` result cannot replace that distinction.
+**Point paints and geometry.** Both builds called the inherited stroke callback twice. Both also rebuilt point paths for a wrapper on `redraw(false)`. The [point review](#point-paint-and-geometry-review) tests these two behaviors separately.
 
 ### Prototype size and verification
 
@@ -673,3 +673,204 @@ The two scale fixes together passed 430 tests across `callback-identity`, `asinh
 **Scale changes only:** The code groups the static range defaults and releases the working scales in `finally`. Relative to `14539779`, the bundle shrank by 112 minified bytes and 47 gzip bytes. All 663 focused tests passed, including the scan-cost tests. The full core and plugin suite and both strict TypeScript consumer tests passed.
 
 **Scale and layout changes:** The rebuilt bundle matches the early-selection prototype in size. It saves another 45 minified bytes and 17 gzip bytes. The total savings relative to `14539779` are 157 minified bytes and 64 gzip bytes. The full suite and all four strict TypeScript consumer tests passed.
+
+## Point paint and geometry review
+
+**Status: implemented.** The renderer resolves point colors after selection. The native point builder owns its geometry cache. The prototypes used `4023ed1f` from PR 1174 and the instrumented canvas. The bundle baseline was 77,646 minified bytes and 33,910 gzip-9 bytes. See the [combined results](#point-rendering-results).
+
+### Inherit the series stroke only during point paint resolution
+
+At `4023ed1f`, `initSeriesPaths()` copied `s.stroke` to the default `points.stroke`. `drawSeries()` called both, even with `points.show: false`. Cursor markers also use the resolved point colors.
+
+With the legend and cursor off, the probe returned red and blue on alternate calls. The first draw and two calls to `redraw(false)` produced three red lines with blue markers. Both prototypes called the series callback once per draw instead. The line and markers changed together: red, blue, red.
+
+| Default `points.stroke(u, i)` | Minified bytes | Gzip-9 bytes | Result |
+| --- | ---: | ---: | --- |
+| Use `s._stroke` after the first draw | +86 | +20 | A direct call can return the previous color. The result can depend on series order. |
+| Use `s._stroke` only while the core resolves point colors for series `i` | +120 | +30 | Direct calls outside that step still evaluate `s.stroke(u, i)`. Both series orders agree. |
+
+**Why the extra scope matters:** Series A changed from red to blue. Series B used `u.series[a].points.stroke(u, a)` as its own point stroke. With the first prototype, B saw blue after A and red before A. The scoped prototype and the original code gave B blue in both orders. The probe used a stable color for each draw, not an alternating callback.
+
+**Initial recommendation:** Use the scoped version to preserve direct calls. The core sets `self._paintIdx` around `cacheStrokeFill(s.points, i, s._fill)` and clears it in `finally`. The default point callback reads `s._stroke` only for that index. This adds no callback argument, function comparison or per-series closure. A direct call after a point callback threw still read the current color.
+
+- A two-argument wrapper around the default inherits the resolved series stroke.
+- An explicit `points.stroke` runs separately, even if both options use the same function.
+- A `null` or `undefined` point stroke still falls back to the series fill, not the series stroke.
+- The legend can request a color before the first draw. The probe preserved the initial legend color for visible and hidden series at line widths 0 and 2. Legend calls do not count as canvas draws.
+- The custom cursor in [`line-paths.js`](../../demos/line-paths.js#L150) can still call the normalized point stroke directly.
+
+**Verification:** The scoped prototype passed 989 focused tests, including the stack cost tests. A separate probe covered 180 draws across both data modes, marker visibility, explicit and inherited strokes, wrappers and nullish results. These checks measured calls and output, not browser time.
+
+Of 294 demo tests, 291 passed. Only `gradients` snapshots `0-0`, `0-1` and `0-2` differed. Each lost one duplicate `strokeStyle` assignment because the markers reused the same gradient object. After removal of that assignment from each expected log in memory, the complete records matched. No recordings changed on disk.
+
+### When to resolve point colors
+
+At `4023ed1f`, the renderer resolved point colors before it built the series path. It did not yet know which points to draw. Even with the legend and cursor off, disabled and density-hidden markers each cost a second call to the inherited series stroke. Explicit point stroke and fill callbacks each ran once per draw instead.
+
+**Adopted:** [`drawSeriesPart()`](../../src/uPlot.js#L1992-L2010) calls `points.show` and `points.filter` first. A point builder call or a cursor marker requires one set of point colors per draw. The default filter can select isolated samples even with `show: false`. A shared cursor marker can represent any visible series. Custom cursor callbacks can wrap the defaults, so the renderer cannot infer independence from callback identity.
+
+| Case | Explicit point stroke and fill calls per draw, each |
+| --- | ---: |
+| No canvas markers and no cursor marker element | 0 |
+| Visible, isolated or filtered canvas markers | 1 |
+| Cursor marker element, even without canvas markers | 1 |
+
+The [default cursor colors](../../src/opts.js#L370-L378) read the results without another call on each move. The legend resolves its own colors separately. The table excludes direct calls from user code.
+
+**Why not wait for the first hover?** A point fill returned blue at cursor index 0 and red elsewhere. With a cache that starts on first hover, a first visit to index 0 made both indices blue. A first visit to index 2 made both red. Resolution at draw time gave red in both orders. With `cache.paths: false`, the series path can also disappear before the first hover.
+
+#### Where the point builder runs
+
+[`uPlot.paths.points(opts)`](../../dist/uPlot.d.ts#L1122-L1123) is a factory. It returns a builder and draws nothing. The [documented example](../paths-disp.md#L201-L230) creates the builder once and calls it from a `series.points.paths` wrapper. The [scatter plugin](../../demos/lib/scatterPlugin.js#L93-L100) does the same. These calls need point colors before the builder runs.
+
+[`points.show`](../README.md#L147) also permits custom drawing on `u.ctx` with an `undefined` return. It does not promise resolved point colors at that stage. One probe created a `batch: false` builder once, then called the returned function from `points.show`. The original code supplied colors only because it resolved them early. The prototype did not. The [point builder contract](../paths-disp.md#L164-L166) also specifies `series.points.paths`, not `series.paths`.
+
+**Adopted:** `series.points.paths` and its wrappers receive resolved point colors. An earlier call to the native builder has no such guarantee. Custom drawing in `points.show` can use explicit canvas styles. The private `points._stroke` and `points._fill` fields are not inputs to selection.
+
+#### Share the series stroke without `_paintIdx`
+
+The renderer clears the cached stroke and point colors for each Y series before `drawClear`. A visible series resolves its stroke on the first request. The line and the default point stroke reuse that result. A separate `points.stroke` callback still runs independently. A nullish point stroke still uses the series fill.
+
+A reset in `drawSeries()` came too late for `drawClear`. A reset alone also let an earlier series request a later series' color twice. With a shared resolver, an alternating callback ran once in either series order. The reader, line and markers all had the same color.
+
+**Contract choice:** Between draws, the default `points.stroke(u, i)` for a drawn series returns its last resolved stroke. A direct call to `series.stroke(u, i)` still evaluates the current input. Hidden series do not reuse the cached stroke. The scoped alternative preserves fresh direct calls but needs temporary state. Removing the callable default broke the wrapper test and cursor movement in all eight `line-paths` examples. The initial snapshots alone missed that error.
+
+| Prototype relative to `4023ed1f` | Minified bytes | Gzip-9 bytes |
+| --- | ---: | ---: |
+| Change the point color schedule only | +13 | +5 |
+| Schedule plus shared stroke and reset before `drawClear` | +223 | +54 |
+| Also let an immediate builder request colors before point selection | +314 | +96 |
+
+**Verification:** The shared resolver without the early builder workaround passed 1,281 tests, with one skip and three `gradients` snapshot differences. Each expected log had one extra duplicate `strokeStyle` assignment. The full records matched after removal of that assignment in memory. The separate probe covered 216 marker draws in both data modes. The reset adds one pass over the series, not the samples. These checks did not measure browser time.
+
+### Point geometry and wrapper calls
+
+At `4023ed1f`, `drawSeriesPart()` reused unfiltered paths from the shared plain builder while size, width and shape matched. A forwarding wrapper cost another build but produced the same geometry. The core cannot infer what the wrapper will do on the next draw.
+
+Each probe drew three samples, then called `redraw(false)` twice. The table shows the effects across all three draws.
+
+| Alternative | Minified bytes | Gzip-9 bytes | Result |
+| --- | ---: | ---: | --- |
+| Reuse the returned path inside the native builder | +37 | −7 | The wrapper ran three times. One new rectangle per call left 1, 2, then 3 rectangles instead of one per draw. |
+| Skip the outer callback when the previous result has matching geometry metadata | 0 | −10 | The wrapper ran once. A request for 3, 2, then 1 markers drew 3 each time. A replacement path on the second draw never appeared. |
+| Mark the native builder with a private `_cache` flag | −3 | −18 | The forwarding wrapper still rebuilt paths. The flag replaced the comparison but did not improve reuse. |
+
+The first alternative passed all 182 focused tests despite the extra rectangles. The second failed 11 of 182 tests. All 11 failures were wrapper call counts in [`test/band-drawing.mjs`](../../test/band-drawing.mjs#L352). The subset and replacement probes also showed incorrect geometry. The `each` probe still made nine calls in all three alternatives.
+
+**Initial conclusion:** With mutable results, keep `p.paths === pointsPath` as a cache check. The [read-only contract](#read-only-native-paths) removes that constraint. To skip a custom builder, the core still needs a guarantee from the outer callback. The [public cache option](#deferred-proposal-point-cache-option-for-custom-builders) remains unnecessary for native geometry reuse.
+
+The two `retNull` checks in `src/paths/utils.js` have a different purpose. An omitted paint needs no extra geometry. A callback that returns `null` can still paint on `redraw(false)`. The [contour tests](../../test/isolated-samples.mjs#L238-L266) cover both the fill and the open stroke. The current color alone cannot replace these checks.
+
+### Read-only native paths
+
+A `Path2D` stores geometry, not a reference to a canvas. Another context can paint the same path. The coordinates still depend on the data, scales, plot rectangle and pixel ratio. Point builders with `disp` or `batch: false` paint directly on `u.ctx` and return `null`.
+
+**Adopted:** Callers must treat native builder results and their paths as read-only. A builder can return the same geometry on a later call. A wrapper can copy a path with `new Path2D(path)` before it adds geometry. A shallow copy of the result alone still shares its paths. The [plain point builder](../../src/paths/points.js#L163-L168) also shares one path between fill and stroke for outlined points.
+
+I found no demo or documentation that relies on edits to native point paths. The [scatter plugin](../../demos/lib/scatterPlugin.js#L83-L100) forwards the result unchanged. It still needs its `each` callback on every draw.
+
+**A copy exposed a second problem.** A wrapper copied the native fill, added one rectangle and returned `{ ...paths, fill, stroke: fill }`. The spread also copied the cache metadata. The first prototype read the previous wrapper result as its native input. The three draws produced 1, 2 and 3 rectangles despite the copy.
+
+**Implementation:** For each selected point draw, the core calls `points.paths` and paints its result directly. Only the native builder stores [reusable geometry](#follow-up-retain-only-reusable-point-geometry) in `points._paths`. A wrapper can return a different path without changing the cache. This removes the function comparison and the shared factory singleton. It needs no second cache slot.
+
+The builder reuses plain, unfiltered geometry for the same index bounds, size, width and shape. Existing invalidation covers data, scales, layout and pixel ratio. A forwarding wrapper ran three times and reused the geometry twice. The copy probe drew one rectangle each time. The subset, replacement and `each` probes also gave the expected results.
+
+**Verification:** Relative to `4023ed1f`, the geometry prototype alone added 47 minified bytes and saved 2 gzip-9 bytes. The focused suite passed 1,024 tests, with two skips and no failures. All 294 demo tests matched the recordings. These results exclude the separate stroke proposal and do not measure browser time.
+
+### Point rendering results
+
+The combined implementation keeps the [cache lookup](../../src/paths/points.js#L172-L192) outside the function that creates the `orient()` callback. This avoids a closure allocation on a cache hit. The reset before `drawClear` skips writes for series without a resolved stroke. The reset still visits each series, not each sample.
+
+| Build | Minified bytes | Gzip-9 bytes |
+| --- | ---: | ---: |
+| PR `4023ed1f` | 77,646 | 33,910 |
+| First combined implementation | 77,921 | 33,953 |
+| Combined implementation before the cache follow-up | 77,965 | 33,980 |
+| Reusable geometry only | 77,984 | 33,969 |
+| Change from PR | +338 | +59 |
+
+A Node 26.15.1 probe used a mock canvas and 500 series with eight cached markers each. It measured V8 allocation over batches of 100 calls to `redraw(false)`. The first combined implementation allocated 82 KB per redraw. The PR and the combined version before the cache follow-up both allocated about 66 KB. This comparison excludes native canvas memory.
+
+**Verification:** After the cache follow-up, the core and plugin suites passed 4,987 tests, with 18 skips, 12 existing DST TODOs and no failures. All four strict TypeScript consumer tests passed. All 294 demo tests passed. The earlier color change removed one redundant `strokeStyle` assignment from each of three `gradients` recordings. The cache follow-up changed no recordings.
+
+#### Browser measurements
+
+These measurements compare `4023ed1f` with the 77,965-byte build. The [cache follow-up](#follow-up-retain-only-reusable-point-geometry) has separate Firefox results.
+
+Firefox 162.0.1 and Chrome Headless Shell 159.0.8154.112 ran separately on the same VM. Each session used both minified bundles and alternated their order in each pair. Sessions had at least 30 seconds between them. The canvas measured 1,200 × 400 pixels at DPR 1, without axes or a legend.
+
+The rendering cases used 10,000 input samples. The point-only chart used circles with a diameter of 3 pixels and no outline. Each timed redraw included `getImageData(0, 0, 1, 1)` to force painting. Full canvas RGBA hashes matched outside the timed region. Each case had six warmup pairs and 12 measured pairs in each of two sessions. The second session reversed the case and bundle order.
+
+Each percentage is the median of the paired time changes from `4023ed1f`, not a ratio of two independent medians. Negative values mean less time. The counts show how often the new bundle took longer.
+
+| Canvas case | Firefox | Slower pairs | Chrome | Slower pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Rebuild 10,000 points | −7.6% | 10/24 | +4.6% | 14/24 |
+| Cached `redraw(false)` | −3.9% | 9/24 | +0.2% | 13/24 |
+| Cached redraw through a forwarding wrapper | −14.5% | 7/24 | −18.4% | 1/24 |
+| Redraw with `each` | −2.9% | 11/24 | +3.7% | 14/24 |
+| Immediate paint with `batch: false` | −2.5% | 8/24 | −0.8% | 10/24 |
+| Filter selects 5,000 points | 0.0% | 12/24 | +2.5% | 13/24 |
+| Dense line, automatic marker suppression | +6.4% | 13/24 | −3.4% | 11/24 |
+| Line with 5,000 isolated points | −4.5% | 11/24 | +0.7% | 12/24 |
+
+The wrapper still ran on each redraw, but it reused the native geometry. Both sessions in both browsers showed this gain. The rebuild results changed sign between sessions in both browsers. Chrome measured +6.9% and −0.3%. Firefox measured −12.5% and +1.2%. The VM noise prevents a conclusion about small changes in either direction.
+
+#### Per-series work and cache hits
+
+The stress cases used 18 pairs per browser. Chrome also ran a second set of 18 pairs for the cached point and marker scheduling cases. The candidate for that set matched the 77,965-byte bundle byte for byte. The chart used eight samples per series unless the table specifies another count.
+
+| Case | Firefox | Chrome |
+| --- | ---: | ---: |
+| Build 10,000 points without canvas paint | −4.3% | −4.8% |
+| Cached points, 100 series × 100 samples, with readback | +4.0% | −0.7% |
+| Cached points, 500 series, with readback | −7.0% | +2.2% |
+| Cached lines, 100 series × 256 samples, with readback | +5.6% | +4.2% |
+| 500 visible series, no paths or markers | −8.2% | −15.9% |
+| 500 visible series, cursor markers only | −5.4% | −9.0% |
+| 499 hidden series, one visible series without a path | +0.3% | +13.4% |
+| 500 series, empty `drawOrder` | +8.4% | +137.7% |
+
+**Cost of the reset:** Chrome took 6.75 → 7.63 µs with 499 hidden series, and 0.64 → 1.52 µs with an empty `drawOrder`. The reset still visits 500 entries in both cases. It added less than 1 µs to each median. With all 500 series visible, the inherited stroke callback ran 500 times instead of 1,000. The saved calls outweighed the reset in both Chrome scheduling cases.
+
+**Why readback matters:** An earlier Chrome run without readback suggested a 17.4% regression for 500 cached point series. With the 77,965-byte build, the two runs without readback disagreed (+13.1% and −22.7%). With readback, the same runs gave −0.4% and +3.5%. The measurements do not establish a repeatable slowdown in completed point draws.
+
+Cursor movement with 100 series invoked no series stroke callbacks in either build. Chrome took longer in 10 of 18 pairs (+11.1% median). Firefox took longer in four of 18 pairs (−31.7%). The cursor update code did not change. These results do not establish a common effect across browsers.
+
+### Follow-up: retain only reusable point geometry
+
+**Implemented.** The minified bundle matches the measured prototype byte for byte. The comparison starts with the combined implementation (77,965 minified bytes and 33,980 gzip-9 bytes), not `4023ed1f`.
+
+Previously, the native builder stored every single-path result in `points._paths`. A filtered build or a build with `each` set `_lo: null` to prevent reuse. This kept the path and its clip alive even though the next draw needed new geometry.
+
+The [cache wrapper](../../src/paths/points.js#L172-L192) now controls both lookup and storage. The builder returns only `stroke`, `fill`, `clip` and `flags` for a single path. The wrapper stores the five keys on `points` after a successful build. Cache invalidation still clears only `_paths`. Without a path, the keys have no effect.
+
+- `batch: false` and `disp` still paint directly and return `null`.
+- An `each` callback bypasses the wrapper. A filter array, even an empty one, bypasses both lookup and storage.
+- Only unfiltered, single-path builds without `each` enter the cache. The wrapper checks both index bounds, size, outline width and shape.
+
+**Retention tradeoff:** A filtered draw leaves any earlier reusable path intact. A sequence of 10,000 → 1 → 10,000 markers needed two builds instead of three. The middle draw retained the 10,000-marker path, not the one-marker result. Clearing the previous entry on each filtered draw released it but required three builds. The usual data, scale, layout, pixel ratio and explicit cache resets still apply.
+
+For a chart that only drew filtered or isolated points, the probe found no retained point path instead of a path with 5,000 markers. For `each`, the same change removed a retained 10,000-marker path. All 30,000 calls to `each` still ran across three draws. These counts describe cache references, not native memory in bytes.
+
+| Storage policy | Minified change | Gzip-9 change |
+| --- | ---: | ---: |
+| Bypass filtered draws but keep keys on all results | +3 B | −2 B |
+| Add keys only to reusable results after construction | +19 B | −4 B |
+| Keep keys on `points` and preserve the previous reusable path | +19 B | −11 B |
+| Keep keys on `points` and evict the previous path on a filtered draw | +27 B | −5 B |
+
+In two Node 26.15.1 runs with a mock canvas, the new version saved about 40 bytes per unfiltered rebuild. Cache hits allocated less than one byte per call on average in both versions. The five keys stay on the point options after the first cacheable build.
+
+**Test impact:** Four existing tests assumed the cache held the last painted geometry. `test/cache.mjs` and `test/callback-identity.mjs` read a previous unfiltered path. Two rotated mode-2 cases in `test/cursor-points.mjs` read an empty cache because their filter selected every index. The tests now inspect the canvas fills separately from cache reuse. A new test changes the filter from all indices to none and verifies that neither draw populates the cache. All 95 tests in these three files passed.
+
+**Firefox check:** Two short sessions used the previous rendering setup, with reversed order and a 31-second break. The table shows the median paired change for 10,000 input points. The alternating case timed a 5,000-point filtered draw and the next full draw together. Canvas hashes matched for both states.
+
+| Case | Paired time change | Slower pairs |
+| --- | ---: | ---: |
+| Cached full draw | +2.3% | 14/24 |
+| Filter selects 5,000 points | +4.9% | 13/24 |
+| `each` | −3.9% | 11/24 |
+| Alternate filtered and full draws | −13.0% | 5/24 |
+
+Only the alternating case showed a clear gain in both sessions (−15.3% and −10.9%). The other differences were inconclusive. This follow-up did not run Chrome.

@@ -146,7 +146,19 @@ An isolated sample has no line segment on either side. For example, in `[2, null
 
 The default `points.filter` treats a callback result of `false` the same as a literal `false`. A result of `true` shows all markers. For custom markers, draw on `u.ctx` in `points.show` and return `undefined`.
 
-To hide all markers, use `points: { show: false, filter: null }`. This leaves area and band fills intact. A custom `points.filter` can select specific indices instead.
+To hide all canvas markers, use `points: { show: false, filter: null }`. This leaves area and band fills intact. A custom `points.filter` can select specific indices instead.
+
+#### Point colors and path reuse
+
+After `points.show` and `points.filter`, uPlot resolves point colors for the point builder or a cursor marker. Without either consumer, the draw skips these callbacks. Cursor movement reuses the colors from the draw. A legend marker can request its own colors before the first draw.
+
+By default, the point outline inherits the resolved series stroke. Between draws, `u.series[i].points.stroke(u, i)` returns that stroke for a visible series. To evaluate the current input instead, call `u.series[i].stroke(u, i)`. An explicit `points.stroke` runs independently. A nullish outline color uses the series fill.
+
+Create a native point builder with `uPlot.paths.points(options)` and use it in `series.points.paths`, directly or through a wrapper. At that stage, the point colors are ready. For custom drawing in `points.show`, set the canvas styles yourself.
+
+Treat native builder results and their paths as read-only. A builder can return the same geometry on a later draw. To add geometry, copy the path first with `new Path2D(path)`. A shallow copy of the result still shares the original paths.
+
+The native point builder can reuse a single path for unfiltered points without `each`. If `points.filter` returns an array, the builder draws that selection without replacing the cached path. Builders with `each`, `disp` or `batch: false` do not cache point geometry.
 
 ---
 #### Initial Size and Legend

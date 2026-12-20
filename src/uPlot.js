@@ -194,7 +194,7 @@ import { addGap, clipGaps, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CL
 
 import {
 	seriesIdxMatcher,
-	pointsPath,
+	seriesStroke,
 	initSeriesPaths,
 	initStrokeFill,
 	initBand,
@@ -1932,8 +1932,10 @@ export default function uPlot(opts, data, then) {
 
 		series.forEach((s, i) => {
 			if (i > 0 && s.show) {
-				FEAT_PATHS && cacheStrokeFill(s, i, null);
-				FEAT_POINTS && cacheStrokeFill(s.points, i, s._fill);
+				if (FEAT_PATHS) {
+					seriesStroke(self, i);
+					s._fill = s.fill(self, i);
+				}
 
 				if (s._paths == null) {
 					let prevAlpha = setCtxAlpha(s.alpha);
@@ -1985,7 +1987,7 @@ export default function uPlot(opts, data, then) {
 		if (s.show) {
 			let prevAlpha = setCtxAlpha(s.alpha);
 
-			FEAT_PATHS && draw != 0 && s._paths != null && drawPath(i, false, draw);
+			FEAT_PATHS && draw != 0 && s._paths != null && drawPath(i, null, draw);
 
 			if (_points && FEAT_POINTS) {
 				let p = s.points;
@@ -1995,20 +1997,16 @@ export default function uPlot(opts, data, then) {
 				let show = p.show(self, i, idx0, idx1, gaps);
 				let idxs = p.filter(self, i, show, gaps);
 
+				// Cursor markers use the draw-time colors even when no canvas points are visible.
+				if (show || idxs || cursorPts[cursorOnePt ? 0 : i]) {
+					p._stroke = p.stroke(self, i) ?? s._fill;
+					p._fill = p.fill(self, i);
+				}
+
 				if (show || idxs) {
-					// Custom builders can paint immediately and filters can change between draws.
-					let cache = p.paths === pointsPath && !idxs;
-					let path = p._paths;
-					if (!cache || !path || path.size != p.size || path.width != p.width || path.shape != p.shape) {
-						path = p._paths = p.paths(self, i, idx0, idx1, idxs);
-						if (cache) {
-							path.size = p.size;
-							path.width = p.width;
-							path.shape = p.shape;
-						}
-					}
+					let path = p.paths(self, i, idx0, idx1, idxs);
 					if (path != null)
-						drawPath(i, true);
+						drawPath(i, path);
 				}
 			}
 
@@ -2019,13 +2017,8 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	function cacheStrokeFill(s, si, fallback) {
-		s._stroke = s.stroke(self, si) ?? fallback;
-		s._fill   = s.fill(self, si);
-	}
-
-	function drawPath(si, _points, draw = CLIP_FILL_STROKE) {
-		let s = _points ? series[si].points : series[si];
+	function drawPath(si, pointPaths, draw = CLIP_FILL_STROKE) {
+		let s = pointPaths ? series[si].points : series[si];
 
 		let {
 			stroke,
@@ -2035,7 +2028,7 @@ export default function uPlot(opts, data, then) {
 
 			_stroke: strokeStyle = s._stroke,
 			_fill:   fillStyle   = s._fill,
-		} = s._paths;
+		} = pointPaths ?? s._paths;
 
 		let width = roundDec(s.width * pxRatio, 3);
 		let offset = pxOffset(width, s.pxAlign);
@@ -2045,7 +2038,7 @@ export default function uPlot(opts, data, then) {
 		if (!(draw & BAND_CLIP_STROKE) || !(width > 0) || !hasPaint(stroke, strokeStyle))
 			stroke = null;
 
-		if (_points)
+		if (pointPaths)
 			fillStyle ??= width > 0 ? "#fff" : strokeStyle;
 
 		if (!drawFill && stroke == null)
@@ -2054,10 +2047,10 @@ export default function uPlot(opts, data, then) {
 		let { dash, cap } = s;
 
 		// Points supply their own bounds clip. Series share one across all their bands.
-		let boundsClip = _points ? clip : null;
-		let gapsClip = _points ? null : clip;
+		let boundsClip = pointPaths ? clip : null;
+		let gapsClip = pointPaths ? null : clip;
 		let painted = false;
-		let bi = !_points && flags != 0 ? firstBand[si] ?? -1 : -1;
+		let bi = !pointPaths && flags != 0 ? firstBand[si] ?? -1 : -1;
 
 		// With no owner or zero flags, paint once without band clipping.
 		do {
@@ -2092,14 +2085,14 @@ export default function uPlot(opts, data, then) {
 
 			if (!painted) {
 				painted = true;
-				if (!_points) {
+				if (!pointPaths) {
 					boundsClip = new Path2D();
 					boundsClip.rect(plotLft - width / 2, plotTop - width / 2, plotWid + width, plotHgt + width);
 				}
 				translateOffset(offset);
 			}
 
-			let isolatedSi = !_points && (sj == null || bandClip) ? si : null;
+			let isolatedSi = !pointPaths && (sj == null || bandClip) ? si : null;
 			strokeFill(strokeStyle, width, dash, cap, _fillStyle, stroke, fillPath, flags,
 				boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, b, offset);
 		} while (bi != -1 && (bi = nextBand[bi]) != -1);
@@ -2692,6 +2685,16 @@ export default function uPlot(opts, data, then) {
 		let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
 		if (didDraw) {
 			ctx.clearRect(0, 0, can.width, can.height);
+
+			// A hook or another series can request the inherited stroke before its own series draws.
+			for (let i = 1; i < series.length; i++) {
+				let s = series[i];
+				if (!FEAT_PATHS || s._stroke !== undefined) {
+					s._stroke = undefined;
+					FEAT_POINTS && (s.points._stroke = s.points._fill = null);
+				}
+			}
+
 			fire("drawClear");
 			drawOrder.forEach(fn => fn());
 			fire("draw");

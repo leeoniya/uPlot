@@ -18,6 +18,7 @@ function chart(t, { x = {}, y = {}, axis, series = {}, init }, data = [[0, 1, 2]
 }
 
 const wrap = fn => (...args) => fn(...args);
+const lastFill = u => u.ctx.log.findLast(([op]) => op === 'fill').at(-1)[0];
 
 describe('callback identity', () => {
 	it('keeps the pixel spacing floor for wrapped numeric splits', t => {
@@ -100,6 +101,70 @@ describe('callback identity', () => {
 		assert.equal(calls, 3);
 		u.batch(() => u.redraw(false));
 		assert.equal(calls, 6);
+		assert.equal(u.series[1].points._paths, null);
+	});
+
+	it('does not retain filtered geometry, even when the filter selects every point', t => {
+		const indices = [0, 1, 2];
+		const u = chart(t, { series: { points: { show: true, filter: () => indices } } });
+		assert.ok(lastFill(u).log.some(([op]) => op === 'arc'));
+		assert.equal(u.series[1].points._paths, null);
+		indices.length = 0;
+		u.batch(() => u.redraw(false));
+		assert.equal(lastFill(u).log.length, 0);
+		assert.equal(u.series[1].points._paths, null);
+	});
+
+	it('reuses native geometry without caching additions from a wrapper', t => {
+		const build = uPlot.paths.points();
+		const native = [], painted = [];
+		const u = chart(t, { series: { stroke: 'red', points: { show: true, paths(...args) {
+			const paths = build(...args);
+			native.push(paths);
+			const fill = new Path2D(paths.fill);
+			fill.rect(native.length, 0, 1, 1);
+			painted.push(fill);
+			return { ...paths, fill, stroke: fill };
+		} } } });
+		for (let i = 0; i < 3; i++) {
+			if (i > 0)
+				u.batch(() => u.redraw(false));
+			assert.equal(native[i], native[0]);
+			assert.equal(lastFill(u), painted[i]);
+			assert.deepEqual(painted[i].log.filter(([op]) => op === 'rect'), [['rect', [i + 1, 0, 1, 1]]]);
+		}
+	});
+
+	it('rebuilds for changed wrapper bounds, filtered indices and point dimensions', t => {
+		const build = uPlot.paths.points();
+		let lo = 0, hi = 2, indices = null;
+		const u = chart(t, { series: { points: { show: true, filter: () => indices,
+			paths: (u, si, i0, i1, idxs) => build(u, si, lo, hi, idxs),
+		} } });
+		const p = u.series[1].points;
+		function redraw(count, reuse = false) {
+			const prev = p._paths;
+			u.batch(() => u.redraw(false));
+			const drawn = lastFill(u);
+			if (indices) {
+				assert.equal(p._paths, prev);
+				assert.notEqual(drawn, prev.fill);
+			}
+			else {
+				assert.equal(drawn, p._paths.fill);
+				assert.equal(p._paths === prev, reuse);
+			}
+			const op = p.shape === 2 ? 'rect' : 'arc';
+			assert.equal(drawn.log.filter(e => e[0] === op).flatMap(e => e.slice(1)).length, count);
+		}
+		lo = 1; redraw(2);
+		hi = 1; redraw(1);
+		indices = [0, 2]; redraw(2);
+		indices.pop(); redraw(1);
+		indices = null; redraw(1, true);
+		p.size++; redraw(1);
+		p.width++; redraw(1);
+		p.shape = 2; redraw(1);
 	});
 
 	it('falls back to the series fill for a wrapped null stroke', t => {
@@ -108,6 +173,29 @@ describe('callback identity', () => {
 			p.stroke = wrap(p.stroke);
 		} });
 		assert.equal(u.series[1].points._stroke, 'red');
+	});
+
+	it('resolves a nullish inherited stroke once and still falls back to the fill', t => {
+		let calls = 0;
+		const u = chart(t, { series: {
+			stroke: () => { calls++; }, fill: 'green', points: { show: true },
+		} });
+		u.batch(() => u.redraw(false));
+		assert.equal(calls, 2);
+		assert.equal(u.series[1].points._stroke, 'green');
+	});
+
+	it('keeps an explicit point stroke independent, even with the same callback', t => {
+		let calls = 0;
+		const stroke = () => ++calls === 1 ? 'red' : 'blue';
+		const u = chart(t, { series: { stroke, fill: 'green', points: { show: true, stroke } } });
+		const s = u.series[1];
+		assert.equal(calls, 2);
+		assert.equal(s._stroke, 'red');
+		assert.equal(s.points._stroke, 'blue');
+		s.points.stroke = () => undefined;
+		u.batch(() => u.redraw(false));
+		assert.equal(s.points._stroke, 'green');
 	});
 
 	it('accepts scan options and paint maps from another realm', t => {
@@ -119,5 +207,93 @@ describe('callback identity', () => {
 		});
 		assert.equal(u.scales.y._asinh, 7);
 		assert.ok(u.ctx.log.some(([op, args]) => op == 'fill' && args[0] === path));
+	});
+});
+
+function pointPlot(t, series, { mode = 1, cursor = { show: false }, hooks, legend = { show: false }, y = [2, 3, 4] } = {}) {
+	const x = y.map((_, i) => i);
+	const data = mode === 1 ? [x, ...series.map(() => y)] : [null, ...series.map(() => [x, y])];
+	const u = new uPlot({
+		width: 200, height: 100, pxRatio: 1, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
+		mode, series: [{}, ...series], scales: { x: { time: false } }, cursor, legend, hooks,
+	}, data, document.body);
+	t.after(() => u.destroy());
+	u.batch(() => {});
+	return u;
+}
+
+describe('point paint resolution', () => {
+	for (const mode of [1, 2]) {
+		it(`shares a wrapped default stroke across series and draw hooks in mode ${mode}`, t => {
+			for (const si of [1, 2]) {
+				let calls = 0, early;
+				const source = { stroke: () => ++calls % 2 ? 'red' : 'blue', points: { show: true } };
+				const read = u => u.series[si].points.stroke(u, si);
+				const reader = { stroke: read, points: { show: true, stroke: read } };
+				const u = pointPlot(t, si === 1 ? [source, reader] : [reader, source], { mode, hooks: {
+					init: [u => {
+						const p = u.series[si].points, original = p.stroke;
+						p.stroke = (u, i) => original(u, i);
+					}],
+					drawClear: [u => { if (calls) early = read(u); }],
+				} });
+				assert.equal(calls, 1);
+				assert.equal(read(u), 'red');
+				u.batch(() => u.redraw(false));
+				assert.equal(early, 'blue');
+				for (const s of u.series.slice(1)) {
+					assert.equal(s._stroke, 'blue');
+					assert.equal(s.points._stroke, 'blue');
+				}
+				assert.equal(calls, 2);
+			}
+		});
+	}
+
+	it('skips unused colors but resolves them before a filtered point builder', t => {
+		const events = [];
+		const colors = { stroke() { events.push('stroke'); }, fill() { events.push('fill'); } };
+		const noPoints = { show: false, filter: null, ...colors };
+		pointPlot(t, [{ points: noPoints }]);
+		pointPlot(t, [{ points: noPoints }], { cursor: { points: { show: false } } });
+		pointPlot(t, [{ points: colors }], { y: Array(100).fill(2) });
+		assert.deepEqual(events, []);
+		pointPlot(t, [{ points: { ...colors,
+			show() { events.push('show'); return false; },
+			filter() { events.push('filter'); return [1]; },
+			paths() { events.push('paths'); return null; },
+		} }]);
+		assert.deepEqual(events, ['show', 'filter', 'stroke', 'fill', 'paths']);
+		pointPlot(t, [{ points: { ...colors, show: false } }], { y: [2, null, 3] });
+		assert.deepEqual(events.slice(5), ['stroke', 'fill']);
+	});
+
+	it('resolves cursor colors at draw time, not on the first hover', t => {
+		for (const one of [false, true]) {
+			let calls = 0;
+			const points = { show: false, filter: null, fill(u) { calls++; return u.cursor.idx === 0 ? 'blue' : 'red'; } };
+			const u = pointPlot(t, [{ points }], { cursor: { points: { one } } });
+			assert.equal(calls, 1);
+			for (const idx of [0, 2, 0]) {
+				u.setCursor({ left: u.valToPos(idx, 'x'), top: 50 });
+				assert.equal(u.over.querySelector('.u-cursor-pt').style.background, 'red');
+			}
+			assert.equal(calls, 1);
+			u.batch(() => u.redraw(false));
+			assert.equal(calls, 2);
+			assert.equal(u.series[1].points._fill, 'blue');
+		}
+	});
+
+	it('allows the legend to read the stroke before drawing a zero-width series', t => {
+		for (const show of [false, true]) {
+			let color = 'green';
+			const u = pointPlot(t, [{ show, width: 0, stroke: () => color }], {
+				legend: { show: true }, hooks: { drawClear: [() => { color = 'red'; }] },
+			});
+			assert.match(u.root.querySelectorAll('.u-marker')[1].style.border, /green/);
+			color = 'blue';
+			assert.equal(u.series[1].points.stroke(u, 1), show ? 'red' : 'blue');
+		}
 	});
 });

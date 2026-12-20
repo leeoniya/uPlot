@@ -151,7 +151,7 @@ declare class uPlot {
 	clearCache(targets?: uPlot.CacheOptions): void;
 
 
-	/** uPlot's path-builder factories */
+	/** Native path-builder factories. Treat returned geometry as read-only. Copy a path with new Path2D(path) before changing it. */
 	static paths: uPlot.Series.PathBuilderFactories;
 
 	/** a deep merge util fn */
@@ -1169,13 +1169,14 @@ declare namespace uPlot {
 
 		export interface Points {
 			/** With the default filter, true draws all markers and false draws only isolated samples.
-			 * For custom markers, draw on self.ctx and return undefined. */
+			 * For custom markers, set your own styles on self.ctx, draw and return undefined. */
 			show?: Points.Show;
 
 			/** Overrides cursor.points.bbox for this series, even with points.show: false.
 			 * Sets only the cursor marker bounds, in CSS pixels relative to the plot area. It does not select hits. */
 			bbox?: Cursor.Points.BBox;
 
+			/** Called after marker selection and color resolution. Native builders can reuse read-only paths across calls. */
 			paths?: Points.PathBuilder;
 
 			/** Overrides the default marker selection. An array selects indices even with show: false.
@@ -1194,7 +1195,8 @@ declare namespace uPlot {
 			/** line width of point outline in CSS pixels */
 			width?: number;
 
-			/** Point outline color. Defaults to series.stroke. A nullish result uses the series fill. */
+			/** Defaults to the resolved series stroke for this draw. An explicit callback runs independently.
+			 * A nullish result uses the series fill. Canvas points and cursor markers share the draw-time colors. */
 			stroke?: Stroke;
 
 			/** line dash segment array */

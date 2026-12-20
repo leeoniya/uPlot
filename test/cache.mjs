@@ -111,8 +111,10 @@ describe('cache categories', () => {
 		const { u } = makePlot();
 		try {
 			await Promise.resolve();
-			const p = u.series[1].points;
-			const arcs = () => p._paths.fill.log.filter(([op]) => op == 'arc').flatMap(entry => entry.slice(1));
+			// The last series draws the last fill, even when its filter bypasses the cache.
+			const p = u.series[2].points;
+			const arcs = () => u.ctx.log.findLast(([op]) => op === 'fill').at(-1)[0].log
+				.filter(([op]) => op === 'arc').flatMap(entry => entry.slice(1));
 			const initial = arcs();
 			assert.equal(initial.length, 3);
 			p.size += 4;
@@ -120,19 +122,23 @@ describe('cache categories', () => {
 			await Promise.resolve();
 			assert.ok(arcs()[0][2] > initial[0][2]);
 
+			const full = p._paths;
 			let indices = [0];
 			p.filter = () => indices;
 			u.redraw(false);
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[0][0]]);
+			assert.equal(p._paths, full);
 			indices[0] = 2;
 			u.redraw(false);
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[2][0]]);
+			assert.equal(p._paths, full);
 			indices = null;
 			u.redraw(false);
 			await Promise.resolve();
 			assert.equal(arcs().length, 3);
+			assert.equal(p._paths, full);
 		}
 		finally { u.destroy(); }
 	});

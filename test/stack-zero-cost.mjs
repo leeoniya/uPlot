@@ -16,8 +16,10 @@ const baselineDrawSeries = `
 
 			series.forEach((s, i) => {
 				if (i > 0 && s.show) {
-					FEAT_PATHS && cacheStrokeFill(s, i, null);
-					FEAT_POINTS && cacheStrokeFill(s.points, i, s._fill);
+					if (FEAT_PATHS) {
+						seriesStroke(self, i);
+						s._fill = s.fill(self, i);
+					}
 
 					if (s._paths == null) {
 						let _ctxAlpha = ctxAlpha;
@@ -176,10 +178,12 @@ function makeFixture({
 		const previousPhase = f.phase;
 		f.phase = 'build';
 		try {
-			const p = paths(u, si, i0, i1);
+			let p = paths(u, si, i0, i1);
+			if (p != null && si == 2 && decorate) {
+				p = { ...p };
+				decorate(p);
+			}
 			f.active?.builds.push({ si, i0, i1, path: p });
-			if (p != null && si == 2)
-				decorate?.(p);
 			return p;
 		}
 		finally { f.phase = previousPhase; }

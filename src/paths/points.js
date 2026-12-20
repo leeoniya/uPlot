@@ -11,8 +11,6 @@ function square(path, x, y, rad) {
 	path.rect(x - rad, y - rad, rad * 2, rad * 2);
 }
 
-let shared;
-
 export function points(opts) {
 	opts = opts || EMPTY_OBJ;
 	const disp = opts.disp;
@@ -171,6 +169,25 @@ export function points(opts) {
 		});
 	};
 
-	// Only the stateless builder can reuse geometry without skipping paint or per-point callbacks.
-	return singlePath && each == null ? (shared ??= build) : build;
+	if (!singlePath || each != null)
+		return build;
+
+	// Keep cache hits outside build() so they need no closure for orient().
+	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
+		if (filtIdxs)
+			return build(u, seriesIdx, idx0, idx1, filtIdxs);
+
+		let p = u.series[seriesIdx].points;
+		if (!p._paths || p._lo != idx0 || p._hi != idx1 ||
+			p._size != p.size || p._width != p.width || p._shape != p.shape) {
+			p._paths = build(u, seriesIdx, idx0, idx1);
+			p._lo = idx0;
+			p._hi = idx1;
+			p._size = p.size;
+			p._width = p.width;
+			p._shape = p.shape;
+		}
+
+		return p._paths;
+	};
 }

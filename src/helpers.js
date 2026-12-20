@@ -6,13 +6,26 @@ import { points } from './paths/points.js';
 import { pxRoundGen, seriesFillTo } from './paths/utils.js';
 
 const linearPath = FEAT_PATHS && FEAT_PATHS_LINEAR ? linear() : null;
-export const pointsPath = FEAT_POINTS ? points() : null;
+const pointsPath = FEAT_POINTS ? points() : null;
 
 export const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 
 export function initStrokeFill(style) {
 	style.stroke = fnOrSelf(style.stroke);
 	style.fill   = fnOrSelf(style.fill);
+}
+
+export function seriesStroke(self, si) {
+	let s = self.series[si];
+
+	if (!s.show)
+		return s.stroke(self, si);
+
+	// A null stroke is a resolved value. Only undefined needs a callback.
+	if (s._stroke === undefined)
+		s._stroke = s.stroke(self, si) ?? null;
+
+	return s._stroke;
 }
 
 function seriesPointsFilter(self, si, show) {
@@ -30,7 +43,8 @@ export function initSeriesPaths(s, pxAlign) {
 
 	s.stroke = fnOrSelf(s.stroke || retNull);
 	s.fill   = fnOrSelf(s.fill || retNull);
-	s._stroke = s._fill = s._paths = s._focus = null;
+	s._stroke = undefined;
+	s._fill = s._paths = s._focus = null;
 
 	let _ptDia = ptDia(max(1, s.width), 1);
 	let points = s.points = assign({
@@ -39,7 +53,7 @@ export function initSeriesPaths(s, pxAlign) {
 		shape: 1,
 		size: _ptDia,
 		width: max(1, _ptDia * .2),
-		stroke: s.stroke,
+		stroke: seriesStroke,
 		space: _ptDia * 2,
 		paths: pointsPath,
 		_stroke: null,

@@ -2378,7 +2378,6 @@ function circle(path, x, y, rad) {
 function square(path, x, y, rad) {
 	path.rect(x - rad, y - rad, rad * 2, rad * 2);
 }
-let shared;
 function points(opts) {
 	opts = opts || EMPTY_OBJ;
 	const disp = opts.disp;
@@ -2497,7 +2496,20 @@ function points(opts) {
 			};
 		});
 	};
-	return singlePath && each == null ? shared ??= build : build;
+	if (!singlePath || each != null) return build;
+	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
+		if (filtIdxs) return build(u, seriesIdx, idx0, idx1, filtIdxs);
+		let p = u.series[seriesIdx].points;
+		if (!p._paths || p._lo != idx0 || p._hi != idx1 || p._size != p.size || p._width != p.width || p._shape != p.shape) {
+			p._paths = build(u, seriesIdx, idx0, idx1);
+			p._lo = idx0;
+			p._hi = idx1;
+			p._size = p.size;
+			p._width = p.width;
+			p._shape = p.shape;
+		}
+		return p._paths;
+	};
 }
 
 // src/paths/linear.js
@@ -2874,6 +2886,12 @@ function initStrokeFill(style) {
 	style.stroke = fnOrSelf(style.stroke);
 	style.fill = fnOrSelf(style.fill);
 }
+function seriesStroke(self, si) {
+	let s = self.series[si];
+	if (!s.show) return s.stroke(self, si);
+	if (s._stroke === void 0) s._stroke = s.stroke(self, si) ?? null;
+	return s._stroke;
+}
 function seriesPointsFilter(self, si, show) {
 	let isolated = self.series[si]._paths?._isolated;
 	return show === false && isolated?.length ? isolated : null;
@@ -2887,7 +2905,8 @@ function initSeriesPaths(s, pxAlign) {
 	s.pxRound = pxRoundGen(s.pxAlign);
 	s.stroke = fnOrSelf(s.stroke || retNull);
 	s.fill = fnOrSelf(s.fill || retNull);
-	s._stroke = s._fill = s._paths = s._focus = null;
+	s._stroke = void 0;
+	s._fill = s._paths = s._focus = null;
 	let _ptDia = ptDia(max(1, s.width), 1);
 	let points = s.points = assign({
 		show: false,
@@ -2895,7 +2914,7 @@ function initSeriesPaths(s, pxAlign) {
 		shape: 1,
 		size: _ptDia,
 		width: max(1, _ptDia * .2),
-		stroke: s.stroke,
+		stroke: seriesStroke,
 		space: _ptDia * 2,
 		paths: pointsPath,
 		_stroke: null,
@@ -4246,8 +4265,12 @@ function uPlot(opts, data, then) {
 		if (anyFocus) setCtxAlpha(focus.alpha);
 		series.forEach((s, i) => {
 			if (i > 0 && s.show) {
-				true && cacheStrokeFill(s, i, null);
-				true && cacheStrokeFill(s.points, i, s._fill);
+				{
+					{
+						seriesStroke(self, i);
+						s._fill = s.fill(self, i);
+					}
+				}
 				if (s._paths == null) {
 					let prevAlpha = setCtxAlpha(s.alpha);
 					let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
@@ -4276,7 +4299,7 @@ function uPlot(opts, data, then) {
 		let s = series[i];
 		if (s.show) {
 			let prevAlpha = setCtxAlpha(s.alpha);
-			true && draw != 0 && s._paths != null && drawPath(i, false, draw);
+			true && draw != 0 && s._paths != null && drawPath(i, null, draw);
 			if (_points && true) {
 				let p = s.points;
 				let gaps = s._paths != null ? s._paths.gaps : null;
@@ -4284,42 +4307,33 @@ function uPlot(opts, data, then) {
 				let idx1 = mode == 2 ? data[i][0].length - 1 : i1;
 				let show = p.show(self, i, idx0, idx1, gaps);
 				let idxs = p.filter(self, i, show, gaps);
+				if (show || idxs || cursorPts[cursorOnePt ? 0 : i]) {
+					p._stroke = p.stroke(self, i) ?? s._fill;
+					p._fill = p.fill(self, i);
+				}
 				if (show || idxs) {
-					let cache = p.paths === pointsPath && !idxs;
-					let path = p._paths;
-					if (!cache || !path || path.size != p.size || path.width != p.width || path.shape != p.shape) {
-						path = p._paths = p.paths(self, i, idx0, idx1, idxs);
-						if (cache) {
-							path.size = p.size;
-							path.width = p.width;
-							path.shape = p.shape;
-						}
-					}
-					if (path != null) drawPath(i, true);
+					let path = p.paths(self, i, idx0, idx1, idxs);
+					if (path != null) drawPath(i, path);
 				}
 			}
 			setCtxAlpha(prevAlpha);
 			_points && fire("drawSeries", i);
 		}
 	}
-	function cacheStrokeFill(s, si, fallback) {
-		s._stroke = s.stroke(self, si) ?? fallback;
-		s._fill = s.fill(self, si);
-	}
-	function drawPath(si, _points, draw = CLIP_FILL_STROKE) {
-		let s = _points ? series[si].points : series[si];
-		let { stroke, fill, clip, flags, _stroke: strokeStyle = s._stroke, _fill: fillStyle = s._fill } = s._paths;
+	function drawPath(si, pointPaths, draw = CLIP_FILL_STROKE) {
+		let s = pointPaths ? series[si].points : series[si];
+		let { stroke, fill, clip, flags, _stroke: strokeStyle = s._stroke, _fill: fillStyle = s._fill } = pointPaths ?? s._paths;
 		let width = roundDec(s.width * pxRatio$1, 3);
 		let offset = pxOffset(width, s.pxAlign);
 		let drawFill = draw & 1;
 		if (!(draw & 2) || !(width > 0) || !hasPaint(stroke, strokeStyle)) stroke = null;
-		if (_points) fillStyle ??= width > 0 ? "#fff" : strokeStyle;
+		if (pointPaths) fillStyle ??= width > 0 ? "#fff" : strokeStyle;
 		if (!drawFill && stroke == null) return;
 		let { dash, cap } = s;
-		let boundsClip = _points ? clip : null;
-		let gapsClip = _points ? null : clip;
+		let boundsClip = pointPaths ? clip : null;
+		let gapsClip = pointPaths ? null : clip;
 		let painted = false;
-		let bi = !_points && flags != 0 ? firstBand[si] ?? -1 : -1;
+		let bi = !pointPaths && flags != 0 ? firstBand[si] ?? -1 : -1;
 		do {
 			let b = bi == -1 ? null : bands[bi];
 			let bandClip = null;
@@ -4338,13 +4352,13 @@ function uPlot(opts, data, then) {
 			if (stroke == null && fillPath == null) continue;
 			if (!painted) {
 				painted = true;
-				if (!_points) {
+				if (!pointPaths) {
 					boundsClip = new Path2D();
 					boundsClip.rect(plotLft - width / 2, plotTop - width / 2, plotWid + width, plotHgt + width);
 				}
 				translateOffset(offset);
 			}
-			strokeFill(strokeStyle, width, dash, cap, _fillStyle, stroke, fillPath, flags, boundsClip, gapsClip, gapsClip2, bandClip, !_points && (sj == null || bandClip) ? si : null, b, offset);
+			strokeFill(strokeStyle, width, dash, cap, _fillStyle, stroke, fillPath, flags, boundsClip, gapsClip, gapsClip2, bandClip, !pointPaths && (sj == null || bandClip) ? si : null, b, offset);
 		} while (bi != -1 && (bi = nextBand[bi]) != -1);
 		if (painted) translateOffset(-offset);
 	}
@@ -4750,6 +4764,13 @@ function uPlot(opts, data, then) {
 		let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
 		if (didDraw) {
 			ctx.clearRect(0, 0, can.width, can.height);
+			for (let i = 1; i < series.length; i++) {
+				let s = series[i];
+				if (!true || s._stroke !== void 0) {
+					s._stroke = void 0;
+					true && (s.points._stroke = s.points._fill = null);
+				}
+			}
 			fire("drawClear");
 			drawOrder.forEach((fn) => fn());
 			fire("draw");
