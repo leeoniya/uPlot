@@ -402,7 +402,7 @@ describe('adaptive asinh', () => {
 
 		for (const fixed of [{ range: [-100, 100] }, { auto: false, min: -100, max: 100 }]) {
 			for (const asinh of [undefined, 10]) {
-				it(`keeps a static threshold with ${fixed.range ? 'fixed range' : 'auto: false'} and asinh ${asinh} (mode ${mode})`, async () => {
+				it(`preserves the threshold until a Y update with ${fixed.range ? 'fixed range' : 'auto: false'} and asinh ${asinh} (mode ${mode})`, async () => {
 					const y = { distr: 4, ...fixed };
 					if (asinh != null)
 						y.asinh = asinh;
@@ -417,6 +417,9 @@ describe('adaptive asinh', () => {
 						u.setScale('x', { min: 2, max: 3 });
 						await Promise.resolve();
 						checkTransform(u, 'y', asinh ?? 1);
+						u.setRange('y', null, null);
+						await Promise.resolve();
+						checkTransform(u, 'y', asinh ?? (fixed.range ? 1 : .01));
 					}
 					finally { u.destroy(); }
 				});

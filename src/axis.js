@@ -94,8 +94,6 @@ function labelHeight(axis, height) {
 export function autoAxisSize(self, values, axisIdx) {
 	let { pxRatio } = self;
 	let axis = self.axes[axisIdx];
-	if (axis._values == null)
-		self._horizTicks();
 	let rotate = axis._rotate || 0;
 	let vertical = axis.side % 2 == 1;
 	let height = axis.font[1] / pxRatio;

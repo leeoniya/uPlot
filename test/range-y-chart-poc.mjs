@@ -236,14 +236,14 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	}
 
 	for (const pxRatio of [1, 2]) {
-		it(`resolves after horizontal reservation and padding, before one Y measurement (DPR ${pxRatio})`, async () => {
-			const reservations = [];
+		it(`resolves after horizontal measurement and padding, before one Y measurement (DPR ${pxRatio})`, async () => {
+			const horizontal = [];
 			const measurements = [];
 			let yWidth = 70;
 			const { u, scans } = makePlot({
 				height: 500, pxRatio, padding: [10, 11, 17, 7],
 				axes: [
-					{ size(self, values) { reservations.push(values); return 60; } },
+					{ size(self, values) { horizontal.push(values); return 60; } },
 					{ size(self, values) {
 						measurements.push({ height: cssHeight(self), bounds: bounds(self), splits: splits(self).slice(), values });
 						return yWidth;
@@ -259,7 +259,8 @@ describe('axis-ranging chart POC: one Y scale', () => {
 						await tick();
 					}
 					assertRange(u, 13, 87, plotHeight);
-					assert.deepEqual(reservations, [null], 'one horizontal reservation');
+					assert.equal(horizontal.length, 1, 'one horizontal measurement');
+					assert.equal(horizontal[0], u.axes[0]._values);
 					assert.equal(measurements.length, 1, 'one vertical measurement');
 					assert.deepEqual(measurements[0].bounds, bounds(u));
 					assert.deepEqual(measurements[0].splits, splits(u));
@@ -267,7 +268,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 					assert.ok(Array.isArray(measurements[0].values));
 					assert.equal(u.bbox.width / pxRatio, 700 - 7 - 11 - measuredWidth);
 					assert.equal(scans.length, 1, 'layout does not rescan');
-					reservations.length = measurements.length = 0;
+					horizontal.length = measurements.length = 0;
 				}
 			}
 			finally { u.destroy(); }
@@ -862,6 +863,21 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		});
 	}
 
+	for (const mode of [1, 2]) {
+		it(`mode ${mode}: auto controls scheduling, not tick-aware range selection`, async t => {
+			for (const auto of [false, () => false]) {
+				const { u } = makePlot({ mode, y: { auto, scan: undefined } });
+				t.after(() => u.destroy());
+				await tick();
+				assertRange(u, 13, 87);
+				u.batch(() => u.setRange('x', 1, 3));
+				assertRange(u, 13, 87);
+				u.batch(() => u.setRange('y', null, null));
+				assertRange(u, ...(mode == 1 ? [24, 51] : [13, 87]));
+			}
+		});
+	}
+
 	for (const [name, options] of [
 		['fixed configured range', { y: { range: [0, 200] } }],
 		['functional configured range', { y: { range: (u, min, max) => [min - 3, max + 7] } }],
@@ -873,7 +889,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		['logarithmic Y', { y: { distr: 3 } }],
 		['asinh Y', { y: { distr: 4 } }],
 		['custom distribution', { y: { distr: 100, fwd: v => v, bwd: v => v } }],
-		['auto false', { y: { auto: false } }],
+
 		['derived Y', { y: { from: 'x', ori: 1 } }],
 		// The child has no series or axis; this checks only the parent eligibility gate.
 		['Y is a parent', { extraScales: { child: { from: 'y' } } }],

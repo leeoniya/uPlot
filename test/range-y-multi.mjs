@@ -364,6 +364,26 @@ describe('axis-ranging chart POC: multiple Y scales', () => {
 		finally { u.destroy(); }
 	});
 
+	it('keeps independent extrema when scanners reuse one result array', async t => {
+		const f = makePlot();
+		const { u, keys } = f;
+		t.after(() => u.destroy());
+		const pair = [];
+		for (const key of keys) {
+			const scan = u.scales[key].scan;
+			u.scales[key].scan = (...args) => Object.assign(pair, scan(...args));
+		}
+		await Promise.resolve();
+		assertScans(f, keys, full);
+		assertLayout(f, full);
+		f.clear();
+		pair.fill(0);
+		u.setSize({ width: 700, height: 525 });
+		await Promise.resolve();
+		assertScans(f, [], full);
+		assertLayout(f, full, 525);
+	});
+
 	it('invalidates only paths on a changed custom aggregate at fixed plot geometry', async () => {
 		const aggregates = { y: [13, 87] };
 		const f = makePlot({ count: 3, aggregates });

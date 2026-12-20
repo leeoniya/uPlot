@@ -417,7 +417,7 @@ function scanCached(self, scaleKey, i0, i1) {
 
 function asinhScale(self, scaleKey) {
 	let sc = self.scales[scaleKey];
-	let minAbs = sc._scanAbs;
+	let minAbs = self._asinhScales?.[scaleKey]?._scanAbs;
 	// Explicit bounds and derived scales can bypass the range scan. Null is a completed scan.
 	if (minAbs === undefined && !sc._scanOff) {
 		let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
@@ -431,9 +431,6 @@ function scanNone() {
 	return nullNullTuple;
 }
 
-function scanAuto(self, scaleKey, i0, i1, viaAutoScaleX) {
-	return self.scales[scaleKey].auto(self, viaAutoScaleX) ? scanCached(self, scaleKey, i0, i1) : scanNone(self);
-}
 
 export default function uPlot(opts, data, then) {
 	const self = {
@@ -618,14 +615,16 @@ export default function uPlot(opts, data, then) {
 					scaleKey == xScaleKey ? snapNumX : snapNumY
 				));
 
-				if (scaleOpts.asinh == null && (rangeIsArr || sc.auto === false))
-					sc.asinh = 1;
+				if (rangeIsArr) {
+					sc.asinh ??= 1;
+					if (isFullyExplicit(rn[0], rn[1]))
+						sc.scan ??= false;
+				}
 
 				sc.auto = fnOrSelf(sc.auto);
 				// Retains the declarative range policy for tick-aware ranging, or null for unsupported policies.
 				sc._policyY = rangeYPolicy;
 
-				sc.scan ??= rangeIsArr && rn[0] != null && rn[1] != null ? false : null;
 
 				// caches for expensive ops like asinh() & log()
 				sc._min = sc._max = null;
@@ -638,9 +637,7 @@ export default function uPlot(opts, data, then) {
 				sc._minAbs = isObj(scan) ? scan.minAbs ?? 0 : 0;
 				sc._scanOff = scan === false;
 			}
-			// A requested aligned X range scans independently of the automatic reset policy.
-			sc.scan = scan == null && (mode == 2 || scaleKey != xScaleKey) ? scanAuto :
-				scan === false ? scanNone : isFn(scan) ? scan : scanCached;
+			sc.scan = scan === false ? scanNone : isFn(scan) ? scan : scanCached;
 
 			sc.clamp = fnOrSelf(sc.clamp ?? clampScale);
 			sc.asinh = sc.asinh == null ? asinhScale : fnOrSelf(sc.asinh);
@@ -975,7 +972,7 @@ export default function uPlot(opts, data, then) {
 				if (reserve)
 					size = axis._sizeHint;
 				else {
-					size = ceil(axis.size(self, ori == 0 ? null : axis._values, i));
+					size = ceil(axis.size(self, axis._values, i));
 					changed ||= size != axis._size;
 					axis._size = size;
 				}
@@ -1086,6 +1083,7 @@ export default function uPlot(opts, data, then) {
 			axesChanged = axesChanged || axis._show != show;
 			axis._show = show;
 			axis._splits = axis._values = axis._labelValues = null;
+			early ||= show && axis._early;
 
 			if (show && (axis._sizeHint > 0 || axis.label != null && axis.labelSize > 0))
 				sidesWithAxes[axis.side] = true;
@@ -1094,15 +1092,13 @@ export default function uPlot(opts, data, then) {
 		let changedY = [];
 		padding.forEach((p, i) => { _padding[i] = isArr(p) ? p[0] : p ?? autoPadSide(i); });
 
-		// Only a request for label height needs horizontal ticks before vertical measurement.
-		self._horizTicks = () => {
-			early = true;
+		// Horizontal size callbacks need labels before the vertical widths are known.
+		if (early) {
 			sizeAxes(1, sizes, true);
 			calcTicks(0, sizes, changedY);
 			sizes[1] = sizes[3] = 0;
-		};
+		}
 		axesChanged = sizeAxes(0, sizes) || axesChanged;
-		self._horizTicks = null;
 
 		// Height is final before vertical tick selection and measurement.
 		calcTicks(1, sizes, changedY);
@@ -1409,11 +1405,10 @@ export default function uPlot(opts, data, then) {
 
 			let { distr, log } = sc;
 
-			// Experimental opt-in; custom and fixed range policies remain authoritative.
-			let cfg = opts.scales?.[axis.scale];
+
 			// Caches whether the selected axis and scale support tick-aware ranging, not the axis index.
 			sc._axisY = sc._axisY || (sc.axis === i && (mode == 2 || axis.scale != xScaleKey) &&
-				sc.ori == isVt && distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null &&
+				sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null &&
 				sc.from == null && !Object.values(scales).some(s => s.from == axis.scale) &&
 				axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null));
 
@@ -1421,7 +1416,9 @@ export default function uPlot(opts, data, then) {
 			let isTime = FEAT_TIME && sc.time;
 
 			let size = axis.size ?? (isVt ? autoAxisSize : axisSizeHint);
-			axis._sizeHint = isFn(size) ? axisSizeHint : size;
+			let dynamic = isFn(size);
+			axis._early = !isVt && dynamic;
+			axis._sizeHint = dynamic ? axisSizeHint : size;
 
 			axis.size   = fnOrSelf(size);
 			axis.space  = fnOrSelf(axis.space);
@@ -1652,10 +1649,10 @@ export default function uPlot(opts, data, then) {
 		let sc = scales[key];
 
 		if (sc.distr == 4)
-			sc._scanAbs = minMax[2];
+			wsc._scanAbs = minMax[2];
 		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
-			// Stores raw scanner extrema for layout-time ranging and preserves them across resizes.
-			sc._rawY = minMax;
+			// Layout reuses these extrema across resizes. The scanner can reuse its array immediately.
+			sc._rawY = [minMax[0], minMax[1]];
 			shouldLayout = true;
 		}
 		else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc))
@@ -1802,36 +1799,39 @@ export default function uPlot(opts, data, then) {
 		let changed = {};
 		let anyChanged = false;
 
-		for (let k in wipScales) {
-			let wsc = wipScales[k];
-			let sc = scales[k];
-			let distr = sc.distr;
+		// A threshold callback can delegate to another scale, regardless of scale order.
+		self._asinhScales = wipScales;
+		try {
+			for (let k in wipScales) {
+				let wsc = wipScales[k];
+				let sc = scales[k];
 
-			if (sc._rawY != null)
-				continue;
+				if (sc._rawY != null)
+					continue;
 
-			if (sc.min != wsc.min || sc.max != wsc.max) {
-				sc.min = wsc.min;
-				sc.max = wsc.max;
+				if (sc.min != wsc.min || sc.max != wsc.max) {
+					sc.min = wsc.min;
+					sc.max = wsc.max;
 
-				changed[k] = anyChanged = true;
-			}
-
-			if (distr == 4) {
-				let linthresh = sc.asinh(self, k);
-				sc._scanAbs = undefined;
-
-				if (sc._asinh != linthresh) {
-					// _asinh is the effective transform threshold from configuration or adaptive selection, including fallback 1.
-					sc._asinh = linthresh;
 					changed[k] = anyChanged = true;
 				}
-			}
 
-			if (changed[k]) {
-				sc._min = scaleBound(sc, sc.min);
-				sc._max = scaleBound(sc, sc.max);
+				if (sc.distr == 4) {
+					let linthresh = sc.asinh(self, k);
+					if (sc._asinh != linthresh) {
+						sc._asinh = linthresh;
+						changed[k] = anyChanged = true;
+					}
+				}
+
+				if (changed[k]) {
+					sc._min = scaleBound(sc, sc.min);
+					sc._max = scaleBound(sc, sc.max);
+				}
 			}
+		}
+		finally {
+			self._asinhScales = null;
 		}
 
 		if (anyChanged) {

@@ -330,7 +330,7 @@ They are required due to the way uPlot sets defaults:
 
 - `data[0]`, `series[0]` and `axes[0]` represent & inherit `x` defaults, e.g:
 
-  - `"x"` scale w/ `auto: false`
+  - `"x"` scale w/ `auto: true`
   - temporal
   - hz orientation, bottom position
   - larger minimum tick spacing
@@ -445,8 +445,11 @@ let opts = {
 ---
 #### Scale Opts
 
-If a scale does not need auto-ranging from the visible data, you can provide static min/max values.
-This is also a performance optimization, since the data does not need to be scanned on every view change.
+`scale.auto` controls whether a data or X change requests a new range. `scale.scan` controls how uPlot obtains the data limits for a requested calculation.
+
+For example, `y: { auto: false }` calculates the initial Y range but keeps it on X zoom. To fit Y to the new view, call `u.setRange('y', null, null)`. Neither calculation calls `y.auto()`.
+
+To skip the data scan, use `scan: false`. A static `range` array with two fixed bounds skips the scan by default:
 
 ```js
 let opts = {
@@ -460,7 +463,7 @@ let opts = {
 ```
 
 `u.setRange(scaleKey, min, max)` and `u.setScale(scaleKey, {min, max})` use the same bounds.
-Two explicit bounds bypass `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
+Two explicit bounds bypass the range scan and `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
 If only one bound is `null`, the explicit bound stays exact for that request.
 
 Two explicit bounds lock the scale, even if they match the current view. This also applies to initial `min` and `max` and to drag zoom.
@@ -475,6 +478,8 @@ u.setRange('y', null, null);
 
 By default, double-click, `u.setData(data)`, and `u.setRange('x', null, null)` reset both scales. A Y scale with `auto: false` requires its own reset.
 A static `range: [min, max]` supplies the reset bounds. It does not lock the scale.
+
+`auto: false` does not disable `scale.axis` or set a fixed asinh threshold. Even with explicit bounds, adaptive asinh can require data. To fix the threshold at 1, use `asinh: 1`.
 
 On ordinal X (`distr: 2`), explicit bounds are index coordinates, not X data values.
 Both methods keep valid fractional bounds even outside the data indices.
@@ -747,23 +752,26 @@ The default vertical `labelSize` uses the nominal `px` size in `labelFont`, not 
 
 To keep the former vertical title spacing, set `labelGap: 0` and `labelSize: 30`.
 
-Layout selects horizontal ticks once. The first call to `uPlot.autoAxisSize` during horizontal sizing triggers early selection. A size callback can call this function and add extra space.
+**Size callbacks:** On either orientation, uPlot calls `axis.size(self, values, axisIdx)` once per active axis per layout. `values` contains the formatted tick labels, or `[]` if there are no ticks. A callback can add space to the automatic size:
 
-**Without automatic horizontal axes:**
+```js
+size: (u, values, i) => uPlot.autoAxisSize(u, values, i) + 10
+```
 
-1. uPlot resolves baseline padding.
-2. uPlot reserves fixed horizontal axis heights and calls each horizontal `axis.size` callback once with `(self, null, axisIdx)`. These heights must include space for rotation, truncation, and multiline labels.
-3. uPlot selects and formats vertical ticks at that height, then determines vertical axis widths.
-4. uPlot selects and formats horizontal ticks at the width that remains after it subtracts the final vertical axis widths and baseline padding.
+Layout resolves baseline padding first. It selects ticks once per axis. The order depends on the heights of the active horizontal axes.
 
-**With automatic horizontal axes:**
+**Only fixed horizontal heights** (including the default):
 
-1. uPlot resolves baseline padding and starts horizontal sizing. Each horizontal `axis.size` callback receives `(self, null, axisIdx)` once.
-2. At the first request for automatic height, uPlot reserves provisional vertical axis widths. Numeric sizes reserve their specified widths. Automatic sizes and custom size callbacks reserve 50 CSS pixels per axis. uPlot adds the space for each axis title separately.
-3. uPlot selects and formats ticks for all horizontal axes at the provisional plot width. It then finishes horizontal sizing to determine the final plot height.
-4. uPlot selects and formats vertical ticks at that height, then determines vertical axis widths.
+1. uPlot reserves the horizontal heights to determine the final plot height.
+2. uPlot selects and formats vertical ticks at that height, then measures vertical axis widths.
+3. uPlot selects and formats horizontal ticks at the remaining width.
 
-In both orders, each vertical `axis.size` callback receives `(self, values, axisIdx)` once. `values` contains the formatted labels, or `[]` if there are no ticks. Vertical size callbacks never receive `null`.
+**At least one horizontal size callback** (including `uPlot.autoAxisSize`):
+
+1. uPlot reserves numeric vertical widths and 50 CSS pixels for each vertical axis with a size callback. It adds title space separately.
+2. uPlot selects and formats all horizontal ticks at this provisional width before it calls any size callback.
+3. uPlot measures horizontal heights to determine the final plot height. The horizontal callbacks cannot rely on that height yet.
+4. uPlot selects and formats vertical ticks at the final height, then measures vertical axis widths.
 
 **Automatic sizing:** The automatic axis size includes the visible ticks, gap, and selected tick labels. Outer padding is separate. The width of a vertical axis can change as its tick labels change. To keep the former fixed width, set `size: 50` on the vertical axis.
 
@@ -792,7 +800,7 @@ Plot dimensions must remain positive after axis sizes and padding. Behavior for 
 
 For a grid-only axis, use numeric `size: 0` without an axis title reservation. To hide the axis and its grid, use `show: false`.
 
-**Compatibility:** `axis.size` no longer receives `cycleNum`. Its signature remains `(self, values: Axis.StaticValues | null, axisIdx) => number` because horizontal callbacks receive `null`. `Axis.StaticValues` can contain strings, numbers, and null entries.
+**Compatibility:** `axis.size` no longer receives `cycleNum`. Horizontal size callbacks now receive an array instead of `null`. The array can contain strings, numbers and `null` entries. For a fixed height, use `size: 50` instead of `size: () => 50`. A callback selects horizontal ticks before vertical measurement, which can change tick counts and tick-aware bounds.
 
 Padding callbacks and the `PaddingPhase` enum no longer exist. There are no public padding phases or tick-aware custom padding callbacks.
 

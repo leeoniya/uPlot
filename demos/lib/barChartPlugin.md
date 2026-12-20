@@ -193,16 +193,16 @@ The selected increment determines which category ticks, grid lines, and labels a
 
 The spacing applies along plot width for vertical bars and plot height for horizontal bars.
 
-With an automatic horizontal axis, core selects all horizontal ticks once from a provisional plot width, then sizes all horizontal axes together.
+If any active horizontal axis has a size callback, core selects all horizontal ticks once at a provisional width before it measures axis heights.
 For each vertical axis, uPlot reserves the fixed width or 50 CSS pixels for automatic sizing and custom callbacks.
 It adds the space for each axis title separately. Core keeps the selected horizontal ticks through the rest of layout.
 
 The final center-to-center spacing can differ from the requested spacing.
 Resize, data, and group-layout changes recalculate the selection. Hover does not recalculate the selection.
 
-In this early path, horizontal size callbacks run after tick selection and still receive `values: null`.
-Early tick callbacks cannot depend on a newly calculated provisional height or fixed horizontal axis allocations.
-Without an automatic horizontal axis, layout order does not change.
+Size callbacks on both orientations receive the formatted labels, or `[]` for no ticks.
+Horizontal callbacks cannot depend on the final plot height.
+With only fixed horizontal heights, core measures vertical widths before it selects horizontal ticks.
 
 Core measures only selected labels. A different selection can change axis sizes, padding, and plot geometry.
 The category data, hover behavior, and legend values remain unchanged.

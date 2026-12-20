@@ -76,9 +76,9 @@ The sequence at this checkpoint was:
 
 ### Axis sizes and participation
 
-Horizontal `axis.size(self, null, axisIdx)` callbacks run once before tick generation. They must reserve sufficient height for rotation, truncation, and multiline labels.
+At this checkpoint, horizontal size callbacks received `null` before tick selection. Only vertical callbacks received formatted labels.
 
-Vertical `axis.size(self, values, axisIdx)` callbacks run once with formatted labels. They receive an empty array when there are no ticks, never a preliminary `null` reservation.
+Now both orientations call `axis.size(self, values, axisIdx)` once with formatted labels, or `[]` for no ticks. A horizontal size callback requires early horizontal tick selection.
 
 `cycleNum` is removed. Side participation derives from axis configuration at initialization:
 
@@ -96,7 +96,7 @@ Horizontal ticks remain fixed after overflow padding changes. Drawing uses their
 
 **Intentional tradeoff:** final horizontal spacing can be smaller than the `axis.space` selection target. Exact minimum-spacing enforcement and optimal edge fitting are not unfinished parts of this implementation.
 
-Top/bottom padding and horizontal-axis heights cannot depend on the final tick selection. Measurement callbacks must preserve canvas state.
+Top and bottom padding remain independent of tick selection. Horizontal heights can depend on the selected horizontal labels. Measurement callbacks must preserve canvas state.
 
 ### Commit timing and notifications
 
@@ -114,7 +114,7 @@ The `setSize` hook reports outer size updates and internal plot or axis geometry
 
 This section records the remaining work at the 2026-09-15 checkpoint.
 Current `scale.axis` support includes independent linear numeric Y scales in either physical orientation.
-Horizontal ranges use provisional width after vertical-axis auto-size and baseline padding. Subsequent overflow padding does not select ranges or ticks again.
+Horizontal ranges use baseline padding and either measured vertical widths or width hints. Subsequent overflow padding does not select ranges or ticks again.
 Dependent scales and their parents remain excluded. The [current ranging policy](minimal-axis-ranging-plan.md#activation) defines the activation rules.
 
 At that checkpoint, `setScales()` resolved ranges before layout. Tick selection already uses the range, available dimension, and tick configuration through `getIncrSpace()` and `findIncr()`.

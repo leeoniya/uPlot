@@ -134,10 +134,7 @@ describe('horizontal tick-aware Y ranging', () => {
 				axis: {
 					exact: true,
 					font: '16px horizontal-range-padding-test',
-					size(u, values) {
-						events.push(['numeric-size', values]);
-						return u.axes[1].font[1] / u.pxRatio + 28;
-					},
+					size: 44,
 					space(u, i, min, max, dim) {
 						events.push(['space', i, min, max, dim]);
 						assert.deepEqual(u._padding, baseline, 'ranging uses the tuple minimum');
@@ -173,14 +170,13 @@ describe('horizontal tick-aware Y ranging', () => {
 					else
 						assert.ok(overflow < 180, 'shorter numeric labels reduce overflow');
 					assert.deepEqual(u._padding, [7, 11 + overflow, 13, 17]);
-					assert.equal(u.bbox.height / pxRatio, 300 - u.axes[1]._size - 7 - 13);
+					assert.equal(u.bbox.height / pxRatio, 300 - 44 - 7 - 13);
 					assert.deepEqual(events.map(event => event[0]), [
-						'numeric-size', 'category-size', 'space', 'numeric-values',
+						'category-size', 'space', 'numeric-values',
 					], 'one sizing/ranging pass in layout order');
-					assert.deepEqual(events[0], ['numeric-size', null]);
-					assert.deepEqual(events[1], ['category-size', labels]);
-					assert.deepEqual(events[2], ['space', 1, 13, 87, dim], 'spacing receives raw bounds and provisional CSS width');
-					assert.deepEqual(events[3], ['numeric-values', splits(u)]);
+					assert.deepEqual(events[0], ['category-size', labels]);
+					assert.deepEqual(events[1], ['space', 1, 13, 87, dim], 'spacing receives raw bounds and provisional CSS width');
+					assert.deepEqual(events[2], ['numeric-values', splits(u)]);
 					counts.push(expected.count);
 				}
 			}

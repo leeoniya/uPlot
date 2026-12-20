@@ -204,6 +204,10 @@ Selection directions do not define positional scale pairs or reciprocal automati
 
 ## Automatic ranging
 
+In both modes, `scale.auto` controls implicit updates after data or X changes. The initial calculation and an explicit range request use `scale.scan` independently of `auto`.
+
+`scale.scan: false` disables range scans and adaptive asinh scans. A static range with two fixed bounds disables scans by default. An explicit `uPlot.scan()` call still reads the data.
+
 ### Mode 1
 
 The primary X scale establishes a visible interval in the shared X array. Built-in automatic Y scans use that interval for participating series.
@@ -218,7 +222,6 @@ A primary-X update can still schedule automatic Y recalculation. Since the scan 
 
 Independent X scales do not establish per-series range dependencies automatically. There is no built-in reciprocal policy that fits X to a selected Y interval.
 
-`scale.scan: false` disables automatic range scans. It also disables default adaptive asinh threshold scans. An explicit threshold, custom scanner, or range callback remains available.
 
 ### Axis-aware ranging is separate
 

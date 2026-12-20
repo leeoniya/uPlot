@@ -18,12 +18,16 @@ Four of the five recommendations are complete. The fixes add no public options.
 
 **Deferred:** [Axis spacing and tick-aware ranging](#deferred-axis-spacing-and-tick-aware-ranging). The split changes do not change which ranging policy `axis.space` selects.
 
+**Follow-up:** The [review of PR 1174](#review-of-the-other-changes-in-pr-1174) led to three scale fixes and [non-reentrant axis sizing](#numbers-reserve-space-callbacks-measure-labels). Point paint and cache changes remain separate.
+
 **Breaking changes:**
 
 - `series.gaps` callbacks must treat the detected list and each pair as read-only. See [the gap contract](#read-only-gap-contract).
 - Linear, stepped and spline paths [resolve gaps before `fillTo`](#resolve-gaps-before-fillto). A gap callback cannot rely on `fillTo` to set state for the same path build.
 - `points.show: false` now keeps isolated markers. To hide all markers, use `points: { show: false, filter: null }`. See [isolated points](#isolated-points).
 - An explicit `axis.splits` no longer disables `scale.axis`. To keep ordinary ranging, omit `scale.axis`. See [tick-aware ranges and custom splits](#tick-aware-ranges-and-custom-splits).
+- `scale.auto` controls implicit updates only. To disable scans, use `scan: false`. For a fixed asinh threshold, use `asinh: 1`. For ordinary bounds, omit `scale.axis`.
+- Horizontal `axis.size` callbacks receive formatted labels instead of `null`. For a fixed height, use a number instead of a callback.
 
 These examples now work without a special option:
 
@@ -80,7 +84,7 @@ The internal rounding and bar readers select private algorithms. For different r
 
 ### Layout and ticks
 
-The first call to `autoAxisSize()` during horizontal sizing requests horizontal ticks at the provisional width. All horizontal axes reuse that selection. A wrapper can add space to the result. Without that request, layout still measures vertical axes first. A preceding horizontal size callback can now run before tick selection.
+If any active horizontal axis has a size callback, layout selects all horizontal ticks at the provisional width before it calls any size callback. With fixed horizontal heights, layout measures vertical widths first. `autoAxisSize()` only measures the selected labels. A wrapper can add space without a nested call to tick selection.
 
 `findIncr()` uses a minimum target of one CSS pixel for all splitters. The `incrs` callback still receives the original target. This limit applies to increment selection, not to the length of a custom tick array.
 
@@ -88,11 +92,13 @@ The first call to `autoAxisSize()` during horizontal sizing requests horizontal 
 
 ### Scale scans
 
-Aligned X uses the cached scanner by default. For a missing X bound, the range calculation calls the selected scanner once. A wrapper around the default scanner no longer causes an extra call to `auto()`. Two explicit bounds still bypass the scan.
+All independent scales use the cached scanner by default, except for range arrays with two fixed bounds. The scheduler consults `auto()` for implicit updates. The scanner never repeats that decision. Two explicit bounds still bypass the range scan.
+
+Tick-aware layout copies the two extrema from the scanner result. A custom scanner can reuse the result array on its next call.
 
 The scanner preserves raw X endpoints. For aligned log X data `[-2, 0, 2, 10]`, both the default scanner and its wrapper pass `[-2, 10]` to `range()`. Explicit `uPlot.scan()` calls on that scale now return the same extrema. Other log scans still exclude nonpositive values.
 
-The scale records `scan: false` before normalization. The default asinh callback reads the current scan result, even through a two-argument wrapper. A result of `null` selects `1`. Only a missing result can require another scan. The core clears the result after the callback and retains the separate cutoff.
+The scale records `scan: false` before normalization. All asinh threshold callbacks can read the same completed scan results, even through two-argument wrappers. A result of `null` selects `1`. Only a missing result can require another scan. The core releases the working scales before the `setScale` hooks and retains the separate cutoff.
 
 ### Rendering
 
@@ -254,7 +260,7 @@ With global 50px, the two charts in issue #1055 kept the same X bounds. Differen
 - **Investigate `axis.incrs` separately.** Explicit increments still select ordinary ranging. Unlike `splits`, they constrain the grid that `rangeY()` uses to choose bounds. Removing the eligibility check alone would ignore the supplied increments.
 - **Consider internal paint flags.** `lineBuilder()` and `fillPath()` compare `series.fill` and `series.stroke` with `retNull` to avoid unnecessary geometry. Initialization could record whether each paint was supplied before callback normalization. Compare the extra per-series state and bundle cost before replacing the checks. A callback that returns `null` can still paint on `redraw(false)`, so a dynamic fill can require an extra `fillTo()` call.
 - **Keep numeric axis size hints.** A number gives layout an exact width in advance. A callback can depend on labels that layout selects later. The provisional width remains 50 CSS pixels for each such vertical axis.
-- **Keep static `auto: false` distinct.** It sets the default asinh threshold to `1`. An `auto` callback can change on each reset. Its first result cannot establish a permanent threshold policy.
+- **Do not infer a threshold from `auto`.** The scale follow-up replaces the earlier exception for literal `auto: false`. A static range array or `scan: false` still defaults to `1`.
 - **Keep stable series and facet references.** See the [cache decision](#cache-decision).
 
 ## Cache decision
@@ -280,11 +286,13 @@ The baseline was `eee269fe`. Rolldown 1.5.1 from `package-lock.json` reproduced 
 | Dense envelope | 77,880 | 34,022 |
 | X/Y optimizations | 77,940 | 34,057 |
 | Gaps before `fillTo` | 77,803 | 33,974 |
-| **Total change** | **+19 (+0.02%)** | **+40 (+0.12%)** |
+| Scale scheduling, thresholds and ownership | 77,691 | 33,927 |
+| Select ticks before size callbacks | 77,646 | 33,910 |
+| **Total change** | **−138 (−0.18%)** | **−24 (−0.07%)** |
 
 `test/callback-identity.mjs` covers splitters, scans, point outlines, point caching and cross-realm objects. The layout, dense line, band, isolated sample and utility tests cover the other cases.
 
-`node scripts/test.mjs --no-coverage --workers=1 'test/*.mjs' 'test/plugins/*.mjs'` reported 4,969 passes, 0 failures, 18 skips and 12 TODOs. The cases cover fixed arrays, equal replacements, fractional endpoints, reversed X, gap alignment, empty input, bands and the missing-data demo. `test/isolated-samples.mjs` covers both plot modes, sparse and dense lines, cached redraws, resize, custom markers and filter overrides. TypeScript 5.9.3 passed the strict consumer tests, including `test/gaps-types.ts`.
+After the scale and layout changes, `node scripts/test.mjs --no-coverage --workers=1 'test/*.mjs' 'test/plugins/*.mjs' --reporter spec` reported 4,977 passes, 0 failures, 18 skips and 12 DST TODOs. The cases cover fixed arrays, equal replacements, fractional endpoints, reversed X, gap alignment, empty input, bands and the missing-data demo. `test/isolated-samples.mjs` covers both plot modes, sparse and dense lines, cached redraws, resize, custom markers and filter overrides. TypeScript 5.9.3 passed the strict consumer tests, including `test/gaps-types.ts`.
 
 ## Runtime cost of the first fix
 
@@ -321,7 +329,7 @@ Linear, log and asinh `setData()` updates with 100,000 samples showed no consist
 Node 26.15.1 measured `v8.getHeapStatistics().total_allocated_bytes` with non-recording canvas mocks. These estimates cover JavaScript allocation, not retained memory or native canvas storage.
 
 - With 5,000 gaps and one changed endpoint, allocation rose from about 0.53 MB to 1.19 MB per build. The default builder did not show this increase.
-- The temporary `_horizTicks` function adds an allocation per layout. The measured increase was about 0.1 KB per layout.
+- The temporary `_horizTicks` function added an allocation per layout. The measured increase was about 0.1 KB per layout. The [layout follow-up](#numbers-reserve-space-callbacks-measure-labels) removed that function.
 
 ## Intermediate optimization: flat snapshot
 
@@ -536,3 +544,132 @@ For eligible scales, `scale.axis` identifies the axis that determines the automa
 A possible `cacheable: true` on returned point paths can certify that the core can skip the entire builder on `redraw(false)`. Only unfiltered geometry with unchanged inputs qualifies. A wrapper with side effects must remove the flag. Immediate painting, `each` and dynamic display data still require a call. A non-null path alone cannot certify purity.
 
 **Decision:** Defer this option until a custom builder needs it. The benefit for wrappers alone does not justify a public contract for callback side effects and cache invalidation.
+
+## Review of the other changes in PR 1174
+
+**Status: three scale fixes and non-reentrant sizing adopted locally.** The review compared [PR 1174](https://github.com/leeoniya/uPlot/pull/1174) at `14539779` with `eee269fe`. The probes used `scripts/instrument.mjs`. The initial prototypes used in-memory source changes. The review did not measure runtime.
+
+### Two new dependencies on callback order
+
+**Asinh thresholds.** At `14539779`, `scanRange()` wrote the scanner's `minAbs` to the live scale. `setScales()` cleared each result immediately after that scale's `asinh()` call. A callback on another scale saw the result before that call but not after it.
+
+The probe used two scales, `a` and `b`. The scanner for `a` populated the series caches with `uPlot.scan(..., true)` and returned `7` instead of the cached magnitude `2`. The threshold callback for `b` returned `u.scales.a.asinh(u, 'a')`.
+
+| Scale order | `a` in all builds | `b` before the PR | `b` in the PR | `b` in the prototype |
+| --- | ---: | ---: | ---: | ---: |
+| `a`, `b` | 7 | 2 | 2 | 7 |
+| `b`, `a` | 7 | 2 | 7 | 7 |
+
+**Adopted:** Each working scale holds its own `_scanAbs`. The default asinh helper reads it through `self._asinhScales` while the core resolves thresholds. A `finally` block removes that reference before the `setScale` hooks, even if a callback throws. No third callback argument is necessary. Outside this phase, the default helper uses the cached magnitude `2`, not the last applied threshold.
+
+**Horizontal sizes.** At `14539779`, the first `autoAxisSize()` call published a provisional width and selected horizontal ticks. An earlier horizontal size callback saw the previous width, or zero on the first layout. A later one saw the provisional width. Both received `null` for `values`.
+
+The probe used a 400px chart, no padding and a vertical size callback that returned 80px. The provisional width was 350px and the final width was 320px. A custom horizontal size callback returned `u.bbox.width > 300 ? 30 : 50`. The opposite horizontal axis used `uPlot.autoAxisSize`. Before the PR, both axis orders gave a plot height of 193px. In the PR, the height was 173px with the custom callback first and 193px with the automatic callback first.
+
+| Single-pass experiment | Result |
+| --- | --- |
+| Select ticks early for any horizontal size callback | Removed `_horizTicks`, but changed callback order in `test/axis-autosize.mjs`. In `test/range-y-horizontal.mjs`, two DPR cases went from 9 intervals over `[0, 180]` to 8 over `[0, 160]`. |
+| Publish the width hint before horizontal size callbacks, but select ticks on demand | Both axis orders gave 193px. The tested ranges stayed intact. In `test/layout.mjs:751`, a vertical callback saw 480px instead of the previous 0px. With both scale fixes, the prototype passed 429 of 430 tests. |
+
+**Decision: remove reentrant tick selection.** The width-only prototype still lets `autoAxisSize()` start tick selection inside a size callback. To remove that call, layout needs to know whether to select horizontal ticks before it calls any horizontal size function. A numeric size supplies an exact height. A function can request label measurements, even through a wrapper.
+
+The simplest single-pass rule treats every horizontal size function as label-dependent. Numeric and default horizontal heights still permit vertical measurement first. This rule removes `self._horizTicks` without a new public option. But `size: () => 50` can then select a different grid from `size: 50`. The difference matters most when vertical widths depend on labels. Neither experiment changed `axis.space` or `ramp`.
+
+After the scale fixes, an isolated build with this rule saved 20 minified bytes and 14 gzip bytes. The experiment kept the `null` argument for horizontal size callbacks. It passed 258 of 277 focused tests. These are the first failed assertions, not necessarily all effects:
+
+- 15 tests stopped at a callback-order assertion. These include 14 uses of `layoutCheck()` and one separate autosize test.
+- Two tests saw 402px instead of 427px in the horizontal `space()` callback. Both had already verified the same final 427px plot width.
+- Two tests at different pixel ratios saw 8 intervals over `[0, 160]` instead of 9 over `[0, 180]`.
+
+#### Numbers reserve space, callbacks measure labels
+
+**Adopted.** Both orientations use the same `size(self, values, axisIdx)` contract. `values` contains the formatted labels, or `[]` for no ticks. A hidden or inactive axis does not affect the order.
+
+- **Only fixed horizontal heights:** Layout reserves those heights, selects vertical ticks and measures vertical widths. Then it selects horizontal ticks at the remaining width. The default horizontal height is still 50 CSS pixels.
+- **Any horizontal size callback:** Layout selects all horizontal ticks before the first size callback. It uses the specified numeric vertical widths and reserves 50 CSS pixels for each dynamic vertical width. It measures horizontal heights before it selects vertical ticks. The final width does not trigger another selection.
+
+`autoAxisSize()` only measures labels. It no longer calls back into layout. Both orders of the 400px example gave a height of 193px. A separate probe covered 48 layouts across both axis orders, two pixel ratios, fixed heights, direct calls, wrappers and resizes. The original code made 24 formatter calls inside size wrappers. The prototype made none. Each active axis still formatted its ticks once per layout.
+
+The prototype stores the early-selection flag at axis initialization. It saved 45 minified bytes and 17 gzip bytes relative to the local scale fixes. It passed 253 of 277 unmodified tests. A separate diagnostic run recorded assertion failures without stopping the tests. It compared 1,704 completed layouts across the same seven files. Only five tests changed the recorded plot output:
+
+| Case | Input to horizontal tick selection | Result |
+| --- | --- | --- |
+| Ordinary ticks in `test/layout.mjs` | 500px → 480px | 11 ticks → 6 on `[0, 100]`. The 10-unit step gives 48px instead of the required 50px. The next step is 20. |
+| `test/range-y-horizontal.mjs`, 28px category axis | 844px → 822px | 9 intervals on `[0, 180]` → 8 on `[0, 160]` at both pixel ratios. |
+| Same tests with a 244px category axis | 628px → 822px | 6 intervals on `[0, 120]` → 8 on `[0, 160]`. The actual category width no longer affects tick selection. |
+| Two `test/layout.mjs` cases with `values === null` | Labels instead of `null` | The test helper returned its sentinel height of 999px. Only these two tests changed the final plot rectangle. |
+
+The first three rows also changed with the `null` argument intact. The earlier tick selection caused those changes. The last row shows a separate compatibility cost of passing labels. Of the 24 failing tests, 19 kept the same plot rectangle, padding, axis sizes and positions, ranges, ticks, labels and rotation.
+
+**Migration probe:** The intended horizontal heights were constant in all five tests. One callback computed 44px from a 16px font plus 28px. With numeric heights in those cases, all 361 layouts in the two affected files matched the original plot output. The old callback assertions still fail. This comparison covers the recorded output, not test compatibility.
+
+**Implementation:** `initAxis()` records whether the configured size is a horizontal callback before normalization. `updateLayout()` checks only active axes. A wrapper can call `autoAxisSize()` without a special declaration. No callback identity check, temporary closure or public opt-out is necessary.
+
+The 24 initial failures came from test fixtures, not demo recordings. The fixed-height tests now use numbers and retain their original ranges and geometry. Callback tests cover both axis orders, resizes, hidden and inactive axes, empty selections and `null` entries. All 288 focused tests passed, including the instrumented canvas tests. All 294 snapshot tests across 32 demos passed without changes to the recordings.
+
+#### Bar chart compatibility
+
+[The bar chart plugin](../../demos/lib/barChartPlugin.js#L286-L324) works without changes under the new contract. It already uses `uPlot.autoAxisSize` on the bottom axis. For vertical bars, this is the category X axis. The plugin selects and formats categories and supplies the rotation angle. Core uses the selected labels and angle to calculate the height. After vertical measurement, core adjusts left and right padding for label overhang without another tick selection.
+
+For horizontal bars, the bottom axis is numeric Y. Both implementations select its ticks before they measure the left category axis. The plugin does not support rotation in this orientation.
+
+All 300 tests passed on both implementations. The comparison covered `test/plugins/bar-chart-plugin.mjs`, the bar cases in `test/plugins/demo-migrations.mjs` and issue #1079. All 798 recorded layouts matched, including 114 with rotated labels. The comparison used instrumented canvas measurements, not browser screenshots. It covered plot geometry, padding, axis sizes and positions, ranges, ticks, labels, rotation and cached widths.
+
+The [rotation test](../../test/plugins/bar-chart-plugin.mjs#L3046-L3073) used a 480 × 400 chart with a 12px inset. At −45°, both versions reserved 109px for X and 51px on the right. At +45°, both reserved 109px for X and 13px on the left. The left Y axis absorbs most of the overhang.
+
+Only callers that override the bottom `size` callback need to review the new argument and selection order. A fixed height can use a number. A wrapper can add space to `uPlot.autoAxisSize(self, values, axisIdx)` without a new option.
+
+### Existing problems in the same code paths
+
+**Ownership of scanner results.** Ordinary ranges consume the two extrema immediately. At `14539779`, tick-aware ranges kept the scanner's array in `sc._rawY` until a later layout. The scanner contract did not prohibit reuse of that array.
+
+Two scales returned `[2, 7]` and `[120, 170]` through the same array. Both displayed `[100, 180]` instead of `[0, 8]` and `[100, 180]`. After a change to the array and a resize, both displayed `[750, 950]` without another scan. This occurred before and after the PR.
+
+**Adopted:** `sc._rawY = [minMax[0], minMax[1]]` keeps both ranges independent across a resize. This costs one extra pair per tick-aware scan, not per sample or resize. No new restriction on scanner results is necessary.
+
+**Automatic updates and scans.** `setScales()` calls `auto()` to schedule an implicit update. At `14539779`, the default Y scanner `scanAuto()` asked again after the X window changed. A callback that reads `u.series[0].idxs[0] === 0` returned `true` for `[0, 4]` and `false` for `[1, 3]` in one zoom. The range callback received `[null, null]` instead of `[20, 40]`. This does not require a stateful callback. Two policy calls do not mean two data scans.
+
+The [#648 demo](../../demos/issues/issue-648-auto-reset-vs-zoom.html) uses `auto: (u, viaAutoScaleX) => viaAutoScaleX`. With this policy, an X zoom correctly kept the Y bounds in both builds. A subsequent explicit `setRange('y', null, null)` cleared Y in both modes. With `scan: true`, the same request gave `[18, 42]` in mode 1 and `[6, 54]` in mode 2.
+
+The literal `auto: false` also affected two other decisions. With `scan: true` and data `[2, 7, 8]`, the literal and `auto: () => false` gave different results:
+
+| Options | Literal `false` | Callback that returns `false` |
+| --- | --- | --- |
+| Linear Y with `axis: 1` | Ordinary bounds `[1.4, 8.6]` | Tick-aware bounds `[0, 10]` |
+| Asinh Y | Fixed threshold `1` | Adaptive threshold `2` |
+
+**Adopted:** `auto` schedules implicit updates only. `scan` supplies extrema for requested calculations. `scale.axis` selects the grid and `asinh` selects the threshold. This removes `scanAuto()`, the aligned-X scanner exception and the two literal `auto: false` exceptions. A fully specified static range still defaults to `scan: false` and a threshold of `1`. Two explicit bounds still bypass the range scan.
+
+The first prototype passed 564 of 568 focused tests. The four failures identified these compatibility costs:
+
+- `test/scale-scan.mjs`: `auto: false` alone no longer prevents the initial data scan. For no scan, specify `scan: false`.
+- `test/asinh-scan.mjs`: in both modes, `auto: false` with a scan cutoff selected `3` instead of `1`. For a fixed threshold, specify `asinh: 1`.
+- `test/ready.mjs`: the initial calculation no longer calls `auto()` through the default scanner. The old test expected that call before `ready`.
+
+For ordinary bounds instead of tick-aware bounds, omit `scale.axis`. Two additional cases in `test/range-y-chart-poc.mjs` now verify grid selection independently of the scheduling policy.
+
+`demos/stream-data.html` and `demos/schottky-spectrum/schottky-waterfall.js` use static arrays for fixed ranges. The waterfall X range depends on `maxHistory`, so its callback uses `scan: false`.
+
+**Point paints and geometry.** `initSeriesPaths()` copies `s.stroke` to the default `points.stroke`. `drawSeries()` then calls both. With the legend and cursor off, an alternating callback painted a red line and blue markers on both builds. Each `redraw(false)` called it twice again. A possible rule is to inherit the resolved series stroke for that draw. An explicit point callback that returns `null` must still use the series fill. The legend can request paint before the first draw, so a read of `_stroke` alone is insufficient.
+
+A plain point builder reused geometry on `redraw(false)`. A forwarding wrapper rebuilt it. Moving the cache into the builder can preserve wrapper calls, but a wrapper can also change the returned `Path2D`. Reuse then risks an accumulation of edits. Keep the current cache boundary unless the contract defines who owns the geometry. The two `retNull` checks in `src/paths/utils.js` distinguish absent paint from paint that can appear on a cached redraw. A single `null` result cannot replace that distinction.
+
+### Prototype size and verification
+
+Rolldown 1.5.1 reproduced the PR bundle byte for byte. Each row shows the difference from 77,803 minified bytes and 33,974 gzip-9 bytes. The combined rows use separate builds.
+
+| Prototype | Minified bytes | Gzip-9 bytes |
+| --- | ---: | ---: |
+| Share scan results throughout the threshold phase | +35 | +20 |
+| Copy two extrema for tick-aware layout | +10 | +10 |
+| Both scale fixes | +45 | +24 |
+| Select ticks early for every horizontal size callback | −20 | −11 |
+| Publish the width hint but select ticks on demand | +78 | +33 |
+| Separate `auto` from scans, grid selection and thresholds | −142 | −64 |
+| Both scale fixes plus the `auto` proposal | −97 | −45 |
+
+The two scale fixes together passed 430 tests across `callback-identity`, `asinh-scan`, `asinh`, `axis-autosize`, `range-y-chart-poc`, `range-y-mode2`, `range-y-horizontal` and `layout`. Separate probes covered both scale orders, both axis orders, reuse of a scanner result, resize and explicit Y resets. These were focused tests, not a full suite or a browser benchmark.
+
+**Scale changes only:** The code groups the static range defaults and releases the working scales in `finally`. Relative to `14539779`, the bundle shrank by 112 minified bytes and 47 gzip bytes. All 663 focused tests passed, including the scan-cost tests. The full core and plugin suite and both strict TypeScript consumer tests passed.
+
+**Scale and layout changes:** The rebuilt bundle matches the early-selection prototype in size. It saves another 45 minified bytes and 17 gzip bytes. The total savings relative to `14539779` are 157 minified bytes and 64 gzip bytes. The full suite and all four strict TypeScript consumer tests passed.

@@ -55,14 +55,14 @@ describe('offscreen canvas measurement', () => {
 				ticks: { show: false }, gap: 0, _values: ['cached'],
 			};
 			const plot = { pxRatio: 1, axes: [axis] };
-			assert.equal(autoAxisSize(plot, null, 0), 36);
+			assert.equal(autoAxisSize(plot, axis._values, 0), 36);
 			const first = [], second = [];
 			globalThis[key] = event => first.push(event);
 			axis._values = ['new'];
-			assert.equal(autoAxisSize(plot, null, 0), 18);
+			assert.equal(autoAxisSize(plot, axis._values, 0), 18);
 			globalThis[key] = event => second.push(event);
 			axis._values = ['next'];
-			assert.equal(autoAxisSize(plot, null, 0), 24);
+			assert.equal(autoAxisSize(plot, axis._values, 0), 24);
 			assert.equal(first.length, 1);
 			assert.equal(second.length, 1);
 			assert.equal(first[0].text, 'new');

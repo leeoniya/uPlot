@@ -380,7 +380,7 @@ describe('asinh scale scan', () => {
 		for (const [name, fixed, threshold] of [
 			['explicit bounds', { min: -20, max: 20 }, 3],
 			['auto callback false', { auto: () => false, min: -20, max: 20 }, 3],
-			['auto false', { auto: false, min: -20, max: 20 }, 1],
+			['auto false', { auto: false, min: -20, max: 20 }, 3],
 			['static range', { range: [-20, 20] }, 1],
 		]) {
 			it(`mode ${mode}: honors scan.minAbs with ${name}`, async () => {
@@ -572,6 +572,38 @@ describe('asinh scale scan', () => {
 		}
 		finally { u.destroy(); }
 	});
+
+	for (const keys of [['a', 'b'], ['b', 'a']]) {
+		it(`shares the scan result across threshold callbacks in scale order ${keys}`, async t => {
+			const a = tracked([2, 7, 8]);
+			const hookValues = [];
+			let stat = 7;
+			const u = new uPlot({
+				width: 400, height: 200, drawOrder: [], axes: [], dom: { uplot: false },
+				series: [{}, ...keys.map(scale => ({ scale }))],
+				scales: {
+					x: { time: false },
+					a: { distr: 4, scan(u, key, lo, hi) {
+						const [min, max] = uPlot.scan(u, key, lo, hi, true);
+						return [min, max, stat];
+					} },
+					b: { distr: 4, asinh: u => u.scales.a.asinh(u, 'a') },
+				},
+				hooks: { setScale: [(u, key) => {
+					if (key == 'a')
+						hookValues.push(u.scales.a.asinh(u, 'a'));
+				}] },
+			}, [[0, 1, 2], ...keys.map(key => key == 'a' ? a.data : [4, 8, 9])]);
+			t.after(() => u.destroy());
+			await Promise.resolve();
+			assert.deepEqual(keys.map(key => u.scales[key]._asinh), [7, 7]);
+			stat = null;
+			u.batch(() => u.redraw());
+			assert.deepEqual(keys.map(key => u.scales[key]._asinh), [1, 1]);
+			assert.deepEqual(hookValues, [2, 2], 'the temporary results expire before setScale');
+			assertOnePass(a);
+		});
+	}
 
 	it('shared X consumes custom triples without a fallback scan or persistent aggregate', async () => {
 		const result = [-9, 8, 7], calls = [];

@@ -1940,7 +1940,6 @@ var uPlot = (function() {
 	function autoAxisSize(self, values, axisIdx) {
 		let { pxRatio } = self;
 		let axis = self.axes[axisIdx];
-		if (axis._values == null) self._horizTicks();
 		let rotate = axis._rotate || 0;
 		let vertical = axis.side % 2 == 1;
 		let height = axis.font[1] / pxRatio;
@@ -3127,7 +3126,7 @@ var uPlot = (function() {
 	}
 	function asinhScale(self, scaleKey) {
 		let sc = self.scales[scaleKey];
-		let minAbs = sc._scanAbs;
+		let minAbs = self._asinhScales?.[scaleKey]?._scanAbs;
 		if (minAbs === void 0 && !sc._scanOff) {
 			let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
 			minAbs = scanCached(self, scaleKey, idxs[0], idxs[1])[2];
@@ -3136,9 +3135,6 @@ var uPlot = (function() {
 	}
 	function scanNone() {
 		return nullNullTuple;
-	}
-	function scanAuto(self, scaleKey, i0, i1, viaAutoScaleX) {
-		return self.scales[scaleKey].auto(self, viaAutoScaleX) ? scanCached(self, scaleKey, i0, i1) : scanNone(self);
 	}
 	function uPlot(opts, data, then) {
 		const self = {
@@ -3267,10 +3263,12 @@ var uPlot = (function() {
 						}
 					}
 					sc.range = fnOrSelf(rn || (isTime ? snapTimeX : logBase ? makeSnapNum(null, logBase) : sc.distr == 4 ? snapAsinh : scaleKey == xScaleKey ? snapNumX : snapNumY));
-					if (scaleOpts.asinh == null && (rangeIsArr || sc.auto === false)) sc.asinh = 1;
+					if (rangeIsArr) {
+						sc.asinh ??= 1;
+						if (isFullyExplicit(rn[0], rn[1])) sc.scan ??= false;
+					}
 					sc.auto = fnOrSelf(sc.auto);
 					sc._policyY = rangeYPolicy;
-					sc.scan ??= rangeIsArr && rn[0] != null && rn[1] != null ? false : null;
 					sc._min = sc._max = null;
 				}
 				sc.valToPct = initValToPct(sc);
@@ -3279,7 +3277,7 @@ var uPlot = (function() {
 					sc._minAbs = isObj(scan) ? scan.minAbs ?? 0 : 0;
 					sc._scanOff = scan === false;
 				}
-				sc.scan = scan == null && (mode == 2 || scaleKey != xScaleKey) ? scanAuto : scan === false ? scanNone : isFn(scan) ? scan : scanCached;
+				sc.scan = scan === false ? scanNone : isFn(scan) ? scan : scanCached;
 				sc.clamp = fnOrSelf(sc.clamp ?? clampScale);
 				sc.asinh = sc.asinh == null ? asinhScale : fnOrSelf(sc.asinh);
 			}
@@ -3526,7 +3524,7 @@ var uPlot = (function() {
 					let size;
 					if (reserve) size = axis._sizeHint;
 					else {
-						size = ceil(axis.size(self, ori == 0 ? null : axis._values, i));
+						size = ceil(axis.size(self, axis._values, i));
 						changed ||= size != axis._size;
 						axis._size = size;
 					}
@@ -3620,20 +3618,19 @@ var uPlot = (function() {
 				axesChanged = axesChanged || axis._show != show;
 				axis._show = show;
 				axis._splits = axis._values = axis._labelValues = null;
+				early ||= show && axis._early;
 				if (show && (axis._sizeHint > 0 || axis.label != null && axis.labelSize > 0)) sidesWithAxes[axis.side] = true;
 			});
 			let changedY = [];
 			padding.forEach((p, i) => {
 				_padding[i] = isArr(p) ? p[0] : p ?? autoPadSide(i);
 			});
-			self._horizTicks = () => {
-				early = true;
+			if (early) {
 				sizeAxes(1, sizes, true);
 				calcTicks(0, sizes, changedY);
 				sizes[1] = sizes[3] = 0;
-			};
+			}
 			axesChanged = sizeAxes(0, sizes) || axesChanged;
-			self._horizTicks = null;
 			calcTicks(1, sizes, changedY);
 			axesChanged = sizeAxes(1, sizes) || axesChanged;
 			if (!early) calcTicks(0, sizes, changedY);
@@ -3851,11 +3848,12 @@ var uPlot = (function() {
 					sc = scales[axis.scale];
 				}
 				let { distr, log } = sc;
-				let cfg = opts.scales?.[axis.scale];
-				sc._axisY = sc._axisY || sc.axis === i && (mode == 2 || axis.scale != xScaleKey) && sc.ori == isVt && distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null && sc.from == null && !Object.values(scales).some((s) => s.from == axis.scale) && axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
+				sc._axisY = sc._axisY || sc.axis === i && (mode == 2 || axis.scale != xScaleKey) && sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null && sc.from == null && !Object.values(scales).some((s) => s.from == axis.scale) && axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
 				let isTime = sc.time;
 				let size = axis.size ?? (isVt ? autoAxisSize : axisSizeHint);
-				axis._sizeHint = isFn(size) ? axisSizeHint : size;
+				let dynamic = isFn(size);
+				axis._early = !isVt && dynamic;
+				axis._sizeHint = dynamic ? axisSizeHint : size;
 				axis.size = fnOrSelf(size);
 				axis.space = fnOrSelf(axis.space);
 				axis.rotate = fnOrSelf(axis.rotate);
@@ -3995,9 +3993,9 @@ var uPlot = (function() {
 			if (isFullyExplicit(psc.min, psc.max)) return;
 			let minMax = wsc.scan(self, key, lo, hi, viaAutoScaleX);
 			let sc = scales[key];
-			if (sc.distr == 4) sc._scanAbs = minMax[2];
+			if (sc.distr == 4) wsc._scanAbs = minMax[2];
 			if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
-				sc._rawY = minMax;
+				sc._rawY = [minMax[0], minMax[1]];
 				shouldLayout = true;
 			} else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc)) return;
 			sc._lock = false;
@@ -4093,28 +4091,31 @@ var uPlot = (function() {
 			}
 			let changed = {};
 			let anyChanged = false;
-			for (let k in wipScales) {
-				let wsc = wipScales[k];
-				let sc = scales[k];
-				let distr = sc.distr;
-				if (sc._rawY != null) continue;
-				if (sc.min != wsc.min || sc.max != wsc.max) {
-					sc.min = wsc.min;
-					sc.max = wsc.max;
-					changed[k] = anyChanged = true;
-				}
-				if (distr == 4) {
-					let linthresh = sc.asinh(self, k);
-					sc._scanAbs = void 0;
-					if (sc._asinh != linthresh) {
-						sc._asinh = linthresh;
+			self._asinhScales = wipScales;
+			try {
+				for (let k in wipScales) {
+					let wsc = wipScales[k];
+					let sc = scales[k];
+					if (sc._rawY != null) continue;
+					if (sc.min != wsc.min || sc.max != wsc.max) {
+						sc.min = wsc.min;
+						sc.max = wsc.max;
 						changed[k] = anyChanged = true;
 					}
+					if (sc.distr == 4) {
+						let linthresh = sc.asinh(self, k);
+						if (sc._asinh != linthresh) {
+							sc._asinh = linthresh;
+							changed[k] = anyChanged = true;
+						}
+					}
+					if (changed[k]) {
+						sc._min = scaleBound(sc, sc.min);
+						sc._max = scaleBound(sc, sc.max);
+					}
 				}
-				if (changed[k]) {
-					sc._min = scaleBound(sc, sc.min);
-					sc._max = scaleBound(sc, sc.max);
-				}
+			} finally {
+				self._asinhScales = null;
 			}
 			if (anyChanged) {
 				if (xUpdate == null) resetScalePaths(changed);

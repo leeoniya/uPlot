@@ -9,15 +9,15 @@ import { isFn } from '../src/utils.js';
 
 const data = [[0, 50, 100], [0, 50, 100]];
 
-function axis(events, side, reserve, measured = reserve, extra = {}) {
+function axis(events, side, size, extra = {}) {
 	return {
 		scale: side % 2 ? 'y' : 'x',
 		side,
 		font: '16px layout-padding-test',
-		size(self, values, i) {
-			events.push({ type: values === null ? 'reserve' : 'measure', i, values, bbox: cssBox(self) });
-			return values === null ? reserve : isFn(measured) ? measured(self, values) : measured;
-		},
+		size: isFn(size) ? (self, values, i) => {
+			events.push({ type: 'measure', i, values, bbox: cssBox(self) });
+			return size(self, values);
+		} : size,
 		space(self, i, min, max, dim) {
 			events.push({ type: 'space', i, dim, bbox: cssBox(self) });
 			return 50;
@@ -158,38 +158,21 @@ function plot(options = {}, values = data, trackCanvasState = false) {
 }
 
 function layoutCheck(u, events) {
-	const reserves = events.filter(event => event.type == 'reserve');
-	const active = u.axes.map((axis, i) => axis.show && axis._show ? i : null).filter(i => i != null);
-	assert.deepEqual(reserves.map(event => event.i).sort((a, b) => a - b),
-		active.filter(i => u.axes[i].side % 2 == 0), 'only horizontal axes reserve with null');
-
-	const firstTick = events.findIndex(event => event.type == 'space');
-	for (const event of reserves) {
-		assert.equal(event.values, null);
-		assert.ok(events.indexOf(event) < firstTick, 'all horizontal reservations precede ticks');
+	const active = u.axes.flatMap((axis, i) => axis._show ? [i] : []);
+	const vertical = active.filter(i => u.axes[i].side % 2 == 1);
+	const horizontal = active.filter(i => u.axes[i].side % 2 == 0);
+	const ticks = i => [['space', i], ['splits', i], ['values', i]];
+	assert.deepEqual(events.filter(e => e.i != null).map(e => [e.type, e.i]), [
+		...vertical.flatMap(ticks),
+		...vertical.map(i => ['measure', i]),
+		...horizontal.flatMap(ticks),
+	], 'fixed heights allow all vertical measurements before horizontal ticks');
+	for (const i of vertical) {
+		const values = events.find(e => e.i == i && e.type == 'measure').values;
+		assert.ok(Array.isArray(values));
+		assert.equal(values, events.find(e => e.i == i && e.type == 'values').values);
+		assert.equal(values, u.axes[i]._values);
 	}
-
-	const verticalDone = [];
-	const horizontalStart = [];
-
-	for (const i of active) {
-		const calls = events.filter(event => event.i == i);
-		const vertical = u.axes[i].side % 2 == 1;
-		assert.deepEqual(calls.map(event => event.type), vertical
-			? ['space', 'splits', 'values', 'measure']
-			: ['reserve', 'space', 'splits', 'values'], `bounded axis ${i} calls in layout order`);
-		if (vertical) {
-			const measure = calls.at(-1);
-			assert.ok(Array.isArray(measure.values), 'vertical size never receives null');
-			assert.equal(measure.values, calls.find(event => event.type == 'values').values, 'measure the formatter result itself');
-			assert.equal(measure.values, u.axes[i]._values, 'measure current vertical labels');
-			verticalDone.push(events.indexOf(measure));
-		}
-		else
-			horizontalStart.push(events.indexOf(calls[1]));
-	}
-	if (verticalDone.length && horizontalStart.length)
-		assert.ok(Math.max(...verticalDone) < Math.min(...horizontalStart), 'all vertical widths precede any horizontal ticks');
 }
 
 function cssBox(u) {
@@ -350,7 +333,7 @@ describe('single-pass layout', () => {
 			const { u, bitmap, sizes } = plot({
 				width: 0, height: 0,
 				cache: { data: false },
-				axes: [axis(events, 2, 30), axis(events, 3, 60)],
+				axes: [axis(events, 2, 30), axis(events, 3, () => 60)],
 				series: [{}, { label: 'Sample', stroke: 'blue', value(self, value, si) {
 					lifecycle.push('format');
 					return live ? value ?? 'pending' : self.data[si].at(-1);
@@ -401,7 +384,7 @@ describe('single-pass layout', () => {
 		const suppliedSizeHooks = [hook('setSize:first'), hook('setSize:second')];
 		const { u, bitmap, sizes, canvasState } = plot({
 			width: 300, height: 150,
-			axes: [axis(events, 2, 30), axis(events, 3, 10, 60)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => 60)],
 			padding: [5, 7, 11, 13],
 			hooks: {
 				init: [self => {
@@ -438,8 +421,8 @@ describe('single-pass layout', () => {
 				'init', 'setData', 'setScale:x', 'setScale:y', 'setSize:first', 'setSize:second',
 				'drawClear', 'drawAxes', 'drawSeries', 'draw', 'ready',
 			]);
-			const firstReserve = events.findIndex(event => event.type == 'reserve');
-			assert.ok(events.findIndex(event => event.name == 'setScale:y') < firstReserve);
+			const firstTick = events.findIndex(event => event.type == 'space');
+			assert.ok(events.findIndex(event => event.name == 'setScale:y') < firstTick);
 			const lastValues = events.findLastIndex(event => event.type == 'values');
 			assert.ok(lastValues < events.findIndex(event => event.name == 'setSize:first'));
 			assert.ok(hooks.slice(0, -1).every(event => event.status == 0));
@@ -494,9 +477,9 @@ describe('single-pass layout', () => {
 			// The first and last drawn axes share a font. Automatic overflow measures
 			// on a separate canvas and must not disturb the drawing font cache.
 			axes: [
-				axis(events, 3, 10, (self, values) => 10 + extraWidth + measure(self, 0, values), { font: '20px serif' }),
-				axis(events, 2, 30, 30, { font: '12px sans-serif' }),
-				axis(events, 0, 30, 30, { font: '20px serif' }),
+				axis(events, 3, (self, values) => 10 + extraWidth + measure(self, 0, values), { font: '20px serif' }),
+				axis(events, 2, 30, { font: '12px sans-serif' }),
+				axis(events, 0, 30, { font: '20px serif' }),
 			],
 			padding: [0, [5, Infinity], 0, [5, Infinity]],
 			series: [{}, { stroke: 'blue', width: 2, dash: [4, 2], cap: 'round', alpha: 0.6, points: { show: false } }],
@@ -585,12 +568,12 @@ describe('single-pass layout', () => {
 		const events = [];
 		const { u } = plot({
 			axes: [
-				axis(events, 2, 30, 999, { label: 'bottom', labelSize: 12 }),
-				axis(events, 3, 10, 60, { label: 'left', labelSize: 8 }),
-				axis(events, 1, 10, 40, { label: 'right', labelSize: 6 }),
-				axis(events, 0, 20, 999, { label: 'top', labelSize: 10 }),
-				axis(events, 3, 10, 25, { label: 'outer left', labelSize: 4 }),
-				axis(events, 1, 500, 500, { show: false }),
+				axis(events, 2, 30, { label: 'bottom', labelSize: 12 }),
+				axis(events, 3, () => 60, { label: 'left', labelSize: 8 }),
+				axis(events, 1, () => 40, { label: 'right', labelSize: 6 }),
+				axis(events, 0, 20, { label: 'top', labelSize: 10 }),
+				axis(events, 3, () => 25, { label: 'outer left', labelSize: 4 }),
+				axis(events, 1, () => 500, { show: false }),
 			],
 			padding: [5, 7, 11, 13],
 		});
@@ -614,10 +597,11 @@ describe('single-pass layout', () => {
 	});
 
 	it('keeps callback axes participating and plot height fixed regardless of measured width', async () => {
-		for (const [reserve, measured, pad] of [[0, 70, 17], [20, 0, 17]]) {
+		const pad = 17;
+		for (const measured of [70, 0]) {
 			const events = [];
 			const { u } = plot({
-				axes: [axis(events, 2, 0, 0, { size: 0 }), axis(events, 3, reserve, measured)],
+				axes: [axis(events, 2, 0), axis(events, 3, () => measured)],
 				padding: [null, null, null, null],
 			});
 			try {
@@ -656,7 +640,7 @@ describe('single-pass layout', () => {
 				const events = [];
 				const { u } = plot({
 					scales: { x: { time: false, range: () => [0, 100] }, y: { range: () => [0, 100] }, inactive: {} },
-					axes: [axis(events, side, 0, 0, extra), { show: false }],
+					axes: [axis(events, side, () => 0, extra), { show: false }],
 					padding: [null, null, null, null],
 				});
 				try {
@@ -668,7 +652,7 @@ describe('single-pass layout', () => {
 							assert.deepEqual(events, [], 'hidden/inactive axes have no callbacks');
 						else if (extra.size == null) {
 							assert.equal(u.axes[0]._size, 0);
-							assert.equal(events.filter(event => event.type == (side % 2 ? 'measure' : 'reserve')).length, 1);
+							assert.equal(events.filter(event => event.type == 'measure').length, 1);
 						}
 						if (pass == 0) {
 							events.length = 0;
@@ -685,7 +669,7 @@ describe('single-pass layout', () => {
 	it('resolves tuple padding from current horizontal labels, freezes ticks, and draws at final positions', async () => {
 		const events = [];
 		const { u } = plot({
-			axes: [axis(events, 2, 30), axis(events, 3, 10, 60), axis(events, 0, 20)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => 60), axis(events, 0, 20)],
 			padding: [5, [10, Infinity], 5, [10, Infinity]],
 		});
 		try {
@@ -730,7 +714,7 @@ describe('single-pass layout', () => {
 			let measured = 60;
 			const { u } = plot({
 				pxRatio,
-				axes: [axis(events, 2, 30), axis(events, 3, 999, () => measured), axis(events, 1, 777, 20)],
+				axes: [axis(events, 2, 30), axis(events, 3, () => measured), axis(events, 1, () => 20)],
 				padding: [5, [7, Infinity], 11, [13, Infinity]],
 			});
 			try {
@@ -766,7 +750,7 @@ describe('single-pass layout', () => {
 	it('measures formatted vertical labels including null entries, and measures [] when no ticks are selected', async () => {
 		const events = [];
 		let noTicks = false;
-		const vertical = axis(events, 3, 999, 40, {
+		const vertical = axis(events, 3, () => 40, {
 			filter: (self, splits) => splits.map((value, i) => i % 2 ? null : value),
 		});
 		const select = vertical.splits;
@@ -806,7 +790,7 @@ describe('single-pass layout', () => {
 					const events = [];
 					const { u, bitmap, sizes, canvasState } = plot({
 						pxRatio,
-						axes: [axis(events, 2, 30), axis(events, 3, 40)],
+						axes: [axis(events, 2, 30), axis(events, 3, () => 40)],
 						padding: [0, 0, 0, 0],
 						hooks: { draw: [() => events.push({ type: 'draw' })] },
 					}, data, true);
@@ -879,7 +863,7 @@ describe('single-pass layout', () => {
 			const events = [];
 			const { u, bitmap, sizes, canvasState } = plot({
 				width: 600.1, height: 400.1, pxRatio: 1.25,
-				axes: [axis(events, 2, 30), axis(events, 3, 40)],
+				axes: [axis(events, 2, 30), axis(events, 3, () => 40)],
 				padding: [0, 0, 0, 0],
 				hooks: { draw: [() => events.push({ type: 'draw' })] },
 			}, data, true);
@@ -979,7 +963,7 @@ describe('single-pass layout', () => {
 	it('grows and shrinks deterministically, invalidates paths only when needed, and never resizes the bitmap internally', async () => {
 		const events = [];
 		let width = 40;
-		const { u, bitmap, sizes } = plot({ axes: [axis(events, 2, 30), axis(events, 3, 10, () => width)] });
+		const { u, bitmap, sizes } = plot({ axes: [axis(events, 2, 30), axis(events, 3, () => width)] });
 		try {
 			await Promise.resolve();
 			assertBitmap(bitmap, [600], [400]);
@@ -1030,7 +1014,7 @@ describe('single-pass layout', () => {
 		const events = [];
 		let inner = 30;
 		const { u, sizes } = plot({
-			axes: [axis(events, 2, 30), axis(events, 3, 0, () => inner), axis(events, 3, 0, () => 50 - inner)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => inner), axis(events, 3, () => 50 - inner)],
 		});
 		const writes = [];
 		try {
@@ -1075,7 +1059,7 @@ describe('single-pass layout', () => {
 		const events = [];
 		let inner = 30;
 		const { u, sizes, bitmap } = plot({
-			axes: [axis(events, 2, 30), axis(events, 3, 0, () => inner), axis(events, 3, 0, () => 50 - inner)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => inner), axis(events, 3, () => 50 - inner)],
 			padding: [0, 0, 0, 0],
 		});
 		try {
@@ -1102,7 +1086,7 @@ describe('single-pass layout', () => {
 	it('rebuilds invalidated paths with unchanged geometry without inventing a resize or bitmap reset', async () => {
 		const events = [];
 		const { u, sizes, bitmap } = plot({
-			axes: [axis(events, 2, 30), axis(events, 3, 40)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => 40)],
 			padding: [0, 0, 0, 0],
 		});
 		try {
@@ -1159,7 +1143,7 @@ describe('single-pass layout', () => {
 		}
 		const { u } = plot({
 			scales: { x: { time: false, distr: 2 } },
-			axes: [axis([], 2, 30, 30, {
+			axes: [axis([], 2, 30, {
 				filter: (u, splits) => splits.fill(null),
 				ticks: { filter: lineFilter }, grid: { filter: lineFilter },
 			})],
@@ -1175,7 +1159,7 @@ describe('single-pass layout', () => {
 		const events = [];
 		const { u, bitmap } = plot({
 			scales: { x: { time: false, distr: 2 }, y: { range: () => [0, 100] } },
-			axes: [axis(events, 2, 30), axis(events, 3, 40)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => 40)],
 			padding: [0, [0, Infinity], 0, [0, Infinity]],
 		}, [[10, 20, 30], [0, 50, 100]]);
 		try {
@@ -1216,9 +1200,9 @@ describe('single-pass layout', () => {
 				series: [{}, { scale: 'y', stroke: 'red' }, { scale: 'y', stroke: 'blue' }, { scale: 'other', stroke: 'green' }],
 				axes: [
 					axis(events, 2, 30),
-					axis(events, 3, 0, 60, { label: 'left y', labelSize: 10 }),
-					axis(events, 1, 0, 40, { label: 'right y', labelSize: 8 }),
-					axis(events, 1, 0, 25, { scale: 'other', label: 'other', labelSize: 6 }),
+					axis(events, 3, () => 60, { label: 'left y', labelSize: 10 }),
+					axis(events, 1, () => 40, { label: 'right y', labelSize: 8 }),
+					axis(events, 1, () => 25, { scale: 'other', label: 'other', labelSize: 6 }),
 				],
 			}, [[0, 50, 100], [10, 30, 20], [10, 30, 20], [60, 80, 70]]);
 			try {
@@ -1277,7 +1261,7 @@ describe('single-pass layout', () => {
 		const events = [];
 		const { u, bitmap } = plot({
 			scales: { x: { time: false }, y: {} },
-			axes: [axis(events, 2, 30), axis(events, 3, 10, 60)],
+			axes: [axis(events, 2, 30), axis(events, 3, () => 60)],
 			padding: [3, 5, 7, 11],
 		});
 		try {
@@ -1310,7 +1294,7 @@ describe('single-pass layout', () => {
 		const events = [];
 		const { u } = plot({
 			scales: { x: { time: false, ori: 1, dir: -1, range: () => [0, 100] }, y: { ori: 0, range: () => [0, 100] } },
-			axes: [axis(events, 2, 30, 999, { scale: 'y' }), axis(events, 3, 10, 80, { scale: 'x' })],
+			axes: [axis(events, 2, 30, { scale: 'y' }), axis(events, 3, () => 80, { scale: 'x' })],
 			padding: [5, 7, 11, 13],
 		});
 		try {
@@ -1330,7 +1314,7 @@ describe('single-pass layout', () => {
 	it('preserves active cursor and selection positions across valid external and internal resizes', async () => {
 		const events = [];
 		let axisWidth = 40;
-		const { u } = plot({ cursor: { show: true }, axes: [axis(events, 2, 30), axis(events, 3, 0, () => axisWidth)] });
+		const { u } = plot({ cursor: { show: true }, axes: [axis(events, 2, 30), axis(events, 3, () => axisWidth)] });
 		try {
 			await Promise.resolve();
 			for (const [width, height, measured] of [[600, 300, 40], [500, 400, 40], [500, 300, 40], [600, 400, 80]]) {
@@ -1447,7 +1431,7 @@ describe('single-pass layout', () => {
 
 	it('keeps CSS layout and ticks stable across pixel-ratio changes and avoids redundant bitmap writes', async () => {
 		const events = [];
-		const { u, bitmap, sizes, canvasState } = plot({ axes: [axis(events, 2, 30), axis(events, 3, 40)] }, data, true);
+		const { u, bitmap, sizes, canvasState } = plot({ axes: [axis(events, 2, 30), axis(events, 3, () => 40)] }, data, true);
 		try {
 			await Promise.resolve();
 			const initial = cssBox(u);

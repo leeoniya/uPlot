@@ -835,7 +835,7 @@ declare namespace uPlot {
 	}
 
 	/**
-	 * Custom asinh callbacks must return [min, max, minAbs].
+	 * Custom scanners for asinh scales must return [min, max, minAbs]. Scanners can reuse the tuple on the next call.
 	 * For built-in scans, minAbs is the smallest absolute value strictly greater than scale.scan.minAbs, or null if none qualifies.
 	 * The cutoff does not exclude values from min/max.
 	 * The third element is optional in this type to permit pairs for other distributions.
@@ -843,9 +843,9 @@ declare namespace uPlot {
 	export type ScanResult = [min: number | null, max: number | null, minAbs?: number | null];
 
 	export namespace Scale {
-		export type Auto = boolean | ((self: uPlot, resetScales: boolean) => boolean);
+		export type Auto = boolean | ((self: uPlot, viaAutoScaleX: boolean) => boolean);
 
-		/** Custom asinh callbacks must return all three ScanResult elements; pair-only results are not supported for asinh. */
+		/** Custom scanners for asinh scales must return all three ScanResult elements. */
 		export type Scan = boolean | Scan.Config | ((self: uPlot, scaleKey: string, i0?: number | null, i1?: number | null, viaAutoScaleX?: boolean) => ScanResult);
 
 		export namespace Scan {
@@ -878,17 +878,20 @@ declare namespace uPlot {
 		/** is this scale temporal, with series' data in UNIX timestamps? */
 		time?: boolean;
 
-		/** Allows automatic recalculation on X changes and resets. X zoom preserves explicit Y bounds. (default: true) */
+		/**
+		 * Schedules implicit recalculation after data or X changes (default: true). X zoom preserves explicit Y bounds.
+		 * Initial calculations and explicit requests do not consult auto for that scale. Use scan to control data scans.
+		 */
 		auto?: Scale.Auto;
 
 		/**
-		 * Calculates data extrema for range(). true or a configuration object selects the built-in cached scanner. false supplies [null, null].
-		 * false also disables adaptive asinh scans. The threshold defaults to 1 unless asinh supplies a number or callback.
-				 * Explicit uPlot.scan() calls still scan the data.
-				 * The configuration is captured at initialization. Dependent scales inherit the cutoff unless they override scan.
+		 * Calculates data extrema independently of auto. Defaults to true except for a range array with two fixed bounds.
+		 * true or a configuration object selects the built-in cached scanner. false supplies [null, null] and disables adaptive asinh scans.
+		 * Explicit uPlot.scan() calls still scan the data.
+		 * The configuration is captured at initialization. Dependent scales inherit the cutoff unless they override scan.
 		 * Custom callbacks must populate participating series/facet min/max caches.
-		 * Custom asinh callbacks must return [min, max, minAbs]. Use null when no value qualifies.
-		 * Adaptive asinh consumes that minAbs without another data scan. null selects fallback 1. Pair-only asinh callbacks are not supported.
+		 * Custom scanners for asinh scales must return [min, max, minAbs]. Use null when no value qualifies.
+		 * Adaptive asinh uses that minAbs without another data scan. null selects fallback 1.
 		 */
 		scan?: Scale.Scan;
 
@@ -919,7 +922,7 @@ declare namespace uPlot {
 		 */
 		clamp?: Scale.Clamp;
 
-		/** arcsinh linear threshold (default: adaptive, or 1 with scan:false, auto:false, or a static range array) */
+		/** Arcsinh linear threshold (default: adaptive, or 1 with scan: false or a static range array). */
 		asinh?: number | ((self: uPlot, scaleKey: string) => number);
 
 		/** forward transform fn, with custom distr: 100 */
@@ -1061,9 +1064,10 @@ declare namespace uPlot {
 			// corner radius factor of bar size (0 - 0.5)
 			radius?: BarsPathBuilderRadius; // 0
 
-			/** CSS-pixel gaps that reduce bar width. A number is equivalent to [0, gap].
-			 *  For align: 1 or -1, leading insets the anchored edge along the bar's direction.
-			 *  Centered bars remain centered and use the sum of both gaps.
+			/** Insets per bar in CSS pixels. A number g is equivalent to [0, g].
+			 *  For align: 1 or -1, leading insets the anchored edge and trailing insets the opposite edge.
+			 *  At the same X, opposite alignments add both leading insets. Use [g / 2, 0] on each bar for a gap of g.
+			 *  Centered bars remain centered and use the sum of both insets.
 			 */
 			gap?: number | [leading: number, trailing: number];
 
@@ -1371,8 +1375,8 @@ declare namespace uPlot {
 		/** must return an array of same length as splits, e.g. via splits.map() */
 		export type Filter = (self: uPlot, splits: number[], axisIdx: number, foundSpace: number, foundIncr: number) => (number | null)[];
 
-		/** Horizontal axes pass null for values. Vertical axes pass formatted tick labels or an empty array. */
-		export type SizeCallback = (self: uPlot, values: Axis.StaticValues | null, axisIdx: number) => number;
+		/** Both orientations pass the formatted tick labels, or an empty array if there are no ticks. */
+		export type SizeCallback = (self: uPlot, values: Axis.StaticValues, axisIdx: number) => number;
 
 		/**
 		 * Axis size in CSS pixels, excluding the title (labelSize). A number specifies a fixed size.
@@ -1385,14 +1389,11 @@ declare namespace uPlot {
 		 * Unrotated horizontal autosizing reads current label strings for height without measurement of their widths.
 		 * Core measures widths only for vertical or rotated sizing, or automatic padding. Unchanged labels reuse cached widths.
 		 *
-		 * The first call to uPlot.autoAxisSize during horizontal sizing selects all horizontal ticks once from a provisional plot width.
-		 * This width reserves explicit numeric vertical axis widths. Automatic vertical axes and vertical axes with size callbacks reserve 50px each.
-		 * Layout adds space for each axis title separately.
-		 * Selected horizontal ticks remain unchanged through final layout.
-		 *
-		 * Early tick callbacks cannot depend on a newly calculated provisional height or fixed horizontal axis allocations.
-		 * Horizontal size callbacks receive null values. Vertical size callbacks receive formatted values.
-		 * Without an automatic horizontal axis, layout determines vertical axis widths before it selects horizontal ticks.
+		 * With only fixed horizontal heights, layout measures vertical widths before it selects horizontal ticks.
+		 * If any active horizontal axis has a size callback, layout selects all horizontal ticks before it calls any size callback.
+		 * This selection uses numeric vertical widths and reserves 50 CSS pixels for each automatic or custom vertical width.
+		 * Layout adds space for each title separately. The final plot height is not yet available to horizontal callbacks.
+		 * Each size callback runs once per layout. Later changes to width and padding do not cause another tick selection.
 		 */
 		export type Size = number | SizeCallback | null | undefined;
 
