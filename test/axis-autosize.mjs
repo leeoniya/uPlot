@@ -191,9 +191,7 @@ async function earlyRangedChart(events, categories) {
 					},
 				});
 				for (const kind of ['space', 'incrs', 'splits', 'filter', 'values', 'rotate', 'size']) {
-					// Horizontal auto sizing is detected by function identity.
-					if (kind === 'size' && axis.side % 2 === 0 && axis.size === uPlot.autoAxisSize)
-						continue;
+
 					const original = axis[kind];
 					axis[kind] = function(...args) {
 						const result = original(...args);
@@ -955,10 +953,10 @@ describe('automatic axis size and overflow padding', () => {
 					assert.equal(events.filter(e => e.index === index && e.kind === kind).length, 1, `${kind} axis ${index}`);
 				assert.ok(events.findIndex(e => e.index === index && e.kind === 'values') < events.findIndex(e => e.index === 0 && e.kind === 'size'));
 			}
-			assert.equal(u.axes[1].size, uPlot.autoAxisSize, 'instrumentation retains horizontal auto function identity');
 			const sizes = events.filter(e => e.kind === 'size');
-			assert.deepEqual(sizes.map(e => e.index), [2, 0]);
-			assert.deepEqual(sizes[0].args, [null, 2]);
+			assert.deepEqual(sizes.map(e => e.index), [1, 2, 0]);
+			assert.deepEqual(sizes[0].args, [null, 1]);
+			assert.deepEqual(sizes[1].args, [null, 2]);
 			assert.deepEqual(events.filter(e => e.kind === 'sized').map(e => e.index), [1, 2, 0], 'each horizontal axis is sized once before vertical sizing');
 			const firstSize = events.findIndex(e => e.kind === 'sized' || e.kind === 'size');
 			for (const index of [1, 2]) {
@@ -1007,6 +1005,18 @@ describe('automatic axis size and overflow padding', () => {
 			await Promise.resolve();
 			assert.deepEqual(geometry(u), initial);
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], initialRange);
+		}
+	});
+
+	it('selects the same labels once for direct and wrapped horizontal autosizing', async () => {
+		for (const rotate of [0, 45]) {
+			const make = size => chart([
+				tickAxis(2, ['one', 'two', 'three'], { size, rotate }),
+				tickAxis(0, ['four', 'five', 'six'], { size }),
+			]);
+			const direct = await make(uPlot.autoAxisSize);
+			const wrapped = await make((u, values, i) => uPlot.autoAxisSize(u, values, i));
+			assert.deepEqual(geometry(wrapped), geometry(direct));
 		}
 	});
 

@@ -134,9 +134,76 @@ describe('dense linear paths', () => {
 		assert.deepEqual(paths.stroke.log, [['lineTo', [0, 8], [2, 7], [6, 1]]]);
 	});
 
-	it('retains clips for custom gaps, aligned gaps, bands and facets', async () => {
+	it('splits the same runs for pass-through and copied gaps', async () => {
+		const ys = [2, 3, null, 9];
+		const original = await draw(ys, { pixels: 16 });
+		for (const copy of [false, true]) {
+			let calls = 0;
+			const paths = await draw(ys, { pixels: 16, series: {
+				gaps(u, si, lo, hi, gaps) {
+					calls++;
+					return copy ? structuredClone(gaps) : gaps;
+				},
+			} });
+			assert.equal(calls, 1);
+			assert.equal(paths.clip, null);
+			assert.deepEqual(paths.stroke.log, original.stroke.log);
+		}
+	});
+
+	it('detects a replacement of the last endpoint and preserves fractional coordinates', async () => {
+		const ys = [2, 3, null, 9, 5, null, 7, 1];
+		for (const edit of [false, true]) {
+			const paths = await draw(ys, { pixels: 8, dir: -1, series: {
+				pxAlign: 0,
+				gaps(u, si, lo, hi, gaps) {
+					assert.deepEqual([lo, hi], [0, 7]);
+					assert.deepEqual(gaps, [[5, 6], [6.5, 7.5]]);
+					return edit ? [gaps[0], [gaps[1][0], gaps[1][1] - .25]] : gaps;
+				},
+			} });
+			assert.equal(!!paths.clip, edit);
+			assert.equal(paths.stroke.log.some(([op]) => op == 'moveTo'), !edit);
+			assert.equal(paths.gaps[1][1], edit ? 7.25 : 7.5);
+		}
+	});
+
+	it('treats fixed gap lists like callbacks, including equal, empty and additional intervals', async () => {
+		for (const [ys, gaps, split, clip] of [
+			[[2, 3, null, 9], [[1, 3]], true, false],
+			[[2, 3, null, 9], [[1, 2]], false, true],
+			[[2, 3, null, 9], [], false, false],
+			[[2, 3, 4, 9], [[1, 3]], false, true],
+		]) {
+			const fixed = Object.freeze(gaps.map(Object.freeze));
+			for (const option of [fixed, () => fixed]) {
+				const paths = await draw(ys, { pixels: 16, series: { gaps: option } });
+				assert.deepEqual(paths.gaps, fixed);
+				assert.equal(paths.stroke.log.some(([op]) => op == 'moveTo'), split);
+				assert.equal(!!paths.clip, clip);
+			}
+		}
+	});
+
+	it('applies a custom clip exactly once even when the stroke cannot split', async () => {
+		for (const alignGaps of [-1, 1]) {
+			let calls = 0;
+			const paths = await draw([2, 3, null, 9], { pixels: 16, series: {
+				alignGaps,
+				gaps(u, si, lo, hi, gaps) {
+					calls++;
+					return [[gaps[0][0], gaps[0][1] + .5]];
+				},
+			} });
+			assert.equal(calls, 1);
+			assert.deepEqual(paths.gaps, alignGaps == 1 ? [[2, 3.5]] : [[1, 2.5]]);
+			assert.ok(paths.clip);
+		}
+	});
+
+	it('retains clips for edited gaps, aligned gaps, bands and facets', async () => {
 		for (const options of [
-			{ series: { gaps: (_u, _s, _lo, _hi, gaps) => gaps } },
+			{ series: { gaps: (_u, _s, _lo, _hi, gaps) => [[gaps[0][0] + 1, gaps[0][1]]] } },
 			{ series: { alignGaps: 1 } }, { bands: [{ series: [1, null], dir: -1 }] }, { mode: 2 },
 		]) {
 			const paths = await draw([2, 3, null, 9], { pixels: 16, ...options });

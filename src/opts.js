@@ -548,6 +548,16 @@ export function makeNumAxisVals(format) {
 export const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec));
 
 export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
+	// Ordinal viewports can start between categories or extend past either end of the data.
+	if (forceMin && self?.scales[self.axes[axisIdx].scale].distr == 2) {
+		scaleMin = max(0, ceil(scaleMin));
+		scaleMax = min(scaleMax, self.data[0].length - 1);
+	}
+
+	// Adding the span back to the minimum can overshoot the exact upper endpoint.
+	if (forceMin && foundIncr > 0 && foundIncr == scaleMax - scaleMin)
+		return [scaleMin || 0, scaleMax || 0];
+
 	let splits = [];
 
 	let numDec = incrDec(foundIncr);
@@ -757,7 +767,7 @@ const facet = {
 	max: -inf,
 };
 
-export const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
+const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
 
 export const xySeriesOpts = {
 	show: true,
@@ -779,11 +789,6 @@ export const ySeriesOpts = {
 	alpha: 1,
 	points: {
 		show: seriesPointsShow,
-		filter: (u, si, show) => {
-			let s = u.series[si];
-			let isolated = s._paths?._isolated;
-			return !show && s.points.show === seriesPointsShow && isolated?.length ? isolated : null;
-		},
 	//  paths:
 	//	stroke: "#000",
 	//	fill: "#fff",

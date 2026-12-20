@@ -20,8 +20,7 @@ function assertRange(u, key, extrema, dim) {
 	assert.deepEqual(sc._rawY, extrema, `${key}: raw facet aggregate`);
 	assert.deepEqual(sc._rangeY, expected);
 	assert.deepEqual(bounds(sc), [expected.min, expected.max]);
-	const splits = expected.count == 0 ? [] : expected.count == 1 ? [expected.min, expected.max]
-		: numAxisSplits(u, ai, expected.min, expected.max, expected.incr, 0, true);
+	const splits = expected.count == 0 ? [] : numAxisSplits(u, ai, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(axis._splits ?? [], splits, `${key}: ticks follow rangeY`);
 	return expected;
 }
@@ -95,6 +94,24 @@ describe('mode 2 tick-aware ranging', () => {
 		await tick();
 		assert.deepEqual(events.sort(), ['x', 'y']);
 		assertDrawn(u, 1);
+	});
+
+	it('lets custom X splits replace the endpoint ticks without changing automatic bounds', async () => {
+		const calls = [];
+		const { u } = mount({ axes: [{ ramp: 0, splits(u, i, min, max, incr, space, forceMin) {
+			calls.push([min, max, forceMin]);
+			return [(min + max) / 2];
+		} }, {}] });
+		await tick();
+		assert.deepEqual(bounds(u.scales.x), [0, 100]);
+		assert.deepEqual(u.axes[0]._splits, [50]);
+		u.setScale('x', { min: 20, max: 60 });
+		await tick();
+		assert.deepEqual(u.axes[0]._splits, [40]);
+		u.setScale('x', { min: null, max: null });
+		await tick();
+		assert.deepEqual(u.axes[0]._splits, [50]);
+		assert.deepEqual(calls, [[0, 100, true], [20, 60, false], [0, 100, true]]);
 	});
 
 	it('aggregates matching participating facets of different lengths and keeps full Y extrema after X zoom', async () => {

@@ -100,11 +100,10 @@ Stacking changes can invalidate affected data, so stacked visibility toggles can
 
 Fallback selection occurs after aggregation.
 An empty series must not contribute fallback `1` to another series with a real `minAbs` of `10`.
-The working scale's `_minAbs` field provides a transient aggregate result for adaptive threshold selection.
-After the core copies the live scale, it clears the working scale's `_minAbs` before any scan.
-Thus, explicit bounds and dependent-scale fallback cannot use the copied cutoff as a result.
-This transient result avoids another traversal.
-Custom scanner results also avoid a fallback data scan.
+The live scale keeps the cutoff in `_minAbs` and the current scan result in `_scanAbs`.
+The core clears `_scanAbs` after the threshold callback returns.
+Thus, a wrapper around the default callback can use a custom scan result without another traversal.
+Explicit bounds and dependent scales do not reuse a previous result. See [callback identity](callback-identity.md).
 
 ### Shared X and skipped range scans
 

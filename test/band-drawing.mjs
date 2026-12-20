@@ -199,8 +199,8 @@ describe('band-local drawing', () => {
 								return 'orange';
 							} }] });
 							const reference = makePlot({ ...options, series: () => ({
-								// Compare the same (clipped) representation as the band owner.
-								gaps: (_u, _si, _lo, _hi, gaps) => gaps,
+								// A zero-width gap forces the clipped representation without changing visible intervals.
+								gaps: (_u, _si, _lo, _hi, gaps) => [[0, 0], ...gaps],
 								fillTo: u => dir == 1 ? u.scales.y.max : u.scales.y.min,
 							}) });
 							try {

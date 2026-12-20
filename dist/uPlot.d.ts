@@ -159,6 +159,7 @@ declare class uPlot {
 
 	/**
 	 * returns aggregate data extrema for a scale. nullish indices use the full array bounds.
+	 * Aligned X scans include nonpositive values on log scales. Other log scans use positive values only.
 	 * asinh scales also return minAbs, even with an explicit asinh threshold.
 	 * built-in scans use the scale.scan.minAbs cutoff captured at initialization.
 	 * cache = true reuses and populates caches. default: false.
@@ -176,7 +177,7 @@ declare class uPlot {
 	/** re-ranges a given min/max outwards to nearest 10% of given min/max's magnitudes, unless fullMags = true */
 	static rangeAsinh(min: number, max: number, base: uPlot.Scale.LogBase, fullMags: boolean): uPlot.Range.MinMax;
 
-	/** Built-in axis size callback. Pass it directly as axis.size to fit horizontal tick labels. */
+	/** Built-in axis size callback. A custom size callback can also call it to fit tick labels. */
 	static autoAxisSize: uPlot.Axis.SizeCallback;
 
 	/** English numeric formatter with comma grouping and up to three fraction digits; independent of browser locale */
@@ -185,7 +186,7 @@ declare class uPlot {
 	/** maximum decimal places needed for numeric splits */
 	static numDec(splits: readonly (number | null)[]): number;
 
-	/** Built-in linear numeric splits. With forceMin: true, ticks start at scaleMin instead of a multiple of foundIncr. */
+	/** With forceMin: true, ticks start at scaleMin or the first visible ordinal index. */
 	static numSplits: uPlot.Axis.SplitsCallback;
 
 	/** Built-in logarithmic splits. This callback ignores forceMin. */
@@ -897,7 +898,9 @@ declare namespace uPlot {
 		/**
 		 * Experimental axis index for tick-aware ranging of independent linear numeric scales.
 		 * Supports both modes, except the primary X scale in mode 1. Requires a compatible axis and declarative range policy.
-		 * Explicit bounds and custom range functions bypass tick-aware ranging. Mode 2 scans full facets, independent of X zoom.
+		 * The scale selects bounds and an increment before axis.splits selects ticks.
+		 * Explicit bounds, custom range functions, explicit axis.incrs and explicit vertical axis.space bypass tick-aware ranging.
+		 * Mode 2 scans full facets, independent of X zoom.
 		 */
 		axis?: number;
 
@@ -954,8 +957,8 @@ declare namespace uPlot {
 			/** yMin-ward (dir: -1) and/or yMax-ward (dir: 1) clips built using the stroke path (inverted dirs from band.dir fills) */
 			band? : Path2D | null | [yMinClip: Path2D, yMaxClip: Path2D];
 
-			/** tuples of canvas pixel coordinates that were used to construct the gaps clip */
-			gaps?: [from: number, to: number][];
+			/** Gap intervals in canvas pixels, or null when the series spans gaps. */
+			gaps?: Gaps | null;
 
 			/** fill style, if differs from series.fill (for dynamic rendering optimization) */
 			_fill?: CanvasRenderingContext2D['fillStyle'];
@@ -1148,9 +1151,9 @@ declare namespace uPlot {
 				flags?: number;
 			}
 
-			export type Show = boolean | ((self: uPlot, seriesIdx: number, idx0: number, idx1: number, gaps?: null | number[][]) => boolean | undefined);
+			export type Show = boolean | ((self: uPlot, seriesIdx: number, idx0: number, idx1: number, gaps?: null | Gaps) => boolean | undefined);
 
-			export type Filter = number[] | null | ((self: uPlot, seriesIdx: number, show: boolean, gaps?: null | number[][]) => number[] | null);
+			export type Filter = number[] | null | ((self: uPlot, seriesIdx: number, show: boolean, gaps?: null | Gaps) => number[] | null);
 
 			export type PathBuilder = (self: uPlot, seriesIdx: number, idx0: number, idx1: number, filtIdxs?: number[] | null) => Paths | null;
 		}
@@ -1161,7 +1164,8 @@ declare namespace uPlot {
 		}
 
 		export interface Points {
-			/** if boolean or returns boolean, points are drawn with defined options, else fn should draw own custom points via self.ctx */
+			/** With the default filter, true draws all markers and false draws only isolated samples.
+			 * For custom markers, draw on self.ctx and return undefined. */
 			show?: Points.Show;
 
 			/** Overrides cursor.points.bbox for this series, even with points.show: false.
@@ -1170,8 +1174,8 @@ declare namespace uPlot {
 
 			paths?: Points.PathBuilder;
 
-			/** Selects the indices of the markers to draw. With default gaps and automatic visibility,
-			 * dense line, spline, and stepped series keep markers only for isolated samples. */
+			/** Overrides the default marker selection. An array selects indices even with show: false.
+			 * To hide all markers, set show: false and filter: null. */
 			filter?: Points.Filter;
 
 			/** marker shape (default: Circle). used by the native points path builder */
@@ -1180,13 +1184,13 @@ declare namespace uPlot {
 			/** outer diameter or square side length in CSS pixels, including the outline */
 			size?: number;
 
-			/** minimum avg space between point centers before they're shown (default: size * 2) */
+			/** Minimum average spacing in CSS pixels for automatic visibility of non-isolated markers (default: size * 2). */
 			space?: number;
 
 			/** line width of point outline in CSS pixels */
 			width?: number;
 
-			/** line color of point outline (defaults to series.stroke) */
+			/** Point outline color. Defaults to series.stroke. A nullish result uses the series fill. */
 			stroke?: Stroke;
 
 			/** line dash segment array */
@@ -1218,13 +1222,14 @@ declare namespace uPlot {
 			minAbs?: number | null;
 		}
 
-		export type Gap = [from: number, to: number];
+		export type Gap = readonly [from: number, to: number];
 
-		export type Gaps = Gap[];
+		export type Gaps = readonly Gap[];
 
 		export type GapsRefiner = Gaps | ((self: uPlot, seriesIdx: number, idx0: number, idx1: number, nullGaps: Gaps) => Gaps);
 
-		export type AddGap = (gaps: Gaps, from: number, to: number) => void;
+		/** Appends to a mutable list or updates its last pair when the start positions match. */
+		export type AddGap = (gaps: [from: number, to: number][], from: number, to: number) => void;
 
 		export type ClipPathBuilder = (gaps: Gaps, ori: Orientation, left: number, top: number, width: number, height: number) => Path2D | null;
 
@@ -1272,7 +1277,9 @@ declare namespace uPlot {
 		// 0: also erase interpolation to left and right of null regions, 1: to right only, -1: to left only
 		alignGaps?: -1 | 0 | 1; // 0
 
-		/** may mutate and/or augment gaps array found from null values */
+		/** Fixed intervals in canvas pixels or a callback that replaces the detected gaps.
+		 * The callback must not modify nullGaps or its pairs. Return the input or a new list in ascending pixel order.
+		 * With spanGaps: true, the series ignores this option. */
 		gaps?: Series.GapsRefiner;
 
 		/** whether path and point drawing should offset canvas to try drawing crisp lines */
@@ -1304,7 +1311,7 @@ declare namespace uPlot {
 		/** line & legend color */
 		stroke?: Series.Stroke;
 
-		/** Area fill and legend color. With default gaps, isolated line, spline, and stepped samples fill a one-device-pixel strip to fillTo. */
+		/** Area fill and legend color. With unchanged gaps, isolated line, spline, and stepped samples fill a one-device-pixel strip to fillTo. */
 		fill?: Series.Fill;
 
 		/** area fill baseline (default: 0) */
@@ -1370,20 +1377,20 @@ declare namespace uPlot {
 		 * Axis size in CSS pixels, excluding the title (labelSize). A number specifies a fixed size.
 		 * An omitted, null, or undefined size selects the default for the side, regardless of the scale key.
 		 * Left and right axes (sides 3 and 1) fit the ticks, gap, and selected labels. Top and bottom axes (sides 0 and 2) reserve 50 CSS pixels.
-		 * To fit a horizontal axis, set size to uPlot.autoAxisSize itself.
+		 * To fit a horizontal axis, use uPlot.autoAxisSize directly or call it from a size callback.
 		 * Automatic sizing supports default alignment (align: 0) and alignTo: 1 only.
 		 * It supports unrotated multiline labels. Rotation support is limited to single-line labels on bottom axes.
 		 * Fixed sizes and custom size callbacks support other alignments and rotated multiline labels.
 		 * Unrotated horizontal autosizing reads current label strings for height without measurement of their widths.
 		 * Core measures widths only for vertical or rotated sizing, or automatic padding. Unchanged labels reuse cached widths.
 		 *
-		 * With an automatic horizontal axis, layout selects all horizontal ticks once from a provisional plot width, then sizes all horizontal axes together.
+		 * The first call to uPlot.autoAxisSize during horizontal sizing selects all horizontal ticks once from a provisional plot width.
 		 * This width reserves explicit numeric vertical axis widths. Automatic vertical axes and vertical axes with size callbacks reserve 50px each.
 		 * Layout adds space for each axis title separately.
 		 * Selected horizontal ticks remain unchanged through final layout.
 		 *
 		 * Early tick callbacks cannot depend on a newly calculated provisional height or fixed horizontal axis allocations.
-		 * Horizontal size callbacks run after this tick selection and still receive null values. Vertical size callbacks receive formatted values.
+		 * Horizontal size callbacks receive null values. Vertical size callbacks receive formatted values.
 		 * Without an automatic horizontal axis, layout determines vertical axis widths before it selects horizontal ticks.
 		 */
 		export type Size = number | SizeCallback | null | undefined;
@@ -1509,14 +1516,15 @@ declare namespace uPlot {
 		/** Font for the axis title. */
 		labelFont?: CanvasRenderingContext2D['font'];
 
-		/** target grid & tick spacing in CSS pixels. automatic horizontal sizing uses provisional width, so final spacing can be smaller.
-				 * horizontal tick-aware ranging passes raw extrema to callbacks. */
+		/** Target grid and tick spacing in CSS pixels. Standard increment selection uses at least one CSS pixel.
+		 * Automatic horizontal sizing uses provisional width, so final spacing can be smaller.
+		 * Horizontal tick-aware ranging passes raw extrema to callbacks. */
 		space?: Axis.Space;
 
-		/** tick-count growth factor for tick-aware Y ranging. 0 retains two edge ticks */
+		/** Interval count growth factor for tick-aware ranging. With 0, the default splitter returns both endpoints. */
 		ramp?: number; // 1
 
-		/** enforces the dimension/ramp-derived interval count for tick-aware Y ranging */
+		/** Enforces the interval count for the automatic range, not the number of ticks from custom splits. */
 		exact?: boolean; // false
 
 		/**
@@ -1532,7 +1540,8 @@ declare namespace uPlot {
 		/** calendar adjustments for built-in time-axis splits */
 		nice?: Axis.Nice;
 
-		/** determines how and where the axis must be split for placing ticks, values, grid */
+		/** Positions for ticks, labels and grid lines. Explicit splits do not disable tick-aware ranging.
+		 * The designated axis receives the selected bounds, increment, spacing and forceMin: true, even for one interval. */
 		splits?: Axis.Splits;
 
 		/**

@@ -17,7 +17,7 @@ function checked(data, height = 400, policy, ramp = 1) {
 	assert.ok(Number.isSafeInteger(count) && count > 0);
 	if (count > 1)
 		assert.ok(numIncrs.includes(incr), `original nice increment: ${incr}`);
-	const ticks = count == 1 ? [min, max] : numAxisSplits(null, 0, min, max, incr, 0, true);
+	const ticks = numAxisSplits(null, 0, min, max, incr, 0, true);
 	assert.equal(ticks.length, count + 1);
 	assert.deepEqual([ticks[0], ticks.at(-1)], [min, max]);
 	for (let i = 0; i < ticks.length; i++) {

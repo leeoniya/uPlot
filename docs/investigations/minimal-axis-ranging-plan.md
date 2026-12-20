@@ -24,6 +24,8 @@ The current count policy uses the plot dimension, target spacing, and `axis.ramp
 
 ## Scope
 
+### Original prototype
+
 - Mode 1 only.
 - Physical left/right or top/bottom numeric Y axes, not the primary X scale.
 - Independent linear numeric scales only.
@@ -43,12 +45,11 @@ The tick-aware path requires `scale.axis`. Its value must identify the visible a
 
 All of these conditions must also apply:
 
-- The chart uses mode 1.
-- The scale is an independent linear numeric Y scale.
+- The scale is an independent linear numeric scale. Mode 1 excludes the primary X scale. Mode 2 also supports numeric X.
 - The scale is not a dependent scale or a parent of one.
 - The scale orientation matches its axis side.
 - The scale does not use `auto: false`.
-- The axis uses the built-in `incrs` and `splits` policies.
+- The axis uses the built-in `incrs` policy. An explicit `splits` array or callback does not affect eligibility.
 - Vertical axes use the built-in `space` policy. An explicit non-null `space` selects the ordinary path. Horizontal axes accept a number or callback.
 - The range is omitted, a supported `Range.Config`, or a partial range array.
 
@@ -246,7 +247,7 @@ Horizontal tick counts use the provisional plot width and `axis.space`. Overflow
 
 Empty data produces null bounds and no ticks. Unsupported numeric inputs also produce null bounds and no ticks, rather than an ordinary-range fallback.
 
-`getIncrSpace()` reuses the retained increment instead of performing ordinary increment selection. For one interval, `axesCalc()` uses the two endpoints directly. Otherwise, the baseline split generator starts at the lower bound.
+`axesCalc()` uses the retained increment and calls `axis.splits` with `forceMin: true` for the designated axis. For one interval, `uPlot.numSplits` returns the exact endpoints. A custom splitter can choose other tick positions without changing the bounds.
 
 ### Shared layout completion
 
@@ -281,8 +282,8 @@ In a mixed chart, an ordinary X hook can therefore observe previous tick-aware Y
 | When Y bounds become final | During `setScales()`, before layout | During `updateLayout()`, after final plot height or provisional plot width |
 | Bounds policy | Existing `scale.range()`, including default numeric padding | Tick-aligned enclosure, zero affinity, and declarative limits from `rangeY()` |
 | Increment selection | Axis selects an increment after ranging | Ranger selects an increment together with bounds |
-| Tick count | Depends on each range and selected increment | Depends on plot dimension, target spacing, and ramp |
-| Endpoint ticks | Not guaranteed | Both endpoints are ticks for supported inputs |
+| Default tick count | Depends on each range and selected increment | Depends on plot dimension, target spacing, and ramp |
+| Default endpoint ticks | Not guaranteed | Both endpoints are ticks for supported inputs |
 | Resize without new data | Keeps bounds and selects ticks for the new dimension | Reuses extrema and recalculates bounds and ticks |
 | Y `setScale` notifications | Before layout | After layout, before drawing |
 
@@ -442,7 +443,7 @@ scales: {
 
 The linked axis must be visible and vertical. The scale must meet the agreed mode, distribution, and independence constraints.
 
-Configured `scale.range`, `auto: false`, custom increments, custom splits, and custom spacing retain the ordinary path. Charts without the opt-in remain unchanged.
+At this checkpoint, configured `scale.range`, `auto: false`, custom increments, custom splits and custom spacing retained the ordinary path. See [Activation](#activation) for the current rules.
 
 This opt-in is experimental. Public types and distributed bundles do not expose it yet.
 

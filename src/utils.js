@@ -571,14 +571,13 @@ export function cmpObj(a, b) {
 }
 
 export function isObj(v) {
-	if (v == null)
+	if (v == null || typeof v != 'object')
 		return false;
 
-	let c = v.constructor;
-	return c == null || c == Object;
+	// A plain object can come from another window, with a different Object constructor.
+	let proto = Object.getPrototypeOf(v);
+	return proto == null || Object.getPrototypeOf(proto) == null;
 }
-
-const TypedArray = Object.getPrototypeOf(Uint8Array);
 
 const __proto__ = "__proto__";
 
@@ -598,7 +597,7 @@ export function copy(o) {
 		else
 			out = o.slice();
 	}
-	else if (o instanceof TypedArray) // also (ArrayBuffer.isView(o) && !(o instanceof DataView))
+	else if (ArrayBuffer.isView(o) && o.slice)
 		out = o.slice();
 	else if (isObj(o)) {
 		out = {};

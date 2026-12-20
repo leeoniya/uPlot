@@ -222,7 +222,7 @@ Independent X scales do not establish per-series range dependencies automaticall
 
 ### Axis-aware ranging is separate
 
-The experimental `scale.axis` support in this source tree selects display bounds and ticks together for eligible linear numeric scales. It supports both modes, including numeric X in mode 2.
+For eligible linear numeric scales, `scale.axis` selects the axis for tick-aware ranging. The scale selects the display bounds and increment before `axis.splits` selects the ticks. This applies to both modes, including numeric X in mode 2.
 
 It does not change which observations contribute to the extrema. A mode-2 chart can supply plugin-prepared bounds through a custom scanner and reuse the shared layout calculation.
 

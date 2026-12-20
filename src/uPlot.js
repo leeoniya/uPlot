@@ -55,7 +55,6 @@ import {
 	noop,
 	retArg0,
 	retArg1,
-	retNull,
 	retTrue,
 	EMPTY_OBJ,
 	EMPTY_ARR,
@@ -320,7 +319,7 @@ function cacheExtrema(target, min, max, minAbs) {
 		target.minAbs = minAbs;
 }
 
-function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
+function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let data = self._data;
 	let series = self.series;
 	let scale = self.scales[scaleKey];
@@ -330,7 +329,7 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 
 	let scaleMin = inf;
 	let scaleMax = -inf;
-	let log = !allValues && scale.distr == 3;
+	let log = scale.distr == 3;
 	let asinh = scale.distr == 4;
 	let minAbs = inf;
 
@@ -353,7 +352,8 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 						facetMinAbs = null;
 				}
 				else
-					[facetMin, facetMax] = getMinMax(data, _i0, _i1, facet.sorted, log);
+					// Aligned X ranges use raw endpoints, even on a log scale.
+					[facetMin, facetMax] = getMinMax(data, _i0, _i1, facet.sorted, log && si != 0);
 
 				if (facetMin > facetMax)
 					facetMin = facetMax = null;
@@ -411,25 +411,20 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 	return result;
 }
 
-function scanScale(self, scaleKey, i0, i1, cache = false) {
-	return scanScaleInternal(self, scaleKey, i0, i1, cache, false);
-}
-
 function scanCached(self, scaleKey, i0, i1) {
-	return scanScaleInternal(self, scaleKey, i0, i1, true, false);
-}
-
-function adaptiveAsinh(minAbs) {
-	// A negative scan cutoff can admit zero as a magnitude, but not as a divisor.
-	return minAbs == null || minAbs === 0 ? 1 : minAbs;
+	return scanScale(self, scaleKey, i0, i1, true);
 }
 
 function asinhScale(self, scaleKey) {
-	if (self.scales[scaleKey].scan == scanNone)
-		return 1;
-
-	let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
-	return adaptiveAsinh(scanCached(self, scaleKey, idxs[0], idxs[1])[2]);
+	let sc = self.scales[scaleKey];
+	let minAbs = sc._scanAbs;
+	// Explicit bounds and derived scales can bypass the range scan. Null is a completed scan.
+	if (minAbs === undefined && !sc._scanOff) {
+		let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
+		minAbs = scanCached(self, scaleKey, idxs[0], idxs[1])[2];
+	}
+	// A negative scan cutoff can admit zero as a magnitude, but not as a divisor.
+	return minAbs || 1;
 }
 
 function scanNone() {
@@ -639,9 +634,13 @@ export default function uPlot(opts, data, then) {
 			sc.valToPct = initValToPct(sc);
 			let scan = sc.scan;
 			// Live scale _minAbs stores the fixed scan.minAbs cutoff. Dependent scales inherit it unless scan is overridden.
-			if (sc.from == null || scaleOpts.scan != null)
+			if (sc.from == null || scaleOpts.scan != null) {
 				sc._minAbs = isObj(scan) ? scan.minAbs ?? 0 : 0;
-			sc.scan = scan == null ? scanAuto : scan === true || isObj(scan) ? scanCached : scan === false ? scanNone : scan;
+				sc._scanOff = scan === false;
+			}
+			// A requested aligned X range scans independently of the automatic reset policy.
+			sc.scan = scan == null && (mode == 2 || scaleKey != xScaleKey) ? scanAuto :
+				scan === false ? scanNone : isFn(scan) ? scan : scanCached;
 
 			sc.clamp = fnOrSelf(sc.clamp ?? clampScale);
 			sc.asinh = sc.asinh == null ? asinhScale : fnOrSelf(sc.asinh);
@@ -1058,7 +1057,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		axesCalc(self, ori, dim, data0, _timeAxisSplits);
+		axesCalc(self, ori, dim, data0);
 	}
 
 	function updateLayout() {
@@ -1087,24 +1086,23 @@ export default function uPlot(opts, data, then) {
 			axesChanged = axesChanged || axis._show != show;
 			axis._show = show;
 			axis._splits = axis._values = axis._labelValues = null;
-			early = early || show && axis.size === autoAxisSize && axis.side % 2 == 0;
 
 			if (show && (axis._sizeHint > 0 || axis.label != null && axis.labelSize > 0))
 				sidesWithAxes[axis.side] = true;
 		});
 
 		let changedY = [];
-		if (!early)
-			axesChanged = sizeAxes(0, sizes) || axesChanged;
 		padding.forEach((p, i) => { _padding[i] = isArr(p) ? p[0] : p ?? autoPadSide(i); });
 
-		if (early) {
-			// Freeze horizontal ticks before their label heights determine the vertical layout.
+		// Only a request for label height needs horizontal ticks before vertical measurement.
+		self._horizTicks = () => {
+			early = true;
 			sizeAxes(1, sizes, true);
 			calcTicks(0, sizes, changedY);
-			axesChanged = sizeAxes(0, sizes) || axesChanged;
 			sizes[1] = sizes[3] = 0;
-		}
+		};
+		axesChanged = sizeAxes(0, sizes) || axesChanged;
+		self._horizTicks = null;
 
 		// Height is final before vertical tick selection and measurement.
 		calcTicks(1, sizes, changedY);
@@ -1417,7 +1415,7 @@ export default function uPlot(opts, data, then) {
 			sc._axisY = sc._axisY || (sc.axis === i && (mode == 2 || axis.scale != xScaleKey) &&
 				sc.ori == isVt && distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null &&
 				sc.from == null && !Object.values(scales).some(s => s.from == axis.scale) &&
-				axis.incrs == null && axis.splits == null && (!isVt || opts.axes?.[i]?.space == null));
+				axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null));
 
 			// also set defaults for incrs & values based on axis distr
 			let isTime = FEAT_TIME && sc.time;
@@ -1646,17 +1644,15 @@ export default function uPlot(opts, data, then) {
 			ctx.textBaseline = ctxBaseline = baseline;
 	}
 
-	function scanRange(key, wsc, psc, fullX, lo, hi) {
+	function scanRange(key, wsc, psc, lo, hi) {
 		if (isFullyExplicit(psc.min, psc.max))
 			return;
 
-		// The built-in aligned X scan includes nonpositive values even on a log scale.
-		let minMax = fullX && (wsc.scan == scanAuto || wsc.scan == scanCached) ?
-			scanScaleInternal(self, key, null, null, true, true) :
-			wsc.scan(self, key, lo, hi, viaAutoScaleX);
+		let minMax = wsc.scan(self, key, lo, hi, viaAutoScaleX);
 		let sc = scales[key];
 
-		wsc._minAbs = minMax[2];
+		if (sc.distr == 4)
+			sc._scanAbs = minMax[2];
 		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
 			// Stores raw scanner extrema for layout-time ranging and preserves them across resizes.
 			sc._rawY = minMax;
@@ -1746,7 +1742,7 @@ export default function uPlot(opts, data, then) {
 					continue;
 				}
 
-				let wsc = wipScales[k] = {...sc, _minAbs: undefined};
+				let wsc = wipScales[k] = {...sc};
 				if (dataLen == 0 && wsc.from == null)
 					scanRange(k, wsc, psc);
 				else if (k != xScaleKey || mode == 2) {
@@ -1759,7 +1755,7 @@ export default function uPlot(opts, data, then) {
 		if (dataLen > 0) {
 			if (mode == 1 && xUpdate != null) {
 				let wsc = wipScales[xScaleKey];
-				scanRange(xScaleKey, wsc, xUpdate, true);
+				scanRange(xScaleKey, wsc, xUpdate);
 
 				i0 = closestIdx(wsc.min, data[0]);
 				i1 = closestIdx(wsc.max, data[0]);
@@ -1782,7 +1778,7 @@ export default function uPlot(opts, data, then) {
 			for (let k in wipScales) {
 				let wsc = wipScales[k];
 				if (wsc.from == null && (mode == 2 || k != xScaleKey))
-					scanRange(k, wsc, pendScales[k], false, i0, i1);
+					scanRange(k, wsc, pendScales[k], i0, i1);
 			}
 		}
 
@@ -1822,7 +1818,8 @@ export default function uPlot(opts, data, then) {
 			}
 
 			if (distr == 4) {
-				let linthresh = sc.asinh == asinhScale && wsc._minAbs !== undefined ? adaptiveAsinh(wsc._minAbs) : sc.asinh(self, k);
+				let linthresh = sc.asinh(self, k);
+				sc._scanAbs = undefined;
 
 				if (sc._asinh != linthresh) {
 					// _asinh is the effective transform threshold from configuration or adaptive selection, including fallback 1.
@@ -2023,7 +2020,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function cacheStrokeFill(s, si, fallback) {
-		s._stroke = s.stroke === retNull ? fallback : s.stroke(self, si);
+		s._stroke = s.stroke(self, si) ?? fallback;
 		s._fill   = s.fill(self, si);
 	}
 
@@ -2221,7 +2218,7 @@ export default function uPlot(opts, data, then) {
 
 	function paintPath(path, fill) {
 		const paint = fill ? doFill : doStroke;
-		if (path instanceof Map) {
+		if (path.forEach) {
 			path.forEach((paths, style) => {
 				if (fill)
 					ctx.fillStyle = ctxFill = style;

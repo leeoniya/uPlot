@@ -11,6 +11,8 @@ function square(path, x, y, rad) {
 	path.rect(x - rad, y - rad, rad * 2, rad * 2);
 }
 
+let shared;
+
 export function points(opts) {
 	opts = opts || EMPTY_OBJ;
 	const disp = opts.disp;
@@ -18,7 +20,7 @@ export function points(opts) {
 	const singlePath = batch && disp == null;
 	const each = opts.each;
 
-	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
+	const build = (u, seriesIdx, idx0, idx1, filtIdxs) => {
 		let { pxRatio } = u;
 
 		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
@@ -168,4 +170,7 @@ export function points(opts) {
 			};
 		});
 	};
+
+	// Only the stateless builder can reuse geometry without skipping paint or per-point callbacks.
+	return singlePath && each == null ? (shared ??= build) : build;
 }

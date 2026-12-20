@@ -7,6 +7,7 @@ import { withSeededRandom } from '../scripts/withSeededRandom.mjs';
 import trendlines from '../demos/trendlines.js';
 import softMinmax, { setDataValue } from '../demos/soft-minmax.js';
 import nearestNonNull from '../demos/nearest-non-null.js';
+import missingData from '../demos/missing-data.js';
 import { createGroups } from '../demos/log-scales2.js';
 import stackedSeries from '../demos/stacked-series.js';
 
@@ -79,6 +80,15 @@ describe('demo migrations', () => {
 		await new Promise(requestAnimationFrame);
 		return plots;
 	}
+
+	it('merges the missing-data demo gaps without changing detected intervals', async () => {
+		const [plot] = await render(missingData, 1);
+		const refine = plot.series[1].gaps;
+		const px = x => Math.round(plot.valToPos(x, 'x', true));
+		const detected = Object.freeze([Object.freeze([px(26), px(28)])]);
+		assert.deepEqual(refine(plot, 1, 0, 7, detected), [[px(3), px(25)], ...detected]);
+		assert.equal(refine(plot, 1, 0, 3, detected), detected);
+	});
 
 	it('snaps trendline drag zoom to data values', async () => {
 		const [plot] = await render(trendlines);

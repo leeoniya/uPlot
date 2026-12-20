@@ -20,8 +20,7 @@ function assertRange(u, dim, space, extrema = [13, 87]) {
 	assert.ok(expected);
 	assert.deepEqual(sc._rangeY, expected, 'range uses provisional CSS width and configured spacing');
 	assert.deepEqual(bounds(u), [expected.min, expected.max]);
-	const ticks = expected.count === 1 ? [expected.min, expected.max]
-		: numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
+	const ticks = numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(splits(u), ticks);
 	assert.deepEqual([ticks[0], ticks.at(-1)], bounds(u));
 	if (axis.exact)

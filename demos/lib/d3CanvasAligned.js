@@ -43,8 +43,7 @@ export function createD3CanvasAligned(d3, host, stats, data, size, { ramp = 1, e
 			const scale = d3.scaleLinear().range([plotBottom, plotTop]);
 			if (useUplot) {
 				const result = rangeY(extent[0], extent[1], plotHeight, { min: { pad }, max: { pad } }, ramp, exact);
-				const ticks = result?.count > 0 ? (result.count == 1 ? [result.min, result.max] :
-					numAxisSplits(null, 0, result.min, result.max, result.incr, 0, true)) : [];
+				const ticks = result?.count > 0 ? numAxisSplits(null, 0, result.min, result.max, result.incr, 0, true) : [];
 				scale.domain(result?.count > 0 ? [result.min, result.max] : extent);
 				return { scale, ticks, labels: numAxisVals(null, ticks, 0, 0, result?.incr) };
 			}

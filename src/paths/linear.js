@@ -1,4 +1,4 @@
-import { lineBuilder, needsFill, fillPath, findGaps } from './utils.js';
+import { lineBuilder, needsFill, fillPath, findGaps, refineGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
@@ -135,8 +135,14 @@ export function linear(opts) {
 				if (u.mode == 1 && paths._isolated && !series._bandFill && !series._bandClip)
 					cuts = [];
 				findGaps(line, pixelForX, cuts, i);
-				if (filled && cuts?.length)
-					corners = [];
+				if (cuts?.length) {
+					// Splitting the stroke is irreversible. Changed gaps need a continuous path and a clip.
+					refineGaps(line);
+					if (!paths._isolated)
+						cuts = null;
+					else if (filled)
+						corners = [];
+				}
 				end = cuts?.[0] ?? stop;
 				if (i != end)
 					continue;

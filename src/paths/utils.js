@@ -1,5 +1,5 @@
 import { nonNullIdxs, round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
-import { gaps as defaultGaps } from '../opts.js';
+
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -142,6 +142,18 @@ export function fillPath(line, pixelForY, lineTo, x0, x1) {
 	return fill;
 }
 
+export function refineGaps({u, si, series, paths, idx0, idx1, gaps = []}) {
+	const refined = paths.gaps = series.gaps(u, si, idx0, idx1, gaps);
+	// The input and its pairs are read-only. Equal replacements preserve the same runs.
+	if (refined !== gaps && paths._isolated) {
+		let same = refined.length == gaps.length;
+		for (let i = 0; same && i < gaps.length; i++)
+			same = refined[i][0] == gaps[i][0] && refined[i][1] == gaps[i][1];
+		if (!same)
+			paths._isolated = null;
+	}
+}
+
 // Builders emit geometry in drawing order; gap callbacks receive ascending data indices.
 export function lineBuilder(opts, draw) {
 	return (u, si, idx0, idx1) => {
@@ -158,15 +170,16 @@ export function lineBuilder(opts, draw) {
 			const first = dir == 1 ? idx0 : idx1;
 			const last = dir == 1 ? idx1 : idx0;
 
-			// null: custom gap policy; EMPTY_ARR: eligible, but no isolated samples.
-			const _isolated = align == 0 && series.gaps === defaultGaps ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
+			// null: incompatible gaps; EMPTY_ARR: eligible, but no isolated samples.
+			const _isolated = align == 0 ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
 			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
 
-			const line = {u, si, series, paths, xs, ys, first, last, dir, align, sx, xDim, xOff};
+			const line = {u, si, series, paths, xs, ys, idx0, idx1, first, last, dir, align, sx, xDim, xOff};
 			const splitAtGaps = draw(line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo);
 
 			if (!series.spanGaps) {
-				paths.gaps = series.gaps(u, si, idx0, idx1, paths.gaps ?? []);
+				if (paths.gaps == null)
+					refineGaps(line);
 				// A linear stroke split into separate runs needs no gap clip.
 				if (!splitAtGaps)
 					paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);
@@ -199,7 +212,7 @@ export function lineBuilder(opts, draw) {
 
 export function findGaps(line, pixelForX, cuts, start) {
 	const {paths, xs, ys, first, last, dir, align} = line;
-	const gaps = paths.gaps = [];
+	const gaps = line.gaps = [];
 	let run = first;
 	const stop = last + dir;
 	let isolated;

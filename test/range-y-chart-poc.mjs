@@ -48,9 +48,7 @@ function assertRange(u, min, max, height = cssHeight(u), range) {
 	const expected = rangeY(min, max, height, range, axis.ramp, axis.exact);
 	assert.ok(expected, 'fixture must have a supported numeric range');
 	assert.deepEqual(bounds(u), [expected.min, expected.max]);
-	const ticks = expected.count == 0 ? [] : expected.count == 1
-		? [expected.min, expected.max]
-		: numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
+	const ticks = expected.count == 0 ? [] : numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(splits(u), ticks, 'ticks use the range increment, not ordinary space selection');
 	if (expected.count > 0) {
 		assert.equal(ticks.length, expected.count + 1);
@@ -224,6 +222,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	for (const [values, expected] of [
 		[[13, 87], [0, 100]], [[-87, -13], [-100, 0]],
 		[[-13, 87], [-100, 100]], [[-.13, .87], [-1, 1]],
+		[[-.001, .099], [-.1, .2]],
 	]) {
 		it(`uses direct endpoints for a one-interval range ${values}`, async () => {
 			const { u } = makePlot({ height: 20, plotData: [[0, 1], values] });
@@ -834,6 +833,35 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		});
 	}
 
+	for (const mode of [1, 2]) {
+		it(`mode ${mode}: explicit and wrapped numeric splits keep the automatic grid through resize`, async t => {
+			const calls = [];
+			const wrap = (...args) => {
+				calls.push(args.slice(1));
+				return uPlot.numSplits(...args);
+			};
+			const values = [-.001, .099];
+			const plots = [undefined, uPlot.numSplits, wrap, [0]].map(splits => {
+				const { u } = makePlot({ mode, height: 400, plotData: [[0, 1], values], axes: [{ show: false }, { splits }] });
+				t.after(() => u.destroy());
+				return u;
+			});
+			const [control, direct, wrapped, fixed] = plots;
+			for (const height of [400, 20, 525]) {
+				if (height != 400)
+					plots.forEach(u => u.setSize({ width: 700, height }));
+				await tick();
+				const { min, max, incr, count } = assertRange(control, ...values, height);
+				assert.deepEqual(calls.splice(0), [[1, min, max, incr, height / count, true]]);
+				for (const u of [direct, wrapped, fixed])
+					assert.deepEqual(bounds(u), [min, max]);
+				assert.deepEqual(splits(direct), splits(control));
+				assert.deepEqual(splits(wrapped), splits(control));
+				assert.deepEqual(splits(fixed), [0]);
+			}
+		});
+	}
+
 	for (const [name, options] of [
 		['fixed configured range', { y: { range: [0, 200] } }],
 		['functional configured range', { y: { range: (u, min, max) => [min - 3, max + 7] } }],
@@ -851,7 +879,6 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		['Y is a parent', { extraScales: { child: { from: 'y' } } }],
 		['custom axis space', { axes: [{ show: false }, { space: 30 }] }],
 		['custom axis incrs', { axes: [{ show: false }, { incrs: [1, 5, 10, 25, 50, 100] }] }],
-		['custom axis splits', { axes: [{ show: false }, { splits: (u, i, min, max) => [min, max] }] }],
 		['hidden designated axis', { axes: [{ show: false }, { show: false }] }],
 		['missing designated axis', { y: { axis: 2 } }],
 	]) {
