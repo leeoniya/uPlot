@@ -570,10 +570,11 @@ export default function uPlot(opts, data, then) {
 			let scaleOpts = opts.scales?.[scaleKey] || EMPTY_OBJ;
 
 			if (scaleOpts.from != null) {
-				// ensure parent is initialized
 				initScale(scaleOpts.from);
-				// dependent scales inherit
-				sc = assign({}, scales[scaleOpts.from], scaleOpts, {key: scaleKey});
+				let parent = scales[scaleOpts.from];
+				// Both scales need ordinary bounds before layout resolves tick-aware ranges.
+				parent._policyY = null;
+				sc = assign({}, parent, scaleOpts, {key: scaleKey});
 				scales[scaleKey] = sc;
 			}
 			else {
@@ -1405,12 +1406,10 @@ export default function uPlot(opts, data, then) {
 
 			let { distr, log } = sc;
 
-
-			// Caches whether the selected axis and scale support tick-aware ranging, not the axis index.
-			sc._axisY = sc._axisY || (sc.axis === i && (mode == 2 || axis.scale != xScaleKey) &&
-				sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null &&
-				sc.from == null && !Object.values(scales).some(s => s.from == axis.scale) &&
-				axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null));
+			if (sc.axis === i)
+				sc._axisY = (mode == 2 || axis.scale != xScaleKey) &&
+					sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null &&
+					axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
 
 			// also set defaults for incrs & values based on axis distr
 			let isTime = FEAT_TIME && sc.time;

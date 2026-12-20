@@ -178,14 +178,14 @@ export function lineBuilder(opts, draw) {
 			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
 
 			// A configured callback can start painting on a redraw that reuses the paths.
-			const filled = series._bandFill || series.fill != null && series.fill !== retNull;
+			const filled = series._bandFill || series.fill !== retNull;
 			const line = {u, si, series, paths, filled, xs, ys, idx0, idx1, first, last, dir, align, sx, xDim, xOff};
 			const splitAtGaps = draw(line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo);
 
 			if (!series.spanGaps) {
 				// A refiner can add gaps even when the stroke encountered no nulls.
 				if (paths.gaps == null)
-					refineGaps(line, []);
+					refineGaps(line, EMPTY_ARR);
 				// A linear stroke split into separate runs needs no gap clip.
 				if (!splitAtGaps)
 					paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);

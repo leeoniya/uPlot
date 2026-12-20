@@ -864,6 +864,25 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	}
 
 	for (const mode of [1, 2]) {
+		it(`mode ${mode}: only the designated axis selects the automatic grid, never the zoom bounds`, async t => {
+			const { u, scans } = makePlot({
+				mode, height: 400, y: { auto: false },
+				axes: [{ show: false }, { ramp: 0 }, { scale: 'y', side: 1, space: 30 }],
+			});
+			t.after(() => u.destroy());
+			await tick();
+			assert.deepEqual(splits(u), [0, 100]);
+			assert.notDeepEqual(splits(u), u.axes[2]._splits);
+			scans.length = 0;
+			u.batch(() => u.setRange('y', 23, 67));
+			assert.deepEqual(bounds(u), [23, 67]);
+			assert.deepEqual(splits(u), [25, 30, 35, 40, 45, 50, 55, 60, 65]);
+			assert.deepEqual(splits(u), u.axes[2]._splits);
+			assert.equal(scans.length, 0);
+			u.batch(() => u.setRange('y', null, null));
+			assert.deepEqual(splits(u), [0, 100]);
+		});
+
 		it(`mode ${mode}: auto controls scheduling, not tick-aware range selection`, async t => {
 			for (const auto of [false, () => false]) {
 				const { u } = makePlot({ mode, y: { auto, scan: undefined } });

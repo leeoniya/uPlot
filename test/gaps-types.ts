@@ -21,3 +21,26 @@ const show: uPlot.Series.Points.Show = (_u, _si, _lo, _hi, gaps) => {
 	gaps?.pop();
 	return true;
 };
+
+const indices = [0, 2];
+const markers: uPlot.Series = {
+	stroke: () => null,
+	fill: () => undefined,
+	points: {
+		stroke: () => undefined,
+		fill: () => null,
+		show: () => undefined,
+		filter(_u, _si, show) {
+			// @ts-expect-error Custom drawing can return undefined instead of a boolean.
+			const visible: boolean = show;
+			return show === false ? indices : null;
+		},
+		paths(_u, _si, _lo, _hi, selected) {
+			// @ts-expect-error The default filter can return indices from the cached line path.
+			selected?.pop();
+			selected?.slice().pop();
+			return null;
+		},
+	},
+};
+indices.push(4);

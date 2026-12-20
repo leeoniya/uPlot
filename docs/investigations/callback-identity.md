@@ -6,19 +6,17 @@ A wrapper that forwards all arguments and returns the original result must prese
 
 ## Outcome
 
-Four of the five recommendations are complete. The fixes add no public options.
+The fixes add no public options. The [follow-up review](#follow-up-decisions) separates the changes from the remaining experiments.
 
-| Recommendation | Decision |
+| Area | Decision |
 | --- | --- |
-| [Make gap inputs read-only](#read-only-gap-contract) | Implemented for the list and each pair. |
-| [Keep isolated points visible](#isolated-points) | Implemented without a new `points.show` result. |
-| [Select bounds before custom splits](#tick-aware-ranges-and-custom-splits) | Implemented in both plot modes. |
-| [Let custom point builders declare cacheability](#deferred-proposal-point-cache-option-for-custom-builders) | Deferred until a custom builder needs it. |
-| [Honor the declared `series.gaps` type](#read-only-gap-contract) | Implemented. Fixed arrays now work like callbacks that return them. |
-
-**Deferred:** [Axis spacing and tick-aware ranging](#deferred-axis-spacing-and-tick-aware-ranging). The split changes do not change which ranging policy `axis.space` selects.
-
-**Follow-up:** The [review of PR 1174](#review-of-the-other-changes-in-pr-1174) led to three scale fixes and [non-reentrant axis sizing](#numbers-reserve-space-callbacks-measure-labels). The [point review](#point-paint-and-geometry-review) covers [when to resolve point colors](#when-to-resolve-point-colors) and [read-only native paths](#read-only-native-paths).
+| [Gaps](#read-only-gap-contract) | Accept fixed lists and callbacks. Compare replacement intervals by value. Share the empty input. |
+| [Isolated points](#isolated-points) | Keep isolated samples visible without a new `points.show` result. Treat the selected indices as read-only. |
+| [Scale updates](#review-of-the-other-changes-in-pr-1174) | Separate scheduling from scans. Copy retained extrema and share scan results during the asinh threshold calculation. |
+| [Ticks](#tick-aware-ranges-and-custom-splits) | Select automatic bounds before custom splits. Explicit zoom uses ordinary ticks. |
+| [Axis sizing](#numbers-reserve-space-callbacks-measure-labels) | Select ticks before size callbacks. Do not restart tick selection from `autoAxisSize()`. |
+| [Point colors](#when-to-resolve-point-colors) | Resolve colors after selection. Reuse the inherited stroke for the draw. |
+| [Point geometry](#follow-up-retain-only-reusable-point-geometry) | Cache only reusable native geometry. Call wrappers on every selected draw. No public cache flag is necessary. |
 
 **Breaking changes:**
 
@@ -29,6 +27,7 @@ Four of the five recommendations are complete. The fixes add no public options.
 - `scale.auto` controls implicit updates only. To disable scans, use `scan: false`. For a fixed asinh threshold, use `asinh: 1`. For ordinary bounds, omit `scale.axis`.
 - Horizontal `axis.size` callbacks receive formatted labels instead of `null`. For a fixed height, use a number instead of a callback.
 - Treat [native path results](#read-only-native-paths) as read-only. To add geometry, copy the path with `new Path2D(path)` first.
+- Point builders must not modify `filtIdxs`. A custom `points.filter` must accept `undefined` from `points.show` as well as booleans.
 - [Point colors](#when-to-resolve-point-colors) resolve after selection. The default point outline reuses the resolved series stroke. Use `series.stroke(u, i)` to evaluate current inputs between draws.
 
 These examples now work without a special option:
@@ -65,7 +64,7 @@ The probes used `scripts/instrument.mjs` and `src/uPlot.js`. Each pair used the 
 ### Related differences without reference comparisons
 
 - `initAxis()` disabled tick-aware ranges for explicit increments, splits or vertical spacing. Even `splits: uPlot.numSplits` changed one Y range from `[0, 40]` to `[8, 36]`.
-- `initScale()` selects a fixed asinh threshold for `auto: false`. With `scan: true`, `auto: () => false` selected the data magnitude instead.
+- `initScale()` selected a fixed asinh threshold for `auto: false`. With `scan: true`, `auto: () => false` selected the data magnitude instead.
 - A numeric axis size supplies a layout hint. A vertical size callback reserves 50 CSS pixels for provisional horizontal tick selection.
 
 ## Original caches and internal references
@@ -108,7 +107,7 @@ The scale records `scan: false` before normalization. All asinh threshold callba
 - [Dense linear paths](#dense-linear-paths) use one envelope per output column. The builder no longer stores two indices for each possible stroke break. It [skips X reads and reuses projected Y coordinates](#adaptive-x-probes-and-y-coordinate-reuse).
 - The default point filter keeps isolated markers for any `false` result. It uses the indices from the line path, not the identity of `points.show`.
 - A nullish point stroke now uses the series fill. A point width of zero disables the outline.
-- Plain point builders share one function and the same geometry cache. Builders with `each`, display data or immediate painting still run on each draw.
+- Separate native point builders can reuse the same per-series geometry. Filtered draws, `each`, `disp` and immediate painting bypass the cache.
 
 ### Objects from another JavaScript realm
 
@@ -116,9 +115,40 @@ The scale records `scan: false` before normalization. All asinh threshold callba
 
 ## Follow-up decisions
 
+### Changes after `bf24281c`
+
+1. **Determine eligibility once.** A derived scale and its parent require ordinary ranging. `initScale()` clears the parent’s `_policyY` before the child inherits it. Only the designated axis sets `_axisY`. This removes the `Object.values(scales).some(...)` search for each candidate axis.
+2. **Remove the redundant fill check.** `initSeriesPaths()` always supplies a callable `series.fill`. The line builder only needs to distinguish an omitted fill from a configured one. A band can also require a fill.
+3. **Reuse the empty gap input.** `lineBuilder()` passes `EMPTY_ARR` to the refiner when the stroke detects no gaps. The module freezes that array once. A callback cannot change the shared input for other series or charts. Nonempty inputs remain read-only by contract, without a freeze per interval.
+4. **Align the point and paint types with the renderer.** `points.filter` receives the result of `points.show`, including `undefined`. Series and point paint callbacks can return `null` or `undefined`. The builder receives read-only indices. A filter can still update its own list between draws.
+
+**Compatibility:** Without a designated axis, the private `_axisY` flag can be unset instead of `false`. The log heatmap test was the only failure in the first full run. It now verifies that tick-aware ranging is inactive and compares the actual ticks with the native log splitter.
+
+**Why the indices matter:** The default filter returns the isolated indices from the line path. A custom builder called `pop()` on `[0, 2, 4]`. On `redraw(false)`, it received `[0, 2]` without a data change. To edit the selection, copy the indices first. The renderer needs no defensive copy per draw.
+
+**Cache disposal:** `resetPaths()` clears both the series and point paths, even for a series without a line. `clearCache()`, `clearCache({ paths: true })`, `cache.paths: false` and `destroy()` all use this reset. A data-only clear preserves both paths. The [cache tests](../../test/cache.mjs) cover a full point path that survives a filtered draw. After disposal, the next full draw builds a new fill and clip.
+
+### Next investigation: smaller scale results
+
+`setScales()` copies each non-explicit scale into `wipScales`. A prototype kept only calculation results such as `min`, `max` and `_scanAbs`. It read the callbacks and options from the live scale. It also removed the temporary `Infinity` and `-Infinity` assignments.
+
+| Prototype against `bf24281c` | Minified change | Gzip-9 change |
+| --- | ---: | ---: |
+| Determine eligibility once | −42 B | −13 B |
+| Remove the fill null check | −14 B | −4 B |
+| Reuse the existing empty array without freezing it | 0 B | 0 B |
+| Store only scale results | −38 B | −14 B |
+| All four prototypes together | −94 B | −32 B |
+
+The combined prototype passed 1,146 focused tests. These numbers include the experimental scale change and exclude the freeze. See [verification](#verification) for the implemented changes.
+
+A Node 26.15.1 probe measured JavaScript allocations without canvas painting. With 25 Y scales, the median per automatic reset fell from 55.7 KB to 45.3 KB. The single-Y-scale result was inconclusive. This probe did not measure browser rendering time.
+
+**Not adopted:** The prototype changed `this` in `scan()` and `range()` from the working copy to the live scale. A callback saw `this.min` change from `Infinity` to `null` on the first scan. In that prototype, a write to `this` can affect the chart. Resolve the receiver contract before removing the copies.
+
 ### Deferred: axis spacing and tick-aware ranging
 
-**Status: experiment only.** The callback fixes remove the `axis.splits` restriction, not the vertical `axis.space` restriction. The existing `custom axis space` tests still apply. Revisit spacing separately after the callback changes.
+**Experiment only.** Explicit vertical `axis.space` still selects ordinary ranging. The spacing defaults and `ramp` did not change. This decision only affects fully automatic range requests.
 
 **Why 9 versus 19 ticks?** Both plots specify `scales.y.axis: 1` and `axes[1].space: 30`. The current code selects ordinary ranging. The experiment selects tick-aware ranging. The comparison changes the algorithm, not the value of `space`.
 
@@ -171,7 +201,6 @@ Firefox showed the same series geometry at 525px. The test hides the series and 
 
 **Open decisions:** Does explicit vertical `space` select ordinary ranging or supply a target to `rangeYCount()`? Separately, does an omitted value retain the vertical 50px override or use the axis template? Neither experiment changes ordinary increment selection.
 
-**Local files:** `.cache/axis-spacing-preview/` contains `test.png`, `line.png` and the unapplied `explicit-space.patch`. The patch keeps the existing defaults and includes the two replacement tests. These files are outside version control.
 
 #### Layout and compatibility experiments
 
@@ -257,13 +286,19 @@ The five additional integration failures with 30px Y compared three scale domain
 
 With global 50px, the two charts in issue #1055 kept the same X bounds. Different Y-label widths produced plot widths of 1,210 and 1,222 CSS pixels. The selection offsets differed by 2.4 pixels, above the one-pixel tolerance.
 
+### Remaining paint comparisons
+
+`lineBuilder()` and `fillPath()` compare the normalized fill and stroke with `retNull`. An omitted fill needs no contour. An omitted stroke lets a fill own the contour unless a lower band needs it. A callback that returns `null` can still paint on `redraw(false)`. The [contour tests](../../test/isolated-samples.mjs) cover both cases.
+
+Wrapping an omitted fill still creates fill geometry and calls `fillTo()` once instead of zero times. The wrapper can change its result on the next draw. Two flags recorded at initialization added 31 minified bytes and 12 gzip-9 bytes. They also missed a real fill callback that an `init` hook installed later. Keep the comparisons unless the paint contract changes.
+
 ### Other decisions
 
-- **Investigate `axis.incrs` separately.** Explicit increments still select ordinary ranging. Unlike `splits`, they constrain the grid that `rangeY()` uses to choose bounds. Removing the eligibility check alone would ignore the supplied increments.
-- **Consider internal paint flags.** `lineBuilder()` and `fillPath()` compare `series.fill` and `series.stroke` with `retNull` to avoid unnecessary geometry. Initialization could record whether each paint was supplied before callback normalization. Compare the extra per-series state and bundle cost before replacing the checks. A callback that returns `null` can still paint on `redraw(false)`, so a dynamic fill can require an extra `fillTo()` call.
+- **Treat `axis.incrs` as a separate feature.** Explicit increments still select ordinary ranging. Unlike `splits`, they constrain the grid that `rangeY()` uses to choose bounds. Removing the eligibility check alone ignores the supplied increments.
 - **Keep numeric axis size hints.** A number gives layout an exact width in advance. A callback can depend on labels that layout selects later. The provisional width remains 50 CSS pixels for each such vertical axis.
-- **Do not infer a threshold from `auto`.** The scale follow-up replaces the earlier exception for literal `auto: false`. A static range array or `scan: false` still defaults to `1`.
+- **Do not infer a threshold from `auto`.** A fully fixed range array or `scan: false` still defaults to `1`.
 - **Keep stable series and facet references.** See the [cache decision](#cache-decision).
+- **Performance:** The [50-gap build cost](#resolve-gaps-before-fillto) remains unexplained. The [stroke reset](#per-series-work-and-cache-hits) cost less than 1 µs for 500 entries in the Chrome stress cases. Neither result justifies a new execution path.
 
 ## Cache decision
 
@@ -289,12 +324,15 @@ The baseline was `eee269fe`. Rolldown 1.5.1 from `package-lock.json` reproduced 
 | X/Y optimizations | 77,940 | 34,057 |
 | Gaps before `fillTo` | 77,803 | 33,974 |
 | Scale scheduling, thresholds and ownership | 77,691 | 33,927 |
-| Select ticks before size callbacks | 77,646 | 33,910 |
-| **Total change** | **−138 (−0.18%)** | **−24 (−0.07%)** |
+| Select ticks before size callbacks (`4023ed1f`) | 77,646 | 33,910 |
+| Point colors and reusable geometry (`bf24281c`) | 77,984 | 33,969 |
+| Eligibility, fill check and shared frozen gap input | 77,944 | 33,955 |
+| Change from `bf24281c` | −40 | −14 |
+| **Change from `eee269fe`** | **+160** | **+21** |
 
-`test/callback-identity.mjs` covers splitters, scans, point outlines, point caching and cross-realm objects. The layout, dense line, band, isolated sample and utility tests cover the other cases.
+After the four changes, `npm test -- --workers=1 --no-coverage --reporter spec` reported 4,991 passes, 0 failures, 18 skips and 12 existing DST TODOs. All 294 snapshot tests across 32 demos passed without changes to the recordings. TypeScript 5.9.3 passed all four strict consumer tests.
 
-After the scale and layout changes, `node scripts/test.mjs --no-coverage --workers=1 'test/*.mjs' 'test/plugins/*.mjs' --reporter spec` reported 4,977 passes, 0 failures, 18 skips and 12 DST TODOs. The cases cover fixed arrays, equal replacements, fractional endpoints, reversed X, gap alignment, empty input, bands and the missing-data demo. `test/isolated-samples.mjs` covers both plot modes, sparse and dense lines, cached redraws, resize, custom markers and filter overrides. TypeScript 5.9.3 passed the strict consumer tests, including `test/gaps-types.ts`.
+The new tests cover shared empty gap inputs, explicit Y zoom in both modes, point path disposal and the point callback types. The measurements that follow compare specific stages. They do not all use the same baseline.
 
 ## Runtime cost of the first fix
 
@@ -320,9 +358,9 @@ The linear plots used 50,000 samples, a 1,200 × 400 canvas, DPR 1 and no axes, 
 
 The first fix allowed a custom callback to edit an interval in place. The builder copied the intervals and recorded possible stroke cuts before it knew the result. Even a callback that returned `[]` paid both costs. In a separate 24-pair run, that redraw took 25% longer. The canvas alpha checksum matched the baseline.
 
-Unchanged gaps now split the linear stroke like the default. The extra runs cost more to build, but Firefox painted them faster without the clip. The revised alpha checksum matched the default, not the old callback output. With 1,000 gaps between 1,001 isolated samples, the old callback produced a blank canvas. The revised filled plot took 12.04 ms, close to the revised default of 11.99 ms.
+With the first fix, unchanged gaps split the linear stroke like the default. The extra runs cost more to build, but Firefox painted them faster without the clip. The revised alpha checksum matched the default, not the old callback output. With 1,000 gaps between 1,001 isolated samples, the old callback produced a blank canvas. The revised filled plot took 12.04 ms, close to the revised default of 11.99 ms.
 
-Stepped and spline paths also pay for the copy. With 10,000 samples and 1,000 unchanged gaps, median build time rose by 10% and 6%, respectively.
+Stepped and spline paths also paid for the copy. With 10,000 samples and 1,000 unchanged gaps, median build time rose by 10% and 6%, respectively.
 
 Linear, log and asinh `setData()` updates with 100,000 samples showed no consistent slowdown. Neither did axis layout, resize or cached redraws with 100 series. Construction times varied too much to resolve small differences. Node runs with canvas mocks showed a possible small cost for default paths with 500 gaps. Firefox did not reproduce it.
 
@@ -400,7 +438,7 @@ The linear builder decides once at the first gap. `resolveGaps()` collects the i
 
 ### Allocation per linear path build
 
-The comparison uses the saved callback patch, not `eee269fe`, as the reference. Node measured JavaScript allocations with V8 and canvas mocks. The table shows median bytes per build and the median percentage change within six pairs. Allocation fell in every pair. This probe does not measure retained memory or native canvas storage.
+The reference is the 77,789-byte custom splits build, not `eee269fe`. Node measured JavaScript allocations with V8 and canvas mocks. The table shows median bytes per build and the median percentage change within six pairs. Allocation fell in every pair. This probe does not measure retained memory or native canvas storage.
 
 | Case | Saved patch | Dense envelope | Paired change |
 | --- | ---: | ---: | ---: |
@@ -446,7 +484,7 @@ As a separate calculation, each pair and the next pair in reverse order form one
 
 ### Adaptive X probes and Y coordinate reuse
 
-**Implemented** in `src/paths/linear.js`. Before the callback order change, the rebuilt minified bundle matched this prototype byte for byte. The saved `callback-identity.patch` predates both the envelope and these optimizations.
+Before the callback order change, the rebuilt minified bundle matched this prototype byte for byte.
 
 - **X:** For ascending aligned data, the builder probes near the expected end of each column. The probe distance is `floor(span / xDim) - 1` samples. For distances of at least eight, the builder tries this probe and then uses steps of eight. Each jump requires an X value below the existing column limit. The final walk still finds the exact boundary. Uneven spacing does not invalidate the result.
 - **Y:** The builder projects the entry and exit values once and reuses their pixel coordinates for equal extrema. A flat column needs only the entry projection. The builder still compares rounded coordinates before it emits each segment. This assumes that a scale transform returns the same coordinate for the same input. Custom transforms can receive fewer calls and a different call order.
@@ -477,7 +515,7 @@ The two optimizations add 60 minified bytes and 35 gzip-9 bytes to the first env
 
 ### Resolve gaps before `fillTo`
 
-**Implemented** in the three line builders and `src/paths/utils.js`. The comparison uses the previous bundle with adaptive X probes and Y coordinate reuse. The saved `callback-identity.patch` predates these changes.
+The comparison uses the previous bundle with adaptive X probes and Y coordinate reuse.
 
 **Problem:** The previous linear builder called `gaps` first only when it needed the result to decide whether to split the stroke. Otherwise, `fillTo` ran first. Stepped and spline paths also called `fillTo` first. The data could change this order even with the same callbacks.
 
@@ -529,6 +567,16 @@ The filter reuses `paths._isolated` without a new array or data scan. The change
 
 ## Tick-aware ranges and custom splits
 
+`_policyY` holds a supported numeric policy. `_axisY` records eligibility. `_rawY` holds the extrema only while tick-aware ranging is active. The `auto` option controls scheduling, not eligibility. A resize can reuse the extrema without a new scan.
+
+| Request on an eligible scale | Bounds | Ticks |
+| --- | --- | --- |
+| Initial automatic range or `setRange('y', null, null)` | Tick-aware | Tick-aware |
+| One explicit bound | Ordinary calculation for the other bound | Ordinary |
+| Two explicit bounds, including a Y-only drag zoom | Exact, no range scan | Ordinary |
+
+Both data modes gave the same result with `auto: false`, `axis: 1`, `ramp: 0` and a 400px plot height. The initial ticks were `[0, 100]`. A Y zoom to `[23, 67]` kept those exact bounds and selected ticks from 25 to 65 in steps of 5. The zoom required no scan. The ticks matched a control without `scale.axis`, including after resize. A reset to two null bounds restored `[0, 100]`.
+
 For eligible scales, `scale.axis` identifies the axis that determines the automatic bounds and increment. The designated splitter then receives the bounds, increment, spacing and `forceMin: true`. The default splitter, `uPlot.numSplits`, a wrapper and a fixed tick array all leave the range policy intact. A custom splitter can replace the ticks, even on a one-interval grid. `axis.exact` controls the automatic grid, not the length of the returned array.
 
 `initAxis()` no longer checks `axis.splits` for eligibility. `axesCalc()` now checks once whether this axis owns the active range. It uses that decision for both increment selection and `forceMin`. This removes `getIncrSpace()` and the one-interval bypass. All valid grids use the same call to `axis.splits`. Empty and unsupported ranges still produce no ticks.
@@ -539,17 +587,10 @@ For eligible scales, `scale.axis` identifies the axis that determines the automa
 
 `test/range-y-chart-poc.mjs` compares default, direct, wrapped and fixed splits across resizes in both modes. `test/range-y-mode2.mjs` checks a custom horizontal splitter across explicit bounds and reset. `test/precision-fixed-dec.mjs` covers the rounding example. The bundle shrank by 130 minified bytes and 27 gzip bytes relative to the isolated point version.
 
-## Deferred proposal: point cache option for custom builders
-
-At `4023ed1f`, `drawSeriesPart()` cached unfiltered geometry only when `p.paths === pointsPath`. Plain `uPlot.paths.points()` builders shared that function. A wrapper can draw directly or run other code on each repaint, so the core still calls it.
-
-A possible `cacheable: true` on returned point paths can certify that the core can skip the entire builder on `redraw(false)`. Only unfiltered geometry with unchanged inputs qualifies. A wrapper with side effects must remove the flag. Immediate painting, `each` and dynamic display data still require a call. A non-null path alone cannot certify purity.
-
-**Decision:** Defer this option until a custom builder needs it. The benefit for wrappers alone does not justify a public contract for callback side effects and cache invalidation.
 
 ## Review of the other changes in PR 1174
 
-**Status: three scale fixes and non-reentrant sizing adopted locally.** The review compared [PR 1174](https://github.com/leeoniya/uPlot/pull/1174) at `14539779` with `eee269fe`. The probes used `scripts/instrument.mjs`. The initial prototypes used in-memory source changes. The review did not measure runtime.
+The review compared [PR 1174](https://github.com/leeoniya/uPlot/pull/1174) at `14539779` with `eee269fe`. The probes used `scripts/instrument.mjs`. The initial prototypes used in-memory source changes. The review did not measure runtime.
 
 ### Two new dependencies on callback order
 
@@ -603,7 +644,7 @@ The prototype stores the early-selection flag at axis initialization. It saved 4
 
 The first three rows also changed with the `null` argument intact. The earlier tick selection caused those changes. The last row shows a separate compatibility cost of passing labels. Of the 24 failing tests, 19 kept the same plot rectangle, padding, axis sizes and positions, ranges, ticks, labels and rotation.
 
-**Migration probe:** The intended horizontal heights were constant in all five tests. One callback computed 44px from a 16px font plus 28px. With numeric heights in those cases, all 361 layouts in the two affected files matched the original plot output. The old callback assertions still fail. This comparison covers the recorded output, not test compatibility.
+**Migration probe:** The intended horizontal heights were constant in all five tests. One callback computed 44px from a 16px font plus 28px. With numeric heights in those cases, all 361 layouts in the two affected files matched the original plot output. This comparison covered the recorded output, not the original callback assertions.
 
 **Implementation:** `initAxis()` records whether the configured size is a horizontal callback before normalization. `updateLayout()` checks only active axes. A wrapper can call `autoAxisSize()` without a special declaration. No callback identity check, temporary closure or public opt-out is necessary.
 
@@ -678,7 +719,7 @@ The two scale fixes together passed 430 tests across `callback-identity`, `asinh
 
 **Status: implemented.** The renderer resolves point colors after selection. The native point builder owns its geometry cache. The prototypes used `4023ed1f` from PR 1174 and the instrumented canvas. The bundle baseline was 77,646 minified bytes and 33,910 gzip-9 bytes. See the [combined results](#point-rendering-results).
 
-### Inherit the series stroke only during point paint resolution
+### Rejected alternative: limit stroke reuse to point paint resolution
 
 At `4023ed1f`, `initSeriesPaths()` copied `s.stroke` to the default `points.stroke`. `drawSeries()` called both, even with `points.show: false`. Cursor markers also use the resolved point colors.
 
@@ -691,7 +732,7 @@ With the legend and cursor off, the probe returned red and blue on alternate cal
 
 **Why the extra scope matters:** Series A changed from red to blue. Series B used `u.series[a].points.stroke(u, a)` as its own point stroke. With the first prototype, B saw blue after A and red before A. The scoped prototype and the original code gave B blue in both orders. The probe used a stable color for each draw, not an alternating callback.
 
-**Initial recommendation:** Use the scoped version to preserve direct calls. The core sets `self._paintIdx` around `cacheStrokeFill(s.points, i, s._fill)` and clears it in `finally`. The default point callback reads `s._stroke` only for that index. This adds no callback argument, function comparison or per-series closure. A direct call after a point callback threw still read the current color.
+The scoped prototype used `self._paintIdx` to identify the current series. The [adopted resolver](#share-the-series-stroke-without-_paintidx) avoids that temporary state and resolves each visible series stroke once per draw.
 
 - A two-argument wrapper around the default inherits the resolved series stroke.
 - An explicit `points.stroke` runs separately, even if both options use the same function.
@@ -707,7 +748,7 @@ Of 294 demo tests, 291 passed. Only `gradients` snapshots `0-0`, `0-1` and `0-2`
 
 At `4023ed1f`, the renderer resolved point colors before it built the series path. It did not yet know which points to draw. Even with the legend and cursor off, disabled and density-hidden markers each cost a second call to the inherited series stroke. Explicit point stroke and fill callbacks each ran once per draw instead.
 
-**Adopted:** [`drawSeriesPart()`](../../src/uPlot.js#L1992-L2010) calls `points.show` and `points.filter` first. A point builder call or a cursor marker requires one set of point colors per draw. The default filter can select isolated samples even with `show: false`. A shared cursor marker can represent any visible series. Custom cursor callbacks can wrap the defaults, so the renderer cannot infer independence from callback identity.
+**Adopted:** [`drawSeriesPart()`](../../src/uPlot.js#L1991-L2009) calls `points.show` and `points.filter` first. A point builder call or a cursor marker requires one set of point colors per draw. The default filter can select isolated samples even with `show: false`. A shared cursor marker can represent any visible series. Custom cursor callbacks can wrap the defaults, so the renderer cannot infer independence from callback identity.
 
 | Case | Explicit point stroke and fill calls per draw, each |
 | --- | ---: |
@@ -757,9 +798,7 @@ Each probe drew three samples, then called `redraw(false)` twice. The table show
 
 The first alternative passed all 182 focused tests despite the extra rectangles. The second failed 11 of 182 tests. All 11 failures were wrapper call counts in [`test/band-drawing.mjs`](../../test/band-drawing.mjs#L352). The subset and replacement probes also showed incorrect geometry. The `each` probe still made nine calls in all three alternatives.
 
-**Initial conclusion:** With mutable results, keep `p.paths === pointsPath` as a cache check. The [read-only contract](#read-only-native-paths) removes that constraint. To skip a custom builder, the core still needs a guarantee from the outer callback. The [public cache option](#deferred-proposal-point-cache-option-for-custom-builders) remains unnecessary for native geometry reuse.
-
-The two `retNull` checks in `src/paths/utils.js` have a different purpose. An omitted paint needs no extra geometry. A callback that returns `null` can still paint on `redraw(false)`. The [contour tests](../../test/isolated-samples.mjs#L238-L266) cover both the fill and the open stroke. The current color alone cannot replace these checks.
+**Decision:** The [read-only contract](#read-only-native-paths) lets wrappers reuse native geometry without a `cacheable` option. A returned path cannot tell the renderer whether it can skip the next callback. The renderer always calls the wrapper for a selected draw.
 
 ### Read-only native paths
 
@@ -791,7 +830,7 @@ The combined implementation keeps the [cache lookup](../../src/paths/points.js#L
 
 A Node 26.15.1 probe used a mock canvas and 500 series with eight cached markers each. It measured V8 allocation over batches of 100 calls to `redraw(false)`. The first combined implementation allocated 82 KB per redraw. The PR and the combined version before the cache follow-up both allocated about 66 KB. This comparison excludes native canvas memory.
 
-**Verification:** After the cache follow-up, the core and plugin suites passed 4,987 tests, with 18 skips, 12 existing DST TODOs and no failures. All four strict TypeScript consumer tests passed. All 294 demo tests passed. The earlier color change removed one redundant `strokeStyle` assignment from each of three `gradients` recordings. The cache follow-up changed no recordings.
+**Verification at `bf24281c`:** The core and plugin suites passed 4,987 tests, with 18 skips, 12 existing DST TODOs and no failures. All four strict TypeScript consumer tests passed. All 294 demo tests passed. The earlier color change removed one redundant `strokeStyle` assignment from each of three `gradients` recordings. The cache follow-up changed no recordings.
 
 #### Browser measurements
 
@@ -839,7 +878,7 @@ Cursor movement with 100 series invoked no series stroke callbacks in either bui
 
 ### Follow-up: retain only reusable point geometry
 
-**Implemented.** The minified bundle matches the measured prototype byte for byte. The comparison starts with the combined implementation (77,965 minified bytes and 33,980 gzip-9 bytes), not `4023ed1f`.
+The minified bundle at `bf24281c` matched the measured prototype byte for byte. The comparison starts with the combined implementation (77,965 minified bytes and 33,980 gzip-9 bytes), not `4023ed1f`.
 
 Previously, the native builder stored every single-path result in `points._paths`. A filtered build or a build with `each` set `_lo: null` to prevent reuse. This kept the path and its clip alive even though the next draw needed new geometry.
 
@@ -862,7 +901,7 @@ For a chart that only drew filtered or isolated points, the probe found no retai
 
 In two Node 26.15.1 runs with a mock canvas, the new version saved about 40 bytes per unfiltered rebuild. Cache hits allocated less than one byte per call on average in both versions. The five keys stay on the point options after the first cacheable build.
 
-**Test impact:** Four existing tests assumed the cache held the last painted geometry. `test/cache.mjs` and `test/callback-identity.mjs` read a previous unfiltered path. Two rotated mode-2 cases in `test/cursor-points.mjs` read an empty cache because their filter selected every index. The tests now inspect the canvas fills separately from cache reuse. A new test changes the filter from all indices to none and verifies that neither draw populates the cache. All 95 tests in these three files passed.
+**Test impact:** Four existing tests assumed the cache held the last painted geometry. `test/cache.mjs` and `test/callback-identity.mjs` read a previous unfiltered path. Two rotated mode-2 cases in `test/cursor-points.mjs` read an empty cache because their filter selected every index. The tests now inspect the canvas fills separately from cache reuse. A new test changes the filter from all indices to none and verifies that neither draw populates the cache. At `bf24281c`, all 95 tests in these three files passed.
 
 **Firefox check:** Two short sessions used the previous rendering setup, with reversed order and a 31-second break. The table shows the median paired change for 10,000 input points. The alternating case timed a 5,000-point filtered draw and the next full draw together. Canvas hashes matched for both states.
 

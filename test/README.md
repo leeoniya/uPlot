@@ -186,6 +186,7 @@ It accepts nullable `minAbs` caches on series and facets, but rejects `minAbs` o
 It also checks callback argument optionality and rejects invalid return types.
 
 `test/gaps-types.ts` checks read-only gap lists and pairs, fixed intervals, and the mutable destination of `uPlot.addGap()`.
+It also covers read-only point indices, `undefined` from `points.show`, and nullish results from series and point paint callbacks.
 
 Run the consumer type checks without adding a project dependency:
 

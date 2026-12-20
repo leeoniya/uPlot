@@ -144,7 +144,9 @@ For dense linear paths, uPlot draws one vertical envelope per output column. A `
 
 An isolated sample has no line segment on either side. For example, in `[2, null, 3, 4, null, 5]`, only `2` and `5` are isolated. With the default gap settings, linear, stepped and spline paths mark these samples even with `points.show: false`.
 
-The default `points.filter` treats a callback result of `false` the same as a literal `false`. A result of `true` shows all markers. For custom markers, draw on `u.ctx` in `points.show` and return `undefined`.
+The default `points.filter` treats a callback result of `false` the same as a literal `false`. A result of `true` shows all markers. For custom markers, draw on `u.ctx` in `points.show` and return `undefined`. A custom `points.filter` receives that `undefined` as its `show` argument.
+
+Treat `filtIdxs` in `points.paths` as read-only. The default filter can return the cached indices of isolated samples. To change the selection, copy the indices first with `filtIdxs.slice()`. A custom filter can change its own array between draws.
 
 To hide all canvas markers, use `points: { show: false, filter: null }`. This leaves area and band fills intact. A custom `points.filter` can select specific indices instead.
 
@@ -152,7 +154,7 @@ To hide all canvas markers, use `points: { show: false, filter: null }`. This le
 
 After `points.show` and `points.filter`, uPlot resolves point colors for the point builder or a cursor marker. Without either consumer, the draw skips these callbacks. Cursor movement reuses the colors from the draw. A legend marker can request its own colors before the first draw.
 
-By default, the point outline inherits the resolved series stroke. Between draws, `u.series[i].points.stroke(u, i)` returns that stroke for a visible series. To evaluate the current input instead, call `u.series[i].stroke(u, i)`. An explicit `points.stroke` runs independently. A nullish outline color uses the series fill.
+Series and point `stroke` and `fill` callbacks can return `null` or `undefined`. By default, the point outline inherits the resolved series stroke. Between draws, `u.series[i].points.stroke(u, i)` returns that stroke for a visible series. To evaluate the current input instead, call `u.series[i].stroke(u, i)`. An explicit `points.stroke` runs independently. A nullish outline color uses the series fill.
 
 Create a native point builder with `uPlot.paths.points(options)` and use it in `series.points.paths`, directly or through a wrapper. At that stage, the point colors are ready. For custom drawing in `points.show`, set the canvas styles yourself.
 
@@ -837,6 +839,8 @@ See [axis sizing performance](investigations/axis-size-performance.md) for zoom 
 #### Cache Retention
 
 `cache` selects which categories to retain after rendering. Omitted categories default to `true`.
+
+The `paths` category covers both series and point paths. This includes the last unfiltered path that the point builder retains across filtered draws.
 
 ```js
 cache: { paths: false, data: false }

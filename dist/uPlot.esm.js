@@ -352,7 +352,7 @@ function genIncrs(base, minExp, maxExp, mults) {
 	return incrs;
 }
 const EMPTY_OBJ = {};
-const EMPTY_ARR = [];
+const EMPTY_ARR = Object.freeze([]);
 const nullNullTuple = [null, null];
 const isArr = Array.isArray;
 const isInt = Number.isInteger;
@@ -2142,7 +2142,7 @@ function lineBuilder(opts, draw) {
 				flags: 1,
 				_isolated: align == 0 ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null
 			};
-			const filled = series._bandFill || series.fill != null && series.fill !== retNull;
+			const filled = series._bandFill || series.fill !== retNull;
 			const line = {
 				u,
 				si,
@@ -2163,7 +2163,7 @@ function lineBuilder(opts, draw) {
 			};
 			const splitAtGaps = draw(line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo);
 			if (!series.spanGaps) {
-				if (paths.gaps == null) refineGaps(line, []);
+				if (paths.gaps == null) refineGaps(line, EMPTY_ARR);
 				if (!splitAtGaps) paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);
 			}
 			if (filled) fillPath(line, pixelForY, moveTo, lineTo);
@@ -3310,7 +3310,9 @@ function uPlot(opts, data, then) {
 			let scaleOpts = opts.scales?.[scaleKey] || EMPTY_OBJ;
 			if (scaleOpts.from != null) {
 				initScale(scaleOpts.from);
-				sc = assign({}, scales[scaleOpts.from], scaleOpts, { key: scaleKey });
+				let parent = scales[scaleOpts.from];
+				parent._policyY = null;
+				sc = assign({}, parent, scaleOpts, { key: scaleKey });
 				scales[scaleKey] = sc;
 			} else {
 				sc = scales[scaleKey] = assign({}, scaleKey == xScaleKey ? xScaleOpts : yScaleOpts, scaleOpts);
@@ -3929,7 +3931,7 @@ function uPlot(opts, data, then) {
 				sc = scales[axis.scale];
 			}
 			let { distr, log } = sc;
-			sc._axisY = sc._axisY || sc.axis === i && (mode == 2 || axis.scale != xScaleKey) && sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null && sc.from == null && !Object.values(scales).some((s) => s.from == axis.scale) && axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
+			if (sc.axis === i) sc._axisY = (mode == 2 || axis.scale != xScaleKey) && sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null && axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
 			let isTime = true && sc.time;
 			let size = axis.size ?? (isVt ? autoAxisSize : axisSizeHint);
 			let dynamic = isFn(size);

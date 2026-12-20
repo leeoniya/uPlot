@@ -35,6 +35,23 @@ const samples = [2, null, 3, 4, null, 0, null, 5, 6, null, 7];
 const noPoints = { show: false, filter: null };
 
 describe('line path callback order', () => {
+	it('shares one immutable empty gap input across builders and rebuilds', async t => {
+		const inputs = [];
+		const ys = [1, 2, 3];
+		const u = await plot(t, [indices(ys), ...builders.map(() => ys)], builders.map(name => ({
+			paths: uPlot.paths[name](),
+			gaps(u, si, lo, hi, gaps) {
+				inputs.push(gaps);
+				return gaps;
+			},
+		})));
+		u.batch(() => u.redraw());
+		assert.equal(inputs.length, 2 * builders.length);
+		assert.deepEqual(inputs[0], []);
+		assert.ok(Object.isFrozen(inputs[0]));
+		assert.ok(inputs.every(gaps => gaps === inputs[0]));
+	});
+
 	for (const name of builders) {
 		it(name + ': resolves gaps before fillTo, with or without nulls', async t => {
 			const xs = [0, 1, 2, 3, 4];

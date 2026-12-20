@@ -473,7 +473,7 @@ declare namespace uPlot {
 	}
 
 	export interface CacheOptions {
-		/** series path-builder caches. preserves cached disp colors and point sizes */
+		/** series and point path caches. preserves cached disp colors and point sizes */
 		paths?: boolean;
 		/** retained data arrays and disp caches. disposes the source data, not a refresh */
 		data?: boolean;
@@ -1134,9 +1134,9 @@ declare namespace uPlot {
 			points?:  PointsPathBuilderFactory;
 		}
 
-		export type Stroke = CanvasRenderingContext2D['strokeStyle'] | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['strokeStyle']);
+		export type Stroke = CanvasRenderingContext2D['strokeStyle'] | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['strokeStyle'] | null | undefined);
 
-		export type Fill = CanvasRenderingContext2D['fillStyle'] | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['fillStyle']);
+		export type Fill = CanvasRenderingContext2D['fillStyle'] | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['fillStyle'] | null | undefined);
 
 		export type Cap = CanvasRenderingContext2D['lineCap'];
 
@@ -1157,9 +1157,10 @@ declare namespace uPlot {
 
 			export type Show = boolean | ((self: uPlot, seriesIdx: number, idx0: number, idx1: number, gaps?: null | Gaps) => boolean | undefined);
 
-			export type Filter = number[] | null | ((self: uPlot, seriesIdx: number, show: boolean, gaps?: null | Gaps) => number[] | null);
+			export type Filter = readonly number[] | null | ((self: uPlot, seriesIdx: number, show: boolean | undefined, gaps?: null | Gaps) => readonly number[] | null);
 
-			export type PathBuilder = (self: uPlot, seriesIdx: number, idx0: number, idx1: number, filtIdxs?: number[] | null) => Paths | null;
+			/** The default filter can share cached isolated indices. Copy filtIdxs before changing the selection. */
+			export type PathBuilder = (self: uPlot, seriesIdx: number, idx0: number, idx1: number, filtIdxs?: readonly number[] | null) => Paths | null;
 		}
 
 		export const enum PointShape {
