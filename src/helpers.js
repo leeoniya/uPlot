@@ -192,13 +192,13 @@ export function getPos(val, scale, dim, off) {
 export const isFullyExplicit = (min, max) => min != null && max != null;
 export const isFullyImplicit = (min, max) => min == null && max == null;
 
-export function applyCalculatedRange(wsc, psc, minMax, scale) {
-	let min = psc.min ?? minMax[0];
-	let max = psc.max ?? minMax[1];
+export function applyCalculatedRange(result, request, minMax, scale) {
+	let min = request.min ?? minMax[0];
+	let max = request.max ?? minMax[1];
 
-	let crossed = min > max && isFullyExplicit(min, max) && (psc.min == null) != (psc.max == null);
-	wsc.min = crossed ? scale.min : min;
-	wsc.max = crossed ? scale.max : max;
+	let crossed = min > max && isFullyExplicit(min, max) && (request.min == null) != (request.max == null);
+	result.min = crossed ? scale.min : min;
+	result.max = crossed ? scale.max : max;
 	return !crossed;
 }
 

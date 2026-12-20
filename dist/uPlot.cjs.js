@@ -3012,12 +3012,12 @@ function getPos(val, scale, dim, off) {
 }
 const isFullyExplicit = (min, max) => min != null && max != null;
 const isFullyImplicit = (min, max) => min == null && max == null;
-function applyCalculatedRange(wsc, psc, minMax, scale) {
-	let min = psc.min ?? minMax[0];
-	let max = psc.max ?? minMax[1];
-	let crossed = min > max && isFullyExplicit(min, max) && psc.min == null != (psc.max == null);
-	wsc.min = crossed ? scale.min : min;
-	wsc.max = crossed ? scale.max : max;
+function applyCalculatedRange(result, request, minMax, scale) {
+	let min = request.min ?? minMax[0];
+	let max = request.max ?? minMax[1];
+	let crossed = min > max && isFullyExplicit(min, max) && request.min == null != (request.max == null);
+	result.min = crossed ? scale.min : min;
+	result.max = crossed ? scale.max : max;
 	return !crossed;
 }
 function findIncr(minVal, maxVal, incrs, dim, minSpace, log) {
@@ -4072,15 +4072,15 @@ function uPlot(opts, data, then) {
 		if (align != ctxAlign) ctx.textAlign = ctxAlign = align;
 		if (baseline != ctxBaseline) ctx.textBaseline = ctxBaseline = baseline;
 	}
-	function scanRange(key, wsc, psc, lo, hi) {
-		if (isFullyExplicit(psc.min, psc.max)) return;
-		let minMax = wsc.scan(self, key, lo, hi, viaAutoScaleX);
+	function scanRange(key, result, request, lo, hi) {
+		if (isFullyExplicit(request.min, request.max)) return;
 		let sc = scales[key];
-		if (sc.distr == 4) wsc._scanAbs = minMax[2];
-		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
+		let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
+		if (sc.distr == 4) result._scanAbs = minMax[2];
+		if (sc._axisY && isFullyImplicit(request.min, request.max)) {
 			sc._rawY = [minMax[0], minMax[1]];
 			shouldLayout = true;
-		} else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc)) return;
+		} else if (!applyCalculatedRange(result, request, sc.range(self, minMax[0], minMax[1], key), sc)) return;
 		sc._lock = false;
 	}
 	const AUTOSCALE = {
@@ -4118,71 +4118,62 @@ function uPlot(opts, data, then) {
 			}
 		}
 		if (xUpdate != null || resetKey != null) resetYSeries(false, resetKeys, xUpdate != null, resetKey);
-		let wipScales = {};
+		let results = {};
 		for (let k in pendScales) {
-			let psc = pendScales[k];
-			if (psc != null) {
+			let request = pendScales[k];
+			if (request != null) {
 				let sc = scales[k];
 				if (sc._rawY != null) {
 					shouldLayout = true;
 					sc._rawY = null;
 				}
-				if (isFullyExplicit(psc.min, psc.max)) {
-					if (!psc.redraw) sc._lock = true;
-					wipScales[k] = psc;
+				if (isFullyExplicit(request.min, request.max)) {
+					if (!request.redraw) sc._lock = true;
+					results[k] = request;
 					continue;
 				}
-				let wsc = wipScales[k] = { ...sc };
-				if (dataLen == 0 && wsc.from == null) scanRange(k, wsc, psc);
-				else if (k != xScaleKey || mode == 2) {
-					wsc.min = inf;
-					wsc.max = -inf;
-				}
+				let result = results[k] = {};
+				if (dataLen == 0 && sc.from == null) scanRange(k, result, request);
 			}
 		}
 		if (dataLen > 0) {
 			if (mode == 1 && xUpdate != null) {
-				let wsc = wipScales[xScaleKey];
-				scanRange(xScaleKey, wsc, xUpdate);
-				i0 = closestIdx(wsc.min, data[0]);
-				i1 = closestIdx(wsc.max, data[0]);
+				let xRange = results[xScaleKey];
+				scanRange(xScaleKey, xRange, xUpdate);
+				i0 = closestIdx(xRange.min, data[0]);
+				i1 = closestIdx(xRange.max, data[0]);
 				if (i1 - i0 > 1) {
-					if (data[0][i0] < wsc.min) i0++;
-					if (data[0][i1] > wsc.max) i1--;
+					if (data[0][i0] < xRange.min) i0++;
+					if (data[0][i1] > xRange.max) i1--;
 				}
 				idxs[0] = i0;
 				idxs[1] = i1;
 				series[0].min = data0[i0];
 				series[0].max = data0[i1];
 			}
-			for (let k in wipScales) {
-				let wsc = wipScales[k];
-				if (wsc.from == null && (mode == 2 || k != xScaleKey)) scanRange(k, wsc, pendScales[k], i0, i1);
-			}
+			for (let k in results) if (scales[k].from == null && (mode == 2 || k != xScaleKey)) scanRange(k, results[k], pendScales[k], i0, i1);
 		}
-		for (let k in wipScales) {
-			let wsc = wipScales[k];
-			if (wsc.from != null) {
-				let base = wipScales[wsc.from];
-				if (base.min == null) wsc.min = wsc.max = null;
-				else {
-					let minMax = wsc.range(self, base.min, base.max, k);
-					wsc.min = minMax[0];
-					wsc.max = minMax[1];
-				}
+		for (let k in results) {
+			let sc = scales[k];
+			if (sc.from != null) {
+				let base = results[sc.from];
+				let minMax = base.min == null ? nullNullTuple : sc.range(self, base.min, base.max, k);
+				let result = results[k];
+				result.min = minMax[0];
+				result.max = minMax[1];
 			}
 		}
 		let changed = {};
 		let anyChanged = false;
-		self._asinhScales = wipScales;
+		self._asinhScales = results;
 		try {
-			for (let k in wipScales) {
-				let wsc = wipScales[k];
+			for (let k in results) {
 				let sc = scales[k];
 				if (sc._rawY != null) continue;
-				if (sc.min != wsc.min || sc.max != wsc.max) {
-					sc.min = wsc.min;
-					sc.max = wsc.max;
+				let result = results[k];
+				if (sc.min != result.min || sc.max != result.max) {
+					sc.min = result.min;
+					sc.max = result.max;
 					changed[k] = anyChanged = true;
 				}
 				if (sc.distr == 4) {

@@ -230,6 +230,43 @@ describe('scale scan', () => {
 		});
 	}
 
+	it('calls scan and range on live scales before publishing the new bounds', async t => {
+		const calls = [];
+		function range(u, min, max, key) {
+			assert.equal(this, u.scales[key]);
+			assert.ok(!('_scanAbs' in this));
+			calls.push([key, this.min, this.max, u.scales.y.min, min, max]);
+			return [min - 1, max + 1];
+		}
+		const u = new uPlot({
+			...plotOptions, series: [{}, {}], axes: [], drawOrder: [],
+			scales: {
+				x: { time: false },
+				y: {
+					distr: 4, range,
+					scan(u, key, lo, hi) {
+						assert.equal(this, u.scales[key]);
+						calls.push(['scan', this.min, this.max]);
+						return uPlot.scan(u, key, lo, hi, true);
+					},
+				},
+				other: { from: 'y', range },
+			},
+		}, initialData);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		u.batch(() => u.setRange('x', 1, 2));
+		assert.deepEqual(calls, [
+			['scan', null, null],
+			['y', null, null, null, 10, 30],
+			['other', null, null, null, 9, 31],
+			['scan', 9, 31],
+			['y', 9, 31, 9, 20, 30],
+			['other', 8, 32, 9, 19, 31],
+		]);
+		assert.deepEqual([u.scales.y.min, u.scales.other.min], [19, 18]);
+	});
+
 	it('consults auto once to schedule Y, then scans the new X window', async t => {
 		const windows = [], calls = [];
 		const u = createPlot({ auto(u) {

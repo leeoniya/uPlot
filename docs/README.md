@@ -461,6 +461,8 @@ let opts = {
 
 `scale.auto` controls whether a data or X change requests a new range. `scale.scan` controls how uPlot obtains the data limits for a requested calculation.
 
+uPlot calls `scan()` and `range()` on the live scale (`this` is `u.scales[key]` for ordinary functions). The scale keeps its previous bounds until all range callbacks finish. Use the arguments to `range()` for the new data limits or the new bounds of the parent scale. Do not use `this` for temporary results.
+
 For example, `y: { auto: false }` calculates the initial Y range but keeps it on X zoom. To fit Y to the new view, call `u.setRange('y', null, null)`. Neither calculation calls `y.auto()`.
 
 To skip the data scan, use `scan: false`. A static `range` array with two fixed bounds skips the scan by default:

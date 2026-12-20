@@ -12,7 +12,7 @@ The fixes add no public options. The [follow-up review](#follow-up-decisions) se
 | --- | --- |
 | [Gaps](#read-only-gap-contract) | Accept fixed lists and callbacks. Compare replacement intervals by value. Share the empty input. |
 | [Isolated points](#isolated-points) | Keep isolated samples visible without a new `points.show` result. Treat the selected indices as read-only. |
-| [Scale updates](#review-of-the-other-changes-in-pr-1174) | Separate scheduling from scans. Copy retained extrema and share scan results during the asinh threshold calculation. |
+| [Scale updates](#lightweight-scale-results) | Separate scheduling from scans. Keep new bounds and asinh statistics in temporary results, not copies of live scales. |
 | [Ticks](#tick-aware-ranges-and-custom-splits) | Select automatic bounds before custom splits. Explicit zoom uses ordinary ticks. |
 | [Axis sizing](#numbers-reserve-space-callbacks-measure-labels) | Select ticks before size callbacks. Do not restart tick selection from `autoAxisSize()`. |
 | [Point colors](#when-to-resolve-point-colors) | Resolve colors after selection. Reuse the inherited stroke for the draw. |
@@ -25,6 +25,7 @@ The fixes add no public options. The [follow-up review](#follow-up-decisions) se
 - `points.show: false` now keeps isolated markers. To hide all markers, use `points: { show: false, filter: null }`. See [isolated points](#isolated-points).
 - An explicit `axis.splits` no longer disables `scale.axis`. To keep ordinary ranging, omit `scale.axis`. See [tick-aware ranges and custom splits](#tick-aware-ranges-and-custom-splits).
 - `scale.auto` controls implicit updates only. To disable scans, use `scan: false`. For a fixed asinh threshold, use `asinh: 1`. For ordinary bounds, omit `scale.axis`.
+- In ordinary `scan()` and `range()` callbacks, `this` now refers to the [live scale](#lightweight-scale-results). Use local variables for temporary results.
 - Horizontal `axis.size` callbacks receive formatted labels instead of `null`. For a fixed height, use a number instead of a callback.
 - Treat [native path results](#read-only-native-paths) as read-only. To add geometry, copy the path with `new Path2D(path)` first.
 - Point builders must not modify `filtIdxs`. A custom `points.filter` must accept `undefined` from `points.show` as well as booleans.
@@ -99,7 +100,7 @@ Tick-aware layout copies the two extrema from the scanner result. A custom scann
 
 The scanner preserves raw X endpoints. For aligned log X data `[-2, 0, 2, 10]`, both the default scanner and its wrapper pass `[-2, 10]` to `range()`. Explicit `uPlot.scan()` calls on that scale now return the same extrema. Other log scans still exclude nonpositive values.
 
-The scale records `scan: false` before normalization. All asinh threshold callbacks can read the same completed scan results, even through two-argument wrappers. A result of `null` selects `1`. Only a missing result can require another scan. The core releases the working scales before the `setScale` hooks and retains the separate cutoff.
+The scale records `scan: false` before normalization. All asinh threshold callbacks can read the same completed scan results, even through two-argument wrappers. A result of `null` selects `1`. Only a missing result can require another scan. The core releases the temporary results before the `setScale` hooks. The live scale keeps the cutoff.
 
 ### Rendering
 
@@ -128,23 +129,22 @@ The scale records `scan: false` before normalization. All asinh threshold callba
 
 **Cache disposal:** `resetPaths()` clears both the series and point paths, even for a series without a line. `clearCache()`, `clearCache({ paths: true })`, `cache.paths: false` and `destroy()` all use this reset. A data-only clear preserves both paths. The [cache tests](../../test/cache.mjs) cover a full point path that survives a filtered draw. After disposal, the next full draw builds a new fill and clip.
 
-### Next investigation: smaller scale results
+### Lightweight scale results
 
-`setScales()` copies each non-explicit scale into `wipScales`. A prototype kept only calculation results such as `min`, `max` and `_scanAbs`. It read the callbacks and options from the live scale. It also removed the temporary `Infinity` and `-Infinity` assignments.
+`setScales()` no longer copies each scale and its options. Each calculation needs only `min`, `max` and, for asinh scans, `_scanAbs`. Two explicit bounds already supply a complete result. Each scanner returns complete extrema, so the core no longer initializes bounds to `Infinity` and `-Infinity`.
 
-| Prototype against `bf24281c` | Minified change | Gzip-9 change |
-| --- | ---: | ---: |
-| Determine eligibility once | −42 B | −13 B |
-| Remove the fill null check | −14 B | −4 B |
-| Reuse the existing empty array without freezing it | 0 B | 0 B |
-| Store only scale results | −38 B | −14 B |
-| All four prototypes together | −94 B | −32 B |
+**Why keep a separate result?** All `scan()` and `range()` callbacks see the previous bounds on the live scales. A derived scale receives the new parent bounds as arguments before the core publishes them. The [regression test](../../test/scale-scan.mjs) zooms X and changes the parent minimum from `9` to `19`. The derived callback receives `19` while `u.scales.y.min` still holds `9`.
 
-The combined prototype passed 1,146 focused tests. These numbers include the experimental scale change and exclude the freeze. See [verification](#verification) for the implemented changes.
+**Compatibility:** uPlot calls `scan()` and `range()` on the live scale, like `auto()` and `asinh()`. For ordinary functions, `this === u.scales[key]`. The first Y scan sees `null` instead of `Infinity` for `this.min`. A write to `this` now changes the live scale. Local variables keep temporary values private. Arrow functions retain their lexical `this`.
 
-A Node 26.15.1 probe measured JavaScript allocations without canvas painting. With 25 Y scales, the median per automatic reset fell from 55.7 KB to 45.3 KB. The single-Y-scale result was inconclusive. This probe did not measure browser rendering time.
+**Allocation per automatic X reset.** The probe compared the minified bundle at `683bbb48` with the new bundle in Node 26.15.1. It used three samples per series, a mock canvas, hidden axes and `drawOrder: []`. Each run alternated the bundle order for five warmup pairs and nine measured pairs. The table shows median JavaScript bytes per reset from V8 `total_allocated_bytes`.
 
-**Not adopted:** The prototype changed `this` in `scan()` and `range()` from the working copy to the live scale. A callback saw `this.min` change from `Infinity` to `null` on the first scan. In that prototype, a write to `this` can affect the chart. Resolve the receiver contract before removing the copies.
+| Y scales | Resets per batch | `683bbb48` | Lightweight results | `683bbb48`, no JIT | Lightweight results, no JIT |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 200 | 3,542 | 3,003 | 4,016 | 3,887 |
+| 25 | 50 | 44,993 | 38,486 | 60,819 | 55,639 |
+
+With 25 Y scales, the median fell by 14% with the default engine and 9% with `--jitless`. The single-scale samples overlap too much for a reliable estimate. This probe did not measure browser rendering time.
 
 ### Deferred: axis spacing and tick-aware ranging
 
@@ -326,13 +326,14 @@ The baseline was `eee269fe`. Rolldown 1.5.1 from `package-lock.json` reproduced 
 | Scale scheduling, thresholds and ownership | 77,691 | 33,927 |
 | Select ticks before size callbacks (`4023ed1f`) | 77,646 | 33,910 |
 | Point colors and reusable geometry (`bf24281c`) | 77,984 | 33,969 |
-| Eligibility, fill check and shared frozen gap input | 77,944 | 33,955 |
-| Change from `bf24281c` | −40 | −14 |
-| **Change from `eee269fe`** | **+160** | **+21** |
+| Eligibility, fill check and shared frozen gap input (`683bbb48`) | 77,944 | 33,955 |
+| Lightweight scale results | 77,886 | 33,932 |
+| Change from `683bbb48` | −58 | −23 |
+| **Change from `eee269fe`** | **+102** | **−2** |
 
-After the four changes, `npm test -- --workers=1 --no-coverage --reporter spec` reported 4,991 passes, 0 failures, 18 skips and 12 existing DST TODOs. All 294 snapshot tests across 32 demos passed without changes to the recordings. TypeScript 5.9.3 passed all four strict consumer tests.
+With lightweight scale results, all 826 focused tests passed. `npm test -- --workers=1 --no-coverage --reporter spec` reported 4,992 passes, 0 failures, 18 skips and 12 existing DST TODOs. All 294 snapshot tests across 32 demos passed without changes to the recordings. TypeScript 5.9.3 passed all four strict consumer tests.
 
-The new tests cover shared empty gap inputs, explicit Y zoom in both modes, point path disposal and the point callback types. The measurements that follow compare specific stages. They do not all use the same baseline.
+The new scale test covers callback receivers, the previous bounds, the new parent bounds and the lifetime of `_scanAbs`. The measurements that follow compare specific stages. They do not all use the same baseline.
 
 ## Runtime cost of the first fix
 
@@ -603,7 +604,7 @@ The probe used two scales, `a` and `b`. The scanner for `a` populated the series
 | `a`, `b` | 7 | 2 | 2 | 7 |
 | `b`, `a` | 7 | 2 | 7 | 7 |
 
-**Adopted:** Each working scale holds its own `_scanAbs`. The default asinh helper reads it through `self._asinhScales` while the core resolves thresholds. A `finally` block removes that reference before the `setScale` hooks, even if a callback throws. No third callback argument is necessary. Outside this phase, the default helper uses the cached magnitude `2`, not the last applied threshold.
+**Adopted:** Each scale has a [temporary result](#lightweight-scale-results) for `_scanAbs`. The default asinh helper reads it through `self._asinhScales` while the core resolves thresholds. A `finally` block removes that reference before the `setScale` hooks, even if a callback throws. No third callback argument is necessary. Outside this phase, the default helper uses the cached magnitude `2`, not the last applied threshold.
 
 **Horizontal sizes.** At `14539779`, the first `autoAxisSize()` call published a provisional width and selected horizontal ticks. An earlier horizontal size callback saw the previous width, or zero on the first layout. A later one saw the provisional width. Both received `null` for `values`.
 
@@ -711,7 +712,7 @@ Rolldown 1.5.1 reproduced the PR bundle byte for byte. Each row shows the differ
 
 The two scale fixes together passed 430 tests across `callback-identity`, `asinh-scan`, `asinh`, `axis-autosize`, `range-y-chart-poc`, `range-y-mode2`, `range-y-horizontal` and `layout`. Separate probes covered both scale orders, both axis orders, reuse of a scanner result, resize and explicit Y resets. These were focused tests, not a full suite or a browser benchmark.
 
-**Scale changes only:** The code groups the static range defaults and releases the working scales in `finally`. Relative to `14539779`, the bundle shrank by 112 minified bytes and 47 gzip bytes. All 663 focused tests passed, including the scan-cost tests. The full core and plugin suite and both strict TypeScript consumer tests passed.
+**Scale changes only:** The code groups the static range defaults and releases the temporary results in `finally`. Relative to `14539779`, the bundle shrank by 112 minified bytes and 47 gzip bytes. All 663 focused tests passed, including the scan-cost tests. The full core and plugin suite and both strict TypeScript consumer tests passed.
 
 **Scale and layout changes:** The rebuilt bundle matches the early-selection prototype in size. It saves another 45 minified bytes and 17 gzip bytes. The total savings relative to `14539779` are 157 minified bytes and 64 gzip bytes. The full suite and all four strict TypeScript consumer tests passed.
 

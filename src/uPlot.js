@@ -1640,21 +1640,21 @@ export default function uPlot(opts, data, then) {
 			ctx.textBaseline = ctxBaseline = baseline;
 	}
 
-	function scanRange(key, wsc, psc, lo, hi) {
-		if (isFullyExplicit(psc.min, psc.max))
+	function scanRange(key, result, request, lo, hi) {
+		if (isFullyExplicit(request.min, request.max))
 			return;
 
-		let minMax = wsc.scan(self, key, lo, hi, viaAutoScaleX);
 		let sc = scales[key];
+		let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
 
 		if (sc.distr == 4)
-			wsc._scanAbs = minMax[2];
-		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
+			result._scanAbs = minMax[2];
+		if (sc._axisY && isFullyImplicit(request.min, request.max)) {
 			// Layout reuses these extrema across resizes. The scanner can reuse its array immediately.
 			sc._rawY = [minMax[0], minMax[1]];
 			shouldLayout = true;
 		}
-		else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc))
+		else if (!applyCalculatedRange(result, request, sc.range(self, minMax[0], minMax[1], key), sc))
 			return;
 
 		sc._lock = false;
@@ -1718,49 +1718,45 @@ export default function uPlot(opts, data, then) {
 		if (xUpdate != null || resetKey != null)
 			resetYSeries(false, resetKeys, xUpdate != null, resetKey);
 
-		let wipScales = {};
+		// Keep new bounds separate until all range callbacks have read the previous bounds.
+		let results = {};
 
 		for (let k in pendScales) {
-			let psc = pendScales[k];
+			let request = pendScales[k];
 
-			if (psc != null) {
+			if (request != null) {
 				let sc = scales[k];
 				if (sc._rawY != null) {
 					shouldLayout = true;
 					sc._rawY = null;
 				}
 
-				// Explicit bounds need no working copy for scan or range callbacks.
-				if (isFullyExplicit(psc.min, psc.max)) {
-					if (!psc.redraw)
+				if (isFullyExplicit(request.min, request.max)) {
+					if (!request.redraw)
 						sc._lock = true;
-					wipScales[k] = psc;
+					results[k] = request;
 					continue;
 				}
 
-				let wsc = wipScales[k] = {...sc};
-				if (dataLen == 0 && wsc.from == null)
-					scanRange(k, wsc, psc);
-				else if (k != xScaleKey || mode == 2) {
-					wsc.min = inf;
-					wsc.max = -inf;
-				}
+				let result = results[k] = {};
+				if (dataLen == 0 && sc.from == null)
+					scanRange(k, result, request);
 			}
 		}
 
 		if (dataLen > 0) {
 			if (mode == 1 && xUpdate != null) {
-				let wsc = wipScales[xScaleKey];
-				scanRange(xScaleKey, wsc, xUpdate);
+				let xRange = results[xScaleKey];
+				scanRange(xScaleKey, xRange, xUpdate);
 
-				i0 = closestIdx(wsc.min, data[0]);
-				i1 = closestIdx(wsc.max, data[0]);
+				i0 = closestIdx(xRange.min, data[0]);
+				i1 = closestIdx(xRange.max, data[0]);
 
 				// Contract out-of-view endpoints only if the indices are not adjacent.
 				if (i1 - i0 > 1) {
-					if (data[0][i0] < wsc.min)
+					if (data[0][i0] < xRange.min)
 						i0++;
-					if (data[0][i1] > wsc.max)
+					if (data[0][i1] > xRange.max)
 						i1--;
 				}
 
@@ -1771,27 +1767,22 @@ export default function uPlot(opts, data, then) {
 			}
 
 			// range independent scales
-			for (let k in wipScales) {
-				let wsc = wipScales[k];
-				if (wsc.from == null && (mode == 2 || k != xScaleKey))
-					scanRange(k, wsc, pendScales[k], i0, i1);
+			for (let k in results) {
+				if (scales[k].from == null && (mode == 2 || k != xScaleKey))
+					scanRange(k, results[k], pendScales[k], i0, i1);
 			}
 		}
 
 		// range dependent scales
-		for (let k in wipScales) {
-			let wsc = wipScales[k];
+		for (let k in results) {
+			let sc = scales[k];
 
-			if (wsc.from != null) {
-				let base = wipScales[wsc.from];
-
-				if (base.min == null)
-					wsc.min = wsc.max = null;
-				else {
-					let minMax = wsc.range(self, base.min, base.max, k);
-					wsc.min = minMax[0];
-					wsc.max = minMax[1];
-				}
+			if (sc.from != null) {
+				let base = results[sc.from];
+				let minMax = base.min == null ? nullNullTuple : sc.range(self, base.min, base.max, k);
+				let result = results[k];
+				result.min = minMax[0];
+				result.max = minMax[1];
 			}
 		}
 
@@ -1799,18 +1790,18 @@ export default function uPlot(opts, data, then) {
 		let anyChanged = false;
 
 		// A threshold callback can delegate to another scale, regardless of scale order.
-		self._asinhScales = wipScales;
+		self._asinhScales = results;
 		try {
-			for (let k in wipScales) {
-				let wsc = wipScales[k];
+			for (let k in results) {
 				let sc = scales[k];
 
 				if (sc._rawY != null)
 					continue;
 
-				if (sc.min != wsc.min || sc.max != wsc.max) {
-					sc.min = wsc.min;
-					sc.max = wsc.max;
+				let result = results[k];
+				if (sc.min != result.min || sc.max != result.max) {
+					sc.min = result.min;
+					sc.max = result.max;
 
 					changed[k] = anyChanged = true;
 				}
