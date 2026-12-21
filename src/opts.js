@@ -190,14 +190,21 @@ function genTimeStuffs(ms) {
 			}
 
 			let step;
-			if (period != null) {
-				// Step into the target month or year before flooring to its first day.
-				let yearly = period == PERIOD_YEAR;
-				let days = yearly ? 366 : 32;
-				foundIncr = foundIncr / (yearly ? y : mo) * days * d;
-				if (yearly)
-					split += foundIncr * floor(minDate.getYear() / days);
+			if (period == PERIOD_YEAR) {
+				let years = foundIncr / y;
+				if (onlyWhole(years)) {
+					let year = getFullYear(minDate);
+					// Aim a week into the target year before floorSOP. The Gregorian mean
+					// limits leap-day drift, and the margin covers backward offset changes.
+					let intoYear = n => (n * 365.2425 + 7) * d;
+					split += intoYear(ceil(year / years) * years - year);
+					foundIncr = intoYear(years);
+				}
+				else
+					foundIncr = years * 366 * d;
 			}
+			else if (period == PERIOD_MONTH)
+				foundIncr = foundIncr / mo * 32 * d;
 			else {
 				step = foundIncr / (isDays ? d : h);
 				split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);

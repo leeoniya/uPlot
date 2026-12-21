@@ -136,6 +136,41 @@ for (const ms of [1, 1e-3]) {
 			}
 		}
 
+		it('keeps January 1 ticks before 1900 and from 2266 onward', () => {
+			const jan = year => timestamp(`${year}-01-01`);
+			assert.deepEqual(splits(utc, jan(1894), jan(1909), 5 * 365 * day, flags[0]), [1895, 1900, 1905].map(jan));
+			assert.deepEqual(splits(utc, jan(2266), jan(2269), 365 * day, flags[0]), [2266, 2267, 2268, 2269].map(jan));
+		});
+
+		for (const years of [2, 5, 10, 25, 50, 100]) {
+			it(`keeps ${years}-year ticks on divisible years across pans in the axis zone`, () => {
+				const jan = year => timestamp(`${year}-01-01T00:00:00-06:00`);
+				const expected = [2000, 2000 + years, 2000 + 2 * years].map(jan);
+				const ticks = min => splits(chicago, min, expected[2], years * 365 * day, flags[0]);
+				assert.deepEqual(ticks(jan(1999)), expected);
+				assert.deepEqual(ticks(timestamp('2000-01-01T00:00:00Z')), expected);
+				assert.deepEqual(ticks(jan(2000)), expected);
+				assert.deepEqual(ticks(jan(2000) + day * ms), expected.slice(1));
+			});
+		}
+
+		it('advances past a leap year with a backward zone offset change', () => {
+			const almaty = zoned('Asia/Almaty');
+			const min = timestamp('2024-01-01T00:00:00+06:00');
+			const max = timestamp('2025-01-01T00:00:00+05:00');
+			let calls = 0;
+			const ticks = splits(ts => {
+				assert.ok(++calls < 10, 'yearly ticks must advance');
+				return almaty(ts);
+			}, min, max, 365 * day, flags[0]);
+			assert.deepEqual(ticks, [min, max]);
+		});
+
+		it('does not align fractional year increments', () => {
+			const jan = year => timestamp(`${year}-01-01`);
+			assert.deepEqual(splits(utc, jan(2026), jan(2030), 2.5 * 365 * day, flags[0]), [2026, 2028, 2030].map(jan));
+		});
+
 		for (const example of [
 			{ name: 'month', min: '2023-12-15', max: '2024-04-01', incr: 30 * day, dates: ['2024-01-01', '2024-02-01', '2024-03-01', '2024-04-01'] },
 			{ name: 'year', min: '2023-07-01', max: '2026-01-01', incr: 365 * day, dates: ['2024-01-01', '2025-01-01', '2026-01-01'] },

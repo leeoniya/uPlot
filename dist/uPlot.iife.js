@@ -876,12 +876,16 @@ var uPlot = (function() {
 					return splits;
 				}
 				let step;
-				if (period != null) {
-					let yearly = period == 5;
-					let days = yearly ? 366 : 32;
-					foundIncr = foundIncr / (yearly ? y : mo) * days * d;
-					if (yearly) split += foundIncr * floor(minDate.getYear() / days);
-				} else {
+				if (period == 5) {
+					let years = foundIncr / y;
+					if (onlyWhole(years)) {
+						let year = getFullYear(minDate);
+						let intoYear = (n) => (n * 365.2425 + 7) * d;
+						split += intoYear(ceil(year / years) * years - year);
+						foundIncr = intoYear(years);
+					} else foundIncr = years * 366 * d;
+				} else if (period == 4) foundIncr = foundIncr / mo * 32 * d;
+				else {
 					step = foundIncr / (isDays ? d : h);
 					split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 				}

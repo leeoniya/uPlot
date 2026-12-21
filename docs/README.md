@@ -744,6 +744,7 @@ let opts = {
   - `uPlot.numSplits` starts linear ticks at the first multiple of `foundIncr` at or above `scaleMin`. With `forceMin` set to `true`, ticks start at `scaleMin`, as in the [latency histogram demo](../demos/latency-heatmap.html). For ordinal axes, the callback receives the full viewport. `uPlot.numSplits` limits forced ticks to the visible index range.
   - `uPlot.logSplits` uses the logarithmic base of the scale and the `axis.logExp` option. It ignores `forceMin`.
   - `uPlot.asinhSplits` uses the asinh threshold of the scale. `forceMin` applies only when the entire range is in the linear region.
+  - For whole-year increments, the built-in time axis places ticks on January 1 in years divisible by the increment. For example, a five-year increment on a 2026–2040 axis gives ticks in 2030, 2035 and 2040.
 - `nice` controls calendar adjustments in the built-in time-axis splits. Its defaults are `{dst: true, first: false}`.
   - `dst: true` realigns multi-hour ticks to a local-midnight cadence across DST transitions. `false` keeps uniform elapsed-time intervals. Day-based ticks retain their local-midnight correction with either setting.
   - `first: true` enforces month-start ticks for multi-day increments and removes a preceding tick if the spacing is too small. `false` continues the cadence across month boundaries without forcing a tick on the first. Monthly and yearly increments are unchanged.
