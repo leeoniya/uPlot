@@ -216,12 +216,12 @@ function fmtNumDec(value, min = 0, max = 3) {
 			while (end && digits[end - 1] === "9") end--;
 			digits = end ? digits.slice(0, end - 1) + (+digits[end - 1] + 1) : "1";
 			if (!end) point++;
-		} else digits = digits.slice(0, end);
+		} else {
+			while (end > point + min && digits[end - 1] === "0") end--;
+			digits = digits.slice(0, end);
+		}
 	}
-	end = digits.length;
-	const stop = point + min;
-	while (end > stop && digits[end - 1] === "0") end--;
-	digits = digits.slice(0, end).padEnd(stop, "0");
+	if (digits.length < point + min) digits = digits.padEnd(point + min, "0");
 	let out = digits.length > point ? "." + digits.slice(point) : "";
 	while (point > 3) {
 		out = "," + digits.slice(point - 3, point) + out;
@@ -1868,16 +1868,17 @@ function createTooltip(self, options, cachedRect) {
 		const { left, top } = self.cursor;
 		const x = rect.left + left;
 		const y = rect.top + top;
-		const viewport = win.document.documentElement;
-		const viewportWidth = viewport.clientWidth;
-		const viewportHeight = viewport.clientHeight;
-		const visible = self.tooltip.order.length > 0 && self.tooltip.idxs.some((idx) => idx != null) && left >= 0 && top >= 0 && left <= rect.width && top <= rect.height && x >= 0 && y >= 0 && x <= viewportWidth && y <= viewportHeight;
-		node.style.display = visible ? "" : "none";
-		if (visible) {
-			const tx = x + width + gap > viewportWidth ? x - width - gap : x + gap;
-			const ty = y + height + gap > viewportHeight ? y - height - gap : y + gap;
-			node.style.transform = `translate(${tx}px, ${ty}px)`;
+		if (self.tooltip.order.length > 0 && self.tooltip.idxs.some((idx) => idx != null) && left >= 0 && top >= 0 && left <= rect.width && top <= rect.height && x >= 0 && y >= 0) {
+			const { clientWidth, clientHeight } = win.document.documentElement;
+			if (x <= clientWidth && y <= clientHeight) {
+				node.style.display = "";
+				const tx = x + width + gap > clientWidth ? x - width - gap : x + gap;
+				const ty = y + height + gap > clientHeight ? y - height - gap : y + gap;
+				node.style.transform = `translate(${tx}px, ${ty}px)`;
+				return;
+			}
 		}
+		node.style.display = "none";
 	}
 	const syncRect = () => self.syncRect();
 	return {
@@ -1955,12 +1956,8 @@ function measureAxisLabels(axis, pxRatio) {
 	axis._widthFont = font;
 	axis._labelValues = values;
 }
-function rotationCos(rotate) {
-	let value = cos(-rotate * PI / 180);
-	return rotate % 90 == 0 ? round(value) : value;
-}
-function rotationSin(rotate) {
-	let value = sin(-rotate * PI / 180);
+function rotation(rotate, trig) {
+	let value = trig(-rotate * PI / 180);
 	return rotate % 90 == 0 ? round(value) : value;
 }
 function labelHeight(axis, height) {
@@ -1986,17 +1983,17 @@ function autoAxisSize(self, values, axisIdx) {
 		let { _labelValues, _labelWidths } = axis;
 		let width = -1;
 		for (let i = 0; i < _labelWidths.length; i++) if (_labelValues[i] != null) width = max(width, _labelWidths[i]);
-		if (width >= 0) extent = vertical ? width : width * abs(rotationSin(rotate)) + height / 2 * rotationCos(rotate);
+		if (width >= 0) extent = vertical ? width : width * abs(rotation(rotate, sin)) + height / 2 * rotation(rotate, cos);
 	} else extent = labelHeight(axis, height);
 	return (axis.ticks.show ? axis.ticks.size : 0) + axis.gap + extent;
 }
 function axisOverflow(axis, scale, pxRatio, minWidth, leftBase, rightBase, padding) {
 	let { _labelValues, _labelWidths, _splits } = axis;
 	let rotate = axis._rotate || 0;
-	let cos = rotationCos(rotate);
-	let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cos : 0;
-	let rightFactor = rotate == 0 ? .5 : rotate < 0 ? cos : 0;
-	let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotationSin(rotate));
+	let cosine = rotation(rotate, cos);
+	let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cosine : 0;
+	let rightFactor = rotate == 0 ? .5 : rotate < 0 ? cosine : 0;
+	let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotation(rotate, sin));
 	for (let i = 0; i < _labelWidths.length; i++) {
 		if (_labelValues[i] == null) continue;
 		let fraction = minWidth > 0 ? scale.valToPct(_splits[i]) : 0;
@@ -2823,59 +2820,53 @@ function bars(opts) {
 	};
 }
 
-// src/paths/spline.js
-function splineInterp(interp, opts) {
-	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
-		const { series, paths, xs, ys, first, last, dir } = line;
-		let xCoords = [];
-		let yCoords = [];
-		let gapStart;
-		for (let i = first, stop = last + dir; i != stop; i += dir) {
-			let yVal = ys[i];
-			if (yVal != null) {
-				xCoords.push(pixelForX(xs[i]));
-				yCoords.push(pixelForY(yVal));
-			} else if (yVal === null) gapStart ??= i;
-		}
-		paths.stroke = interp(xCoords, yCoords, moveTo, lineTo, bezierCurveTo, series.pxRound);
-		line.x0 = xCoords[0];
-		line.x1 = xCoords[xCoords.length - 1];
-		if (gapStart != null && !series.spanGaps) resolveGaps(line, pixelForX, gapStart);
-	});
-}
-
 // src/paths/monotoneCubic.js
 function monotoneCubic(opts) {
-	return splineInterp(_monotoneCubic, opts);
-}
-function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo) {
-	const n = xs.length;
-	if (n < 2) return null;
-	const path = new Path2D();
-	moveTo(path, xs[0], ys[0]);
-	if (n == 2) lineTo(path, xs[1], ys[1]);
-	else {
-		let dx = xs[1] - xs[0];
-		let d = dx == 0 ? 0 : (ys[1] - ys[0]) / dx;
-		let m = d;
-		for (let i = 1; i < n; i++) {
-			let nextDx = dx, nextD = d, nextM = d;
-			if (i < n - 1) {
-				nextDx = xs[i + 1] - xs[i];
-				nextD = nextDx == 0 ? 0 : (ys[i + 1] - ys[i]) / nextDx;
-				nextM = 0;
+	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
+		const { series, paths, xs, ys, first, last, dir } = line;
+		let gapStart, path;
+		let x0, y0, dx, d, m;
+		let x1 = line.x0 = pixelForX(xs[first]);
+		let y1 = pixelForY(ys[first]);
+		let count = 1;
+		function curve(nextM) {
+			bezierCurveTo(path, x0 + dx / 3, y0 + m * dx / 3, x1 - dx / 3, y1 - nextM * dx / 3, x1, y1);
+		}
+		for (let i = first + dir, stop = last + dir; i != stop; i += dir) {
+			let yVal = ys[i];
+			if (yVal == null) {
+				if (yVal === null) gapStart ??= i;
+				continue;
+			}
+			let x = pixelForX(xs[i]), y = pixelForY(yVal);
+			let nextDx = x - x1;
+			let nextD = nextDx == 0 ? 0 : (y - y1) / nextDx;
+			if (count == 1) {
+				path = paths.stroke = new Path2D();
+				moveTo(path, x1, y1);
+				m = nextD;
+			} else {
+				let nextM = 0;
 				if (d !== 0 && nextD !== 0 && d > 0 === nextD > 0) {
 					nextM = 3 * (dx + nextDx) / ((2 * nextDx + dx) / d + (nextDx + 2 * dx) / nextD);
 					if (!isFinite(nextM)) nextM = 0;
 				}
+				curve(nextM);
+				m = nextM;
 			}
-			bezierCurveTo(path, xs[i - 1] + dx / 3, ys[i - 1] + m * dx / 3, xs[i] - dx / 3, ys[i] - nextM * dx / 3, xs[i], ys[i]);
+			x0 = x1;
+			y0 = y1;
+			x1 = x;
+			y1 = y;
 			dx = nextDx;
 			d = nextD;
-			m = nextM;
+			count++;
 		}
-	}
-	return path;
+		line.x1 = x1;
+		if (count == 2) lineTo(path, x1, y1);
+		else if (count > 2) curve(d);
+		if (gapStart != null && !series.spanGaps) resolveGaps(line, pixelForX, gapStart);
+	});
 }
 
 // src/helpers.js
@@ -3159,6 +3150,7 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let data = self._data;
 	let series = self.series;
 	let scale = self.scales[scaleKey];
+	let aligned = self.mode == 1;
 	if (data == null || scale == null) return nullNullTuple;
 	let scaleMin = inf;
 	let scaleMax = -inf;
@@ -3187,15 +3179,13 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 			if (facetMinAbs != null) minAbs = min(minAbs, facetMinAbs);
 		}
 	}
-	if (self.mode == 1) {
-		if (series[0].scale == scaleKey) acc(0, data[0], series[0], null);
-		else for (let i = 1; i < series.length; i++) {
-			let s = series[i];
-			if (s.show && s.scan && s.scale == scaleKey) acc(i, data[i], s, null);
-		}
-	} else for (let i = 1; i < series.length; i++) {
+	if (aligned && series[0].scale == scaleKey) acc(0, data[0], series[0], null);
+	else for (let i = 1; i < series.length; i++) {
 		let s = series[i];
-		if (s.show && s.scan) for (let fi = 0; fi < s.facets.length; fi++) {
+		if (!s.show || !s.scan) continue;
+		if (aligned) {
+			if (s.scale == scaleKey) acc(i, data[i], s, null);
+		} else for (let fi = 0; fi < s.facets.length; fi++) {
 			let facet = s.facets[fi];
 			if (facet.scan && facet.scale == scaleKey) acc(i, data[i][fi], facet, fi == 1 ? s : null);
 		}

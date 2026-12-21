@@ -328,15 +328,17 @@ export function fmtNumDec(value, min = 0, max = 3) {
 			if (!end)
 				point++;
 		}
-		else
+		else {
+			// Shortest decimals and the incremented carry digit already end
+			// in a nonzero fractional digit. Only truncation can expose zeroes.
+			while (end > point + min && digits[end - 1] === '0')
+				end--;
 			digits = digits.slice(0, end);
+		}
 	}
 
-	end = digits.length;
-	const stop = point + min;
-	while (end > stop && digits[end - 1] === '0')
-		end--;
-	digits = digits.slice(0, end).padEnd(stop, '0');
+	if (digits.length < point + min)
+		digits = digits.padEnd(point + min, '0');
 
 	let out = digits.length > point ? '.' + digits.slice(point) : '';
 	while (point > 3) {

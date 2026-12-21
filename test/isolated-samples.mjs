@@ -86,6 +86,22 @@ describe('line path callback order', () => {
 	}
 });
 
+it('uses adjacent valid samples for spline tangents and draws a straight line for just two', async t => {
+	const xs = [0, 1, 2, 3, 4, 5, 6];
+	const u = await plot(t, [xs, [null, 1, undefined, 2.5, null, 7, undefined]], [{
+		paths: uPlot.paths.spline(), stroke: 'blue', points: noPoints,
+	}], { width: 18 });
+
+	// Projected points (6, 90), (18, 75), (30, 30) have unequal slopes of the same sign.
+	assert.deepEqual(calls(u.series[1]._paths.stroke.log, 'bezierCurveTo'), [
+		[10, 85, 14, 82.5, 18, 75],
+		[22, 67.5, 26, 45, 30, 30],
+	]);
+
+	u.batch(() => u.setData([xs, [null, 1, undefined, null, null, 7, undefined]]));
+	assert.deepEqual(u.series[1]._paths.stroke.log, [['moveTo', [6, 90]], ['lineTo', [30, 30]]]);
+});
+
 describe('default series points at isolated samples', () => {
 	for (const name of builders) {
 		it(`${name}: marks only the interior and edge singletons at high density`, t =>

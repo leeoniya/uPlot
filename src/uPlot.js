@@ -323,6 +323,7 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let data = self._data;
 	let series = self.series;
 	let scale = self.scales[scaleKey];
+	let aligned = self.mode == 1;
 
 	if (data == null || scale == null)
 		return nullNullTuple;
@@ -375,23 +376,19 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 		}
 	}
 
-	if (self.mode == 1) {
-		if (series[0].scale == scaleKey)
-			acc(0, data[0], series[0], null);
-		else {
-			for (let i = 1; i < series.length; i++) {
-				let s = series[i];
-
-				if (s.show && s.scan && s.scale == scaleKey)
-					acc(i, data[i], s, null);
-			}
-		}
-	}
+	if (aligned && series[0].scale == scaleKey)
+		acc(0, data[0], series[0], null);
 	else {
 		for (let i = 1; i < series.length; i++) {
 			let s = series[i];
+			if (!s.show || !s.scan)
+				continue;
 
-			if (s.show && s.scan) {
+			if (aligned) {
+				if (s.scale == scaleKey)
+					acc(i, data[i], s, null);
+			}
+			else {
 				for (let fi = 0; fi < s.facets.length; fi++) {
 					let facet = s.facets[fi];
 
