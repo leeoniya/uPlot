@@ -45,7 +45,19 @@ import {
 	sizeCursorPoint,
 } from './dom.js';
 
-import { floorSOP, midnightOffset, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
+import {
+	getFullYear,
+	getMonth,
+	getDate,
+	getHours,
+	getMinutes,
+	getSeconds,
+	floorSOP,
+	midnightOffset,
+	PERIOD_DAY,
+	PERIOD_MONTH,
+	PERIOD_YEAR,
+} from './fmtDate.js';
 
 //export const series = [];
 
@@ -188,7 +200,7 @@ function genTimeStuffs(ms) {
 			}
 			else {
 				step = foundIncr / (isDays ? d : h);
-				split += foundIncr * floor((isDays ? minDate.getDate() - 1 : minDate.getHours()) / step);
+				split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 			}
 
 			let prev = -inf;
@@ -201,14 +213,14 @@ function genTimeStuffs(ms) {
 					if (adjust != 0) {
 						let next = tzDate(split + adjust);
 						// Do not move into the previous date when midnight is skipped.
-						if (adjust > 0 || next.getDate() == date.getDate()) {
+						if (adjust > 0 || getDate(next) == getDate(date)) {
 							split += adjust;
 							date = next;
 						}
 					}
 
 					// rolled over into next month onto non-divisible incr, reset baseline
-					if (nice.first && (date.getDate() - 1) % step > 0) {
+					if (nice.first && (getDate(date) - 1) % step > 0) {
 						date = floorSOP(date, PERIOD_MONTH);
 						split = date.getTime() * ms;
 
@@ -222,8 +234,8 @@ function genTimeStuffs(ms) {
 						break;
 					prev = split;
 				}
-				else if (nice.dst && tzDate(split).getHours() % step > 0)
-					split += tzDate(split - h).getHours() % step == 0 ? -h : h;
+				else if (nice.dst && getHours(tzDate(split)) % step > 0)
+					split += getHours(tzDate(split - h)) % step == 0 ? -h : h;
 
 				if (split > scaleMax)
 					break;
@@ -259,34 +271,36 @@ export function timeAxisStamps(stampCfg, fmtDate) {
 // currently we ignore this for months since they're *nearly* uniform and the added complexity is not worth it
 export function timeAxisVals(tzDate, stamps) {
 	return (self, splits, axisIdx, foundSpace, foundIncr) => {
-		let s = stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
+		let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] =
+			stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
 
-		// these track boundaries when a full label is needed again
-		let prevYear;
-		let prevMnth;
-		let prevDate;
-		let prevHour;
-		let prevMins;
-		let prevSecs;
+		// NaN keeps comparisons numeric and makes every field roll over on the first tick.
+		let prevYear = NaN;
+		let prevMnth = NaN;
+		let prevDate = NaN;
+		let prevHour = NaN;
+		let prevMins = NaN;
+		let prevSecs = NaN;
 
 		return splits.map(split => {
 			let date = tzDate(split);
 
-			let newYear = date.getFullYear();
-			let newMnth = date.getMonth();
-			let newDate = date.getDate();
-			let newHour = date.getHours();
-			let newMins = date.getMinutes();
-			let newSecs = date.getSeconds();
+			// Keep the calls direct: a loop over the six readers slows down native Dates.
+			let newYear = getFullYear(date);
+			let newMnth = getMonth(date);
+			let newDate = getDate(date);
+			let newHour = getHours(date);
+			let newMins = getMinutes(date);
+			let newSecs = getSeconds(date);
 
 			let stamp = (
-				newYear != prevYear && s[2] ||
-				newMnth != prevMnth && s[3] ||
-				newDate != prevDate && s[4] ||
-				newHour != prevHour && s[5] ||
-				newMins != prevMins && s[6] ||
-				newSecs != prevSecs && s[7] ||
-				                       s[1]
+				newYear != prevYear && fmtYear ||
+				newMnth != prevMnth && fmtMonth ||
+				newDate != prevDate && fmtDay ||
+				newHour != prevHour && fmtHour ||
+				newMins != prevMins && fmtMinute ||
+				newSecs != prevSecs && fmtSecond ||
+				                       fmt
 			);
 
 			prevYear = newYear;

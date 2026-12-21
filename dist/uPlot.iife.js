@@ -669,27 +669,33 @@ var uPlot = (function() {
 	function zeroPad3(int) {
 		return (int < 10 ? "00" : int < 100 ? "0" : "") + int;
 	}
+	const getFullYear = (d) => d.getFullYear();
+	const getMonth = (d) => d.getMonth();
+	const getDate = (d) => d.getDate();
+	const getHours = (d) => d.getHours();
+	const getMinutes = (d) => d.getMinutes();
+	const getSeconds = (d) => d.getSeconds();
 	const subs = {
-		YYYY: (d) => d.getFullYear(),
-		YY: (d) => (d.getFullYear() + "").slice(2),
-		MMMM: (d, names) => names.MMMM[d.getMonth()],
-		MMM: (d, names) => names.MMM[d.getMonth()],
-		MM: (d) => zeroPad2(d.getMonth() + 1),
-		M: (d) => d.getMonth() + 1,
-		DD: (d) => zeroPad2(d.getDate()),
-		D: (d) => d.getDate(),
+		YYYY: getFullYear,
+		YY: (d) => (getFullYear(d) + "").slice(2),
+		MMMM: (d, names) => names.MMMM[getMonth(d)],
+		MMM: (d, names) => names.MMM[getMonth(d)],
+		MM: (d) => zeroPad2(getMonth(d) + 1),
+		M: (d) => getMonth(d) + 1,
+		DD: (d) => zeroPad2(getDate(d)),
+		D: getDate,
 		WWWW: (d, names) => names.WWWW[d.getDay()],
 		WWW: (d, names) => names.WWW[d.getDay()],
-		HH: (d) => zeroPad2(d.getHours()),
-		H: (d) => d.getHours(),
-		h: (d) => (d.getHours() + 11) % 12 + 1,
-		AA: (d) => d.getHours() >= 12 ? "PM" : "AM",
-		aa: (d) => d.getHours() >= 12 ? "pm" : "am",
-		a: (d) => d.getHours() >= 12 ? "p" : "a",
-		mm: (d) => zeroPad2(d.getMinutes()),
-		m: (d) => d.getMinutes(),
-		ss: (d) => zeroPad2(d.getSeconds()),
-		s: (d) => d.getSeconds(),
+		HH: (d) => zeroPad2(getHours(d)),
+		H: getHours,
+		h: (d) => (getHours(d) + 11) % 12 + 1,
+		AA: (d) => getHours(d) >= 12 ? "PM" : "AM",
+		aa: (d) => getHours(d) >= 12 ? "pm" : "am",
+		a: (d) => getHours(d) >= 12 ? "p" : "a",
+		mm: (d) => zeroPad2(getMinutes(d)),
+		m: getMinutes,
+		ss: (d) => zeroPad2(getSeconds(d)),
+		s: getSeconds,
 		fff: (d) => zeroPad3(d.getMilliseconds())
 	};
 	function fmtDate(tpl, names) {
@@ -814,17 +820,17 @@ var uPlot = (function() {
 		}
 	};
 	function getDayOfYear(date) {
-		let y = date.getFullYear();
-		let m = date.getMonth();
-		let d = date.getDate();
+		let y = getFullYear(date);
+		let m = getMonth(date);
+		let d = getDate(date);
 		return m * 31 - (m > 1 ? (0x3ed6d91b >> m * 3 - 6 & 7) - (y & 3 || !(y % 25) && y & 15 ? 0 : 1) : 0) + d;
 	}
 	function midnightOffset(date) {
-		let mins = date.getHours() * 60 + date.getMinutes();
+		let mins = getHours(date) * 60 + getMinutes(date);
 		return (mins >= 720 ? 1440 : 0) - mins;
 	}
 	function floorSOP(dz, per) {
-		let ts2 = dz.getTime() - (dz.getMilliseconds() + dz.getSeconds() * 1e3 + dz.getMinutes() * 60 * 1e3 + dz.getHours() * 3600 * 1e3 + (per == 4 ? dz.getDate() - 1 : per == 5 ? getDayOfYear(dz) - 1 : 0) * 24 * 3600 * 1e3);
+		let ts2 = dz.getTime() - (dz.getMilliseconds() + getSeconds(dz) * 1e3 + getMinutes(dz) * 60 * 1e3 + getHours(dz) * 3600 * 1e3 + (per == 4 ? getDate(dz) - 1 : per == 5 ? getDayOfYear(dz) - 1 : 0) * 24 * 3600 * 1e3);
 		let dz2 = tzDate(ts2, dz.tz);
 		let adjust = midnightOffset(dz2);
 		if (adjust) dz2 = tzDate(ts2 + adjust * 60 * 1e3, dz.tz);
@@ -877,7 +883,7 @@ var uPlot = (function() {
 					if (yearly) split += foundIncr * floor(minDate.getYear() / days);
 				} else {
 					step = foundIncr / (isDays ? d : h);
-					split += foundIncr * floor((isDays ? minDate.getDate() - 1 : minDate.getHours()) / step);
+					split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 				}
 				let prev = -1e400;
 				for (;; split += foundIncr) {
@@ -887,19 +893,19 @@ var uPlot = (function() {
 						let adjust = midnightOffset(date) * m;
 						if (adjust != 0) {
 							let next = tzDate(split + adjust);
-							if (adjust > 0 || next.getDate() == date.getDate()) {
+							if (adjust > 0 || getDate(next) == getDate(date)) {
 								split += adjust;
 								date = next;
 							}
 						}
-						if (nice.first && (date.getDate() - 1) % step > 0) {
+						if (nice.first && (getDate(date) - 1) % step > 0) {
 							date = floorSOP(date, 4);
 							split = date.getTime() * ms;
 							if (split > prev && split - prev < foundIncr * .7) splits.pop();
 						}
 						if (!(split > prev)) break;
 						prev = split;
-					} else if (nice.dst && tzDate(split).getHours() % step > 0) split += tzDate(split - h).getHours() % step == 0 ? -h : h;
+					} else if (nice.dst && getHours(tzDate(split)) % step > 0) split += getHours(tzDate(split - h)) % step == 0 ? -h : h;
 					if (split > scaleMax) break;
 					if (split >= scaleMin) splits.push(split);
 				}
@@ -1039,22 +1045,22 @@ var uPlot = (function() {
 	}
 	function timeAxisVals(tzDate, stamps) {
 		return (self, splits, axisIdx, foundSpace, foundIncr) => {
-			let s = stamps.find((s) => foundIncr >= s[0]) || stamps[stamps.length - 1];
-			let prevYear;
-			let prevMnth;
-			let prevDate;
-			let prevHour;
-			let prevMins;
-			let prevSecs;
+			let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] = stamps.find((s) => foundIncr >= s[0]) || stamps[stamps.length - 1];
+			let prevYear = NaN;
+			let prevMnth = NaN;
+			let prevDate = NaN;
+			let prevHour = NaN;
+			let prevMins = NaN;
+			let prevSecs = NaN;
 			return splits.map((split) => {
 				let date = tzDate(split);
-				let newYear = date.getFullYear();
-				let newMnth = date.getMonth();
-				let newDate = date.getDate();
-				let newHour = date.getHours();
-				let newMins = date.getMinutes();
-				let newSecs = date.getSeconds();
-				let stamp = newYear != prevYear && s[2] || newMnth != prevMnth && s[3] || newDate != prevDate && s[4] || newHour != prevHour && s[5] || newMins != prevMins && s[6] || newSecs != prevSecs && s[7] || s[1];
+				let newYear = getFullYear(date);
+				let newMnth = getMonth(date);
+				let newDate = getDate(date);
+				let newHour = getHours(date);
+				let newMins = getMinutes(date);
+				let newSecs = getSeconds(date);
+				let stamp = newYear != prevYear && fmtYear || newMnth != prevMnth && fmtMonth || newDate != prevDate && fmtDay || newHour != prevHour && fmtHour || newMins != prevMins && fmtMinute || newSecs != prevSecs && fmtSecond || fmt;
 				prevYear = newYear;
 				prevMnth = newMnth;
 				prevDate = newDate;

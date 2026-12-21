@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { DateZoned, floorSOP, PERIOD_YEAR } from '../src/fmtDate.js';
+import { timeAxisStamps, timeAxisVals } from '../src/opts.js';
 
 it('formats all 24 hours on a 12-hour clock without masking an invalid date', () => {
 	const stamp = uPlot.fmtDate('{h}:{mm}{aa}');
@@ -77,6 +78,20 @@ it('floors March dates to the start of the UTC year across leap-century boundari
 		date.setTimeZone('UTC');
 		assert.equal(floorSOP(date, PERIOD_YEAR).getTime(), Date.UTC(year, 0, 1), String(year));
 	}
+});
+
+it('uses the first changed calendar field and remembers all six when tzDate reuses a Date', () => {
+	const date = new Date();
+	const stamps = timeAxisStamps([[1, 'base', 'Y', 'M', 'D', 'h', 'm', 's', 0]], uPlot.fmtDate);
+	const values = timeAxisVals(ts => {
+		date.setTime(ts);
+		return date;
+	}, stamps);
+	const start = new Date(2024, 0, 1).getTime();
+	const ticks = [start - 1, start, start + 1, start + 1000, start + 60000, start + 3600000,
+		new Date(2024, 0, 2).getTime(), new Date(2024, 1, 1).getTime()];
+	assert.deepEqual(values(null, ticks, 0, 0, 1), ['Y', 'Y', 'base', 's', 'm', 'h', 'D', 'M']);
+	assert.deepEqual(values(null, [start], 0, 0, 1), ['Y']);
 });
 
 it('applies custom time stamps at year boundaries and passes the chosen interval to the axis label', async t => {
