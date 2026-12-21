@@ -207,7 +207,10 @@ export class DateZoned extends Date {
 			this.#str = UTC_STAMP;
 		else {
 			let str = getFormatter(tz)(this);
-			this.#str = str.endsWith('GMT') ? str + '+00:00' : str;
+			// Keep GMT±hh:mm unchanged. Pad bare GMT and drop :ss from historical offsets.
+			this.#str = str.at(-7) == 'T' ? str :
+				str.at(-1) == 'T' ? str + '+00:00' :
+				str.slice(0, -3);
 		}
 	}
 

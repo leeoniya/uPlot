@@ -35,6 +35,17 @@ it('uses the zoned weekday after crossing midnight on each day of the week', () 
 	}
 });
 
+it('keeps local clock seconds when historical GMT offsets include seconds', () => {
+	const date = new DateZoned('1850-06-01T00:00:00.123Z');
+	const stamp = uPlot.fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');
+	date.setTimeZone('Europe/Berlin');
+	assert.equal(stamp(date), 'Sat 1850-06-01 00:53:28.123');
+	assert.equal(date.getTimezoneOffset(), -53);
+	date.setTimeZone('America/New_York');
+	assert.equal(stamp(date), 'Fri 1850-05-31 19:03:58.123');
+	assert.equal(date.getTimezoneOffset(), 296);
+});
+
 it('copies a zoned date independently and switches between regional, GMT, and UTC getters', () => {
 	const date = new DateZoned('2024-01-01T01:02:03.456Z');
 	const stamp = uPlot.fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');

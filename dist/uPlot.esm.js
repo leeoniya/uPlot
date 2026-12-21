@@ -756,7 +756,7 @@ var DateZoned = class DateZoned extends Date {
 		if (tz == "UTC" || tz == "Etc/UTC") this.#str = UTC_STAMP;
 		else {
 			let str = getFormatter(tz)(this);
-			this.#str = str.endsWith("GMT") ? str + "+00:00" : str;
+			this.#str = str.at(-7) == "T" ? str : str.at(-1) == "T" ? str + "+00:00" : str.slice(0, -3);
 		}
 	}
 	static {
