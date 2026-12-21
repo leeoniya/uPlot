@@ -485,6 +485,10 @@ If only one bound is `null`, the explicit bound stays exact for that request.
 Two explicit bounds lock the scale, even if they match the current view. This also applies to initial `min` and `max` and to drag zoom.
 A legend toggle, a redraw, or a resize preserves the locked range. An X zoom still fits automatic Y scales but preserves a manual Y zoom.
 
+If you lock a tick-aware range or pan it without changing its span, the designated axis keeps its automatic tick increment.
+A pan moves the viewport, not the tick values. A zoom or a change in axis length restores ordinary tick selection.
+An initial explicit range has no automatic increment to retain.
+
 To resume automatic ranging on a scale, pass `null` for either bound. To fit Y to a new X window immediately, request both changes together:
 
 ```js

@@ -2985,19 +2985,22 @@ var uPlot = (function() {
 	}
 	function axesCalc(self, ori, fullDim, data0) {
 		self.axes.forEach((axis, i) => {
-			if (!axis._show || axis.side % 2 != ori) return;
+			if (axis.side % 2 != ori) return;
 			let scale = self.scales[axis.scale];
-			let { min, max } = scale;
-			let ranged = scale._rawY != null && scale.axis == i;
+			let { min: lo, max: hi } = scale;
+			let grid = scale.axis == i ? scale._rangeY : null;
+			if (grid && !scale._rawY) {
+				let mag = max(-lo, hi);
+				let tol = min(grid.incr * 1e-7, max(mag, -grid.min, grid.max) * Number.EPSILON * 2);
+				if (!scale._lock || fullDim / grid.count != axis._space || mag / grid.incr >= 1e15 || abs(hi - lo - (grid.max - grid.min)) > tol) grid = scale._rangeY = null;
+			}
+			if (!axis._show) return;
 			let found;
-			if (ranged) {
-				let result = scale._rangeY;
-				found = result?.count > 0 ? [result.incr, fullDim / result.count] : [0, 0];
-				axis._space = found[1];
-			} else if (fullDim <= 0) found = [0, 0];
+			if (lo == null || fullDim <= 0) found = [0, axis._space = 0];
+			else if (grid) found = [grid.incr, axis._space = fullDim / grid.count];
 			else {
-				let minSpace = axis._space = axis.space(self, i, min, max, fullDim);
-				found = findIncr(min, max, axis.incrs(self, i, min, max, fullDim, minSpace), fullDim, minSpace, axis._log);
+				let minSpace = axis._space = axis.space(self, i, lo, hi, fullDim);
+				found = findIncr(lo, hi, axis.incrs(self, i, lo, hi, fullDim, minSpace), fullDim, minSpace, axis._log);
 			}
 			let [_incr, _space] = axis._found = found;
 			if (_space == 0) {
@@ -3006,7 +3009,8 @@ var uPlot = (function() {
 				return;
 			}
 			let ordinal = scale.distr == 2;
-			let splits = axis._splits = axis.splits(self, i, min, max, _incr, _space, ordinal || ranged);
+			let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
+			let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
 			if (ordinal) [splits, _incr] = ordinalTicks(splits, data0);
 			let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);
 			axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;

@@ -401,7 +401,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		});
 	}
 
-	it('switches automatic endpoint ticks to ordinary ticks for identical explicit bounds without resizing', async () => {
+	it('keeps both automatic endpoint ticks when locking a single mixed-sign interval', async () => {
 		const options = { height: 20, plotData: [[0, 1], [-13, 87]], axes: [{ show: false }, { size: 50 }] };
 		const { u, scans } = makePlot(options);
 		const { u: control } = makePlot({ ...options, optIn: false });
@@ -417,12 +417,70 @@ describe('axis-ranging chart POC: one Y scale', () => {
 			control.setScale('y', { ...request });
 			await tick();
 			assert.deepEqual(bounds(u), [-100, 100], 'numeric bounds do not change');
-			assert.notDeepEqual(splits(control), automaticTicks, 'ordinary tick selection differs from POC endpoints');
-			assertOrdinary(u, control);
+			assert.notDeepEqual(splits(control), automaticTicks, 'ordinary tick selection differs from the automatic endpoints');
+			assert.deepEqual(splits(u), automaticTicks);
+			assert.deepEqual(u.axes[1]._found, [200, 20]);
 			assert.deepEqual(u.bbox, bbox, 'no resize or geometry change is needed');
 			assert.equal(scans.length, 0, 'fully explicit setters do not scan');
 		}
 		finally { u.destroy(); control.destroy(); }
+	});
+
+	for (const mode of [1, 2]) {
+		it(`mode ${mode}: a lock or pan preserves the automatic increment, not the automatic bounds`, async t => {
+			const calls = [];
+			const { u, scans } = makePlot({
+				mode, height: 161, plotData: [[0, 1], [6.47, 11.77]],
+				axes: [{ show: false }, { splits(...args) {
+					calls.push(args.slice(2));
+					return uPlot.numSplits(...args);
+				} }, { scale: 'y', side: 1 }],
+			});
+			t.after(() => u.destroy());
+			await tick();
+			assert.deepEqual(bounds(u), [5, 12.5]);
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+			scans.length = 0;
+			for (const [min, max, ticks] of [
+				[5.01, 12.51, [7.5, 10, 12.5]], // The first drag event already moved the viewport.
+				[.8, 8.3, [2.5, 5, 7.5]],
+				[5, 12.5, [5, 7.5, 10, 12.5]],
+			]) {
+				u.batch(() => u.setRange('y', min, max));
+				assert.deepEqual(bounds(u), [min, max]);
+				assert.deepEqual(splits(u), ticks);
+				assert.deepEqual(calls.at(-1), [min, max, 2.5, 161 / 3, min == 5]);
+				assert.equal(u.axes[2]._found[0], 2, 'the other axis stays ordinary');
+			}
+			u.batch(() => u.redraw(false, true));
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+			assert.equal(u.scales.y._rawY, null);
+			assert.equal(u.scales.y._lock, true);
+			u.batch(() => u.setRange('y', 5, 12.499));
+			assert.deepEqual(splits(u), [6, 8, 10, 12], 'zoom selects an ordinary increment');
+			assert.equal(scans.length, 0);
+			u.batch(() => u.setRange('y', null, null));
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+		});
+	}
+
+	it('does not apply an old grid to a new lock after a zoom, partial range or empty data', async t => {
+		const plotData = [[0, 1], [6.47, 11.77]];
+		const { u } = makePlot({ height: 161, plotData });
+		t.after(() => u.destroy());
+		await tick();
+		for (const change of [
+			() => u.setRange('y', 5, 12.5 - 1e-9), // A real zoom, not subtraction error from a pan.
+			() => u.setRange('y', 4.8, null), // Same span as the automatic range, but only one explicit side.
+			() => { u.setData([[], []], false); u.setRange('y', null, 12.5); },
+			() => u.setData([[], []]),
+		]) {
+			u.batch(() => u.setData(plotData));
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+			u.batch(change);
+			u.batch(() => u.setRange('y', 5, 12.5));
+			assert.deepEqual(splits(u), [6, 8, 10, 12]);
+		}
 	});
 
 	it('rejects a historical stroke after the canvas is cleared without redrawing the retained path', async () => {

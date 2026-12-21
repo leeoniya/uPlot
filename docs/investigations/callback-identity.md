@@ -574,13 +574,14 @@ The filter reuses `paths._isolated` without a new array or data scan. The change
 | --- | --- | --- |
 | Initial automatic range or `setRange('y', null, null)` | Tick-aware | Tick-aware |
 | One explicit bound | Ordinary calculation for the other bound | Ordinary |
-| Two explicit bounds, including a Y-only drag zoom | Exact, no range scan | Ordinary |
+| Lock or pan of an automatic range | Exact, no range scan | Retain the increment at the same span and axis length |
+| Initial explicit bounds or a change in span | Exact, no range scan | Ordinary |
 
 Both data modes gave the same result with `auto: false`, `axis: 1`, `ramp: 0` and a 400px plot height. The initial ticks were `[0, 100]`. A Y zoom to `[23, 67]` kept those exact bounds and selected ticks from 25 to 65 in steps of 5. The zoom required no scan. The ticks matched a control without `scale.axis`, including after resize. A reset to two null bounds restored `[0, 100]`.
 
 For eligible scales, `scale.axis` identifies the axis that determines the automatic bounds and increment. The designated splitter then receives the bounds, increment, spacing and `forceMin: true`. The default splitter, `uPlot.numSplits`, a wrapper and a fixed tick array all leave the range policy intact. A custom splitter can replace the ticks, even on a one-interval grid. `axis.exact` controls the automatic grid, not the length of the returned array.
 
-`initAxis()` no longer checks `axis.splits` for eligibility. `axesCalc()` now checks once whether this axis owns the active range. It uses that decision for both increment selection and `forceMin`. This removes `getIncrSpace()` and the one-interval bypass. All valid grids use the same call to `axis.splits`. Empty and unsupported ranges still produce no ticks.
+`initAxis()` no longer checks `axis.splits` for eligibility. `axesCalc()` uses the retained increment only on the designated axis. At the original bounds, it passes `forceMin: true`. After a pan, it passes `forceMin: false` so the ticks do not move with the viewport. This removes `getIncrSpace()` and the one-interval bypass. All valid grids use the same call to `axis.splits`. Empty and unsupported ranges still produce no ticks.
 
 **Precision:** On `[-0.1, 0.2]`, the span is `0.30000000000000004`. Addition gives `0.20000000000000004`, which exceeds the upper bound. With `forceMin: true` and an increment equal to the span, `uPlot.numSplits` returns the endpoints directly. The D3 comparison demo and the range tests no longer need their own one-interval branches.
 

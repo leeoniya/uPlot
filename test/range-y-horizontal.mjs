@@ -250,6 +250,22 @@ describe('horizontal tick-aware Y ranging', () => {
 		}
 	});
 
+	it('keeps the exact grid on a horizontal lock until the plot width changes', async () => {
+		const { u, scans } = mount({ axis: { exact: true, ramp: .25 } });
+		await tick();
+		const { min, max, incr } = assertRange(u, 870, 100);
+		const ticks = splits(u).slice();
+		scans.length = 0;
+		u.batch(() => u.setScale('y', { min, max }));
+		assert.deepEqual(splits(u), ticks);
+		u.batch(() => u.setSize({ width: 900, height: 500 }));
+		assert.deepEqual(splits(u), ticks, 'height does not affect the horizontal grid');
+		u.batch(() => u.setSize({ width: 300, height: 500 }));
+		assert.deepEqual(bounds(u), [min, max]);
+		assert.notEqual(u.axes[1]._found[0], incr);
+		assert.equal(scans.length, 0);
+	});
+
 	it('retains ordinary explicit bounds and restores horizontal ranging after reset', async () => {
 		const { u } = mount();
 		await tick();

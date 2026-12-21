@@ -34,7 +34,7 @@ The current count policy uses the plot dimension, target spacing, and `axis.ramp
 - Built-in scanners only for the MVP guarantee. General custom-scanner support is deferred.
 - No dependent scales or parents of dependent scales.
 - Declarative `Range.Config` objects and partial range arrays can participate when active limits align with built-in tick increments.
-- Fixed arrays, range functions, and concrete setter requests remain on the ordinary path.
+- Fixed arrays and range functions use ordinary ranging. Concrete setter requests bypass ranging.
 - No convergence or repeated label measurement.
 - Normal asynchronous rendering and automatic microtask batching only.
 - Legacy synchronous `batch()` behavior and its reentrancy are outside this experiment.
@@ -58,7 +58,7 @@ A configuration with a non-null `flat` value uses the ordinary path. Null or und
 
 A partial range array uses hard-plus-soft normalization. For example, `[0, null]` fixes the lower endpoint and automatically ranges the upper endpoint.
 
-A fixed range array or a range function uses the ordinary path. A concrete `setScale()` request also uses the ordinary path.
+A fixed range array or a range function uses the ordinary path. Two concrete bounds bypass ranging and lock the scale.
 
 A reset with two null bounds returns the scale to the tick-aware path. `scale.auto` controls implicit updates, not eligibility.
 The core copies the two scanner extrema for layout. A scanner can reuse its result array on the next call.
@@ -103,7 +103,7 @@ The [migration guide](../README.md#soft-limit-migration) explains each old mode 
 
 An active limit must align with the selected built-in tick increment.
 
-Concrete setter requests remain outside the alignment guarantee. This experiment does not change global setter semantics.
+A lock at the automatic bounds preserves the increment and endpoint ticks. A pan preserves the increment but does not force endpoint ticks.
 
 ### Minimum range padding
 
@@ -247,7 +247,7 @@ Horizontal tick counts use the provisional plot width and `axis.space`. Overflow
 
 Empty data produces null bounds and no ticks. Unsupported numeric inputs also produce null bounds and no ticks, rather than an ordinary-range fallback.
 
-`axesCalc()` uses the retained increment and calls `axis.splits` with `forceMin: true` for the designated axis. For one interval, `uPlot.numSplits` returns the exact endpoints. A custom splitter can choose other tick positions without changing the bounds.
+At the automatic bounds, `axesCalc()` calls the designated `axis.splits` with the retained increment and `forceMin: true`. After a pan, it passes `forceMin: false`. For one interval, `uPlot.numSplits` returns the exact endpoints. A custom splitter can choose other tick positions without changing the bounds.
 
 ### Shared layout completion
 
@@ -293,11 +293,13 @@ In a mixed chart, an ordinary X hook can therefore observe previous tick-aware Y
 | Series visibility | Refreshes affected unlocked scales and preserves explicit bounds | Recalculates automatic ranges and visible axes |
 | `setSize()` | No data scan | Ordinary bounds remain unchanged. Tick-aware bounds use cached extrema and the new plot dimension |
 | `redraw(false, true)` | No data scan | Recalculates axes. Unchanged geometry and bounds retain series paths |
-| Concrete Y setter request | Locks the bounds and clears the tick-aware cache | Restores ordinary tick selection, even when bounds are unchanged |
+| Two concrete Y bounds | Locks the bounds and clears the raw extrema | Keeps the automatic increment for a lock or pan at the same span and axis length |
 
 These rows describe the requested update without additional work requested by callbacks. Resize never feeds display bounds back into the raw-extrema cache.
 
-`_axisY` records eligibility. A non-null `_rawY` activates deferred ranging, including `[null, null]` for empty data. `_rangeY` holds the result for the current layout.
+`_axisY` records eligibility. A non-null `_rawY` activates deferred ranging, including `[null, null]` for empty data.
+`_rangeY` holds the automatic grid. The designated axis stores its pixel spacing in `_space`.
+A change in span or axis length discards the locked grid. A partial request also restores ordinary tick selection.
 
 ### End of commit and follow-up work
 

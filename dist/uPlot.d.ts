@@ -902,7 +902,8 @@ declare namespace uPlot {
 		 * Experimental axis index for tick-aware ranging of independent linear numeric scales.
 		 * Supports both modes, except the primary X scale in mode 1. Requires a compatible axis and declarative range policy.
 		 * The scale selects bounds and an increment before axis.splits selects ticks.
-		 * Explicit bounds, custom range functions, explicit axis.incrs and explicit vertical axis.space bypass tick-aware ranging.
+		 * Explicit bounds bypass ranging. A lock or pan retains the automatic increment until the span or axis length changes.
+		 * Custom range functions, explicit axis.incrs and explicit vertical axis.space bypass tick-aware ranging.
 		 * Mode 2 scans full facets, independent of X zoom.
 		 */
 		axis?: number;
@@ -1546,7 +1547,7 @@ declare namespace uPlot {
 		nice?: Axis.Nice;
 
 		/** Positions for ticks, labels and grid lines. Explicit splits do not disable tick-aware ranging.
-		 * The designated axis receives the selected bounds, increment, spacing and forceMin: true, even for one interval. */
+		 * The designated axis receives forceMin: true at the automatic bounds and false after a pan. */
 		splits?: Axis.Splits;
 
 		/**

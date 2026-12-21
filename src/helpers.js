@@ -1,5 +1,5 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { abs, assign, clamp, closestIdx, fnOrSelf, max, retNull } from './utils.js';
+import { abs, assign, clamp, closestIdx, fnOrSelf, max, min, retNull } from './utils.js';
 import { ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
@@ -240,25 +240,35 @@ export function ordinalTicks(indices, data0) {
 
 export function axesCalc(self, ori, fullDim, data0) {
 	self.axes.forEach((axis, i) => {
-		if (!axis._show || axis.side % 2 != ori)
+		if (axis.side % 2 != ori)
 			return;
 
 		let scale = self.scales[axis.scale];
-		let {min, max} = scale;
-		let ranged = scale._rawY != null && scale.axis == i;
-		let found;
+		let {min: lo, max: hi} = scale;
+		let grid = scale.axis == i ? scale._rangeY : null;
 
-		if (ranged) {
-			let result = scale._rangeY;
-			found = result?.count > 0 ? [result.incr, fullDim / result.count] : [0, 0];
-			axis._space = found[1];
+		// A lock or pan keeps the automatic grid at the same pixel spacing.
+		// Allow subtraction error in the span, capped as in makeIncrRound().
+		if (grid && !scale._rawY) {
+			let mag = max(-lo, hi);
+			let tol = min(grid.incr * 1e-7, max(mag, -grid.min, grid.max) * Number.EPSILON * 2);
+			if (!scale._lock || fullDim / grid.count != axis._space ||
+				mag / grid.incr >= 1e15 || abs((hi - lo) - (grid.max - grid.min)) > tol)
+				grid = scale._rangeY = null;
 		}
-		else if (fullDim <= 0)
-			found = [0, 0];
+
+		if (!axis._show)
+			return;
+
+		let found;
+		if (lo == null || fullDim <= 0)
+			found = [0, axis._space = 0];
+		else if (grid)
+			found = [grid.incr, axis._space = fullDim / grid.count];
 		else {
-			let minSpace = axis._space = axis.space(self, i, min, max, fullDim);
-			let incrs = axis.incrs(self, i, min, max, fullDim, minSpace);
-			found = findIncr(min, max, incrs, fullDim, minSpace, axis._log);
+			let minSpace = axis._space = axis.space(self, i, lo, hi, fullDim);
+			let incrs = axis.incrs(self, i, lo, hi, fullDim, minSpace);
+			found = findIncr(lo, hi, incrs, fullDim, minSpace, axis._log);
 		}
 
 		let [_incr, _space] = axis._found = found;
@@ -270,7 +280,9 @@ export function axesCalc(self, ori, fullDim, data0) {
 		}
 
 		let ordinal = scale.distr == 2;
-		let splits = axis._splits = axis.splits(self, i, min, max, _incr, _space, ordinal || ranged);
+		// After a pan, keep the increment but do not move the grid with the viewport.
+		let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
+		let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
 
 		if (ordinal)
 			[splits, _incr] = ordinalTicks(splits, data0);
