@@ -1,5 +1,6 @@
 export const FEAT_TIME          = true;
 export const FEAT_LEGEND        = true;
+export const FEAT_TOOLTIP       = true; // requires FEAT_LEGEND
 
 export const FEAT_POINTS        = true;
 

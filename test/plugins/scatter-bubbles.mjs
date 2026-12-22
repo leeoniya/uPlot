@@ -183,8 +183,9 @@ describe('scatter plugin', () => {
 			scales, hooks, legend, cursor,
 			series: [null, {facets, fill: 'red', value, dataIdx, pxAlign: 1, points: {size: 12, fill: 'blue'}}],
 		};
-		const plugin = scatterPlugin({points: {size: 5, width: 0}});
+		const plugin = scatterPlugin({points: {size: 5, width: 0}, tooltip: true});
 		plugin.opts({mode: 2}, opts);
+		assert.equal(opts.tooltips, undefined, 'a tooltip requires hover');
 		assert.equal(opts.scales, scales);
 		assert.equal(opts.hooks, hooks);
 		assert.equal(opts.legend, legend);
@@ -215,7 +216,11 @@ describe('scatter plugin', () => {
 		it(`configures only the selected series (${name})`, () => {
 			const paths = () => ({}), points = {show: false};
 			const opts = {series: [null, ...Array.from({length: 3}, () => ({paths, points}))]};
-			scatterPlugin(filter).opts({}, opts);
+			scatterPlugin({...filter, hover: true, tooltip: true}).opts({}, opts);
+			if (expected.length)
+				assert.deepEqual([0, 1, 2, 3].filter(si => opts.tooltips[0].series(opts, si)), expected);
+			else
+				assert.equal(opts.tooltips, undefined);
 			for (let si = 1; si < opts.series.length; si++) {
 				if (expected.includes(si)) assert.equal(opts.series[si].paths(), null);
 				else {
@@ -233,13 +238,15 @@ describe('scatter plugin', () => {
 			scales: {x: {time: false, range: [0, 100]}, y: {range: [0, 100]}},
 			series: [null, {dataIdx: otherIdx}, {fill: 'red'}, {}, {fill: 'blue'}],
 			cursor: {dataIdx: globalIdx, points: {size}},
-			plugins: [scatterPlugin({hover: true, include: new Set([4, 2]), points: {size: 10, width: 0}})],
+			tooltips: [{show: true}],
+			plugins: [scatterPlugin({hover: true, tooltip: {gap: 5}, include: new Set([4, 2]), points: {size: 10, width: 0}})],
 		}, [null, ...[20, 40, 60, 80].map(x => [[x], [50]])], document.body);
 		try {
 			await tick();
 			assert.equal(u.cursor.dataIdx, globalIdx);
 			assert.equal(u.series[1].dataIdx, otherIdx);
 			assert.equal(u.cursor.points.size, size);
+			assert.equal(u.tooltip.gap, 5);
 			for (const si of [2, 4, 1]) {
 				u.setCursor(center(u, si));
 				assert.deepEqual(u.cursor.idxs.slice(1), [null, si === 2 ? 0 : null, 0, si === 4 ? 0 : null]);
@@ -251,11 +258,20 @@ describe('scatter plugin', () => {
 				}
 			}
 
+			assert.deepEqual(u.tooltip.order, [2, 4]);
+			assert.deepEqual(u.tooltips[1].order, [1, 3]);
 			u.delSeries(1);
 			u.setData([null, ...u.data.slice(2)]);
 			await tick();
 			u.setCursor(center(u, 3));
 			assert.deepEqual(u.cursor.idxs.slice(1), [null, 0, 0]);
+			assert.deepEqual(u.tooltip.order, [1, 3]);
+
+			u.addSeries({}, 2);
+			u.setData([null, u.data[1], [[50], [50]], ...u.data.slice(2)]);
+			await tick();
+			u.setCursor(center(u, 4));
+			assert.deepEqual(u.tooltip.order, [1, 4]);
 		}
 		finally { u.destroy(); }
 	});
@@ -264,6 +280,7 @@ describe('scatter plugin', () => {
 		const opts = {series: [null, {fill: 'red'}]};
 		scatterPlugin({hover: true}).opts({mode: 2}, opts);
 		assert.equal(opts.cursor, undefined);
+		assert.equal(opts.tooltips, undefined);
 		assert.equal(typeof opts.series[1].dataIdx, 'function');
 		assert.equal(typeof opts.series[1].points.bbox, 'function');
 	});

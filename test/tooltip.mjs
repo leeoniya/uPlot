@@ -743,6 +743,180 @@ describe('tooltip', () => {
 		assert.deepEqual(cells(tooltip(u)), [['1'], ['v:20'], ['50']]);
 	});
 
+	it('routes overlapping hits to the first tooltip and reuses a single floating box', async () => {
+		const mounts = [], calls = [];
+		const mount = (self, table) => mounts.push(table);
+		const { u } = await plot({
+			mode: 2,
+			tooltips: [{show: true, transpose: true, mount, series: (u, si) => si === 1}, {show: true, gap: 5, mount}],
+			series: [{}, {
+				label: 'Events',
+				dataIdx: u => u.cursor.top < 100 ? 0 : null,
+				values(u, si, idx) { calls.push(si); return {Event: idx, Trace: 'abc'}; },
+			}, {
+				label: 'Cells', dataIdx: () => 1,
+				values(u, si, idx) { calls.push(si); return {Count: idx + 10}; },
+			}],
+		}, [null, [[0], [10]], [[0, 1], [20, 30]]]);
+		const [events, heatmap] = mounts, box = events.parentNode;
+		assert.equal(box, heatmap.parentNode);
+		assert.equal(box.parentNode, u.over);
+		assert.equal(box.style.display, 'none');
+		assert.equal(observers.length, 1);
+		assert.deepEqual(observers[0].targets, [[box, {box: 'border-box'}]]);
+		assert.equal(u.tooltip, u.tooltips[0]);
+		assert.deepEqual(headers(events), ['', 'Event', 'Trace']);
+		assert.deepEqual(headers(heatmap), ['', 'Count']);
+		assert.equal(events.classList.contains('u-transpose'), true);
+		assert.deepEqual(calls, [1, 2], 'only probe each schema before the first hit');
+		calls.length = 0;
+
+		const move = top => u.setCursor({left: 100, top});
+		move(120);
+		const cell = rows(heatmap)[0];
+		assert.equal(box.style.transform, 'translate(125px, 155px)');
+		assert.deepEqual([box, events, heatmap].map(el => el.style.display), ['', 'none', '']);
+		assert.deepEqual(cells(heatmap), [['11']]);
+		move(60);
+
+		assert.equal(u.tooltips[1].idxs, u.cursor.idxs);
+		assert.deepEqual(u.cursor.idxs, [null, 0, 1]);
+		assert.deepEqual([events, heatmap].map(el => el.style.display), ['', 'none']);
+		assert.equal(box.style.transform, 'translate(132px, 102px)');
+		assert.deepEqual(cells(events), [['0', 'abc']]);
+		move(70);
+		assert.deepEqual(calls, [2, 1], 'no inactive or same-hit formatting');
+		u.setSeries(1, {show: false});
+		await commit();
+		assert.equal(heatmap.style.display, '', 'hidden series do not claim hits');
+		assert.equal(rows(heatmap)[0], cell);
+		u.setSeries(1, {show: true});
+		await commit();
+		assert.equal(events.style.display, '');
+		move(120);
+		assert.equal(heatmap.style.display, '');
+		assert.equal(rows(heatmap)[0], cell);
+		assert.equal(mounts.length, 2);
+		calls.length = 0;
+		u.setCursor({left: -10, top: -10});
+		assert.equal(box.style.display, 'none');
+		assert.deepEqual(calls, []);
+	});
+
+	it('restricts live formatting, selection and hover points to the assigned series, not stats', async () => {
+		const formats = [], filters = [], seen = [], remaining = [];
+		const series = [{}, ...[1, 2, 3, 4, 5].map(i => ({
+			label: 'Y' + i,
+			value(u, value, si) { formats.push(si); return value; },
+		}))];
+		const { u } = await plot({
+			series,
+			tooltips: [{
+				show: true,
+				series: (u, si) => si === 1 || si === 4,
+				filter(u, si) { filters.push(si); return true; },
+				sort: (u, a, b) => b - a,
+				limit: () => [0, 1],
+			}, {show: false, series: () => assert.fail('disabled tooltip')}, {
+				show: true,
+				series(u, si) { remaining.push(si); return si >= 4; },
+			}],
+		}, [...data, data[1], data[2], data[1]]);
+		const tables = [...u.over.querySelectorAll('.u-tooltip')];
+		u.hooks.setLegend = [() => seen.push(tables.findIndex(table => table.style.display != 'none'))];
+		const pts = [...u.over.querySelectorAll('.u-cursor-pt')];
+		const visible = () => pts.map(pt => !pt.classList.contains('u-excl'));
+		assert.equal(tables.length, 2);
+		assert.equal(u.legend.live, false);
+		assert.deepEqual(u.legend.order, [1, 2, 3, 4, 5]);
+		u.setLegend({idxs: [1, 1, 1, 1, 1, null]});
+		assert.deepEqual(formats, [1, 4]);
+		assert.deepEqual(filters, [1, 4]);
+		assert.deepEqual(u.tooltip.order, [4]);
+		assert.equal(u.tooltip.count, 2);
+		assert.deepEqual(visible(), [false, false, false, true, false]);
+		u.setLegend({idxs: [0, null, 0, 0, null, 0]});
+		assert.deepEqual(formats, [1, 4, 5]);
+		assert.deepEqual(u.tooltips[2].order, [5]);
+		assert.deepEqual(visible(), [false, false, false, false, true]);
+		u.setLegend({idxs: [1, null, 1, 1, null, null]});
+		assert.deepEqual(seen, [0, 1, -1], 'X and unassigned series cannot claim a tooltip');
+		assert.deepEqual(remaining, [2, 3, 5], 'only unclaimed series reach the next predicate');
+		assert.deepEqual(formats, [1, 4, 5]);
+	});
+
+	it('rebuilds group membership and formatter schemas after insertion and deletion', async () => {
+		const checks = [];
+		const { u } = await plot({
+			tooltips: [{show: true, series(u, si) {
+				checks.push(u.series[si].label);
+				return u.series[si].values != null;
+			}}, {show: true}],
+			series: [{}, {label: 'Line', value: scalar}, {label: 'Event', values}],
+		});
+		const [events, lines] = u.over.querySelectorAll('.u-tooltip');
+		hover(u);
+		u.setSeries(1, {show: false});
+		u.setData(data);
+		await commit();
+		u.setSeries(1, {show: true});
+		await commit();
+		u.setLegend({idx: 1});
+		assert.deepEqual(checks.splice(0), ['Line', 'Event']);
+		assert.deepEqual(cells(events), [['50', '100']]);
+		u.batch(() => {
+			u.delSeries(2);
+			u.addSeries({label: 'New', values: (u, si, idx) => ({ID: idx})}, 1);
+			u.setData([data[0], data[2], data[1]], false);
+		});
+		u.setLegend({idxs: [1, null, 1]});
+		assert.deepEqual(checks.splice(0), ['New', 'Line']);
+		assert.deepEqual(labels(lines).slice(1), ['Line']);
+		assert.deepEqual(cells(lines).slice(1), [['v:20']]);
+		u.setLegend({idx: 2});
+		assert.deepEqual(headers(events), ['', 'ID']);
+		assert.deepEqual(labels(events), ['New']);
+		assert.deepEqual(cells(events), [['2']]);
+		assert.deepEqual(u.tooltip.order, [1]);
+		u.batch(() => {
+			u.delSeries(1);
+			u.setData(data.slice(0, 2), false);
+		});
+		assert.deepEqual(checks, ['Line']);
+		assert.deepEqual(u.tooltip.order, []);
+		assert.equal(u.tooltip.count, 0);
+		assert.deepEqual(u.tooltip.range, [0, 0]);
+		u.setLegend({idx: 0});
+		assert.equal(lines.style.display, '');
+		assert.deepEqual(u.tooltips[1].order, [1]);
+	});
+
+	it('drops stale values when an insertion moves a series out of a single tooltip', async () => {
+		const { u } = await plot({tooltip: {series: (u, si) => si === 1}});
+		u.setLegend({idx: 1});
+		assert.deepEqual(u.tooltip.order, [1]);
+		assert.equal(u.tooltip.values[1]._, 'v:20');
+		u.batch(() => {
+			u.addSeries({label: 'New', value: scalar}, 1);
+			u.setData([data[0], data[2], data[1], data[2]], false);
+		});
+		hover(u);
+		assert.equal(tooltip(u).style.display, '');
+		assert.equal(u.tooltip.values[1]._, 'v:50');
+		assert.equal(u.tooltip.values[2], null);
+		u.setLegend({idxs: [1, null, 1, 1]});
+		assert.equal(tooltip(u).style.display, 'none');
+	});
+
+	it('keeps the regular legend live when the tooltip array disables all entries', async () => {
+		const { u } = await plot({tooltips: [{show: false}, {show: false}]});
+		hover(u);
+		assert.equal(u.legend.live, true);
+		assert.equal(u.legend.idx, 1);
+		assert.equal(tooltip(u), null);
+		assert.equal(observers.length, 0);
+	});
+
 	it('makes tooltip the live selection owner and targets it with setLegend', async () => {
 		const selected = [];
 		const { u } = await plot({
@@ -753,6 +927,8 @@ describe('tooltip', () => {
 				limit: (self, order) => { selected.push(order.slice()); return [0, 1]; },
 			},
 		});
+		assert.equal(u.tooltips.length, 1);
+		assert.equal(u.tooltip, u.tooltips[0]);
 		assert.equal(u.tooltip.show, true);
 		assert.equal(u.tooltip.gap, 12);
 		assert.equal(u.tooltip.mode, 'table');
@@ -1389,6 +1565,39 @@ describe('tooltip', () => {
 		assert.equal(node.style.transform, 'translate(400px, 320px)');
 	});
 
+	it('measures only charts with an active tooltip on scroll and resize', async t => {
+		const { u: idle, rect } = await plot();
+		const { u: active } = await plot({ tooltips: [{ show: true, series: (u, si) => si === 1 }, { show: true }] });
+		const idleReads = t.mock.method(idle.over, 'getBoundingClientRect').mock;
+		const activeReads = t.mock.method(active.over, 'getBoundingClientRect').mock;
+		const move = { left: 100, top: 100 };
+		idle.setCursor(move);
+		idle.setLegend({ idxs: [1, null, null] }); // An X index alone is not a hit.
+		active.setCursor(move);
+		active.setLegend({ idxs: [1, null, 1] });
+		idleReads.resetCalls();
+		activeReads.resetCalls();
+
+		rect.left = 50;
+		idle.over.dispatchEvent(new Event('scroll'));
+		window.dispatchEvent(new Event('resize'));
+		assert.equal(idleReads.callCount(), 0);
+		assert.equal(activeReads.callCount(), 2);
+		assert.equal(idle.rect.left, 50);
+		assert.equal(idleReads.callCount(), 1, 'the next rect access uses the new position');
+
+		active.setCursor({ left: -10, top: -10 });
+		active.setLegend({ idx: 1 }); // A programmatic selection has no anchor with a hidden cursor.
+		rect.left = 70;
+		window.dispatchEvent(new Event('scroll'));
+		observers[0].deliver(100, 80); // A pending size report must not force an idle read.
+		assert.equal(idleReads.callCount(), 1);
+		assert.equal(activeReads.callCount(), 2);
+		idle.setCursor(move);
+		assert.equal(idleReads.callCount(), 2);
+		assert.equal(tooltip(idle).style.transform, 'translate(182px, 142px)');
+	});
+
 	it('repositions on captured scroll and resize with refreshed overlay geometry and viewport', async () => {
 		const { u, rect } = await plot();
 		const node = tooltip(u);
@@ -1416,7 +1625,7 @@ describe('tooltip', () => {
 		assert.equal(node.style.transform, 'translate(132px, 142px)');
 	});
 
-	it('hides for empty selection, absent indices, out-of-plot or out-of-viewport anchors, and recovers', async () => {
+	it('hides for empty selection, absent indices, out-of-plot or out-of-viewport anchors, and recovers', async t => {
 		const { u, rect } = await plot();
 		const node = tooltip(u);
 		u.setCursor({ left: 100, top: 100 });
@@ -1428,6 +1637,9 @@ describe('tooltip', () => {
 		u.tooltip.filter = () => false;
 		u.setLegend({ idx: 1 });
 		assert.equal(node.style.display, 'none');
+		const bounds = t.mock.method(u.over, 'getBoundingClientRect').mock;
+		window.dispatchEvent(new Event('resize'));
+		assert.equal(bounds.callCount(), 0, 'a hit with no selected rows needs no overlay position');
 		u.tooltip.filter = null;
 		u.setLegend({ idx: null });
 		assert.equal(node.style.display, 'none');
@@ -1455,22 +1667,13 @@ describe('tooltip', () => {
 		assert.equal(node.style.display, '');
 	});
 
-	it('removes the observer, exact window listeners, and externally mounted tooltip on destroy', async () => {
-		const added = [], removed = [];
-		for (const [method, records] of [['addEventListener', added], ['removeEventListener', removed]]) {
-			const original = window[method];
-			replace(window, method, { value: function(type, listener, options) {
-				records.push([type, listener, options]);
-				return original.call(this, type, listener, options);
-			} });
-		}
+	it('shares window listeners and removes the observer and externally mounted tooltip on destroy', async t => {
+		const added = t.mock.method(window, 'addEventListener').mock;
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		const { u } = await plot({ tooltip: { mount: (self, node) => host.appendChild(node) } });
 		const node = host.querySelector('.u-tooltip');
-		const registrations = added.filter(([type]) => type == 'scroll' || type == 'resize');
-		assert.equal(registrations.length, 2);
-		assert.deepEqual(registrations.map(([type, , options]) => [type, options]), [['scroll', true], ['resize', undefined]]);
+		assert.ok(!added.calls.some(({ arguments: [type] }) => type == 'scroll' || type == 'resize'));
 		u.setCursor({ left: 100, top: 100 });
 		const transform = node.style.transform;
 		u.destroy();
@@ -1478,8 +1681,7 @@ describe('tooltip', () => {
 		assert.equal(node.isConnected, false);
 		assert.equal(host.children.length, 0);
 		assert.equal(observers[0].disconnected, true);
-		for (const registration of registrations)
-			assert.ok(removed.some(removal => removal.every((value, index) => value === registration[index])));
+
 		u.syncRect = () => assert.fail('destroyed tooltip must not refresh rect');
 		window.dispatchEvent(new Event('scroll'));
 		window.dispatchEvent(new Event('resize'));

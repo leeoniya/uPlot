@@ -35,6 +35,7 @@ const chart = new uPlot({
 - `batch` defaults to `false`, with or without `disp`. Points paint individually in data or filter order.
 - `hover` defaults to `false`. This setting adds no spatial index or hover hooks.
 - With `hover: true`, the plugin selects a point and supplies default bounds for its cursor marker. It does not configure series focus.
+- With `hover: true` and `tooltip: true`, the plugin prepends a transposed tooltip to `opts.tooltips`. You can pass a [tooltip configuration](../../docs/tooltip.md) instead of `true`. By default, the plugin adds no tooltip.
 
 The plugin owns `series.paths` and `series.points.paths` for the selected initial series.
 It defaults `points.show` to `true` and point fill to the series fill.
@@ -109,6 +110,10 @@ Native per-point painting preserves translucent overlaps.
 With `hover: true`, the plugin sets `series.dataIdx` on each selected series.
 `u.cursor.idxs[seriesIdx]` contains the data index for the hit, or `null` for a miss.
 The plugin leaves `cursor.dataIdx` and the hit tests for other series unchanged.
+
+The plugin sets `tooltip.series` to match the series it selects with `include` or `exclude`.
+If the selection is empty, the plugin adds no tooltip.
+If you add or remove a series, the tooltip stays with the original scatter series, not their old indices.
 
 The cursor must be inside the plot and inside the circle or square.
 For scale-backed `disp.size`, the point builder includes bubbles whose centers lie just outside the plot.

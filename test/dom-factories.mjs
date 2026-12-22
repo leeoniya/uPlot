@@ -166,6 +166,23 @@ describe('DOM factories and mounting', () => {
 			assert.equal(u.select.width, 0, 'release applies the drag zoom');
 		});
 
+		it('refreshes an active tooltip only in the owning window and stops on destroy', async t => {
+			const u = plot({ tooltip: { show: true } }, popup.document.body);
+			await Promise.resolve();
+			const reads = t.mock.method(u.over, 'getBoundingClientRect').mock;
+			popup.dispatchEvent(new popup.Event('resize'));
+			assert.equal(reads.callCount(), 0);
+			u.setCursor({ left: 20, top: 30 });
+			reads.resetCalls();
+			window.dispatchEvent(new Event('resize'));
+			assert.equal(reads.callCount(), 0);
+			popup.document.body.dispatchEvent(new popup.Event('scroll'));
+			assert.equal(reads.callCount(), 1);
+			u.destroy();
+			popup.dispatchEvent(new popup.Event('resize'));
+			assert.equal(reads.callCount(), 1);
+		});
+
 		it('invalidates only the owning window’s rect on scroll and resize', async () => {
 			const local = plot();
 			const remote = plot({}, popup.document.body);

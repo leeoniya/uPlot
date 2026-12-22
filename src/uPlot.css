@@ -118,7 +118,8 @@
 	}
 }
 
-.u-tooltip {
+.u-tooltips,
+:where(:not(.u-tooltips)) > .u-tooltip {
 	background: Canvas;
 	color: CanvasText;
 	border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
@@ -130,7 +131,9 @@
 	width: max-content;
 	z-index: 100;
 	pointer-events: none;
+}
 
+.u-tooltip {
 	&:not(.u-transpose) thead th,
 	&.u-transpose tr > th:first-child {
 		padding-bottom: 2px;
@@ -138,6 +141,7 @@
 	}
 }
 
+.u-locked .u-tooltips,
 .u-locked .u-tooltip {
 	pointer-events: auto;
 	user-select: text;

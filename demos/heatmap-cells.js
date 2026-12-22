@@ -17,6 +17,17 @@ const rgb = stops.map(hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16
 const exactRange = (u, min, max) => [min, max];
 const axisLines = { stroke: '#252a30', width: 2 };
 const utcDate = ms => uPlot.tzDate(ms, 'Etc/UTC');
+const date = uPlot.fmtDate('{M}/{D}/{YY}');
+const hm = uPlot.fmtDate('{h}:{mm}{aa}');
+const hms = uPlot.fmtDate('{h}:{mm}:{ss}{aa}');
+const hmsMs = uPlot.fmtDate('{h}:{mm}:{ss}.{fff}{aa}');
+
+function formatTimeRange(x0, x1) {
+	const start = utcDate(x0), end = utcDate(x1);
+	const d0 = date(start), d1 = date(end);
+	const clock = x0 % 1000 || x1 % 1000 ? hmsMs : x0 % 60000 || x1 % 60000 ? hms : hm;
+	return `${d0} ${clock(start)}–${d0 === d1 ? '' : d1 + ' '}${clock(end)} UTC`;
+}
 
 function formatSeconds(seconds) {
 	const abs = Math.abs(seconds);
@@ -66,14 +77,14 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 	}
 	for (const [id, option] of options) option.disabled = !sources[id];
 	if (!sources[select.value]) select.value = Object.keys(sources).find(id => sources[id]);
-	const status = root.querySelector('#status'), legend = root.querySelector('#legend'), hover = root.querySelector('#hover');
+	const status = root.querySelector('#status'), legend = root.querySelector('#legend');
 	let view, request;
 	async function setDataset() {
 		request?.abort();
 		const {signal} = request = new AbortController();
 		view?.destroy();
 		view = null;
-		legend.hidden = hover.hidden = true;
+		legend.hidden = true;
 		const id = select.value, label = select.selectedOptions[0].textContent;
 		status.textContent = `Loading ${label}…`;
 		try {
@@ -87,7 +98,7 @@ export function createDemo(root, frames, {numericXY = [], zeroHeight = 4, ...add
 				(source.schema.meta?.type?.startsWith('timeseries-') ? 'Value' : 'Count');
 			// Only histograms need the original source to switch between ordinal and numeric buckets.
 			view = createView(root, isHistogram(y) ? source : null, numericY, dataset, valueLabel, zeroHeight);
-			legend.hidden = hover.hidden = false;
+			legend.hidden = false;
 		}
 		catch (error) {
 			if (!signal.aborted) status.textContent = `Cannot load ${label}: ${error.message}`;
@@ -135,15 +146,11 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 	}
 	updatePalette();
 
-	let heatmap, exemplars;
+	let heatmap, exemplars, hover;
 	const exemplarToggle = root.querySelector('#exemplars');
+	const hoverToggle = root.querySelector('#hover');
 
-	const readout = root.querySelector('#hover');
-	const readoutText = readout.firstChild ?? readout.appendChild(document.createTextNode(''));
-
-	const hint = `Hover a cell for its bounds and ${valueLabel.toLowerCase()}. Drag to zoom; double-click to reset. Changing Y scale resets zoom.`;
 	const status = root.querySelector('#status');
-	readoutText.data = hint;
 	const colorRamp = root.querySelector('#color-ramp');
 	const colorMin = root.querySelector('#color-min');
 	const colorMax = root.querySelector('#color-max');
@@ -226,17 +233,17 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 		return exemplars.points;
 	}
 
-	function applyFrame(u, cells) {
+	function applyFrame(u, cells, points) {
 		const {grid} = activeFrame;
 		heatmap.config({grid});
-		u.setData([null, cells, prepareExemplars()]);
+		u.setData([null, cells, points]);
 		const {x, y} = grid;
 		const summary = `${cells[0].length.toLocaleString()} cells · ${x.bins}`;
 		if (yKind === 'geometric') {
 			const label = !time ? 'columns' : x.step % 60000 !== 0 ? `${x.step / 1000}-second intervals` :
 				`${x.step === 60000 ? 'one' : x.step / 60000}-minute intervals`;
 			const scale = mode === 'log10' ? 'log₁₀' : mode === 'log' ? 'log₂' : mode;
-			status.textContent = `${summary} ${label} · ${scale} Y · peak-per-pixel hover · sparse input`;
+			status.textContent = `${summary} ${label} · ${scale} Y · ${hoverToggle.checked ? 'peak-per-pixel hover · ' : ''}sparse input`;
 		}
 		else {
 			status.textContent = `${summary} columns · ${y.bins} ${y.ordinal ? 'ordinal rows' : 'rows'}`;
@@ -250,27 +257,31 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 		}
 	}
 
-	function updateReadout(u) {
-		const [, i, event] = u.cursor.idxs;
-		if (event != null) {
-			const {Time, Value, le, ge, method, route, status_code, traceID} = exemplars.columns;
-			const bucket = le ? ` · le: ${le[event]}` : ge ? ` · ge: ${ge[event]}` : '';
-			readoutText.data = `Exemplar · ${new Date(Time[event]).toISOString()} · Value: ${Value[event]}${bucket}` +
-				` · ${method[event]} ${route[event]} (${status_code[event]}) · traceID: ${traceID[event]}`;
-		}
-		else if (i != null) {
-			const {x0, x1, y0, y1, count} = heatmap.cellAt(i);
-			const {x: gx, y: gy} = activeFrame.grid;
-			const x = bucketLabel(gx, u.data[1][0][i]) ?? (time ?
-				u.axes[0].values(u, [x0, x1], 0, 0, gx.step).join('–').replace(/\n/g, ' ') + ' UTC' :
-				`${format(x0)}–${format(x1)}`);
-			const y = bucketLabel(gy, u.data[1][1][i]) ?? `${formatY(y0)}–${formatY(y1)}`;
-			readoutText.data = `${x} · Y: ${y} · ${valueLabel}: ${format(count)}`;
-		}
-		else readoutText.data = hint;
+	// Each tooltip probes index 0 for its columns before the first frame is installed.
+	function cellValues(u, si, i) {
+		const data = u.data?.[si];
+		const cell = data && heatmap.cellAt(i);
+		if (!cell) return {X: '', Y: '', [valueLabel]: ''};
+		const {x0, x1, y0, y1, count} = cell;
+		const {x: gx, y: gy} = activeFrame.grid;
+		const X = bucketLabel(gx, data[0][i]) ?? (time ? formatTimeRange(x0, x1) : `${format(x0)}–${format(x1)}`);
+		const Y = bucketLabel(gy, data[1][i]) ?? `${formatY(y0)}–${formatY(y1)}`;
+		return {X, Y, [valueLabel]: format(count)};
+	}
+
+	function exemplarValues(u, si, i) {
+		const t = u.data?.[si]?.[0]?.[i];
+		if (t == null || !exemplars) return {Time: '', Value: '', Bucket: '', Method: '', Route: '', Status: '', 'Trace ID': ''};
+		const {Value, le, ge, method, route, status_code, traceID} = exemplars.columns;
+		return {
+			Time: new Date(t).toISOString(), Value: String(Value[i]),
+			Bucket: le ? `le: ${le[i]}` : ge ? `ge: ${ge[i]}` : '',
+			Method: method[i], Route: route[i], Status: status_code[i], 'Trace ID': traceID[i],
+		};
 	}
 
 	function createPlot(width, plotHeight = height.valueAsNumber) {
+		const cellHover = hoverToggle.checked;
 		const geometric = yKind === 'geometric', histogram = yKind === 'histogram';
 		const isLog = mode.startsWith('log');
 		const logBase = mode == 'log10' ? 10 : 2;
@@ -324,11 +335,11 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 			tzDate: utcDate,
 			width,
 			height: plotHeight,
-			legend: { show: false },
-			tooltip: { show: false },
+			legend: { show: false, live: false },
 			cursor: {
 				x: false, y: false,
-				points: { one: true, fill: 'transparent', stroke: 'white', width: 1 },
+				dataIdx: () => null, // Only the plugins can report a hit.
+				points: hover ? { one: true, fill: 'transparent', stroke: 'white', width: 1 } : { show: false },
 				drag: { x: true, y: true, setRange: clampDragRange },
 			},
 			scales: {
@@ -349,7 +360,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 					size: histogram ? uPlot.autoAxisSize : 85,
 				},
 			],
-			hooks: {setLegend: [updateReadout], init: [u => {
+			hooks: {init: [u => {
 				if (tickAware) {
 					const y = u.scales.y, scan = y.scan;
 					y.scan = (...args) => includeZero(...scan(...args));
@@ -366,8 +377,13 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 				};
 				axis.ticks.filter = axis.grid.filter = (u, splits, ...rest) => splits === candidates ? visible : axis.filter(u, splits, ...rest);
 			}]},
-			series: [{}, { label: 'Heatmap' }, { label: 'Exemplars', scan: false }],
+			series: [
+				{},
+				{ label: 'Heatmap', values: cellHover ? cellValues : undefined },
+				{ label: 'Exemplars', scan: false, values: hover ? exemplarValues : undefined },
+			],
 			plugins: [heatmap = heatmapPlugin({
+				hover: cellHover, tooltip: true,
 				cellGap: () => gap,
 				zeroHeight,
 				colors: () => palette,
@@ -381,26 +397,39 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 				},
 				onPrepare: limitToOccupied ? (u, minY, maxY) => { occupiedMax = maxY; } : undefined,
 			}), scatterPlugin({
-				include: new Set([2]), hover: true,
+				include: new Set([2]), hover, tooltip: true,
 				points: {shape: 2, width: 0, fill: 'magenta'},
 				// A size descriptor clips even uniform squares to the interactive plot area.
 				disp: {size: {kind: 1, values: () => 7}},
 			})],
 		};
+		if (!hover) {
+			// Only the document needs mousemove during a drag. Neither series needs a hit test.
+			opts.cursor.bind = {
+				mousemove: (u, target, move) => target === u.over ? null : move,
+				mouseleave: () => null,
+			};
+		}
 		if (isLog) Object.assign(opts.axes[1], {logExp: true, filter: heatmap.filterLogSplits});
 		return new uPlot(opts, null, host);
 	}
 
-	function installFrame(cells = activeFrame.data[1]) {
-		const prevKind = yKind, prevMode = mode;
+	function installFrame(cells = activeFrame.data[1], restoreZoom) {
+		const prevKind = yKind, prevMode = mode, prevHover = hover;
 		syncYScale();
-		if (!plot || yKind !== prevKind || mode !== prevMode) {
+		const points = prepareExemplars();
+		hover = hoverToggle.checked || points != null;
+		if (!plot || restoreZoom || yKind !== prevKind || mode !== prevMode || hover !== prevHover) {
 			const width = plot?.width ?? (host.clientWidth || 1000), plotHeight = plot?.height;
 			plot?.destroy();
-			readoutText.data = hint;
 			plot = createPlot(width, plotHeight);
 		}
-		applyFrame(plot, cells);
+		applyFrame(plot, cells, points);
+		if (restoreZoom) {
+			// Reapplying automatic bounds would lock them on the new plot.
+			for (const key of ['x', 'y'])
+				if (restoreZoom[key]._lock) plot.setScale(key, restoreZoom[key]);
+		}
 	}
 	installFrame();
 
@@ -425,7 +454,10 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 			return setFrame(source);
 		installFrame();
 	};
+	const toggleHover = () => installFrame(plot.data[1], plot.scales);
 	const toggleExemplars = () => {
+		// Without cell hover, exemplars also switch the cursor and tooltip infrastructure on or off.
+		if (!hoverToggle.checked) return toggleHover();
 		plot.setData([null, plot.data[1], prepareExemplars()], false);
 		plot.redraw(false, false);
 	};
@@ -433,7 +465,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 	const controls = [
 		[height, 'input', setHeight], [cellGap, 'input', setGap], [setFrameButton, 'click', refreshFrame],
 		[yScale, 'change', setYScale], [colorScale, 'change', setColorScale],
-		[colorCountInput, 'input', setColorCount], [exemplarToggle, 'change', toggleExemplars],
+		[colorCountInput, 'input', setColorCount], [exemplarToggle, 'change', toggleExemplars], [hoverToggle, 'change', toggleHover],
 	];
 	for (const [control, event, handler] of controls) {
 		control.addEventListener(event, handler);

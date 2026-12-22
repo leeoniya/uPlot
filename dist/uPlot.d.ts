@@ -42,8 +42,11 @@ declare class uPlot {
 
 	readonly legend: uPlot.Legend;
 
-		/** tooltip options and live values. Disabled by default. */
-		readonly tooltip: uPlot.Tooltip;
+	/** Alias for tooltips[0]. */
+	readonly tooltip: uPlot.Tooltip;
+
+	/** Tooltip options and values in priority order, highest first. */
+	readonly tooltips: readonly uPlot.Tooltip[];
 
 //	/** focus opts */
 //	readonly focus: uPlot.Focus;
@@ -374,8 +377,8 @@ declare namespace uPlot {
 		/** Visually transposes table layout with CSS subgrid. DOM rows remain grouped by series. false by default. */
 		transpose?: boolean;
 		/** Formatter source. Non-live legends show labels only when omitted.
-		 * Live legends and tooltips infer series[1].values or fall back to series.value.
-		 * 'values' requires a values callback on each Y series.
+		 * Live legends and tooltips infer values from the first assigned Y series or fall back to series.value.
+		 * 'values' requires a values callback on each assigned Y series.
 		 * Stats can use the data and X range, but not final axis geometry or layout-dependent Y bounds. */
 		valueSrc?: 'value' | 'values';
 		/** initial position outside chart width/height: 0 top, 1 right, 2 bottom (default), 3 left */
@@ -413,10 +416,13 @@ declare namespace uPlot {
 		values?: Legend.Values;
 	}
 
-	/** The tooltip is the sole live component when enabled. It has no focus or toggle listeners. */
+	/** Only the active tooltip follows the cursor. Tooltips have no focus or toggle listeners. */
 	export interface Tooltip extends Pick<Legend, 'mode' | 'transpose' | 'valueSrc' | 'markers' | 'filter' | 'sort' | 'limit' | 'mount' | 'idx' | 'idxs' | 'values' | 'order' | 'count' | 'range'> {
 		/** Requires overlay DOM and cursor.show. false by default. */
 		show?: boolean;
+		/** The first enabled tooltip that accepts a Y series owns it. Omit to accept all remaining series.
+		 * Runs at initialization and after addSeries or delSeries, not on hover. */
+		series?: (self: uPlot, seriesIdx: number) => boolean;
 		/** Cursor gap in CSS pixels. 12 by default. */
 		gap?: number;
 	}
@@ -572,7 +578,11 @@ declare namespace uPlot {
 
 		legend?: Legend;
 
+		/** Shorthand for tooltips: [tooltip]. */
 		tooltip?: Tooltip;
+
+		/** Takes precedence over tooltip. The first enabled tooltip with a hit on a visible Y series wins. */
+		tooltips?: Tooltip[];
 
 		cursor?: Cursor;
 

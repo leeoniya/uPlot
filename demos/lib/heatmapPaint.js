@@ -123,25 +123,22 @@ function paletteWords(plotCtx, colors) {
 	return new Uint32Array(ctx.getImageData(0, 0, colors.length, 1).data.buffer);
 }
 
-export function createHeatmapPainter() {
+export function createHeatmapPainter(hover = true) {
 	const x = bands(), y = bands();
 	const xCoverage = [];
-	let surface, bridge, image, rgba, area, palette, words, winners, usesCurrentColor, themeColor;
+	let surface, bridge, image, rgba, area, palette, words, winnerBuffer, usesCurrentColor, themeColor;
 
 	function paint(u, {eachColumn, xs, rawX, ys, paintHeights, cellRows, rowBase, gapX, gapY, counts, colors, lookupColor}) {
 		const {left, top, width, height} = u.bbox;
 		if (!(width > 0 && height > 0)) {
-			winners = null;
+			winnerBuffer = null;
 			return;
 		}
 		const ox = Math.floor(left), oy = Math.floor(top);
 		projectBands(x, xs, ox, Math.ceil(left + width) - ox, gapX, null, gapX ? null : rawX);
 		projectBands(y, ys, oy, Math.ceil(top + height) - oy, gapY, paintHeights);
 		const nx = x.count, n = nx * y.count;
-		// Index + 1 reserves zero for empty bins. Keep capacity through resizes on either axis.
-		if (!winners || winners.length < n)
-			winners = new Uint32Array(Math.max(n, Math.ceil((winners?.length ?? 0) * 1.25)));
-		else winners.fill(0, 0, n);
+
 
 		const {ctx} = u;
 		if (colors !== palette) usesCurrentColor = colors.some(c => /currentcolor/i.test(c));
@@ -160,6 +157,12 @@ export function createHeatmapPainter() {
 			rgba = new Uint32Array(image.data.buffer);
 			area = new Float32Array(rgba.buffer);
 		}
+		// Without hover, gapless draws can overwrite the winning indices with their colors.
+		// Gaps need the same ImageData space for coverage. Index + 1 reserves zero for empty bins.
+		let winners = hover || gapX ? winnerBuffer : rgba;
+		if (!winners || winners.length < n)
+			winners = winnerBuffer = new Uint32Array(Math.max(n, Math.ceil((winners?.length ?? 0) * 1.25)));
+		else winners.fill(0, 0, n);
 		if (gapX) area.fill(0, 0, n);
 		eachColumn((col, start, end) => {
 			const l = x.lo[col], r = x.hi[col];
@@ -198,8 +201,7 @@ export function createHeatmapPainter() {
 			}
 		});
 
-		// Expand backwards: an output texel is never before its compact coverage entry.
-		// This lets coverage and RGBA share the ImageData buffer, even on irregular grids.
+		// Expand backwards so each output texel replaces only indices or coverage we already read.
 		for (let row = y.count - 1, k = n - 1; row >= 0; row--) {
 			const dst = (h === y.count ? row : y.edges[row]) * stride;
 			for (let col = nx - 1; col >= 0; col--, k--) {
@@ -237,10 +239,11 @@ export function createHeatmapPainter() {
 		ctx.restore();
 	}
 
+	if (!hover) return {paint};
 	return {
 		paint,
 		winnerAt(px, py) {
-			return winners ? winners[bandAt(y, py) * x.count + bandAt(x, px)] - 1 : -1;
+			return winnerBuffer ? winnerBuffer[bandAt(y, py) * x.count + bandAt(x, px)] - 1 : -1;
 		},
 	};
 }

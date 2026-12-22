@@ -1,3 +1,4 @@
+import { FEAT_TOOLTIP } from './feats.js';
 import { on, off, placeTag, placeDiv } from './dom.js';
 import { DETAIL, LEGEND, LEGEND_LIVE, LEGEND_INLINE, LEGEND_TABLE, LEGEND_SERIES, LEGEND_MARKER, LEGEND_LABEL, LEGEND_VALUE, LEGEND_SIDES, OFF, FOCUS } from './domClasses.js';
 import { mouseenter, mouseleave, LEGEND_DISP } from './strings.js';
@@ -39,9 +40,10 @@ function createValueCells(row, keys, timeHeader = false) {
 // The adapter owns Y row order, table placement, legend.mount, and removal.
 // Rows prepare their metadata on creation and own only their contents.
 export function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi) {
-	const {legend, cursorFocus, bind, emit, interactive = true} = opts;
+	const {legend, cursorFocus, bind, emit} = opts;
+	const tooltip = FEAT_TOOLTIP && opts.tooltip;
 	let inline, tableClasses;
-	const baseClass = opts.tooltip ? 'u-tooltip' : LEGEND + ' ' + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
+	const baseClass = tooltip ? 'u-tooltip' : LEGEND + ' ' + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 	const rowMeta = new WeakMap();
 	const node = placeTag('table', DETAIL + ' ' + baseClass);
 	const body = placeTag('tbody', null, node);
@@ -58,7 +60,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 
 		// X stays in the header or ahead of the sortable Y rows until the columns change.
 		const showX = !multi && legend.live && opts.mode != 2;
-		const timeHeader = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
+		const timeHeader = showX && (tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
 		xRow = showX && !timeHeader ? createRow(0) : null;
 		if (xRow)
 			body.appendChild(xRow.node);
@@ -105,7 +107,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 		return listener;
 	}
 
-	let leave = interactive && cursorFocus ? bindEvent(node, 'leave', null, mouseleave, true) : null;
+	let leave = !tooltip && cursorFocus ? bindEvent(node, 'leave', null, mouseleave, true) : null;
 
 	function prepare(series, index) {
 		let state = rowMeta.get(series);
@@ -123,7 +125,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 					color = series.width > 0 ? markers.stroke(self, index) : markers.fill(self, index);
 			}
 			const label = series.label;
-			state = { label: label?.nodeType === 1 ? (interactive ? label : label.cloneNode(true)) : textValue(label), border, background, color };
+			state = { label: label?.nodeType === 1 ? (tooltip ? label.cloneNode(true) : label) : textValue(label), border, background, color };
 			rowMeta.set(series, state);
 		}
 		return state;
@@ -156,7 +158,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 			row.firstChild.colSpan = 2;
 
 		let click, focus;
-		if (interactive && index > 0) {
+		if (!tooltip && index > 0) {
 			click = bindEvent(header, 'click', series);
 			if (cursorFocus)
 				focus = bindEvent(header, 'focus', series, mouseenter);

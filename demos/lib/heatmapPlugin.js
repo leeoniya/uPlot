@@ -3,6 +3,7 @@ import { compileGridAxis, factorInfo } from './heatmapGrid.js';
 import { heatmapRunEnd, onLogGrid } from './heatmapFrame.js';
 import { createHeatmapPainter } from './heatmapPaint.js';
 
+const seriesIdx = 1;
 const optionValue = (option, u) => typeof option == 'function' ? option(u) : option;
 const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || a instanceof Uint16Array || a instanceof Uint32Array ||
 	a instanceof Int8Array || a instanceof Int16Array || a instanceof Int32Array || a instanceof Uint8ClampedArray);
@@ -26,6 +27,7 @@ const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || 
 // Both options accept values or (u) => value. Return a new colors array when its contents change.
 // colorDomain: [min, max]. Each null endpoint uses the counts from the current frame.
 // onColorScale({min, max, scale, stops}) reports [fraction, color] stops on a linear count axis.
+// hover: false skips cell hit testing and onHover, but keeps cellAt available.
 // onHover receives the original source index or null. cellAt(i) returns data-space drawing bounds
 // and count for a current source index, or null for a miss or no prepared cells.
 // Each successful cellAt call overwrites the same result object for this plugin instance.
@@ -33,7 +35,7 @@ const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || 
 // onPrepare receives (u, minY, maxY, asinhThreshold, zeroMin, zeroMax). Empty data has null extrema.
 // zeroMin and zeroMax are the source bounds of the straddling bucket, or undefined if absent.
 // asinhThreshold is the smallest nonzero absolute edge of a regular Y bucket, with fallback 1.
-export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, onHover, onPrepare } = {}) {
+export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, hover = true, tooltip = false, onHover, onPrepare } = {}) {
 	let painter;
 	let grid, preparedFacets, gridY, frameCounts, axesChanged = false;
 	let xRange = [null, null], yRange = [null, null], asinhThreshold = 1;
@@ -114,8 +116,8 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	let hit = null;
 	let cssToCanX, cssToCanY, cssLeft, cssTop;
 	// Cursor boxes use CSS pixels. The empty box hides the cursor point after a miss.
-	const emptyBox = { left: -10, top: -10, width: 0, height: 0 };
-	const box = { left: 0, top: 0, width: 0, height: 0 };
+	const emptyBox = hover && { left: -10, top: -10, width: 0, height: 0 };
+	const box = hover && { left: 0, top: 0, width: 0, height: 0 };
 
 	function invalidate() {
 		ready = false;
@@ -142,10 +144,10 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	// Prepare the installed heatmap tuple, not the chart-wide data array. A sibling
 	// can replace its own tuple without invalidating this series' run offsets and rows.
 	function prepare(u) {
-		const facets = u.data[1];
+		const facets = u.data[seriesIdx];
 		if (grid == null || facets === preparedFacets) return;
 		preparedFacets = facets;
-		invalidate();
+		if (hover) invalidate();
 		const previousFloor = firstLogTick();
 		gridY = grid.y;
 		const cols = compileGridAxis(grid.x, null, x.values);
@@ -394,11 +396,9 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	function paths(u) {
 		if (dynamicColors && frameCounts) updateColors(u, domainMin, domainMax);
 		const gap = optionValue(gapOption, u);
-		// Match the rounded canvas dimensions and the overlay's CSS origin, not nominal DPR.
+		// Match the rounded canvas dimensions, not nominal DPR.
 		cssToCanX = Math.round(u.width * u.pxRatio) / u.width;
 		cssToCanY = Math.round(u.height * u.pxRatio) / u.height;
-		cssLeft = parseFloat(u.over.style.left);
-		cssTop = parseFloat(u.over.style.top);
 		if (starts[x.count] > 0) {
 			cellGap = projectGrid(u, gap);
 			const gapX = cellGap * cssToCanX, gapY = cellGap * cssToCanY;
@@ -429,7 +429,11 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 			painter.paint(u, {eachColumn, xs: x.pixels, rawX: i => u.valToPos(x.values[i], 'x', true), ys: y.pixels,
 				paintHeights, cellRows, rowBase, gapX, gapY,
 				counts: frameCounts, colors, lookupColor: colors.length > 1 && domainMin !== domainMax ? lookupColor : null});
-			ready = true;
+			if (hover) {
+				cssLeft = parseFloat(u.over.style.left);
+				cssTop = parseFloat(u.over.style.top);
+				ready = true;
+			}
 		}
 		// Painting is immediate. No cached path can replay it after the next canvas clear.
 		return null;
@@ -486,25 +490,32 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 			x.time ??= false;
 			x.scan ??= () => xRange;
 			y.scan ??= () => yRange;
-			Object.assign(opts.series[1], {
-				facets: [{ scale: 'x', sorted: 1 }, { scale: 'y' }],
-				paths: () => null,
-				dataIdx: lookup,
-				points: { show: true, paths, bbox: () => hit == null ? emptyBox : box },
-			});
-
+			const series = opts.series[seriesIdx];
+			series.facets = [{ scale: 'x', sorted: 1 }, { scale: 'y' }];
+			series.paths = () => null;
+			series.points = { show: true, paths };
+			if (hover) {
+				series.dataIdx = lookup;
+				series.points.bbox = () => hit == null ? emptyBox : box;
+				if (tooltip) {
+					const tooltips = opts.tooltips ??= opts.tooltip ? [opts.tooltip] : [];
+					tooltips.unshift({show: true, transpose: true, ...tooltip, series: (u, si) => si === seriesIdx});
+				}
+			}
 		},
 		hooks: {
 			init: (u, opts) => {
-				painter = createHeatmapPainter();
+				painter = createHeatmapPainter(hover);
 				u.axes.forEach((axis, i) => initLabelAxis(axis, opts.axes?.[i]));
 			},
 			setData: prepare,
-			drawClear: invalidate, // Hidden and empty series can skip paths entirely.
-			setCursor: u => {
-				if (u.cursor.left < 0) hit = null; // Core skips dataIdx for a hidden cursor.
-				onHover?.(u, hit);
-			},
+			...(hover && {
+				drawClear: invalidate, // Hidden and empty series can skip paths entirely.
+				setCursor: u => {
+					if (u.cursor.left < 0) hit = null; // Core skips dataIdx for a hidden cursor.
+					onHover?.(u, hit);
+				},
+			}),
 			destroy: () => {
 				grid = preparedFacets = gridY = frameCounts = null;
 				x.labels = y.labels = undefined;
@@ -512,7 +523,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 				x.count = y.count = 0;
 				x.values.length = x.pixels.length = y.values.length = y.pixels.length = starts.length = paintHeights.length = 0;
 				painter = null;
-				invalidate();
+				if (hover) invalidate();
 			},
 		},
 	};

@@ -25,14 +25,62 @@ const opts = {
 };
 ```
 
+## Custom builds
+
+The standard build includes both features. For a custom build, edit [`src/feats.js`](../src/feats.js) and run `npm run build`.
+
+- To keep live and stats legends without tooltips, set `FEAT_TOOLTIP` to `false`.
+- To omit both features, set `FEAT_LEGEND` to `false`. Tooltips require the legend renderer.
+
+Without tooltip support, uPlot ignores `opts.tooltip` and `opts.tooltips`. The chart has no `u.tooltip` or `u.tooltips` properties.
+
+## Multiple tooltips
+
+Use `tooltips` to show different fields for different series. Only one tooltip appears at a time.
+For each Y series, uPlot checks the enabled tooltips in array order. The first tooltip whose `series(u, si)` returns `true` gets that series.
+A tooltip without a `series` predicate accepts all remaining Y series. Put it last.
+If no tooltip accepts a series, the series can still appear in the regular legend.
+
+```js
+const opts = {
+  mode: 2,
+  tooltips: [
+    {show: true, transpose: true, series: (u, si) => si === 2},
+    {show: true, transpose: true},
+  ],
+  series: [
+    {},
+    {label: 'Heatmap', dataIdx: findCell, values: cellValues},
+    {label: 'Exemplars', dataIdx: findExemplar, values: exemplarValues},
+  ],
+};
+```
+
+uPlot assigns series at initialization and after `addSeries()` or `delSeries()`. It does not repeat these checks on cursor moves, data updates, or visibility changes.
+
+A visible Y series with a non-null `u.cursor.idxs[si]` counts as a hit.
+The first tooltip with a hit wins. Without a hit, the chart hides the tooltip.
+
+In the [heatmap demo](../demos/heatmap-cells.html), each plugin prepends a tooltip for its own series.
+The scatter plugin runs last, so an exemplar takes priority over the cell beneath it.
+With **Heatmap hover** off, the heatmap plugin omits its tooltip.
+
+Each tooltip gets its column names from its first assigned Y series.
+After the initial column checks, only the active tooltip formats values and selects rows on hover.
+Its `filter`, `sort`, and `limit` callbacks operate on its assigned series. An empty selection hides the tooltip.
+All enabled tooltips share the cursor indices, one floating box, and one `ResizeObserver`.
+
+`tooltips` takes precedence over `tooltip`. Without `tooltips`, uPlot treats `tooltip` as the first and only entry.
+`u.tooltip` always refers to `u.tooltips[0]`.
+
 ## Formatter source and layout
 
 `legend.valueSrc` and `tooltip.valueSrc` independently select the formatter:
 
 - `'value'` uses `series.value`, including its default formatter, for one scalar value per row.
-- `'values'` uses `series.values` for named columns. Each Y series must supply this callback.
+- `'values'` uses `series.values` for named columns. Each Y series in the view must supply this callback.
 - For non-live legends, an omitted option shows labels and markers only. It does not call either value callback.
-- For live legends and tooltips, an omitted option uses `series.values` when `series[1].values` exists. Otherwise, it uses `series.value`.
+- Without `valueSrc`, a live legend or tooltip uses `series.values` if its first Y series supplies that callback. Otherwise, it uses `series.value`.
 
 `mode` selects the layout, not the formatter. A table can show scalar values without a column header.
 In mode 1, a live scalar view also includes the X-series row. Multi-value views and non-live legends omit this row.
@@ -82,7 +130,8 @@ At `legend.mount(u, el)`, the regular legend is already in `u.root`:
 The callback runs once, before the [first plot layout](README.md#initial-size-and-legend), even at zero size.
 Stats callbacks can use `u.data` and the X range. They cannot rely on final axis geometry or Y bounds that depend on layout.
 
-This timing applies only to the regular legend. After the first draw, `tooltip.mount(u, el)` receives the tooltip table in `u.over`.
+This timing applies only to the regular legend. After the first draw, each enabled tooltip calls `mount(u, el)` once with its table.
+A single table sits directly in `u.over`. Multiple tables share a `.u-tooltips` container inside `u.over`.
 
 ## Live values and stats
 
@@ -95,7 +144,7 @@ After `setData`, `setSeries`, `setRange`, `setScale`, `addSeries`, or `delSeries
 Batches combine pending refreshes.
 Ordinary cursor movement and internal cursor-focus changes do not recalculate stats.
 
-The legend and tooltip can use different column names. Each multi-value component derives columns from the first Y series.
+The legend and tooltips can use different column names. Each multi-value component derives columns from its first Y series.
 Live multi-value columns retain the initial index-zero probe. Series insertion and deletion refresh the live schema.
 Each stats refresh also checks the stats schema. Column changes retain the outer table and do not repeat the mount callback.
 As with other series changes, `addSeries` and `delSeries` require matching data columns before the next draw.
@@ -138,7 +187,7 @@ Limits reduce the number of rendered rows, not the number of stats calculations.
 Only the legend binds focus and click-toggle listeners. The tooltip ignores pointer events and binds no row listeners.
 Both components reflect series visibility and focus changes.
 
-`u.legend` contains the regular legend state. `u.tooltip` contains tooltip values, indices, selection order, count, and range.
+`u.legend` contains the regular legend state. Each entry in `u.tooltips` contains values, indices, selection order, count, and range.
 `u.setLegend(...)` refreshes the live component and reselects the stats legend from its cached values.
 An explicit `u.setLegend({})` applies changed filters, sorting, or pagination without recalculating stats or changing cursor indices.
 The existing `setLegend` hook runs after this refresh.
@@ -148,21 +197,26 @@ The existing `setLegend` hook runs after this refresh.
 | Option | Default | Behavior |
 | --- | --- | --- |
 | `show` | `false` | Enables the tooltip when overlay DOM and the cursor are enabled. |
+| `series` | All remaining Y series | `series(u, si)` determines membership before uPlot checks the column names. |
 | `gap` | `12` | Cursor gap in CSS pixels. |
 | `mode` | `'table'` | Table or inline layout. |
 | `transpose` | `false` | Shows series as columns and values as rows in table layout. |
-| `valueSrc` | Inferred from `series[1].values` | `'value'` for scalar values or `'values'` for named columns. |
+| `valueSrc` | From the first assigned Y series | `'value'` for scalar values or `'values'` for named columns. |
 | `markers` | Legend marker defaults | Independent marker options. |
 | `filter`, `sort`, `limit` | `null` | Existing live legend selection callbacks. |
-| `mount` | No operation | Receives the complete tooltip table after placement in `u.over`. |
+| `mount` | No operation | Receives the tooltip table after placement in `u.over`. |
 
 The tooltip uses fixed positioning and a CSS transform.
 A `ResizeObserver` caches its border-box size. Cursor updates do not measure the tooltip or schedule animation frames.
 It prefers below-right placement and flips each axis when that side cannot fit.
-It returns to below-right as soon as that placement fits. Scroll and resize events refresh the viewport position.
+It returns to below-right as soon as that placement fits.
 A tooltip larger than the available space on both sides can still overflow. No scrolling or size-constraining wrapper is added.
 
-The `.u-tooltip` rule supplies positioning and pointer-event behavior.
+On scroll or window resize, uPlot measures the overlay immediately only for a tooltip with a cursor anchor and selected rows.
+If the anchor leaves the viewport, the tooltip hides. It reappears when the anchor returns, even with a locked cursor.
+Other charts with a cursor defer the measurement until they need the overlay position.
+
+The `.u-tooltip` table or its shared `.u-tooltips` container controls position and pointer events.
 Unlocked tooltips ignore pointer events. With `cursor.lock: true`, a plot click locks the cursor and adds `u-locked` to the chart root.
 Tooltips within that root then accept pointer events and text selection. Interactions inside the tooltip do not unlock the cursor.
 A click on the plot outside the tooltip unlocks the cursor and removes the class.

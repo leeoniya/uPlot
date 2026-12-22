@@ -523,6 +523,7 @@ describe('heatmapPlugin uniform grid', () => {
 		const bare = {series: [{}, {}]};
 		plugin.opts(null, bare);
 		assert.equal(bare.cursor, undefined);
+		assert.equal(bare.tooltips, undefined);
 		const globalIdx = () => 0, otherIdx = () => 1;
 		const globalBox = () => ({left: 1, top: 2, width: 3, height: 4});
 		const otherBox = () => ({left: 5, top: 6, width: 7, height: 8});
@@ -536,25 +537,37 @@ describe('heatmapPlugin uniform grid', () => {
 		assert.equal(opts.series[2].points.bbox, otherBox);
 	});
 
+	it('omits the cell tooltip when hover is disabled', () => {
+		const opts = {series: [{}, {}]};
+		heatmapPlugin({hover: false, tooltip: true}).opts(null, opts);
+		assert.equal(opts.tooltips, undefined);
+	});
+
 	for (const scatterFirst of [false, true]) {
-		it(`reports overlapping cell and point hits independently (scatter first: ${scatterFirst})`, async () => {
+		it(`reports both hits and gives the last plugin tooltip priority (scatter first: ${scatterFirst})`, async () => {
 			const f = fixture({nx: 1, ny: 2, y: {step: 1}, include: () => true});
 			const hovered = [];
-			const heatmap = heatmapPlugin({onHover: (u, id) => hovered.push([id, u.cursor.idxs[2]])});
-			const scatter = scatterPlugin({hover: true, include: new Set([2]), points: {size: 10}});
+			const heatmap = heatmapPlugin({tooltip: true, onHover: (u, id) => hovered.push([id, u.cursor.idxs[2]])});
+			const scatter = scatterPlugin({hover: true, tooltip: true, include: new Set([2]), points: {size: 10}});
 			heatmap.config({grid: f.grid});
 			const u = new uPlot({
 				mode: 2, width: 200, height: 200, axes: [], legend: {show: false},
-				series: [{}, {}, {fill: 'red'}], plugins: scatterFirst ? [scatter, heatmap] : [heatmap, scatter],
-			}, [...f.data, [[.5], [1.5]]], document.body);
+				tooltip: {show: true}, series: [{}, {}, {fill: 'red'}, {dataIdx: () => null}],
+				plugins: scatterFirst ? [scatter, heatmap] : [heatmap, scatter],
+			}, [...f.data, [[.5], [1.5]], [[.5], [.5]]], document.body);
 			plots.push(u);
 			await Promise.resolve();
 			assert.equal(u.cursor.points.bbox, undefined);
+			assert.deepEqual(u.tooltips.map(tip => tip.transpose), [true, true, false]);
 			for (const [y, cell, point] of [[1.5, 1, 0], [.5, 0, null]]) {
 				u.setCursor({left: u.valToPos(.5, 'x'), top: u.valToPos(y, 'y')});
-				assert.deepEqual(u.cursor.idxs.slice(1), [cell, point]);
+				assert.deepEqual(u.cursor.idxs.slice(1), [cell, point, null]);
 				assert.deepEqual(hovered.at(-1), [cell, point], 'onHover runs after both series resolve their indices');
+				if (point != null) assert.deepEqual(u.tooltip.order, [scatterFirst ? 1 : 2]);
+				else assert.deepEqual(u.tooltips[scatterFirst ? 0 : 1].order, [1]);
 			}
+			u.setLegend({idxs: [null, null, null, 0]});
+			assert.deepEqual(u.tooltips[2].order, [3], 'the caller tooltip keeps unrelated series');
 		});
 	}
 
@@ -724,6 +737,28 @@ describe('heatmapPlugin uniform grid', () => {
 				rect: [xs[col], ys[row + 1], xs[col + 1] - xs[col], ys[row] - ys[row + 1]]};
 		});
 	}
+
+	it('paints cells and gaps without hover callbacks or an overlay', () => {
+		let gap;
+		const f = checkerboard(), {u, plugin, paint} = isolated({...checkerColors, hover: false, cellGap: () => gap});
+		try {
+			assert.equal(u.series[1].dataIdx, undefined);
+			assert.equal(u.series[1].points.bbox, undefined);
+			assert.equal(plugin.hooks.setCursor, undefined);
+			assert.equal(plugin.hooks.drawClear, undefined);
+			u.over = null;
+			u.valToPos = (v, key) => key === 'x' ? v * 40 : 100 - v * 45;
+			applyHeatmapFrame(u, plugin, f);
+			for (gap of [0, .5, 0]) {
+				paint();
+				const boxes = insetBoxes(oracleRects(u, f, gap), gap, gap);
+				for (const box of boxes) box.color = checkerColors.colors[box.count - 1];
+				checkPaint(u, boxes, gap > 0);
+			}
+			assert.deepEqual(plugin.cellAt(0), {x0: 0, x1: 1, y0: 0, y1: 1, count: 1});
+		}
+		finally { plugin.hooks.destroy(); }
+	});
 
 	it('tiles different colors on shared device pixels and moves their hover boundaries on zoom', async () => {
 		const f = checkerboard(), {u} = await mount(f, 1.25, checkerColors, {width: 317, height: 213});

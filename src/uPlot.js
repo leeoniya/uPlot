@@ -1,6 +1,7 @@
 import {
 	FEAT_TIME,
 	FEAT_LEGEND,
+	FEAT_TOOLTIP,
 
 	FEAT_POINTS,
 
@@ -217,12 +218,12 @@ function log(name, args) {
 }
 
 const emptySelect = {width: 0, height: 0, left: 0, top: 0};
-const cursorPlots = new Set();
+const rectInvalidators = new Set();
 let mouseOwner = null;
 
 function invalidateRects() {
-	for (let u of cursorPlots)
-		u.syncRect(true);
+	for (let invalidate of rectInvalidators)
+		invalidate();
 }
 
 if (domEnv) {
@@ -694,24 +695,36 @@ export default function uPlot(opts, data, then) {
 	const activeIdxs = [];
 
 	const legend     = FEAT_LEGEND && (self.legend = assign({}, legendOpts, opts.legend));
-	const tooltip    = FEAT_LEGEND && (self.tooltip = assign({}, tooltipOpts, opts.tooltip));
+	const tooltips   = FEAT_LEGEND && FEAT_TOOLTIP && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], tooltipOpts, tooltipOpts, 1));
 	const cursor     =                (self.cursor = assign({}, cursorOpts, {drag: {y: mode == 2}}, opts.cursor));
 	const showLegend = FEAT_LEGEND && (legend.show = domRoot && (legend.show ?? legendOpts.show));
 	const showCursor = cursor.show = over != null && cursor.show;
-	const showTooltip = FEAT_LEGEND && (tooltip.show = showCursor && tooltip.show);
 
+	const liveViews = [];
+	if (FEAT_LEGEND && FEAT_TOOLTIP) {
+		self.tooltip = tooltips[0];
+		for (let opts of tooltips) {
+			opts.show = showCursor && opts.show;
+			if (opts.show)
+				liveViews.push({opts, members: []});
+		}
+	}
+
+	// The minifier cannot infer that liveViews is empty from the loop above.
+	const showTooltip = FEAT_LEGEND && FEAT_TOOLTIP && liveViews.length > 0;
 	if (showTooltip)
 		legend.live = false;
-
-	const liveLegend = showTooltip ? tooltip : legend;
+	else if (FEAT_LEGEND)
+		liveViews.push({opts: legend});
+	let liveView = FEAT_LEGEND && liveViews[0];
 	const live = FEAT_LEGEND && (showTooltip || legend.live);
-	const showLive = live && liveLegend.show;
+	const showLive = live && liveView.opts.show;
 	const showStats = showLegend && !legend.live;
 
 	if (FEAT_LEGEND) {
-		for (let view of [legend, tooltip]) {
-			view.idxs = view == liveLegend && live ? activeIdxs : [];
-			view.values = Array(view == legend || showTooltip ? series.length : 0).fill(null);
+		for (let view of FEAT_TOOLTIP ? [legend, ...tooltips] : [legend]) {
+			view.idxs = (!FEAT_TOOLTIP || view == legend ? view.live : view.show) ? activeIdxs : [];
+			view.values = Array(!FEAT_TOOLTIP || view == legend || view.show ? series.length : 0).fill(null);
 			view.order = [];
 			view.count = 0;
 			view.range = [0, 0];
@@ -723,27 +736,26 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	let legendView, tooltipView, tooltipPosition;
+	let legendView, tooltipPosition, activeTooltip;
 	const hasLegendView = showLegend || showTooltip;
 	let shouldRenderLegend = false;
 	let shouldRefreshStats = showStats;
 	let shouldRenderStats = showStats;
 	let shouldSetLegendColumns = false;
 	let multiValStats = false;
-	let legendCols, blankValues;
-	let multiValLegend = false;
+
 	const legendValuesPrev = [];
 	let legendCandidates = null;
 	let statsCandidates = null;
 	let shouldSelectLegend = true;
 
 	function hasLegendSelection(stats = false) {
-		const view = stats ? legend : liveLegend;
-		return (stats || live) && (view.filter != null || view.sort != null || view.limit != null);
+		const view = stats ? legend : liveView?.opts;
+		return (stats || live && view != null) && (view.filter != null || view.sort != null || view.limit != null);
 	}
 
 	function compareLegendSeries(a, b) {
-		return liveLegend.sort(self, a, b) || a - b;
+		return liveView.opts.sort(self, a, b) || a - b;
 	}
 
 	function compareStatsSeries(a, b) {
@@ -758,25 +770,27 @@ export default function uPlot(opts, data, then) {
 		const reselect = shouldSelectLegend;
 		if (!stats) {
 			shouldSelectLegend = false;
-			if (showStats && !live)
+			if (liveView == null || showStats && !live)
 				return false;
 		}
-		const view = stats ? legend : liveLegend;
+		const view = stats ? legend : liveView.opts;
+		const members = stats || !FEAT_TOOLTIP ? null : liveView.members;
 		let candidates = stats ? statsCandidates : legendCandidates;
-		let count = max(0, series.length - 1);
+		let count = members?.length ?? max(0, series.length - 1);
 		let start = 0, end = count;
 
 		if (hasLegendSelection(stats)) {
 			candidates ??= [];
 			count = 0;
-			for (let i = 1; i < series.length; i++) {
+			for (let j = 0; j < end; j++) {
+				let i = members?.[j] ?? j + 1;
 				if (view.filter == null || view.filter(self, i))
 					candidates[count++] = i;
 			}
 			candidates.length = count;
 
 			if (view.sort != null)
-				candidates.sort(stats ? compareStatsSeries : compareLegendSeries);
+				candidates.sort(!FEAT_TOOLTIP || stats ? compareStatsSeries : compareLegendSeries);
 
 			end = count;
 			if (view.limit != null) {
@@ -794,9 +808,10 @@ export default function uPlot(opts, data, then) {
 			legendCandidates = candidates;
 
 		const order = view.order;
+		const indices = candidates ?? members;
 		let changed = order.length != end - start;
 		for (let i = start, j = 0; i < end; i++, j++) {
-			const index = candidates == null ? i + 1 : candidates[i];
+			const index = indices == null ? i + 1 : indices[i];
 			changed = order[j] != index || changed;
 			order[j] = index;
 		}
@@ -818,22 +833,38 @@ export default function uPlot(opts, data, then) {
 
 	function setLegendColumns() {
 		shouldSetLegendColumns = false;
-		const src = liveLegend.valueSrc;
-		const multi = src == null ? series[1]?.values != null : src == 'values';
-		if (multiValLegend != multi)
-			liveLegend.values.fill(null);
-		multiValLegend = multi;
-		legendCols = multi ? series[1]?.values(self, 1, 0) : {_: LEGEND_DISP};
-		if (multi) {
-			blankValues = {};
-			for (let k in legendCols)
-				blankValues[k] = LEGEND_DISP;
-			// Stats can reuse the callback record. The tooltip needs only its column names.
-			if (showTooltip)
-				legendCols = blankValues;
+		if (showTooltip) {
+			// Index-based predicates can move existing series between tooltips after insertion or deletion.
+			for (let {opts, members} of liveViews) {
+				members.length = opts.order.length = opts.count = 0;
+				opts.range.fill(0);
+			}
+			for (let i = 1; i < series.length; i++) {
+				for (let {opts, members} of liveViews) {
+					if (opts.series == null || opts.series(self, i)) {
+						members.push(i);
+						break;
+					}
+				}
+			}
+		}
+
+		for (let group of liveViews) {
+			const {opts, members} = group;
+			const first = showTooltip ? members[0] : 1;
+			const multi = opts.valueSrc == null ? series[first]?.values != null : opts.valueSrc == 'values';
+			if (showTooltip || group.multi != multi)
+				opts.values.fill(null);
+			group.multi = multi;
+			// Copy only the column names. A formatter can reuse its record across views.
+			let cols = group.cols = multi ? {} : {_: LEGEND_DISP};
+			if (multi) {
+				for (let k in series[first]?.values(self, first, 0))
+					cols[k] = LEGEND_DISP;
+			}
+			(showTooltip ? group.table : legendView)?.setColumns(cols, multi);
 		}
 		legendValuesPrev.length = 0;
-		(showTooltip ? tooltipView : legendView)?.setColumns(legendCols, multiValLegend);
 	}
 
 	if (live)
@@ -1020,13 +1051,14 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function needsCursorData() {
-		return cursorDists != null || hasLegendSelection();
+		return cursorDists != null || FEAT_LEGEND && hasLegendSelection();
 	}
 
 	function refreshScaleCursorAndLegend() {
 		if (cursor.left >= 0 && (showCursor || needsCursorData()))
 			shouldSetCursor = shouldSetLegend = true;
-		shouldSelectLegend ||= hasLegendSelection();
+		if (FEAT_LEGEND)
+			shouldSelectLegend ||= hasLegendSelection();
 	}
 
 	function calcTicks(ori, sizes, changedY) {
@@ -1135,7 +1167,8 @@ export default function uPlot(opts, data, then) {
 			syncCursorPoints();
 
 		if (resized || plotChanged || axesChanged) {
-			shouldSelectLegend ||= hasLegendSelection();
+			if (FEAT_LEGEND)
+				shouldSelectLegend ||= hasLegendSelection();
 			applyLayout(plotChanged, axesChanged);
 			fire("setSize");
 		}
@@ -1339,14 +1372,15 @@ export default function uPlot(opts, data, then) {
 		series.splice(si, 0, opts);
 		invalidateBandGroups();
 		FEAT_LEGEND && legend.values.splice(si, 0, null);
-		showTooltip && tooltip.values.splice(si, 0, null);
+		if (showTooltip)
+			for (let group of liveViews) group.opts.values.splice(si, 0, null);
 
 		initSeries(series[si], si);
 		if (cursorPtSeries != null && cursorPtSeries >= si) {
 			cursorPtSeries++;
 			shouldSetCursor = true;
 		}
-		refreshLegendSeries();
+		FEAT_LEGEND && refreshLegendSeries();
 		fire("addSeries", si);
 	}
 
@@ -1358,9 +1392,10 @@ export default function uPlot(opts, data, then) {
 		invalidateBandGroups();
 
 		FEAT_LEGEND && legend.values.splice(i, 1);
-		showTooltip && tooltip.values.splice(i, 1);
+		if (showTooltip)
+			for (let group of liveViews) group.opts.values.splice(i, 1);
 
-		refreshLegendSeries();
+		FEAT_LEGEND && refreshLegendSeries();
 		activeIdxs.splice(i, 1);
 		cursorDists?.splice(i, 1);
 
@@ -1564,7 +1599,8 @@ export default function uPlot(opts, data, then) {
 		resetYSeries(true);
 
 		let reselect = needsCursorData();
-		shouldSelectLegend ||= reselect;
+		if (FEAT_LEGEND)
+			shouldSelectLegend ||= reselect;
 		if (reselect || showTooltip)
 			refreshDataCursorAndLegend();
 
@@ -2413,16 +2449,18 @@ export default function uPlot(opts, data, then) {
 	let destroyed = false;
 	let queuedCommit = false;
 
-	function makeLegend(tip) {
+
+	function makeLegend(group) {
+		const tip = FEAT_TOOLTIP && group != null;
 		const stats = !tip && showStats;
-		shouldRenderLegend = true;
-		return createLegend(self, tip ? over : root, {
-			tooltip: tip,
-			interactive: !tip,
-			legend: tip ? {...tooltip, live: true, mount: tooltipPosition.mount} : legend,
+		if (!tip)
+			shouldRenderLegend = true;
+		return FEAT_LEGEND && createLegend(self, tip ? tooltipPosition.parent : root, {
+			...(FEAT_TOOLTIP && {tooltip: tip}),
+			legend: tip ? {...group.opts, live: true, mount: (_, el) => tooltipPosition.mount(group, el)} : legend,
 			series,
-			columns: stats ? legend.values[1] : legendCols,
-			multi: stats ? multiValStats : multiValLegend,
+			columns: stats ? legend.values[1] : (group ?? liveView).cols,
+			multi: stats ? multiValStats : (group ?? liveView).multi,
 			mode,
 			cursorFocus,
 			bind: cursor.bind,
@@ -2432,7 +2470,7 @@ export default function uPlot(opts, data, then) {
 
 	function syncLegend(position = false) {
 		// The initial stats table need not wait for the tooltip's cursor selection.
-		if (shouldRenderLegend && !destroyed && (!shouldSelectLegend || !ready && shouldRenderStats)) {
+		if (FEAT_LEGEND && shouldRenderLegend && !destroyed && (!shouldSelectLegend || !ready && shouldRenderStats)) {
 			shouldRenderLegend = false;
 			if (legendView && (!showStats || shouldRenderStats)) {
 				shouldRenderStats = false;
@@ -2441,7 +2479,8 @@ export default function uPlot(opts, data, then) {
 				syncRect(true);
 				position = true;
 			}
-			tooltipView?.render(tooltip.values, focusedSeries);
+			if (FEAT_TOOLTIP)
+				liveView?.table?.render(liveView.opts.values, focusedSeries);
 		}
 		if (position)
 			tooltipPosition?.update();
@@ -2607,7 +2646,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function hasPendingData() {
-		return stackDirty.size > 0 || shouldSetScales || shouldRefreshStats || shouldSetLegendColumns;
+		return stackDirty.size > 0 || shouldSetScales || FEAT_LEGEND && (shouldRefreshStats || shouldSetLegendColumns);
 	}
 
 	function _commit() {
@@ -2630,17 +2669,17 @@ export default function uPlot(opts, data, then) {
 			viaAutoScaleX = false;
 		}
 
-		if (shouldSetLegendColumns) {
+		if (FEAT_LEGEND && shouldSetLegendColumns) {
 			setLegendColumns();
 			shouldSetLegend = true;
 		}
-		if (shouldRefreshStats)
+		if (FEAT_LEGEND && shouldRefreshStats)
 			refreshStats();
 
 		let initialLive = false;
 		if (!ready) {
 			initialLive = showLegend && !showStats;
-			if (initialLive) {
+			if (FEAT_LEGEND && initialLive) {
 				if (shouldSetLegend)
 					updateLegendValues();
 				shouldSetLegend = false;
@@ -2648,7 +2687,7 @@ export default function uPlot(opts, data, then) {
 			}
 			// A synchronous setSize() from legend.mount joins this commit.
 			if (showLegend) {
-				legendView ??= makeLegend(false);
+				legendView ??= makeLegend();
 				syncLegend();
 			}
 
@@ -2696,13 +2735,13 @@ export default function uPlot(opts, data, then) {
 		queuedCommit = false;
 
 		// Don't clear the values prepared before layout or set explicitly in mount.
-		let initialHidden = initialLive && shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
+		let initialHidden = FEAT_LEGEND && initialLive && shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
 		let update = shouldSetCursor && (showCursor || needsCursorData());
 		if (update && !initialHidden)
 			updateCursor(null, true, false);
 		else if (FEAT_LEGEND && shouldSetLegend && (showLive || hasLegendSelection()))
 			setLegend();
-		else {
+		else if (FEAT_LEGEND) {
 			if (initialHidden) {
 				shouldSetCursor = false;
 				syncCursorLines();
@@ -2732,10 +2771,13 @@ export default function uPlot(opts, data, then) {
 		if (!ready && !queuedCommit && didDraw && !destroyed) {
 			// The tooltip needs the final overlay geometry, unlike the regular legend.
 			ready = true;
-			if (showTooltip) {
-				tooltipPosition = createTooltip(self, tooltip, () => rect);
-				tooltipView = makeLegend(true);
-				syncLegend();
+			if (FEAT_LEGEND && FEAT_TOOLTIP && showTooltip) {
+				tooltipPosition = createTooltip(self, plotWin, () => activeTooltip, () => rect);
+				for (let group of liveViews) {
+					if (destroyed) break;
+					group.table = makeLegend(group);
+					group.table.render(group.opts.values, focusedSeries);
+				}
 			}
 			if (!destroyed) {
 				self.status = 1;
@@ -2895,11 +2937,14 @@ export default function uPlot(opts, data, then) {
 				shouldRenderLegend = true;
 				shouldRenderStats = showStats;
 			}
-			let reselect = hasLegendSelection();
-			shouldSelectLegend ||= reselect;
+			let reselect = FEAT_LEGEND && hasLegendSelection();
+			if (FEAT_LEGEND && FEAT_TOOLTIP)
+				shouldSetLegend ||= showTooltip;
+			if (FEAT_LEGEND)
+				shouldSelectLegend ||= reselect;
 			if (cursorDists != null && !show)
 				cursorDists[i] = inf;
-			if (cursorOnePt || cursorDists != null || reselect)
+			if (cursorOnePt || cursorDists != null || reselect || showTooltip)
 				shouldSetCursor = cursor.left >= 0;
 
 			if (stackedSeries[i]) {
@@ -3002,7 +3047,8 @@ export default function uPlot(opts, data, then) {
 
 			focusedSeries = focused;
 			series.forEach(setSeriesFocus);
-			shouldSelectLegend ||= hasLegendSelection();
+			if (FEAT_LEGEND)
+				shouldSelectLegend ||= hasLegendSelection();
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
 			if (focus.alpha != 1 || focus.promote)
@@ -3095,9 +3141,12 @@ export default function uPlot(opts, data, then) {
 		setSel(min(a, b), abs(b - a));
 	}
 
+	const hasHit = i => activeIdxs[i] != null && series[i].show;
+	const hitGroup = group => group.members.some(hasHit);
+
 	// Indices target the live owner; explicit calls also reselect cached stats.
 	function setLegend(opts, _fire) {
-		if (shouldSetLegendColumns)
+		if (FEAT_LEGEND && shouldSetLegendColumns)
 			setLegendColumns();
 
 		if (opts != null) {
@@ -3105,13 +3154,21 @@ export default function uPlot(opts, data, then) {
 				opts.idxs.forEach((idx, i) => activeIdxs[i] = idx);
 			else if (!isUndef(opts.idx))
 				activeIdxs.fill(opts.idx);
-
-			if (live)
-				liveLegend.idx = activeIdxs[0];
 		}
 
-		if (showLive)
-			updateLegendValues();
+		if (showTooltip) {
+			activeTooltip = liveViews.find(hitGroup);
+			// A standalone tooltip still formats null indices on a miss.
+			if (tooltips.length > 1 && activeTooltip != liveView) {
+				liveView = activeTooltip;
+				shouldSelectLegend = shouldRenderLegend = true;
+			}
+		}
+		if (live && liveView) {
+			liveView.opts.idx = opts == null && cursor.idx != null ? cursor.idx : activeIdxs[0];
+			if (showLive)
+				updateLegendValues();
+		}
 
 		// Also restore identity order once if callers removed all selection callbacks.
 		selectLegend(hasLegendSelection() || opts != null && legendCandidates != null);
@@ -3128,15 +3185,18 @@ export default function uPlot(opts, data, then) {
 	function updateLegendValues() {
 		let changed = false;
 		let j = 0;
-		for (let i = mode == 1 && !multiValLegend ? 0 : 1; i < series.length; i++) {
+		const {opts, members, multi, cols} = liveView;
+		const end = !FEAT_TOOLTIP || members == null ? series.length : members.length + 1;
+		for (let k = mode == 1 && !multi ? 0 : 1; k < end; k++) {
+			let i = !FEAT_TOOLTIP || members == null || k == 0 ? k : members[k - 1];
 			let s = series[i];
 			let idx = activeIdxs[i];
 
-			if (multiValLegend) {
-				let vals = s.values(self, i, idx) ?? blankValues;
-				liveLegend.values[i] = showTooltip ? assign({}, vals) : vals;
+			if (multi) {
+				let vals = s.values(self, i, idx) ?? cols;
+				opts.values[i] = showTooltip ? assign({}, vals) : vals;
 				// Callbacks can reuse records. Snapshot the fixed columns in series order.
-				for (let key in legendCols) {
+				for (let key in cols) {
 					let val = vals[key];
 					changed ||= val !== legendValuesPrev[j];
 					legendValuesPrev[j++] = val;
@@ -3145,7 +3205,7 @@ export default function uPlot(opts, data, then) {
 			else {
 				let src = self.data[i];
 				let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], i, idx) ?? LEGEND_DISP;
-				let vals = liveLegend.values[i] ??= {};
+				let vals = opts.values[i] ??= {};
 				changed ||= val !== vals._;
 				vals._ = val;
 			}
@@ -3461,12 +3521,9 @@ export default function uPlot(opts, data, then) {
 		let focusIdx = !cursorHidden && closestDist <= focus.prox ? closestSeries : null;
 		let focusChanged = cursorFocus && (src == null || cursorHidden) && setFocus(focusIdx);
 
-		if (shouldSetLegend) {
-			if (live)
-				liveLegend.idx = idx;
+		if (shouldSetLegend)
 			setLegend();
-		}
-		else {
+		else if (FEAT_LEGEND) {
 			const selectionChanged = selectLegend(hasLegendSelection());
 			syncLegend(true);
 			if (selectionChanged)
@@ -3786,7 +3843,7 @@ export default function uPlot(opts, data, then) {
 		setPxRatio();
 	}
 
-	const invalidateRect = () => syncRect(true);
+	const invalidateRect = () => self.syncRect(!tooltipPosition?.hasAnchor());
 
 	function onPlotWindow(onOff) {
 		if (plotWin == win)
@@ -3894,7 +3951,7 @@ export default function uPlot(opts, data, then) {
 		destroyed = true;
 		queuedCommit = false;
 		sync?.unsub(self);
-		cursorPlots.delete(self);
+		rectInvalidators.delete(invalidateRect);
 		stopGlobalMouseMove();
 		stopGlobalMouseUp();
 		if (mouseOwner == self.uid)
@@ -3904,7 +3961,12 @@ export default function uPlot(opts, data, then) {
 		root.remove();
 		FEAT_LEGEND && legendView?.destroy();
 		tooltipPosition?.destroy();
-		tooltipView?.destroy();
+		if (FEAT_LEGEND && FEAT_TOOLTIP) {
+			for (let group of liveViews) {
+				group.table?.destroy();
+				group.el = null;
+			}
+		}
 		resetYSeries(false);
 		clearDataCache();
 		fire("destroy");
@@ -3920,7 +3982,7 @@ export default function uPlot(opts, data, then) {
 		plotDoc = root.ownerDocument;
 		plotWin = plotDoc.defaultView ?? win;
 		if (showCursor && plotWin == win)
-			cursorPlots.add(self);
+			rectInvalidators.add(invalidateRect);
 		onPlotWindow(on);
 		onCanvas(on);
 		fire("init", opts, data);

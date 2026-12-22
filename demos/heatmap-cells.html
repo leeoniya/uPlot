@@ -16,14 +16,13 @@
 			#legend { width: 260px; margin: 12px 0 12px 85px; }
 			#color-ramp { height: 10px; }
 			#color-labels { display: flex; justify-content: space-between; margin-top: 4px; }
-			#hover:not([hidden]) { display: block; min-height: 2em; font: 13px monospace; }
 		</style>
 	</head>
 	<body>
 		<main id="demo">
 			<h1>Sparse heatmap · uPlot</h1>
-			<p>When several cells cover a pixel, its color and hover label show the cell with the highest count.</p>
-			<p>The default dataset has ~250k synthetic cells. About 2% of its time columns are missing. Zoom to inspect the gaps.</p>
+			<p>When several cells cover a pixel, its color and tooltip show the cell with the highest count.</p>
+			<p>The default dataset has ~250k synthetic cells. About 2% of its time columns are missing. Drag to zoom in on gaps. Double-click or change the Y scale to reset zoom.</p>
 			<div class="controls">
 				<label for="dataset">Dataset</label>
 				<select id="dataset" disabled>
@@ -47,6 +46,7 @@
 				<button id="set-data" type="button" disabled>setData() — new frame, same columns</button>
 				<button id="set-data-5" type="button" disabled>Set data ×5</button>
 				<label><input id="exemplars" type="checkbox" disabled> Generate exemplars</label>
+				<label><input id="hover" type="checkbox" checked disabled> Heatmap hover</label>
 			</div>
 
 			<p id="status">Generating ~250k synthetic heatmap cells…</p>
@@ -84,7 +84,6 @@
 				<div id="color-ramp"></div>
 				<div id="color-labels"><span id="color-min"></span><span id="color-scale-label">Count · linear scale</span><span id="color-max"></span></div>
 			</div>
-			<output id="hover"></output>
 		</main>
 		<script type="module">
 			import { createDemo } from './heatmap-cells.js';

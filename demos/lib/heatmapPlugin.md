@@ -37,7 +37,13 @@ For a label-only change, stage the updated grid before you call `plot.setData(fr
 
 The plugin paints cells from `series[1].points.paths`. Custom builds need `FEAT_POINTS`. With focus disabled, native points in `series[2]` paint over the cells. The plot takes both series in one call: `plot.setData([null, frame.data[1], [xs, ys]])`. The [mode-2 example](../../docs/data-modes.md#facets-and-ordering) shows both facet tuples.
 
-The plugin uses `series[1].dataIdx` to find the cell and `series[1].points.bbox` to outline it. It leaves `cursor.dataIdx`, `cursor.points.bbox`, and other series unchanged. If a point overlaps a cell, both series can report a hit in `u.cursor.idxs`. The application chooses which hit to show.
+The plugin uses `series[1].dataIdx` to find the cell and `series[1].points.bbox` to outline it. It leaves `cursor.dataIdx`, `cursor.points.bbox`, and other series unchanged. If a point overlaps a cell, both series can report a hit in `u.cursor.idxs`.
+
+With hover enabled, `heatmapPlugin({tooltip: true})` prepends a transposed tooltip to `opts.tooltips` for series 1 only. You can pass a [tooltip configuration](../../docs/tooltip.md) instead of `true`. The plugin sets `tooltip.series`. By default, the plugin adds no tooltip.
+
+In the [cells demo](../heatmap-cells.js), the heatmap plugin runs first. The [scatter plugin](scatterPlugin.md) then prepends its tooltip, so an exemplar takes priority over a cell. The demo supplies `series.values` for each series.
+
+By default, the plugin enables hover. With `heatmapPlugin({hover: false})`, the plugin omits the hit test, the outline, and the `onHover` callback. `heatmap.cellAt(i)` still returns the source bounds and count. Without cell gaps, the plugin can reuse the image buffer for the winning indices.
 
 A heatmap repaint does not request a cursor update or call `onHover`. If a repaint changes the cell under a stationary pointer, the next cursor update uses the new cell geometry.
 
@@ -200,9 +206,11 @@ The defaults are `seed: 1`, `count: 40`, and `recentFraction: 0.25`. This fracti
 
 In the [heatmap demo](../heatmap-cells.html), **Generate exemplars** is off by default. On compatible datasets, it adds magenta squares from a fixed seed. On an ordinal axis, the native point builder centers each square in its bucket. On a numeric axis, it centers each square at the raw `Value`.
 
-Each plot keeps the heatmap in series 1 and the exemplars in series 2. Without exemplars, the demo passes `null` for series 2. uPlot supplies empty X and Y columns for that series. The checkbox changes only the exemplar data. The plot keeps its zoom. The heatmap tuple stays the same, so the plugin skips preparation.
+Each plot keeps the heatmap in series 1 and the exemplars in series 2. Without exemplars, the demo passes `null` for series 2. uPlot supplies empty X and Y columns for that series.
 
-The demo uses `cursor.points.one: true` and leaves cursor focus disabled. If the cursor hits both a cell and an exemplar, `cursor.idxs` retains both hits. The shared marker outlines the exemplar because it has the higher series index. The readout shows the exemplar instead of the cell. There is no tooltip.
+**Heatmap hover** controls only the cell outline and tooltip. It is on by default. Exemplars always have an outline and a tooltip on hover. If the cursor hits both a cell and an exemplar, `cursor.idxs` retains both hits. The shared marker outlines the exemplar, and the exemplar tooltip takes precedence.
+
+With **Heatmap hover** on, **Generate exemplars** changes only the exemplar data. With **Heatmap hover** off, the demo recreates the plot to add or remove the exemplar tooltip and hit test. Both controls preserve zoom. With both controls off, the demo skips hover and tooltip setup. Drag and double-click still work.
 
 The scatter plugin supplies the bounds of the painted exemplar through `series[2].points.bbox`. After a redraw, the next cursor update uses the new bounds.
 

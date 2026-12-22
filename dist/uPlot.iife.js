@@ -1650,9 +1650,10 @@ var uPlot = (function() {
 		};
 	}
 	function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi) {
-		const { legend, cursorFocus, bind, emit, interactive = true } = opts;
+		const { legend, cursorFocus, bind, emit } = opts;
+		const tooltip = opts.tooltip;
 		let inline, tableClasses;
-		const baseClass = opts.tooltip ? "u-tooltip" : "u-legend " + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
+		const baseClass = tooltip ? "u-tooltip" : "u-legend " + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 		const rowMeta = /* @__PURE__ */ new WeakMap();
 		const node = placeTag("table", "u-detail " + baseClass);
 		const body = placeTag("tbody", null, node);
@@ -1666,7 +1667,7 @@ var uPlot = (function() {
 			xRow?.destroy();
 			xRow?.node.remove();
 			const showX = !multi && legend.live && opts.mode != 2;
-			const timeHeader = showX && (opts.tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
+			const timeHeader = showX && (tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
 			xRow = showX && !timeHeader ? createRow(0) : null;
 			if (xRow) body.appendChild(xRow.node);
 			updateTime = null;
@@ -1698,7 +1699,7 @@ var uPlot = (function() {
 			if (listener) on(bindType, el, listener);
 			return listener;
 		}
-		let leave = interactive && cursorFocus ? bindEvent(node, "leave", null, mouseleave, true) : null;
+		let leave = !tooltip && cursorFocus ? bindEvent(node, "leave", null, mouseleave, true) : null;
 		function prepare(series, index) {
 			let state = rowMeta.get(series);
 			if (state == null) {
@@ -1713,7 +1714,7 @@ var uPlot = (function() {
 				}
 				const label = series.label;
 				state = {
-					label: label?.nodeType === 1 ? interactive ? label : label.cloneNode(true) : textValue(label),
+					label: label?.nodeType === 1 ? tooltip ? label.cloneNode(true) : label : textValue(label),
 					border,
 					background,
 					color
@@ -1742,7 +1743,7 @@ var uPlot = (function() {
 			const updateValues = createValueCells(row, keys);
 			if (spanTime) row.firstChild.colSpan = 2;
 			let click, focus;
-			if (interactive && index > 0) {
+			if (!tooltip && index > 0) {
 				click = bindEvent(header, "click", series);
 				if (cursorFocus) focus = bindEvent(header, "focus", series, mouseenter);
 			}
@@ -1833,53 +1834,67 @@ var uPlot = (function() {
 			}
 		};
 	}
-	function createTooltip(self, options, cachedRect) {
-		const { gap } = options;
-		let node, observer, win;
+	function createTooltip(self, win, activeGroup, cachedRect) {
+		const shared = self.tooltips.length > 1;
+		const parent = shared ? placeDiv("u-tooltips", self.over) : self.over;
+		let node, table;
 		let width = 0, height = 0;
+		function hasAnchor(group) {
+			return group?.el && group.opts.order.length > 0 && self.cursor.left >= 0 && self.cursor.top >= 0;
+		}
 		function update(rect = cachedRect()) {
 			if (node == null) return;
-			if (rect == null) return syncRect();
-			const { left, top } = self.cursor;
-			const x = rect.left + left;
-			const y = rect.top + top;
-			if (self.tooltip.order.length > 0 && self.tooltip.idxs.some((idx) => idx != null) && left >= 0 && top >= 0 && left <= rect.width && top <= rect.height && x >= 0 && y >= 0) {
-				const { clientWidth, clientHeight } = win.document.documentElement;
-				if (x <= clientWidth && y <= clientHeight) {
-					node.style.display = "";
-					const tx = x + width + gap > clientWidth ? x - width - gap : x + gap;
-					const ty = y + height + gap > clientHeight ? y - height - gap : y + gap;
-					node.style.transform = `translate(${tx}px, ${ty}px)`;
-					return;
+			const group = activeGroup();
+			let display = "none";
+			if (hasAnchor(group)) {
+				if (rect == null) return self.syncRect();
+				const { left, top } = self.cursor;
+				const x = rect.left + left;
+				const y = rect.top + top;
+				if (left <= rect.width && top <= rect.height && x >= 0 && y >= 0) {
+					const { clientWidth, clientHeight } = win.document.documentElement;
+					if (x <= clientWidth && y <= clientHeight) {
+						const { gap } = group.opts;
+						display = "";
+						const tx = x + width + gap > clientWidth ? x - width - gap : x + gap;
+						const ty = y + height + gap > clientHeight ? y - height - gap : y + gap;
+						node.style.transform = `translate(${tx}px, ${ty}px)`;
+					}
 				}
 			}
-			node.style.display = "none";
+			if (shared && table != group?.el) {
+				if (table) table.style.display = "none";
+				table = group?.el;
+				if (table) table.style.display = "";
+			}
+			node.style.display = display;
 		}
-		const syncRect = () => self.syncRect();
-		return {
-			mount(self, el) {
-				node = el;
-				win = el.ownerDocument.defaultView ?? window;
-				win.addEventListener("scroll", syncRect, true);
-				win.addEventListener("resize", syncRect);
-				observer = new win.ResizeObserver(([entry]) => {
-					const { inlineSize, blockSize } = entry.borderBoxSize[0];
-					if (inlineSize > 0 && blockSize > 0) {
-						width = inlineSize;
-						height = blockSize;
-						update();
-					}
-				});
-				observer.observe(node, { box: "border-box" });
+		const observer = new win.ResizeObserver(([entry]) => {
+			const { inlineSize, blockSize } = entry.borderBoxSize[0];
+			if (inlineSize > 0 && blockSize > 0) {
+				width = inlineSize;
+				height = blockSize;
 				update();
-				options.mount(self, el);
+			}
+		});
+		return {
+			parent,
+			hasAnchor: () => hasAnchor(activeGroup()),
+			mount(group, el) {
+				group.el = el;
+				if (shared) el.style.display = "none";
+				if (node == null) {
+					node = shared ? parent : el;
+					observer.observe(node, { box: "border-box" });
+				}
+				update();
+				group.opts.mount(self, el);
 			},
 			update,
 			destroy() {
-				observer?.disconnect();
-				win?.removeEventListener("scroll", syncRect, true);
-				win?.removeEventListener("resize", syncRect);
-				node = observer = null;
+				observer.disconnect();
+				if (shared) parent.remove();
+				node = table = null;
 			}
 		};
 	}
@@ -3025,10 +3040,10 @@ var uPlot = (function() {
 		left: 0,
 		top: 0
 	};
-	const cursorPlots = /* @__PURE__ */ new Set();
+	const rectInvalidators = /* @__PURE__ */ new Set();
 	let mouseOwner = null;
 	function invalidateRects() {
-		for (let u of cursorPlots) u.syncRect(true);
+		for (let invalidate of rectInvalidators) invalidate();
 	}
 	if (domEnv) {
 		on(resize, win, invalidateRects);
@@ -3344,19 +3359,29 @@ var uPlot = (function() {
 		let _timeAxisSplits, _timeAxisVals, _timeSeriesVal;
 		const activeIdxs = [];
 		const legend = self.legend = assign({}, legendOpts, opts.legend);
-		const tooltip = self.tooltip = assign({}, tooltipOpts, opts.tooltip);
+		const tooltips = self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], tooltipOpts, tooltipOpts, 1);
 		const cursor = self.cursor = assign({}, cursorOpts, { drag: { y: mode == 2 } }, opts.cursor);
 		const showLegend = legend.show = domRoot && (legend.show ?? legendOpts.show);
 		const showCursor = cursor.show = over != null && cursor.show;
-		const showTooltip = tooltip.show = showCursor && tooltip.show;
+		const liveViews = [];
+		self.tooltip = tooltips[0];
+		for (let opts of tooltips) {
+			opts.show = showCursor && opts.show;
+			if (opts.show) liveViews.push({
+				opts,
+				members: []
+			});
+		}
+		const showTooltip = liveViews.length > 0;
 		if (showTooltip) legend.live = false;
-		const liveLegend = showTooltip ? tooltip : legend;
+		else liveViews.push({ opts: legend });
+		let liveView = liveViews[0];
 		const live = showTooltip || legend.live;
-		const showLive = live && liveLegend.show;
+		const showLive = live && liveView.opts.show;
 		const showStats = showLegend && !legend.live;
-		for (let view of [legend, tooltip]) {
-			view.idxs = view == liveLegend && live ? activeIdxs : [];
-			view.values = Array(view == legend || showTooltip ? series.length : 0).fill(null);
+		for (let view of [legend, ...tooltips]) {
+			view.idxs = (view == legend ? view.live : view.show) ? activeIdxs : [];
+			view.values = Array(view == legend || view.show ? series.length : 0).fill(null);
 			view.order = [];
 			view.count = 0;
 			view.range = [0, 0];
@@ -3365,25 +3390,23 @@ var uPlot = (function() {
 			markers.dash = fnOrSelf(markers.dash);
 			initStrokeFill(markers);
 		}
-		let legendView, tooltipView, tooltipPosition;
+		let legendView, tooltipPosition, activeTooltip;
 		const hasLegendView = showLegend || showTooltip;
 		let shouldRenderLegend = false;
 		let shouldRefreshStats = showStats;
 		let shouldRenderStats = showStats;
 		let shouldSetLegendColumns = false;
 		let multiValStats = false;
-		let legendCols, blankValues;
-		let multiValLegend = false;
 		const legendValuesPrev = [];
 		let legendCandidates = null;
 		let statsCandidates = null;
 		let shouldSelectLegend = true;
 		function hasLegendSelection(stats = false) {
-			const view = stats ? legend : liveLegend;
-			return (stats || live) && (view.filter != null || view.sort != null || view.limit != null);
+			const view = stats ? legend : liveView?.opts;
+			return (stats || live && view != null) && (view.filter != null || view.sort != null || view.limit != null);
 		}
 		function compareLegendSeries(a, b) {
-			return liveLegend.sort(self, a, b) || a - b;
+			return liveView.opts.sort(self, a, b) || a - b;
 		}
 		function compareStatsSeries(a, b) {
 			return legend.sort(self, a, b) || a - b;
@@ -3393,16 +3416,20 @@ var uPlot = (function() {
 			const reselect = shouldSelectLegend;
 			if (!stats) {
 				shouldSelectLegend = false;
-				if (showStats && !live) return false;
+				if (liveView == null || showStats && !live) return false;
 			}
-			const view = stats ? legend : liveLegend;
+			const view = stats ? legend : liveView.opts;
+			const members = stats || false ? null : liveView.members;
 			let candidates = stats ? statsCandidates : legendCandidates;
-			let count = max(0, series.length - 1);
+			let count = members?.length ?? max(0, series.length - 1);
 			let start = 0, end = count;
 			if (hasLegendSelection(stats)) {
 				candidates ??= [];
 				count = 0;
-				for (let i = 1; i < series.length; i++) if (view.filter == null || view.filter(self, i)) candidates[count++] = i;
+				for (let j = 0; j < end; j++) {
+					let i = members?.[j] ?? j + 1;
+					if (view.filter == null || view.filter(self, i)) candidates[count++] = i;
+				}
 				candidates.length = count;
 				if (view.sort != null) candidates.sort(stats ? compareStatsSeries : compareLegendSeries);
 				end = count;
@@ -3415,9 +3442,10 @@ var uPlot = (function() {
 			if (stats) statsCandidates = candidates;
 			else legendCandidates = candidates;
 			const order = view.order;
+			const indices = candidates ?? members;
 			let changed = order.length != end - start;
 			for (let i = start, j = 0; i < end; i++, j++) {
-				const index = candidates == null ? i + 1 : candidates[i];
+				const index = indices == null ? i + 1 : indices[i];
 				changed = order[j] != index || changed;
 				order[j] = index;
 			}
@@ -3435,18 +3463,27 @@ var uPlot = (function() {
 		}
 		function setLegendColumns() {
 			shouldSetLegendColumns = false;
-			const src = liveLegend.valueSrc;
-			const multi = src == null ? series[1]?.values != null : src == "values";
-			if (multiValLegend != multi) liveLegend.values.fill(null);
-			multiValLegend = multi;
-			legendCols = multi ? series[1]?.values(self, 1, 0) : { _: "--" };
-			if (multi) {
-				blankValues = {};
-				for (let k in legendCols) blankValues[k] = "--";
-				if (showTooltip) legendCols = blankValues;
+			if (showTooltip) {
+				for (let { opts, members } of liveViews) {
+					members.length = opts.order.length = opts.count = 0;
+					opts.range.fill(0);
+				}
+				for (let i = 1; i < series.length; i++) for (let { opts, members } of liveViews) if (opts.series == null || opts.series(self, i)) {
+					members.push(i);
+					break;
+				}
+			}
+			for (let group of liveViews) {
+				const { opts, members } = group;
+				const first = showTooltip ? members[0] : 1;
+				const multi = opts.valueSrc == null ? series[first]?.values != null : opts.valueSrc == "values";
+				if (showTooltip || group.multi != multi) opts.values.fill(null);
+				group.multi = multi;
+				let cols = group.cols = multi ? {} : { _: "--" };
+				if (multi) for (let k in series[first]?.values(self, first, 0)) cols[k] = "--";
+				(showTooltip ? group.table : legendView)?.setColumns(cols, multi);
 			}
 			legendValuesPrev.length = 0;
-			(showTooltip ? tooltipView : legendView)?.setColumns(legendCols, multiValLegend);
 		}
 		if (live) setLegendColumns();
 		function refreshStats() {
@@ -3827,7 +3864,7 @@ var uPlot = (function() {
 			series.splice(si, 0, opts);
 			invalidateBandGroups();
 			legend.values.splice(si, 0, null);
-			showTooltip && tooltip.values.splice(si, 0, null);
+			if (showTooltip) for (let group of liveViews) group.opts.values.splice(si, 0, null);
 			initSeries(series[si], si);
 			if (cursorPtSeries != null && cursorPtSeries >= si) {
 				cursorPtSeries++;
@@ -3842,7 +3879,7 @@ var uPlot = (function() {
 			series.splice(i, 1);
 			invalidateBandGroups();
 			legend.values.splice(i, 1);
-			showTooltip && tooltip.values.splice(i, 1);
+			if (showTooltip) for (let group of liveViews) group.opts.values.splice(i, 1);
 			refreshLegendSeries();
 			activeIdxs.splice(i, 1);
 			cursorDists?.splice(i, 1);
@@ -4500,20 +4537,20 @@ var uPlot = (function() {
 		}
 		let destroyed = false;
 		let queuedCommit = false;
-		function makeLegend(tip) {
+		function makeLegend(group) {
+			const tip = group != null;
 			const stats = !tip && showStats;
-			shouldRenderLegend = true;
-			return createLegend(self, tip ? over : root, {
+			if (!tip) shouldRenderLegend = true;
+			return createLegend(self, tip ? tooltipPosition.parent : root, {
 				tooltip: tip,
-				interactive: !tip,
 				legend: tip ? {
-					...tooltip,
+					...group.opts,
 					live: true,
-					mount: tooltipPosition.mount
+					mount: (_, el) => tooltipPosition.mount(group, el)
 				} : legend,
 				series,
-				columns: stats ? legend.values[1] : legendCols,
-				multi: stats ? multiValStats : multiValLegend,
+				columns: stats ? legend.values[1] : (group ?? liveView).cols,
+				multi: stats ? multiValStats : (group ?? liveView).multi,
 				mode,
 				cursorFocus,
 				bind: cursor.bind,
@@ -4529,7 +4566,7 @@ var uPlot = (function() {
 					syncRect(true);
 					position = true;
 				}
-				tooltipView?.render(tooltip.values, focusedSeries);
+				liveView?.table?.render(liveView.opts.values, focusedSeries);
 			}
 			if (position) tooltipPosition?.update();
 		}
@@ -4679,7 +4716,7 @@ var uPlot = (function() {
 					selectLegend();
 				}
 				if (showLegend) {
-					legendView ??= makeLegend(false);
+					legendView ??= makeLegend();
 					syncLegend();
 				}
 				let pending = hasPendingData();
@@ -4734,9 +4771,12 @@ var uPlot = (function() {
 			if (!ready && !queuedCommit && didDraw && !destroyed) {
 				ready = true;
 				if (showTooltip) {
-					tooltipPosition = createTooltip(self, tooltip, () => rect);
-					tooltipView = makeLegend(true);
-					syncLegend();
+					tooltipPosition = createTooltip(self, plotWin, () => activeTooltip, () => rect);
+					for (let group of liveViews) {
+						if (destroyed) break;
+						group.table = makeLegend(group);
+						group.table.render(group.opts.values, focusedSeries);
+					}
 				}
 				if (!destroyed) {
 					self.status = 1;
@@ -4849,9 +4889,10 @@ var uPlot = (function() {
 					shouldRenderStats = showStats;
 				}
 				let reselect = hasLegendSelection();
+				shouldSetLegend ||= showTooltip;
 				shouldSelectLegend ||= reselect;
 				if (cursorDists != null && !show) cursorDists[i] = inf;
-				if (cursorOnePt || cursorDists != null || reselect) shouldSetCursor = cursor.left >= 0;
+				if (cursorOnePt || cursorDists != null || reselect || showTooltip) shouldSetCursor = cursor.left >= 0;
 				if (stackedSeries[i]) {
 					stackDirty.add(s.scale);
 					if (stackedSeries[i].dir != 0) stackBandsDirty = true;
@@ -4970,14 +5011,25 @@ var uPlot = (function() {
 			let b = self.valToPos(src.posToVal(end, srcKey), key);
 			setSel(min(a, b), abs(b - a));
 		}
+		const hasHit = (i) => activeIdxs[i] != null && series[i].show;
+		const hitGroup = (group) => group.members.some(hasHit);
 		function setLegend(opts, _fire) {
 			if (shouldSetLegendColumns) setLegendColumns();
 			if (opts != null) {
 				if (opts.idxs) opts.idxs.forEach((idx, i) => activeIdxs[i] = idx);
 				else if (!isUndef(opts.idx)) activeIdxs.fill(opts.idx);
-				if (live) liveLegend.idx = activeIdxs[0];
 			}
-			if (showLive) updateLegendValues();
+			if (showTooltip) {
+				activeTooltip = liveViews.find(hitGroup);
+				if (tooltips.length > 1 && activeTooltip != liveView) {
+					liveView = activeTooltip;
+					shouldSelectLegend = shouldRenderLegend = true;
+				}
+			}
+			if (live && liveView) {
+				liveView.opts.idx = opts == null && cursor.idx != null ? cursor.idx : activeIdxs[0];
+				if (showLive) updateLegendValues();
+			}
 			selectLegend(hasLegendSelection() || opts != null && legendCandidates != null);
 			if (opts != null && showStats) selectLegend(true, true);
 			shouldSetLegend = false;
@@ -4988,13 +5040,16 @@ var uPlot = (function() {
 		function updateLegendValues() {
 			let changed = false;
 			let j = 0;
-			for (let i = mode == 1 && !multiValLegend ? 0 : 1; i < series.length; i++) {
+			const { opts, members, multi, cols } = liveView;
+			const end = members == null ? series.length : members.length + 1;
+			for (let k = mode == 1 && !multi ? 0 : 1; k < end; k++) {
+				let i = members == null || k == 0 ? k : members[k - 1];
 				let s = series[i];
 				let idx = activeIdxs[i];
-				if (multiValLegend) {
-					let vals = s.values(self, i, idx) ?? blankValues;
-					liveLegend.values[i] = showTooltip ? assign({}, vals) : vals;
-					for (let key in legendCols) {
+				if (multi) {
+					let vals = s.values(self, i, idx) ?? cols;
+					opts.values[i] = showTooltip ? assign({}, vals) : vals;
+					for (let key in cols) {
 						let val = vals[key];
 						changed ||= val !== legendValuesPrev[j];
 						legendValuesPrev[j++] = val;
@@ -5002,7 +5057,7 @@ var uPlot = (function() {
 				} else {
 					let src = self.data[i];
 					let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], i, idx) ?? "--";
-					let vals = liveLegend.values[i] ??= {};
+					let vals = opts.values[i] ??= {};
 					changed ||= val !== vals._;
 					vals._ = val;
 				}
@@ -5215,10 +5270,8 @@ var uPlot = (function() {
 			drag._y = dragY;
 			let focusIdx = !cursorHidden && closestDist <= focus.prox ? closestSeries : null;
 			let focusChanged = cursorFocus && (src == null || cursorHidden) && setFocus(focusIdx);
-			if (shouldSetLegend) {
-				if (live) liveLegend.idx = idx;
-				setLegend();
-			} else {
+			if (shouldSetLegend) setLegend();
+			else {
 				const selectionChanged = selectLegend(hasLegendSelection());
 				syncLegend(true);
 				if (selectionChanged) fire("setLegend");
@@ -5406,7 +5459,7 @@ var uPlot = (function() {
 		function onDppxChange() {
 			setPxRatio();
 		}
-		const invalidateRect = () => syncRect(true);
+		const invalidateRect = () => self.syncRect(!tooltipPosition?.hasAnchor());
 		function onPlotWindow(onOff) {
 			if (plotWin == win) onOff(dppxchange, win, onDppxChange);
 			else if (showCursor) {
@@ -5484,7 +5537,7 @@ var uPlot = (function() {
 			destroyed = true;
 			queuedCommit = false;
 			sync?.unsub(self);
-			cursorPlots.delete(self);
+			rectInvalidators.delete(invalidateRect);
 			stopGlobalMouseMove();
 			stopGlobalMouseUp();
 			if (mouseOwner == self.uid) mouseOwner = null;
@@ -5493,7 +5546,10 @@ var uPlot = (function() {
 			root.remove();
 			legendView?.destroy();
 			tooltipPosition?.destroy();
-			tooltipView?.destroy();
+			for (let group of liveViews) {
+				group.table?.destroy();
+				group.el = null;
+			}
 			resetYSeries(false);
 			clearDataCache();
 			fire("destroy");
@@ -5503,7 +5559,7 @@ var uPlot = (function() {
 			if (destroyed) return;
 			plotDoc = root.ownerDocument;
 			plotWin = plotDoc.defaultView ?? win;
-			if (showCursor && plotWin == win) cursorPlots.add(self);
+			if (showCursor && plotWin == win) rectInvalidators.add(invalidateRect);
 			onPlotWindow(on);
 			onCanvas(on);
 			fire("init", opts, data);

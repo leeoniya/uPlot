@@ -2,7 +2,7 @@ import uPlot from '../../src/uPlot.js';
 import Flatbush from './flatbush.js';
 
 // One instance per mode-2 chart. Scales, facets, styles, and legend formatting belong to the caller.
-export function scatterPlugin({points = {}, disp, batch = false, hover = false, include = null, exclude = null} = {}) {
+export function scatterPlugin({points = {}, disp, batch = false, hover = false, tooltip = false, include = null, exclude = null} = {}) {
 	const hit = hover ? pointHover(batch, disp) : null;
 	const paths = hit?.paths ?? uPlot.paths.points({batch, disp});
 
@@ -24,6 +24,10 @@ export function scatterPlugin({points = {}, disp, batch = false, hover = false, 
 					if (opts.cursor?.points?.bbox == null)
 						series.points.bbox ??= hit.bbox;
 				}
+			}
+			if (tooltip && hit?.initialIdxs.length) {
+				const tooltips = opts.tooltips ??= opts.tooltip ? [opts.tooltip] : [];
+				tooltips.unshift({show: true, transpose: true, ...tooltip, series: hit.owns});
 			}
 		},
 		hooks: hit?.hooks ?? {},
@@ -147,15 +151,22 @@ function pointHover(batch, disp) {
 		return si == hoverSeries ? hoverDataIdx : null;
 	}
 
+	function init(u) {
+		// Runtime series keep their identity when indices shift or callers wrap callbacks.
+		for (const si of initialIdxs) owned.add(u.series[si]);
+		initialIdxs.length = 0;
+	}
+
 	return {
 		initialIdxs, paths, dataIdx,
+		owns(u, si) {
+			// Core assigns tooltip membership before the init hook.
+			if (initialIdxs.length) init(u);
+			return owned.has(u.series[si]);
+		},
 		bbox: (u, si) => si == hoverSeries && u.cursor.left >= 0 ? box : emptyBox,
 		hooks: {
-			init: u => {
-				// Runtime series keep their identity when indices shift or callers wrap callbacks.
-				for (const si of initialIdxs) owned.add(u.series[si]);
-				initialIdxs.length = 0;
-			},
+			init,
 			drawClear: clearHover,
 			draw: () => {
 				// Flatbush needs all reserved slots, but an empty draw needs no index.

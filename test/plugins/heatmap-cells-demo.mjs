@@ -228,15 +228,15 @@ describe('heatmap cells demo', () => {
 		return settleLayout();
 	}
 
-	function hoverText(root, u, x, y) {
+	function hoverIdx(u, x, y, si = 1) {
 		u.setCursor({left: u.valToPos(x, 'x'), top: u.valToPos(y, 'y')});
-		return root.querySelector('#hover').textContent;
+		return u.cursor.idxs[si];
 	}
 
-	function hoverBottom(root, u, x) {
-		const sy = u.root.querySelector('canvas').height / u.height;
+	function hoverBottom(u, x) {
+		const sy = u.ctx.canvas.height / u.height;
 		u.setCursor({left: u.valToPos(x, 'x'), top: (u.bbox.top + u.bbox.height) / sy - parseFloat(u.over.style.top) - 1});
-		return root.querySelector('#hover').textContent;
+		return u.cursor.idxs[1];
 	}
 
 	function assertOrdinalUnavailable(root) {
@@ -430,11 +430,7 @@ describe('heatmap cells demo', () => {
 			await zoom(.5, 2.5, .5, 1.5);
 			ticks(0, [1, 2], ['POST', 'DELETE']);
 			ticks(1, [1], ['4xx']);
-			u.setCursor({ left: u.valToPos(1, 'x'), top: u.valToPos(1, 'y') });
-			const hover = root.querySelector('#hover').textContent;
-			assert.match(hover, /\bPOST\b/);
-			assert.match(hover, /\b4xx\b/);
-			assert.match(hover, /\bCount: 3\b/);
+			assert.equal(hoverIdx(u, 1, 1), 4);
 			await reset();
 			checkCategorical();
 
@@ -454,7 +450,7 @@ describe('heatmap cells demo', () => {
 		const series = frame.data.values.slice(1);
 		const samples = times.flatMap((_, i) => series.map(values => values[i]));
 		const root = geometryRoot(360);
-		const legend = root.querySelector('#color-scale-label'), hover = root.querySelector('#hover');
+		const legend = root.querySelector('#color-scale-label');
 		let demo;
 		try {
 			demo = createDemo(root, [frame]);
@@ -474,15 +470,11 @@ describe('heatmap cells demo', () => {
 			assert.equal(Number(root.querySelector('#color-min').textContent), Number(Math.min(...samples).toPrecision(5)));
 			assert.equal(Number(root.querySelector('#color-max').textContent), Number(Math.max(...samples).toPrecision(5)));
 
-			u.setCursor({ left: u.valToPos(times[1] - step / 2, 'x'), top: u.valToPos(1, 'y') });
-			assert.equal(u.cursor.idxs[1], 4);
-			assert.equal(hover.textContent, `1:28pm 11/27/26–1:48pm UTC · Y: A-series1 · Value: ${Number(series[1][1].toPrecision(5))}`);
+			assert.equal(hoverIdx(u, times[1] - step / 2, 1), 4);
 
 			selectDataset(root, 'categorical');
 			await settleLayout();
-			const categorical = demo.plot;
-			categorical.setCursor({ left: categorical.valToPos(1, 'x'), top: categorical.valToPos(1, 'y') });
-			assert.equal(hover.textContent, 'POST · Y: 4xx · Count: 3');
+			assert.equal(hoverIdx(demo.plot, 1, 1), 4);
 			assert.equal(legend.textContent, 'Count · linear scale');
 		}
 		finally { demo?.destroy(); root.remove(); }
@@ -501,7 +493,7 @@ describe('heatmap cells demo', () => {
 		const [duration] = demoFrames();
 		const demo = createDemo(root, [], {numericXY, snapshot1: null, snapshot2: null, duration});
 		const select = root.querySelector('#dataset');
-		const hover = (x, y) => hoverText(root, demo.plot, x, y);
+		const peak = counts.indexOf(81319);
 		try {
 			for (const source of xyDatasets) {
 				assert.equal(select.querySelector(`option[value="${source}"]`).disabled, false);
@@ -527,17 +519,15 @@ describe('heatmap cells demo', () => {
 				if (!dense && !inferred) assert.equal(y.log, 10);
 				assert.deepEqual([x.min, x.max], dense ? [0, 800] : [inferred ? 100 : 120, 620]);
 				assert.deepEqual([y.min, y.max], dense ? [0, 800] : [120, 620]);
-				const peak = `${inferred ? 260 : 280}–${dense ? 320 : 300} · Y: 440–${dense ? 480 : 460} · Count: 81319`;
-				assert.equal(hover(290, 450), peak);
-				assert.doesNotMatch(hover(290, 390), /Count:/);
+				assert.equal(hoverIdx(u, 290, 450), peak);
+				assert.equal(hoverIdx(u, 290, 390), null);
 				if (dense) continue;
 
 				u.setScale('x', { min: 240, max: 360 });
 				u.setScale('y', { min: 380, max: 500 });
 				await settleLayout();
 				assert.deepEqual([x.min, x.max, y.min, y.max], [240, 360, 380, 500]);
-				if (inferred) assert.equal(hover(270, 450), peak);
-				else assert.doesNotMatch(hover(270, 450), /Count:/);
+				assert.equal(hoverIdx(u, 270, 450), inferred ? peak : null);
 
 			}
 
@@ -574,8 +564,8 @@ describe('heatmap cells demo', () => {
 				assert.deepEqual(u.axes[1]._values, edges);
 				assert.ok(root.querySelector('#status').textContent.endsWith(`${columns} columns · ${lower.length} ordinal rows`));
 				for (const [col, row, count] of hits) {
-					u.setCursor({ left: u.valToPos(times[col] - step / 2, 'x'), top: u.valToPos(row + .5, 'y') });
-					assert.ok(root.querySelector('#hover').textContent.endsWith(`Y: [${edges[row]}, ${edges[row + 1]}) · Count: ${count}`));
+					const i = hoverIdx(u, times[col] - step / 2, row + .5);
+					assert.deepEqual(u.data[1].map(column => column[i]), [times[col], row, count]);
 				}
 			}
 			finally { demo.destroy(); root.remove(); }
@@ -627,12 +617,13 @@ describe('heatmap cells demo', () => {
 		const labels = ['1.0', '2.0', '3.0'];
 		const root = geometryRoot(480, 240), source = rows(kind, labels);
 		const demo = createDemo(root, [source]);
-		const toggle = root.querySelector('#exemplars'), readout = root.querySelector('#hover');
+		const toggle = root.querySelector('#exemplars');
 		try {
 			await settleLayout();
 			const u = demo.plot, [, heatmap, scatter] = u.series, original = u.data[1];
 			assert.equal(toggle.checked, false);
 			assertEmptyExemplars(u);
+			assert.equal(u.tooltips.length, 2);
 			original[2][2] = 26;
 			root.querySelector('#set-data').click();
 			const cells = u.data[1], colorMax = root.querySelector('#color-max');
@@ -662,7 +653,6 @@ describe('heatmap cells demo', () => {
 			}
 			await clickToggle();
 			const [times, centers] = u.data[2];
-			assert.equal(u.tooltip.show, false);
 			assert.equal(times.length, 40);
 			assert.ok(centers.every(y => [0.5, 1.5, 2.5].includes(y)));
 			const sample = centers.findIndex(y => y < 2); // Hover a bucket whose count did not change.
@@ -671,36 +661,31 @@ describe('heatmap cells demo', () => {
 			assert.deepEqual([...pixel(u, u.valToPos(x, 'x', true), u.valToPos(y, 'y', true))], [255, 0, 255, 255]);
 			const corner = {left: u.valToPos(x, 'x') + 3, top: u.valToPos(y, 'y') + 3};
 			u.setCursor(corner);
-			const idx = u.cursor.idxs[2];
+			const [, cell, idx] = u.cursor.idxs;
 			assert.notEqual(idx, null, 'the corner belongs to the square');
-			assert.notEqual(u.cursor.idxs[1], null, 'the cell still reports its own hit');
+			assert.equal(cell, Math.floor(centers[idx]), 'the cell still reports its own hit');
 			const marker = u.over.querySelector('.u-cursor-pt');
 			assertHoverMarker(u, marker, idx);
-			assert.ok(readout.textContent.includes(`Exemplar · ${new Date(times[idx]).toISOString()} · Value: `));
-			assert.ok(readout.textContent.includes(` · ${kind}: ${labels[Math.floor(centers[idx])]} · `));
-			assert.match(readout.textContent, /traceID: [0-9a-f]{32}$/);
-			const eventText = readout.textContent, cell = u.cursor.idxs[1];
-			const value = Number(/Value: ([^ ]+)/.exec(eventText)[1]);
+			assert.deepEqual(u.tooltips[0].order, [2]);
 			await clickToggle();
 			assertEmptyExemplars(u);
-			hoverText(root, u, x, y);
+			assert.equal(hoverIdx(u, x, y), cell);
 			assert.equal(u.cursor.idxs[2], null);
-			assert.equal(u.cursor.idxs[1], cell);
-			assert.ok(readout.textContent.endsWith(` · Count: ${cells[2][cell]}`));
+			assert.deepEqual(u.tooltips[1].order, [1]);
 			assertHoverMarker(u, marker, null);
 			await clickToggle();
 			u.setCursor(corner);
 			assert.equal(u.cursor.idxs[2], idx);
-			assert.equal(readout.textContent, eventText);
 			assertHoverMarker(u, marker, idx);
-			assert.match(hoverText(root, u, 30000, y), /Count: \d+$/);
+			assert.equal(hoverIdx(u, 30000, y), cell);
 			assertHoverMarker(u, marker, null);
 			assert.equal(u.cursor.idxs[2], null);
 
 			await selectYScale(root, 'linear');
 			const [numericTimes, values] = demo.plot.data[2];
 			assert.deepEqual(numericTimes, times);
-			assert.equal(values[idx], value, 'numeric Y uses the same raw measurement as the readout');
+			const lo = cell + (kind === 'ge' ? 1 : 0);
+			assert.ok(values[idx] >= lo && values[idx] <= lo + 1, 'the numeric exemplar stays in its source bucket');
 			await selectYScale(root, 'log');
 			assert.equal(demo.plot.data[2][0], numericTimes, 'numeric scales reuse the generated events');
 			toggle.click();
@@ -724,7 +709,7 @@ describe('heatmap cells demo', () => {
 		try {
 			root.querySelector('#exemplars').click();
 			await settleLayout();
-			const u = demo.plot, readout = root.querySelector('#hover');
+			const u = demo.plot;
 			assert.equal(root.querySelector('#y-scale').value, 'log');
 			const marker = u.over.querySelector('.u-cursor-pt');
 			for (const dpr of [0.8, 1.25, 1.5]) {
@@ -748,7 +733,6 @@ describe('heatmap cells demo', () => {
 						}
 						u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + x - left, clientY: u.rect.top + y - top}));
 						assert.equal(u.cursor.idxs[2], expected, `CSS (${x}, ${y}), DPR ${dpr}`);
-						assert.equal(readout.textContent.startsWith('Exemplar ·'), expected != null);
 						if (dx === 0 && dy === 0 && expected != null) assertHoverMarker(u, marker, expected);
 
 					}
@@ -762,7 +746,7 @@ describe('heatmap cells demo', () => {
 		const root = geometryRoot(1864, 240), demo = createDemo(root, {parity: parityExemplarFrame()});
 		try {
 			root.querySelector('#exemplars').click();
-			const u = demo.plot, readout = root.querySelector('#hover');
+			const u = demo.plot;
 			const probes = {
 				draw: t.mock.fn(),
 				heatmapPoints: t.mock.method(u.series[1].points, 'paths'),
@@ -786,28 +770,90 @@ describe('heatmap cells demo', () => {
 			assert.equal(u.cursor.points.one, true);
 			const marker = u.over.querySelector('.u-cursor-pt');
 			// The fixed-seed pair at 00:15:41 and 00:15:44 UTC shares a 30-second column and a Y bucket.
-			const [times, values] = u.data[2], left = Date.UTC(2024, 0, 1, 0, 15, 30);
+			const values = u.data[2][1], left = Date.UTC(2024, 0, 1, 0, 15, 30);
 			const y = u.valToPos(Math.sqrt(values[6] * values[7]), 'y');
-			const states = [];
+			const hits = [];
+			let cell;
 			for (let x = Math.ceil(u.valToPos(left, 'x')) + 2; x < u.valToPos(left + 30000, 'x') - 2; x++) {
 				u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + x, clientY: u.rect.top + y}));
 				await settleLayout();
-				const [, cell, exemplar] = u.cursor.idxs;
+				const [, i, exemplar] = u.cursor.idxs;
+				assert.notEqual(i, null);
+				cell ??= i;
+				assert.equal(i, cell);
 				assertHoverMarker(u, marker, exemplar);
-				const state = {cell, exemplar, text: readout.textContent};
-				if (exemplar !== states.at(-1)?.exemplar) states.push(state);
-				else assert.deepEqual(state, states.at(-1));
+				if (exemplar !== hits.at(-1)) hits.push(exemplar);
 			}
-			assert.deepEqual(states.map(s => s.exemplar), [null, 6, 7, null]);
-			assert.notEqual(states[0].cell, null);
-			assert.ok(states[0].text.endsWith(` · Count: ${u.data[1][2][states[0].cell]}`));
-			assert.deepEqual(states[3], states[0]);
-			for (const {cell, exemplar, text} of states.slice(1, 3)) {
-				assert.equal(cell, states[0].cell);
-				assert.ok(text.startsWith(`Exemplar · ${new Date(times[exemplar]).toISOString()}`));
-			}
+			assert.deepEqual(hits, [null, 6, 7, null]);
 			for (const [name, probe] of Object.entries(probes))
 				assert.equal(probe.mock.callCount(), 0, `mousemove must not call ${name}`);
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('keeps exemplar hits and their tooltip when heatmap hover is off', async () => {
+		const root = geometryRoot(), demo = createDemo(root, demoFrames());
+		const hover = root.querySelector('#hover'), exemplars = root.querySelector('#exemplars');
+		try {
+			assert.equal(hover.checked, true);
+			exemplars.click();
+			await settleLayout();
+			const [, cells, points] = demo.plot.data, drawn = bitmap(demo.plot);
+			hover.click();
+			await settleLayout();
+			const u = demo.plot;
+			assert.equal(u.data[1], cells);
+			assert.equal(u.data[2], points);
+			assert.deepEqual(bitmap(u), drawn);
+			assert.equal(u.tooltips.length, 1);
+			assert.equal(hoverIdx(u, points[0][0], points[1][0], 2), 0);
+			assert.equal(u.cursor.idxs[1], null);
+			assert.deepEqual(u.tooltip.order, [2]);
+			assertHoverMarker(u, u.over.querySelector('.u-cursor-pt'), 0);
+			hoverIdx(u, 30000, .0015);
+			assert.deepEqual(u.cursor.idxs.slice(1), [null, null]);
+		}
+		finally { demo.destroy(); root.remove(); }
+	});
+
+	it('skips hover until exemplars or cell hover are enabled and preserves drag zoom', async t => {
+		const root = geometryRoot(), demo = createDemo(root, demoFrames());
+		const hover = root.querySelector('#hover'), exemplars = root.querySelector('#exemplars');
+		try {
+			const add = t.mock.method(Flatbush.prototype, 'add');
+			hover.click();
+			await settleLayout();
+			const u = demo.plot;
+			assert.ok(u.tooltips.every(tip => !tip.show));
+			assert.equal(u.cursor.points.show, false);
+			const lookup = t.mock.method(u.cursor, 'dataIdx');
+			u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + 10, clientY: u.rect.top + 10}));
+			assert.equal(lookup.mock.callCount(), 0);
+
+			dragPastBottom(u, 15000, 60000, .0035);
+			await settleLayout();
+			const {x, y} = u.scales;
+			assert.ok(x.min > 0 && y.max < .004);
+			assert.deepEqual(u.cursor.idxs.slice(1), [null, null]);
+			assert.equal(add.mock.callCount(), 0);
+
+			exemplars.click();
+			await settleLayout();
+			const next = demo.plot, points = next.data[2];
+			assert.deepEqual([next.scales.x.min, next.scales.y.max], [x.min, y.max]);
+			next.over.dispatchEvent(new MouseEvent('dblclick', {button: 0}));
+			await settleLayout();
+			assert.equal(hoverIdx(next, points[0][0], points[1][0], 2), 0);
+			assert.equal(next.cursor.idxs[1], null);
+			assert.equal(next.tooltips.length, 1);
+			assert.deepEqual(next.tooltip.order, [2]);
+			assert.ok(add.mock.callCount() > 0);
+			exemplars.click();
+			await settleLayout();
+			assert.ok(demo.plot.tooltips.every(tip => !tip.show));
+			hover.click();
+			await settleLayout();
+			assert.equal(hoverIdx(demo.plot, 30000, .0015), 0);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -819,20 +865,19 @@ describe('heatmap cells demo', () => {
 			toggle.click();
 			await settleLayout();
 			const u = demo.plot, points = u.data[2], [times, values] = points;
-			assert.match(hoverText(root, u, times[0], values[0]), /^Exemplar · /);
-			const eventText = root.querySelector('#hover').textContent;
-			assert.doesNotMatch(eventText, / · le:/);
-			const marker = u.over.querySelector('.u-cursor-pt'), exemplar = u.cursor.idxs[2];
-			assertHoverMarker(u, marker, exemplar);
+			assert.equal(hoverIdx(u, times[0], values[0], 2), 0);
+			const marker = u.over.querySelector('.u-cursor-pt'), cell = u.cursor.idxs[1];
+			assert.notEqual(cell, null);
+			assertHoverMarker(u, marker, 0);
 			u.setSeries(2, {show: false});
 			await settleLayout();
 			u.setCursor({left: u.valToPos(times[0], 'x') + 1, top: u.valToPos(values[0], 'y')});
-			assert.match(root.querySelector('#hover').textContent, /Count: /);
+			assert.deepEqual(u.cursor.idxs.slice(1), [cell, null]);
 			assertHoverMarker(u, marker, null);
 			u.setSeries(2, {show: true});
 			await settleLayout();
-			assert.equal(hoverText(root, u, times[0], values[0]), eventText);
-			assertHoverMarker(u, marker, exemplar);
+			assert.equal(hoverIdx(u, times[0], values[0], 2), 0);
+			assertHoverMarker(u, marker, 0);
 			u.redraw(false, false);
 			await settleLayout();
 			assert.equal(u.data[2], points);
@@ -845,13 +890,12 @@ describe('heatmap cells demo', () => {
 			await settleLayout();
 			assert.deepEqual(demo.plot.data[2][0], times.map(t => t + 600000));
 			assert.deepEqual(demo.plot.data[2][1], values);
-			const text = hoverText(root, demo.plot, times[1] + 600000, values[1]);
-			assert.ok(text.startsWith(`Exemplar · ${new Date(times[1] + 600000).toISOString()}`));
+			assert.equal(hoverIdx(demo.plot, times[1] + 600000, values[1], 2), 1);
 			demo.setFrame(rows('ge', ['1', '4', '16'], 'host-a')); // Categorical X has no event timestamps.
 			assert.equal(toggle.disabled, true);
 			assertEmptyExemplars(demo.plot);
 			await settleLayout();
-			assert.match(hoverText(root, demo.plot, 0, 2), /Count: 11$/);
+			assert.equal(hoverIdx(demo.plot, 0, 2), 0);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -909,15 +953,16 @@ describe('heatmap cells demo', () => {
 		try {
 			await settleLayout();
 			const u = demo.plot, [, ys, counts] = u.data[1];
-			assert.match(hoverText(root, u, 30000, .5), /Count: 11$/);
+			assert.equal(hoverIdx(u, 30000, .5), 0);
+			assert.equal(counts[0], 11);
 			let reads = 0;
 			Object.defineProperty(ys, 0, {get() { reads++; return 0; }});
 			counts[0] = 29;
 			root.querySelector('#set-data').click();
 			assert.equal(reads, 0, 'before paint, the borrowed ordinal ranks need no scan');
 			await settleLayout();
-			assert.match(hoverText(root, u, 31000, .5), /Count: 29$/);
-			assert.equal(u.cursor.idxs[1], 0);
+			assert.equal(hoverIdx(u, 31000, .5), 0);
+			assert.equal(u.data[1][2][0], 29);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1047,13 +1092,13 @@ describe('heatmap cells demo', () => {
 		const root = geometryRoot(320);
 		const demo = createDemo(root, [], {snapshot1: null, snapshot2: null, categorical: null, ...sources});
 		const select = root.querySelector('#dataset'), scale = root.querySelector('#y-scale');
-		const geometric = [['1.00', '4.0', '16.00', '+Inf'], 2, 32, '[16.00, +Inf)'];
+		const geometric = [['1.00', '4.0', '16.00', '+Inf'], 2, 32];
 		let original;
 		try {
-			for (const [id, labels, rank, y, interval] of [
+			for (const [id, labels, rank, y] of [
 				['rack17', ...geometric],
-				['rack23', ['-Inf', '1.00', '3.5', '8.0', '+Inf'], 0, null, '(-Inf, 1.00]'],
-				['rack31', ['-Inf', '5.00', '+Inf'], 1, null, '(5.00, +Inf]'],
+				['rack23', ['-Inf', '1.00', '3.5', '8.0', '+Inf'], 0, null],
+				['rack31', ['-Inf', '5.00', '+Inf'], 1, null],
 				['replica', ...geometric], // Identical schema and data under an unrelated selector ID.
 			]) {
 				assert.equal(select.querySelector(`option[value="${id}"]`)?.disabled, false, id);
@@ -1067,8 +1112,7 @@ describe('heatmap cells demo', () => {
 				}
 				await settleLayout();
 				assert.deepEqual(demo.plot.axes[1]._values, labels);
-				const suffix = `Y: ${interval} · Count: ${11 + rank}`;
-				assert.ok(hoverText(root, demo.plot, 0, rank + .5).endsWith(suffix), `ordinal ${id}: ${suffix}`);
+				assert.equal(hoverIdx(demo.plot, 0, rank + .5), rank, `ordinal ${id}`);
 				if (y == null) {
 					// Neither irregular edges nor a single finite edge establishes a numeric grid.
 					assert.ok(scale.disabled || Array.from(scale.options).every(o => o.value === 'ordinal' || o.disabled || o.hidden));
@@ -1077,7 +1121,7 @@ describe('heatmap cells demo', () => {
 				await selectYScale(root, 'log');
 				const u = demo.plot;
 				assert.equal(u.scales.y.distr, 3);
-				assert.ok(hoverText(root, u, 0, y).endsWith(suffix), `numeric ${id}: ${suffix}`);
+				assert.equal(hoverIdx(u, 0, y), rank, `numeric ${id}`);
 				u.setScale('y', {min: 1, max: 4});
 				await settleLayout();
 				assert.ok(u.axes[1]._splits.includes(2), 'a native candidate inside a bucket');
@@ -1107,10 +1151,8 @@ describe('heatmap cells demo', () => {
 					await selectYScale(root, mode);
 					assert.deepEqual(demo.plot.axes[1].values(demo.plot, [.25, 1, 16, 64]), ['-Inf', '1 s', '16 s', '+Inf']);
 				}
-				for (const [i, y, interval] of [[0, .5, '(-Inf, 1]'], [1, 2, '(1, 4]'], [2, 8, '(4, 16]'], [3, 32, '(16, +Inf]']]) {
-					const text = hoverText(root, demo.plot, .5, mode === 'ordinal' ? i + .5 : y);
-					assert.ok(text.endsWith(`Y: ${interval} · Count: ${i + 1}`), `${mode}: ${text}`);
-				}
+				for (const [i, y] of [.5, 2, 8, 32].entries())
+					assert.equal(hoverIdx(demo.plot, .5, mode === 'ordinal' ? i + .5 : y), i, mode);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -1124,7 +1166,8 @@ describe('heatmap cells demo', () => {
 			await settleLayout();
 			const u = demo.plot;
 			assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], [10, 14, 2, 5]);
-			assert.equal(hoverText(root, u, 12, 3.5), '10–14 · Y: 2–5 · Count: 7');
+			assert.equal(hoverIdx(u, 12, 3.5), 0);
+			assertHoverBox(u, [u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height]);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1153,7 +1196,7 @@ describe('heatmap cells demo', () => {
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 120]);
 				assert.equal(u.scales.y.distr, 3);
 				assert.match(root.querySelector('#status').textContent, /2 columns/);
-				assert.equal(hoverText(root, u, 30, lo * 1.5), `0–60 · Y: ${lo}–${lo * 2} · Count: 3`);
+				assert.equal(hoverIdx(u, 30, lo * 1.5), 0);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -1175,7 +1218,7 @@ describe('heatmap cells demo', () => {
 				assertNativeTimeLabels(u);
 				assert.ok(u.axes[1]._values.includes(lo) && u.axes[1]._values.includes(hi), `${id}: ${u.axes[1]._values}`);
 				assert.equal(root.querySelector('#color-scale-label').textContent, 'Requests/s · linear scale');
-				assert.equal(hoverText(root, u, 30000, .375), `12:00am 1/1/70–12:01am UTC · Y: ${lo}–${hi} · Requests/s: 7`);
+				assert.equal(hoverIdx(u, 30000, .375), 0);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -1193,7 +1236,7 @@ describe('heatmap cells demo', () => {
 				u.setScale('y', {min: -2, max: 2});
 				await settleLayout();
 				assert.ok(u.data[1][1].includes(-1e-128), 'the straddling source bucket is present');
-				assert.match(hoverText(root, u, firstTime - 30000, -(firstPositive + 1) / 2), /Count: 0\.58333$/);
+				assert.equal(hoverIdx(u, firstTime - 30000, -(firstPositive + 1) / 2), u.data[1][1].indexOf(-1));
 				// One CSS pixel from zero is inside the default 4px marker, but outside the actual bucket.
 				u.setCursor({left: u.valToPos(firstTime - 30000, 'x'), top: u.valToPos(0, 'y') + 1});
 				assert.equal(u.cursor.idxs[1], null);
@@ -1203,8 +1246,7 @@ describe('heatmap cells demo', () => {
 			for (const log of ['log', 'log10']) assert.equal(scale.querySelector(`option[value="${log}"]`).disabled, false);
 			await selectYScale(root, 'log10');
 			const u = demo.plot;
-			hoverBottom(root, u, firstTime - 30000);
-			assert.equal(u.cursor.idxs[1], null, 'zero height hides the log marker');
+			assert.equal(hoverBottom(u, firstTime - 30000), null, 'zero height hides the log marker');
 			const bottom = Math.ceil(u.bbox.top + u.bbox.height) - 1;
 			assert.ok(!u.ctx.getImageData(0, bottom, u.ctx.canvas.width, 1).data.some(Boolean), 'bottom row has no marker');
 		}
@@ -1237,7 +1279,8 @@ describe('heatmap cells demo', () => {
 			assert.equal(scale.value, 'ordinal');
 			assert.equal(scale.disabled, true, 'irregular intervals have no numeric grid');
 			const u = demo.plot;
-			assert.match(hoverText(root, u, times[0] - stepMs / 2, 1.5), /Y: \(0\.005, 0\.01\] · Requests\/s: 0\.010526$/);
+			const i = hoverIdx(u, times[0] - stepMs / 2, 1.5);
+			assert.deepEqual(u.data[1].map(column => column[i]), [times[0], 2, rates[1][0]]);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1269,7 +1312,7 @@ describe('heatmap cells demo', () => {
 		try {
 			await selectYScale(root, 'linear');
 			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], [-2, 4]);
-			assert.match(hoverText(root, demo.plot, 30000, -1), /Y: \(-Inf, 1\] · Count: 11$/);
+			assert.equal(hoverIdx(demo.plot, 30000, -1), 0);
 
 			await selectYScale(root, 'log');
 			const u = demo.plot, {min, max, distr} = u.scales.y;
@@ -1280,9 +1323,9 @@ describe('heatmap cells demo', () => {
 			const top = paintedEdge(u, 'y', 1), bottom = paintedEdge(u, 'y', min);
 			const box = [left, top, right - left, bottom - top];
 			assertPainted(u, box);
-			assert.match(hoverText(root, u, 30000, Math.sqrt(min)), /Y: \(-Inf, 1\] · Count: 11$/);
+			assert.equal(hoverIdx(u, 30000, Math.sqrt(min)), 0);
 			assertHoverBox(u, box);
-			assert.match(hoverText(root, u, 30000, 2), /Y: \(1, 4\] · Count: 12$/);
+			assert.equal(hoverIdx(u, 30000, 2), 1);
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1327,7 +1370,7 @@ describe('heatmap cells demo', () => {
 		['classic-log', ['linear', 'log'], 0, 262144, [[34, 0], [34, 2], [35, 9]]],
 		['classic-memory', ['log10'], 1995262314.968889, memoryLast * (memoryLast / 3162277660.168395), [[21, 0], [20, 2], [22, 3]]],
 	]) {
-		it(`projects ${name} buckets on numeric Y scales without changing their hover intervals`, async () => {
+		it(`projects ${name} buckets on numeric Y scales without changing their source indices`, async () => {
 			const frame = fixtureFrame(name);
 			// Nearby occupied columns exercise the same open and interior buckets without
 			// projecting thousands of empty time bins or moving the X viewport on every hit.
@@ -1388,11 +1431,8 @@ describe('heatmap cells demo', () => {
 						const ticks = numericYTicks(u, edges, labels);
 						if (mode === 'linear')
 							assert.ok(ticks.some(v => v > y0 && v < y1 && !edges.includes(v)), 'zoom has numeric ticks between bucket edges');
-						u.setCursor({ left: u.valToPos(t - step / 2, 'x'), top: u.valToPos((edges[row] + edges[row + 1]) / 2, 'y') });
-						const interval = le ? `(${labels[row]}, ${labels[row + 1]}]` : `[${labels[row]}, ${labels[row + 1]})`;
-						const count = Number(frame.data.values[row + 1][col].toPrecision(5));
-						const hover = root.querySelector('#hover').textContent;
-						assert.ok(hover.endsWith(`Y: ${interval} · Count: ${count}`), `${mode}: expected ${interval}, count ${count}; got ${hover}`);
+						const i = hoverIdx(u, t - step / 2, (edges[row] + edges[row + 1]) / 2);
+						assert.deepEqual([xs[i], ranks[i], counts[i]], [t, row, frame.data.values[row + 1][col]], mode);
 					}
 					if (name === 'classic-memory') {
 						u.setScale('y', { min: 2.1e9, max: 2.2e9 });
@@ -1457,10 +1497,10 @@ describe('heatmap cells demo', () => {
 			assert.deepEqual([u.scales.y.min, u.scales.y.max], [0, 7]);
 			assert.deepEqual(u.axes[1]._splits, [0, 1, 2, 3, 4, 5, 6, 7]);
 			assert.deepEqual(u.axes[1]._values, edges);
-			const hover = (x, row) => hoverText(root, u, x - step / 2, row + .5);
-			assert.match(hover(first + step, 0), /Y: \(-Inf, 1\]/);
-			assert.match(hover(first, 6), /Y: \(100000, \+Inf\]/);
-			assert.doesNotMatch(hover(first + 7 * step, 1), /Count:/);
+			const hover = (x, row) => hoverIdx(u, x - step / 2, row + .5);
+			assert.equal(hover(first + step, 0), 7);
+			assert.equal(hover(first, 6), 6);
+			assert.equal(hover(first + 7 * step, 1), null);
 		}
 		finally { demo?.destroy(); root.remove(); }
 	});
@@ -1483,7 +1523,7 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
-	it('preserves open NHCB bucket labels on log10 and hides ticks between decades', async () => {
+	it('preserves open NHCB bucket hits on log10 and hides ticks between decades', async () => {
 		const root = geometryRoot(), first = 1779282840000, step = 60000;
 		const frame = cellSample(fixtureFrame('otel-nhcb'), x => x === first || x === first + step);
 		const demo = createDemo(root, [frame]);
@@ -1495,8 +1535,8 @@ describe('heatmap cells demo', () => {
 			assert.deepEqual(plot.data[1], [xs, ys.map(i => drawEdges[i]), counts]);
 			assert.deepEqual([plot.scales.y.min, plot.scales.y.max], [.1, 1e6]);
 			assertLogMask(plot, atEdges(drawEdges), 10);
-			for (const [x, y, label] of [[first + step, .5, '(-Inf, 1]'], [first, 5e5, '(100000, +Inf]']])
-				assert.ok(hoverText(root, plot, x - step / 2, y).includes(`Y: ${label} · Count:`));
+			assert.equal(hoverIdx(plot, first + step / 2, .5), 7);
+			assert.equal(hoverIdx(plot, first - step / 2, 5e5), 6);
 			plot.setScale('y', {min: 2, max: 8});
 			await settleLayout();
 			assertLogMask(plot);
@@ -1506,10 +1546,7 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
-	for (const [name, hover] of [
-		['parity', 'Y: 43.2 µs–51.3 µs · Count: 1'],
-		['parity-zero', 'Y: -1.6 µs–1.6 µs · Count: 400'],
-	]) {
+	for (const name of ['parity', 'parity-zero']) {
 		it(`renders and hovers the ${name} fixture on a numeric duration scale`, async () => {
 			const root = geometryRoot();
 			const source = fixtureFrame(name), times = source.data.values[0];
@@ -1526,8 +1563,8 @@ describe('heatmap cells demo', () => {
 				assertOrdinalUnavailable(root);
 				assert.equal(root.querySelector('#y-scale').value, 'log');
 				assert.deepEqual(u.axes[1].values(u, [0.001, 1]), ['1 ms', '1 s']);
-				const text = name === 'parity-zero' ? hoverBottom(root, u, xs[0] - 15000) : hoverText(root, u, xs[0] - 15000, (lo[0] + hi[0]) / 2);
-				assert.ok(text.endsWith(hover));
+				const x = xs[0] - 15000;
+				assert.equal(name === 'parity-zero' ? hoverBottom(u, x) : hoverIdx(u, x, (lo[0] + hi[0]) / 2), 0);
 				if (name === 'parity') {
 					u.setScale('y', {min: 2 ** -14, max: 2 ** -13});
 					await settleLayout();
@@ -1574,7 +1611,7 @@ describe('heatmap cells demo', () => {
 					const h = Math.min(4 * sy, bottom - paintedEdge(u, 'y', firstPositive, false)) - gap * sy / 2;
 					const box = [x + gap * sx / 2, bottom - h, w - gap * sx, h];
 					assertPainted(u, box);
-					assert.match(hoverBottom(root, u, firstTime - 30000), /Y: -1e-128–1e-128 · Count: 0\.90556$/);
+					assert.equal(hoverBottom(u, firstTime - 30000), 0);
 					assertHoverBox(u, box);
 				}
 				assertNear(u.scales.y.min, floor);
@@ -1613,7 +1650,7 @@ describe('heatmap cells demo', () => {
 					checkMarker(); // Only part of the reserved interval remains visible.
 					u.setScale('y', {min: firstPositive, max: 1});
 					await settleLayout();
-					assert.match(hoverBottom(root, u, firstTime - 30000), /Count: 0\.58333$/, 'no zero marker over the first positive bucket');
+					assert.equal(hoverBottom(u, firstTime - 30000), 1, 'no zero marker over the first positive bucket');
 				}
 				await oneDraw(u, 'reset', () => u.over.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, button: 0})));
 				assertNear(u.scales.y.min, floor);
@@ -1636,7 +1673,7 @@ describe('heatmap cells demo', () => {
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], [0.5 / base, 0.5]);
 				assert.deepEqual(u.cursor.drag.setRange(u, 'y', -0.5, 1), [0.5 / base, 0.5]);
 				assertLogMask(u, () => true, 1, 0.5);
-				assert.equal(hoverBottom(root, u, 0.5), '0–1 · Y: -0.5–0.5 · Count: 7');
+				assert.equal(hoverBottom(u, 0.5), 0);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -1715,7 +1752,6 @@ describe('heatmap cells demo', () => {
 							assert.ok(edge == top ? top < hitY && hitY < center : center < hitY && hitY < bottom);
 							assert.equal(u.cursor.idxs[1], zeroIdx);
 						}
-						assert.match(root.querySelector('#hover').textContent, /Y: -1e-128–1e-128 · Count: 0\.90556$/);
 						assertHoverBox(u, [left, top, width, bottom - top]);
 					}
 
@@ -1811,8 +1847,7 @@ describe('heatmap cells demo', () => {
 			u.over.dispatchEvent(new MouseEvent('mouseenter'));
 			u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(1.5, 'y') });
 			const bounds = [u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max];
-			const readout = root.querySelector('#hover').firstChild;
-			const text = readout.data;
+
 			for (const gap of [1, 0, .75]) {
 				slider.value = `${gap}`;
 				slider.dispatchEvent(new Event('input'));
@@ -1823,8 +1858,6 @@ describe('heatmap cells demo', () => {
 				assert.equal(root.querySelector('#cell-gap-value').firstChild, output);
 				assert.equal(output.data, `${gap}px`);
 				assert.equal(u.cursor.idxs[1], 0);
-				assert.equal(root.querySelector('#hover').firstChild, readout);
-				assert.equal(readout.data, text);
 				check(u, gap);
 			}
 			assert.deepEqual(cells, snapshot);
@@ -1851,17 +1884,13 @@ describe('heatmap cells demo', () => {
 		const root = geometryRoot(320), demo = createDemo(root, [columnFrame(counts)]);
 		try {
 			const u = demo.plot;
-			function readout(i) {
-				const times = nativeTimeValues(u, [i * step, (i + 1) * step], 0, 0, step);
-				return `${times.join('–').replace(/\n/g, ' ')} UTC · Y: 1–2 · Count: ${counts[i]}`;
-			}
 			u.setScale('x', {min: 0, max: 10000 * step});
 			await settleLayout();
 			assert.equal(Math.floor(u.valToPos(0, 'x', true)), Math.floor(u.valToPos(2 * step, 'x', true)));
-			assert.equal(hoverText(root, u, step / 2, 1.5), readout(1), 'pointer is in the first interval, but the second paints this pixel');
+			assert.equal(hoverIdx(u, step / 2, 1.5), 1, 'pointer is in the first interval, but the second paints this pixel');
 			u.setScale('x', {min: 0, max: 2 * step});
 			await settleLayout();
-			assert.equal(hoverText(root, u, step / 2, 1.5), readout(0), 'zoom separates the columns');
+			assert.equal(hoverIdx(u, step / 2, 1.5), 0, 'zoom separates the columns');
 		}
 		finally { demo.destroy(); root.remove(); }
 	});
@@ -1978,7 +2007,7 @@ describe('heatmap cells demo', () => {
 		finally { demo?.destroy(); root.remove(); }
 	});
 
-	it('labels minute, second and subsecond intervals in the status and hover text', async () => {
+	it('labels minute, second and subsecond intervals in the status and selects the first cell', async () => {
 		const root = geometryRoot();
 		const frame = interval => cellsFrame([[interval, interval * 2], [1, 2], [2, 4], [3, 4]], {interval, unit: 's'});
 		const demo = createDemo(root, [frame(60000)]), u = demo.plot;
@@ -1992,8 +2021,7 @@ describe('heatmap cells demo', () => {
 					assertNativeTimeLabels(u);
 					assert.deepEqual(u.axes[0].values(u, [0, interval], 0, 50, interval), ['12:00am\n1/1/70', '12:01am']);
 				}
-				const timeRange = nativeTimeValues(u, [0, interval], 0, 0, interval).join('–').replace(/\n/g, ' ');
-				assert.equal(hoverText(root, u, interval / 2, 1.5), `${timeRange} UTC · Y: 1 s–2 s · Count: 3`);
+				assert.equal(hoverIdx(u, interval / 2, 1.5), 0);
 			}
 		}
 		finally { demo.destroy(); root.remove(); }
@@ -2061,8 +2089,7 @@ describe('heatmap cells demo', () => {
 				assert.equal(root.querySelector('#color-scale').value, 'sqrt');
 				assert.ok(root.querySelector('#status').textContent.includes(`${label} Y`));
 				assertColumnPaint(u, [[.125, .25], [8, 16]]);
-				u.setCursor({ left: u.valToPos(30000, 'x'), top: u.valToPos(.1875, 'y') });
-				assert.ok(root.querySelector('#hover').textContent.endsWith('Y: 125 ms–250 ms · Count: 3'));
+				assert.equal(hoverIdx(u, 30000, .1875), 0);
 				u.setSize({ width: 300, height: 360 });
 				u.setScale('y', { min: .2, max: 10 });
 				await Promise.resolve();
@@ -2146,7 +2173,7 @@ describe('heatmap cells demo', () => {
 		finally { demo.destroy(); root.remove(); }
 	});
 
-	it('refreshes duration hover labels and axis bounds after frame and dataset changes', async () => {
+	it('refreshes duration bucket hits and axis bounds after frame and dataset changes', async () => {
 		const low = 2 ** -10, high = 2 ** -9, middle = (low + high) / 2;
 		const root = geometryRoot(220, 240);
 		const select = root.querySelector('#y-scale');
@@ -2154,11 +2181,7 @@ describe('heatmap cells demo', () => {
 		try {
 			// Two widths distinguish the geometric grid from one repeated uniform interval.
 			demo = createDemo(root, [oneColumn([low / 2, low], [low, high], 's')], {signed: oneColumn([-high, low / 2, low], [-low, low, high], 's')});
-			const hover = (y, expected) => {
-				const text = hoverText(root, demo.plot, 30000, y);
-				assert.ok(text.endsWith(` · Y: ${expected} · Count: 3`), text);
-			};
-			for (const [mode, lo, hi, label] of [['linear', .0005, .001, '500 µs–1 ms'], ['log10', .5, 1, '500 ms–1 s']]) {
+			for (const [mode, lo, hi] of [['linear', .0005, .001], ['log10', .5, 1]]) {
 				changeYScale(root, mode);
 				const u = demo.plot;
 				demo.setFrame(adaptHeatmapFrame(oneColumn([lo / 2, lo], [lo, hi], 's')));
@@ -2168,7 +2191,7 @@ describe('heatmap cells demo', () => {
 				if (mode === 'linear') assertDurationAxes(u);
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], mode === 'log10' ? uPlot.rangeLog(lo / 2, hi, 10, true) : [linear.min, linear.max]);
 				assertColumnPaint(u, [[lo / 2, hi]]);
-				hover((lo + hi) / 2, label);
+				assert.equal(hoverIdx(u, 30000, (lo + hi) / 2), 1);
 			}
 			selectDataset(root, 'signed');
 			await Promise.resolve();
@@ -2179,14 +2202,14 @@ describe('heatmap cells demo', () => {
 			assert.ok(labels.includes('0 s'));
 			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], uPlot.rangeAsinh(-high, high, 2, true));
 			assertColumnPaint(demo.plot, [[-high, -low], [low / 2, high]]);
-			hover(-middle, '-1.95 ms–-977 µs');
-			hover(middle, '977 µs–1.95 ms');
+			assert.equal(hoverIdx(demo.plot, 30000, -middle), 0);
+			assert.equal(hoverIdx(demo.plot, 30000, middle), 2);
 			selectDataset(root, 'synthetic');
 			await settleLayout();
 			assert.deepEqual(demo.plot.data[1][1], [low / 2, low], 'restores the original frame, not its replacement');
 			assert.equal(select.value, 'log', 'revisiting the positive dataset selects its binary default');
 			assert.deepEqual([demo.plot.scales.y.min, demo.plot.scales.y.max], [low / 2, high]);
-			hover(middle, '977 µs–1.95 ms');
+			assert.equal(hoverIdx(demo.plot, 30000, middle), 1);
 		}
 		finally { demo?.destroy(); root.remove(); }
 	});
@@ -2341,8 +2364,7 @@ describe('heatmap cells demo', () => {
 				assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, options.columns * options.interval]);
 				assert.deepEqual(bitmap(u), fullPaint, 'reset restores the original pixels');
 				const i = full[0].indexOf(2 * options.interval);
-				hoverText(root, u, 1.5 * options.interval, (full[1][i] + full[2][i]) / 2);
-				assert.equal(u.cursor.idxs[1], null, 'reapplying data does not fill the gap');
+				assert.equal(hoverIdx(u, 1.5 * options.interval, (full[1][i] + full[2][i]) / 2), null, 'reapplying data does not fill the gap');
 			}
 			finally { demo?.destroy(); root.remove(); }
 		});
@@ -2379,8 +2401,7 @@ describe('heatmap cells demo', () => {
 			const drawn = bitmap(u), i = Math.floor(xs.length / 2);
 			const x = xs[i] - interval / 2, y = (y0[i] + y1[i]) / 2;
 			assert.equal(pixel(u, u.valToPos(x, 'x', true), u.valToPos(y, 'y', true))[3], 255);
-			hoverText(root, u, x, y);
-			assert.equal(u.cursor.idxs[1], i);
+			assert.equal(hoverIdx(u, x, y), i);
 			root.querySelector('#set-data').click();
 			await Promise.resolve();
 			assert.deepEqual(bitmap(u), drawn, 'reapplying data preserves all pixels');
