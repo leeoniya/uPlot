@@ -109,7 +109,9 @@ describe('coverage file selection', () => {
 		const files = selection.files();
 		assert.ok(files.includes(join(project, 'src/uPlot.js')));
 		assert.ok(files.includes(join(project, 'dist/uPlot.esm.js')));
+		assert.ok(files.includes(join(project, 'src/paths/monotoneCubic.js')));
 		assert.equal(files.includes(join(project, 'src/paths/catmullRomCentrip.js')), false);
+		assert.equal(files.includes(join(project, 'src/paths/spline.js')), false);
 		assert.equal(files.includes(join(project, 'demos/lib/flatbush.js')), false);
 		assert.deepEqual(files.filter(file => file.startsWith(join(project, 'demos') + sep)), [
 			'barChartPlugin', 'barHover', 'barValues', 'candlestickPlugin', 'distr',

@@ -87,6 +87,7 @@
     ],
     "exclude": [
       "src/paths/catmullRomCentrip.js",
+      "src/paths/spline.js",
       "demos/lib/flatbush.js"
     ]
   }
