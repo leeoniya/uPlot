@@ -1,5 +1,5 @@
 import { EMPTY_OBJ } from '../utils.js';
-import { lineBuilder, needsFill, fillPath, findGaps } from './utils.js';
+import { lineBuilder, resolveGaps } from './utils.js';
 
 // BUG: align: -1 behaves like align: 1 when scale.dir: -1
 export function stepped(opts = EMPTY_OBJ) {
@@ -13,27 +13,25 @@ export function stepped(opts = EMPTY_OBJ) {
 
 		const { pxRatio } = u;
 		const stroke = paths.stroke = new Path2D();
-		let hasGap = false;
+		let gapStart;
 
 		let prevYPos  = pixelForY(ys[first]);
-		let firstXPos = pixelForX(xs[first]);
-		let prevXPos = firstXPos;
-
-		let firstXPosExt = firstXPos;
+		let prevXPos = pixelForX(xs[first]);
+		line.x0 = prevXPos;
 
 		if (extend && align == -1) {
-			firstXPosExt = xOff;
-			lineTo(stroke, firstXPosExt, prevYPos);
+			line.x0 = xOff;
+			lineTo(stroke, line.x0, prevYPos);
 		}
 
-		lineTo(stroke, firstXPos, prevYPos);
+		lineTo(stroke, prevXPos, prevYPos);
 
 		for (let i = first, stop = last + dir; i != stop; i += dir) {
 			let yVal1 = ys[i];
 
 			if (yVal1 == null) {
 				if (yVal1 === null)
-					hasGap = true;
+					gapStart ??= i;
 
 				continue;
 			}
@@ -52,28 +50,20 @@ export function stepped(opts = EMPTY_OBJ) {
 			prevXPos = x1;
 		}
 
-		let prevXPosExt = prevXPos;
+		line.x1 = prevXPos;
 
 		if (extend && align == 1) {
-			prevXPosExt = xOff + xDim;
-			lineTo(stroke, prevXPosExt, prevYPos);
+			line.x1 = xOff + xDim;
+			lineTo(stroke, line.x1, prevYPos);
 		}
 
-		if (needsFill(series))
-			fillPath(line, pixelForY, lineTo, firstXPosExt, prevXPosExt);
-
-		if (hasGap && !series.spanGaps) {
-			let gaps = findGaps(line, pixelForX);
-
+		if (gapStart != null && !series.spanGaps) {
 			// expand/contract clips for ascenders/descenders
 			let halfStroke = (series.width * pxRatio) / 2;
-			let startsOffset = (ascDesc || align ==  1) ?  halfStroke : -halfStroke;
-			let endsOffset   = (ascDesc || align == -1) ? -halfStroke :  halfStroke;
+			let startOffset = (ascDesc || align ==  1) ?  halfStroke : -halfStroke;
+			let endOffset   = (ascDesc || align == -1) ? -halfStroke :  halfStroke;
 
-			for (let i = 0; i < gaps.length; i++) {
-				gaps[i][0] += startsOffset;
-				gaps[i][1] += endsOffset;
-			}
+			resolveGaps(line, pixelForX, gapStart, startOffset, endOffset);
 		}
 	});
 }

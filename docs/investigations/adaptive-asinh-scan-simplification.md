@@ -48,7 +48,8 @@ An override of `scan: {}` or `scan: true` selects the default cutoff of `0`.
 
 Public `uPlot.scan()` calls and adaptive fallback scans use the same captured cutoff.
 This rule also applies to explicit bounds, `auto: false`, and shared X scales.
-A static range array or `auto: false` still defaults the asinh threshold to `1`.
+A static range array or `scan: false` defaults the asinh threshold to `1`.
+`auto: false` controls implicit range requests only. For a fixed threshold, set `asinh` to a number.
 The cutoff does not affect explicit numeric or callback asinh thresholds.
 
 `scale.clamp` applies only to logarithmic coordinates and normalizes to a function.
@@ -100,11 +101,11 @@ Stacking changes can invalidate affected data, so stacked visibility toggles can
 
 Fallback selection occurs after aggregation.
 An empty series must not contribute fallback `1` to another series with a real `minAbs` of `10`.
-The working scale's `_minAbs` field provides a transient aggregate result for adaptive threshold selection.
-After the core copies the live scale, it clears the working scale's `_minAbs` before any scan.
-Thus, explicit bounds and dependent-scale fallback cannot use the copied cutoff as a result.
-This transient result avoids another traversal.
-Custom scanner results also avoid a fallback data scan.
+The live scale keeps the cutoff in `_minAbs`. A temporary result holds the current magnitude in `_scanAbs`.
+All threshold callbacks have access to the same completed scan results, even across scales.
+The core releases the temporary results before the `setScale` hooks, even if no threshold changes.
+A wrapper around the default callback can use a custom scan result without another traversal.
+Explicit bounds and dependent scales do not reuse a previous result. See [callback identity](callback-identity.md).
 
 ### Shared X and skipped range scans
 
@@ -113,8 +114,8 @@ Its `series[0].min/max` fields can hold visible endpoints rather than extrema fo
 The cache-hit path combines the reread extrema with cached `minAbs`.
 It does not store a separate extrema tuple.
 
-Explicit pending bounds and `scan: false` can suppress an extrema scan while the default threshold still needs data.
-The adaptive threshold fallback obtains missing statistics through a cached scan.
+Two explicit bounds skip the range scan. The adaptive threshold can still need data and uses the cached scanner for missing statistics.
+`scan: false` disables both scans, but does not prevent explicit `uPlot.scan()` calls.
 A static range array defaults the threshold to `1` unless the caller supplies `asinh`.
 
 ### Relevant implementation

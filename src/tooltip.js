@@ -13,20 +13,19 @@ export function createTooltip(self, options, cachedRect) {
 		const {left, top} = self.cursor;
 		const x = rect.left + left;
 		const y = rect.top + top;
-		const viewport = win.document.documentElement;
-		const viewportWidth = viewport.clientWidth;
-		const viewportHeight = viewport.clientHeight;
-		const visible = self.tooltip.order.length > 0 && self.tooltip.idxs.some(idx => idx != null)
-			&& left >= 0 && top >= 0 && left <= rect.width && top <= rect.height
-			&& x >= 0 && y >= 0 && x <= viewportWidth && y <= viewportHeight;
-
-		node.style.display = visible ? '' : 'none';
-
-		if (visible) {
-			const tx = x + width + gap > viewportWidth ? x - width - gap : x + gap;
-			const ty = y + height + gap > viewportHeight ? y - height - gap : y + gap;
-			node.style.transform = `translate(${tx}px, ${ty}px)`;
+		// Avoid a viewport layout read when the tooltip cannot be shown.
+		if (self.tooltip.order.length > 0 && self.tooltip.idxs.some(idx => idx != null)
+			&& left >= 0 && top >= 0 && left <= rect.width && top <= rect.height && x >= 0 && y >= 0) {
+			const {clientWidth, clientHeight} = win.document.documentElement;
+			if (x <= clientWidth && y <= clientHeight) {
+				node.style.display = '';
+				const tx = x + width + gap > clientWidth ? x - width - gap : x + gap;
+				const ty = y + height + gap > clientHeight ? y - height - gap : y + gap;
+				node.style.transform = `translate(${tx}px, ${ty}px)`;
+				return;
+			}
 		}
+		node.style.display = 'none';
 	}
 
 	// Core passes the refreshed rect to update, without reentering its rect getter.

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { asinh, assign, cmpObj, getMinMax, numDigits, positiveIdxs, sinh } from '../src/utils.js';
 
 describe('numeric helpers', () => {
@@ -40,6 +41,15 @@ describe('option helpers', () => {
 		assert.equal(cmpObj(opts, { ...opts, fill: 'red' }), true);
 		assert.equal(cmpObj(opts, { ...opts, width: 3 }), false);
 		assert.equal(cmpObj(opts, { show: true }), false);
+	});
+
+	it('copies options and typed arrays from another realm but retains class instances', () => {
+		const source = runInNewContext('({ nested: { data: new Float32Array([1, 2]) }, instance: new class {} })');
+		const result = assign({}, source);
+		assert.notEqual(result.nested, source.nested);
+		assert.notEqual(result.nested.data.buffer, source.nested.data.buffer);
+		assert.deepEqual([...result.nested.data], [1, 2]);
+		assert.equal(result.instance, source.instance);
 	});
 
 	it('merges nested options without sharing typed array storage or accepting prototype keys', () => {

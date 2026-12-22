@@ -12,7 +12,7 @@ function checked(data, height, config, exact = true) {
 	if (result.count > 1)
 		assert.ok(numIncrs.includes(result.incr), `built-in increment: ${result.incr}`);
 
-	const ticks = result.count == 1 ? [result.min, result.max] : numAxisSplits(null, 0, result.min, result.max, result.incr, 0, true);
+	const ticks = numAxisSplits(null, 0, result.min, result.max, result.incr, 0, true);
 	assert.equal(ticks.length, result.count + 1);
 	assert.deepEqual([ticks[0], ticks.at(-1)], [result.min, result.max]);
 

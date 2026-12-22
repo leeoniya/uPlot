@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { DateZoned, floorSOP, PERIOD_YEAR } from '../src/fmtDate.js';
+import { timeAxisStamps, timeAxisVals } from '../src/opts.js';
 
 it('formats all 24 hours on a 12-hour clock without masking an invalid date', () => {
 	const stamp = uPlot.fmtDate('{h}:{mm}{aa}');
@@ -32,6 +33,17 @@ it('uses the zoned weekday after crossing midnight on each day of the week', () 
 		assert.equal(date.getDay(), day);
 		assert.equal(stamp(date), `${days[day]} 2024-01-${String(7 + day).padStart(2, '0')} 00:15:12.345`);
 	}
+});
+
+it('keeps local clock seconds when historical GMT offsets include seconds', () => {
+	const date = new DateZoned('1850-06-01T00:00:00.123Z');
+	const stamp = uPlot.fmtDate('{WWW} {YYYY}-{MM}-{DD} {HH}:{mm}:{ss}.{fff}');
+	date.setTimeZone('Europe/Berlin');
+	assert.equal(stamp(date), 'Sat 1850-06-01 00:53:28.123');
+	assert.equal(date.getTimezoneOffset(), -53);
+	date.setTimeZone('America/New_York');
+	assert.equal(stamp(date), 'Fri 1850-05-31 19:03:58.123');
+	assert.equal(date.getTimezoneOffset(), 296);
 });
 
 it('copies a zoned date independently and switches between regional, GMT, and UTC getters', () => {
@@ -77,6 +89,20 @@ it('floors March dates to the start of the UTC year across leap-century boundari
 		date.setTimeZone('UTC');
 		assert.equal(floorSOP(date, PERIOD_YEAR).getTime(), Date.UTC(year, 0, 1), String(year));
 	}
+});
+
+it('uses the first changed calendar field and remembers all six when tzDate reuses a Date', () => {
+	const date = new Date();
+	const stamps = timeAxisStamps([[1, 'base', 'Y', 'M', 'D', 'h', 'm', 's', 0]], uPlot.fmtDate);
+	const values = timeAxisVals(ts => {
+		date.setTime(ts);
+		return date;
+	}, stamps);
+	const start = new Date(2024, 0, 1).getTime();
+	const ticks = [start - 1, start, start + 1, start + 1000, start + 60000, start + 3600000,
+		new Date(2024, 0, 2).getTime(), new Date(2024, 1, 1).getTime()];
+	assert.deepEqual(values(null, ticks, 0, 0, 1), ['Y', 'Y', 'base', 's', 'm', 'h', 'D', 'M']);
+	assert.deepEqual(values(null, [start], 0, 0, 1), ['Y']);
 });
 
 it('applies custom time stamps at year boundaries and passes the chosen interval to the axis label', async t => {

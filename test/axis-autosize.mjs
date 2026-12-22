@@ -191,9 +191,7 @@ async function earlyRangedChart(events, categories) {
 					},
 				});
 				for (const kind of ['space', 'incrs', 'splits', 'filter', 'values', 'rotate', 'size']) {
-					// Horizontal auto sizing is detected by function identity.
-					if (kind === 'size' && axis.side % 2 === 0 && axis.size === uPlot.autoAxisSize)
-						continue;
+
 					const original = axis[kind];
 					axis[kind] = function(...args) {
 						const result = original(...args);
@@ -955,10 +953,12 @@ describe('automatic axis size and overflow padding', () => {
 					assert.equal(events.filter(e => e.index === index && e.kind === kind).length, 1, `${kind} axis ${index}`);
 				assert.ok(events.findIndex(e => e.index === index && e.kind === 'values') < events.findIndex(e => e.index === 0 && e.kind === 'size'));
 			}
-			assert.equal(u.axes[1].size, uPlot.autoAxisSize, 'instrumentation retains horizontal auto function identity');
 			const sizes = events.filter(e => e.kind === 'size');
-			assert.deepEqual(sizes.map(e => e.index), [2, 0]);
-			assert.deepEqual(sizes[0].args, [null, 2]);
+			assert.deepEqual(sizes.map(e => e.index), [1, 2, 0]);
+			for (const { index, args } of sizes) {
+				assert.equal(args[0], u.axes[index]._values);
+				assert.equal(args[1], index);
+			}
 			assert.deepEqual(events.filter(e => e.kind === 'sized').map(e => e.index), [1, 2, 0], 'each horizontal axis is sized once before vertical sizing');
 			const firstSize = events.findIndex(e => e.kind === 'sized' || e.kind === 'size');
 			for (const index of [1, 2]) {
@@ -1010,48 +1010,95 @@ describe('automatic axis size and overflow padding', () => {
 		}
 	});
 
-	it('retains horizontal size callbacks alongside automatic horizontal axes', async () => {
-		const events = [];
-		const size = function(self, values, index) {
-			events.push({ kind: 'size', index, values });
-			return 31;
-		};
-		const u = await chart([
-			trackedAxis(events, 2),
-			trackedAxis(events, 3, { size: 20 }),
-			trackedAxis(events, 2, { size }),
-		]);
-		singlePass(events, 3);
-		assert.equal(u.axes[2]._size, 31);
-		assert.deepEqual(events.filter(e => e.kind === 'size'), [{ kind: 'size', index: 2, values: null }]);
-		assert.equal(events.filter(e => e.kind === 'rotate').length, 2);
-		const firstSize = events.findIndex(e => e.kind === 'size');
-		for (const index of [0, 2]) {
-			for (const kind of ['space', 'incrs', 'splits', 'filter', 'values', 'rotate'])
-				assert.ok(events.findIndex(e => e.index === index && e.kind === kind) < firstSize, `${kind} axis ${index} precedes horizontal sizing`);
+	it('selects the same labels once for direct and wrapped horizontal autosizing', async () => {
+		for (const rotate of [0, 45]) {
+			const make = size => chart([
+				tickAxis(2, ['one', 'two', 'three'], { size, rotate }),
+				tickAxis(0, ['four', 'five', 'six'], { size }),
+			]);
+			const direct = await make(uPlot.autoAxisSize);
+			const wrapped = await make((u, values, i) => uPlot.autoAxisSize(u, values, i));
+			assert.deepEqual(geometry(wrapped), geometry(direct));
 		}
-		assert.ok(firstSize < events.findIndex(e => e.kind === 'space' && e.index === 1));
-		assert.equal(u.bbox.height, 300 - u.axes[0]._size - 31);
 	});
 
-	it('preserves numeric sizes and callback arguments without horizontal autosizing', async () => {
+	it('selects horizontal ticks before entering any size callback, regardless of axis order', async () => {
+		for (const reverse of [false, true]) {
+			const events = [];
+			const bottom = trackedAxis(events, 2, {
+				size(self, values, index) {
+					events.push({ kind: 'size', index, values, width: self.bbox.width });
+					return self.bbox.width > 300 ? 30 : 50;
+				},
+			});
+			const top = trackedAxis(events, 0, {
+				size(self, values, index) {
+					events.push({ kind: 'size', index, values, width: self.bbox.width });
+					return uPlot.autoAxisSize(self, values, index) + 4;
+				},
+			});
+			const axes = [bottom, trackedAxis(events, 3, { size: () => 80 }), top];
+			const u = await chart(reverse ? axes.reverse() : axes);
+			for (const width of [400, 360, 340]) {
+				if (width != u.width) {
+					events.length = 0;
+					u.setSize({ width, height: 300 });
+					await Promise.resolve();
+				}
+				singlePass(events, 3);
+				const firstSize = events.findIndex(e => e.kind === 'size');
+				for (const index of [0, 2]) {
+					for (const kind of ['space', 'incrs', 'splits', 'filter', 'values'])
+						assert.ok(events.findIndex(e => e.index === index && e.kind === kind) < firstSize, `${kind} axis ${index} precedes sizing`);
+				}
+				assert.equal(events.filter(e => e.kind === 'rotate').length, 1);
+				assert.ok(events.findIndex(e => e.kind === 'rotate') < firstSize);
+				const sizes = events.filter(e => e.kind === 'size');
+				assert.deepEqual(sizes.map(e => e.index), [0, 2]);
+				for (const e of sizes) {
+					assert.equal(e.values, u.axes[e.index]._values);
+					assert.equal(e.width, width - 50);
+				}
+				assert.ok(events.indexOf(sizes[1]) < events.findIndex(e => e.kind === 'space' && e.index === 1));
+				assert.equal(u.bbox.width, width - 80);
+				assert.equal(u.bbox.height, 300 - 24 - (width > 350 ? 30 : 50));
+			}
+		}
+	});
+
+	it('gives a custom horizontal size callback the selected labels, including null entries and empty selections', async () => {
 		const events = [];
-		const reserve = function(self, values, index) {
-			events.push({ kind: 'size', index, values });
-			return 27;
-		};
+		let labels = ['left', null, 'right'];
 		const u = await chart([
-			trackedAxis(events, 2, { size: reserve }),
+			trackedAxis(events, 2, {
+				splits: () => labels.length ? [0, 50, 100] : [],
+				values: () => labels,
+				size(self, values) {
+					events.push({ kind: 'size', values });
+					return values.length ? 27 : 0;
+				},
+			}),
 			trackedAxis(events, 3, { size: 37 }),
-			trackedAxis(events, 0, { show: false }),
 		], { padding: [1, 2, 3, 4] });
+		assert.deepEqual(u.bbox, { left: 41, top: 1, width: 357, height: 269 });
+		assert.equal(events.find(e => e.kind === 'size').values, labels);
+		events.length = 0;
+		labels = [];
+		u.redraw(false, true);
+		await Promise.resolve();
+		assert.equal(events.find(e => e.kind === 'size').values, labels);
+		assert.equal(u.bbox.height, 296);
+	});
+
+	it('ignores hidden and inactive horizontal callbacks when selecting ticks for a fixed height', async () => {
+		const events = [];
+		const u = await chart([
+			trackedAxis(events, 2, { size: 27 }),
+			trackedAxis(events, 3, { size: () => 37 }),
+			trackedAxis(events, 0, { show: false }),
+			trackedAxis(events, 0, { scale: 'unused', size: () => assert.fail('inactive') }),
+		], { padding: [1, 2, 3, 4], scales: { x: { time: false }, y: {}, unused: {} } });
 		singlePass(events, 2);
-		assert.deepEqual(events.find(e => e.kind === 'size'), { kind: 'size', index: 0, values: null });
-		assert.equal(events.filter(e => e.kind === 'size').length, 1);
-		assert.equal(u.axes[0]._size, 27);
-		assert.equal(u.axes[1]._size, 37);
-		assert.equal(u.axes[1]._sizeHint, 37);
-		assert.ok(events.findIndex(e => e.kind === 'size') < events.findIndex(e => e.kind === 'space'));
 		assert.deepEqual(u.bbox, { left: 41, top: 1, width: 357, height: 269 });
 		assert.ok(events.findIndex(e => e.kind === 'values' && e.index === 1) < events.findIndex(e => e.kind === 'space' && e.index === 0));
 		assert.equal(events.find(e => e.kind === 'space' && e.index === 0).dim, 357);

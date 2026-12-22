@@ -64,16 +64,10 @@ function measureAxisLabels(axis, pxRatio) {
 }
 
 // Keep exact right angles from adding an extra pixel when the result is rounded up.
-function rotationCos(rotate) {
-	let value = cos(-rotate * PI / 180);
+function rotation(rotate, trig) {
+	let value = trig(-rotate * PI / 180);
 	return rotate % 90 == 0 ? round(value) : value;
 }
-
-function rotationSin(rotate) {
-	let value = sin(-rotate * PI / 180);
-	return rotate % 90 == 0 ? round(value) : value;
-}
-
 
 function labelHeight(axis, height) {
 	let lines = -1;
@@ -109,7 +103,7 @@ export function autoAxisSize(self, values, axisIdx) {
 				width = max(width, _labelWidths[i]);
 		}
 		if (width >= 0)
-			extent = vertical ? width : width * abs(rotationSin(rotate)) + height / 2 * rotationCos(rotate);
+			extent = vertical ? width : width * abs(rotation(rotate, sin)) + height / 2 * rotation(rotate, cos);
 	}
 	else
 		extent = labelHeight(axis, height);
@@ -120,10 +114,10 @@ export function autoAxisSize(self, values, axisIdx) {
 function axisOverflow(axis, scale, pxRatio, minWidth, leftBase, rightBase, padding) {
 	let { _labelValues, _labelWidths, _splits } = axis;
 	let rotate = axis._rotate || 0;
-	let cos = rotationCos(rotate);
-	let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cos : 0;
-	let rightFactor = rotate == 0 ? .5 : rotate < 0 ? cos : 0;
-	let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotationSin(rotate));
+	let cosine = rotation(rotate, cos);
+	let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cosine : 0;
+	let rightFactor = rotate == 0 ? .5 : rotate < 0 ? cosine : 0;
+	let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotation(rotate, sin));
 
 	for (let i = 0; i < _labelWidths.length; i++) {
 		if (_labelValues[i] == null)

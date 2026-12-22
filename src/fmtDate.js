@@ -63,47 +63,54 @@ function suffix(int) {
 }
 */
 
+export const getFullYear = d => d.getFullYear();
+export const getMonth = d => d.getMonth();
+export const getDate = d => d.getDate();
+export const getHours = d => d.getHours();
+export const getMinutes = d => d.getMinutes();
+export const getSeconds = d => d.getSeconds();
+
 const subs = {
 	// 2019
-	YYYY:	d => d.getFullYear(),
+	YYYY:	getFullYear,
 	// 19
-	YY:		d => (d.getFullYear()+'').slice(2),
+	YY:		d => (getFullYear(d)+'').slice(2),
 	// July
-	MMMM:	(d, names) => names.MMMM[d.getMonth()],
+	MMMM:	(d, names) => names.MMMM[getMonth(d)],
 	// Jul
-	MMM:	(d, names) => names.MMM[d.getMonth()],
+	MMM:	(d, names) => names.MMM[getMonth(d)],
 	// 07
-	MM:		d => zeroPad2(d.getMonth()+1),
+	MM:		d => zeroPad2(getMonth(d)+1),
 	// 7
-	M:		d => d.getMonth()+1,
+	M:		d => getMonth(d)+1,
 	// 09
-	DD:		d => zeroPad2(d.getDate()),
+	DD:		d => zeroPad2(getDate(d)),
 	// 9
-	D:		d => d.getDate(),
+	D:		getDate,
 	// Monday
 	WWWW:	(d, names) => names.WWWW[d.getDay()],
 	// Mon
 	WWW:	(d, names) => names.WWW[d.getDay()],
 	// 03
-	HH:		d => zeroPad2(d.getHours()),
+	HH:		d => zeroPad2(getHours(d)),
 	// 3
-	H:		d => d.getHours(),
+	H:		getHours,
 	// 9 (12hr, unpadded)
-	h:		d => (d.getHours() + 11) % 12 + 1,
+	h:		d => (getHours(d) + 11) % 12 + 1,
 	// AM
-	AA:		d => d.getHours() >= 12 ? 'PM' : 'AM',
+	AA:		d => getHours(d) >= 12 ? 'PM' : 'AM',
 	// am
-	aa:		d => d.getHours() >= 12 ? 'pm' : 'am',
+	aa:		d => getHours(d) >= 12 ? 'pm' : 'am',
 	// a
-	a:		d => d.getHours() >= 12 ? 'p' : 'a',
+	a:		d => getHours(d) >= 12 ? 'p' : 'a',
 	// 09
-	mm:		d => zeroPad2(d.getMinutes()),
+	mm:		d => zeroPad2(getMinutes(d)),
 	// 9
-	m:		d => d.getMinutes(),
+	m:		getMinutes,
 	// 09
-	ss:		d => zeroPad2(d.getSeconds()),
+	ss:		d => zeroPad2(getSeconds(d)),
 	// 9
-	s:		d => d.getSeconds(),
+	s:		getSeconds,
 	// 374
 	fff:	d => zeroPad3(d.getMilliseconds()),
 
@@ -200,7 +207,10 @@ export class DateZoned extends Date {
 			this.#str = UTC_STAMP;
 		else {
 			let str = getFormatter(tz)(this);
-			this.#str = str.endsWith('GMT') ? str + '+00:00' : str;
+			// Keep GMT±hh:mm unchanged. Pad bare GMT and drop :ss from historical offsets.
+			this.#str = str.at(-7) == 'T' ? str :
+				str.at(-1) == 'T' ? str + '+00:00' :
+				str.slice(0, -3);
 		}
 	}
 
@@ -257,9 +267,9 @@ export class DateZoned extends Date {
 }
 
 function getDayOfYear(date) {
-	let y = date.getFullYear();
-	let m = date.getMonth();
-	let d = date.getDate();
+	let y = getFullYear(date);
+	let m = getMonth(date);
+	let d = getDate(date);
 
 	// https://stackoverflow.com/a/27790471
 	return m*31-(m>1?(1054267675>>m*3-6&7)-(y&3||!(y%25)&&y&15?0:1):0)+d;
@@ -282,7 +292,7 @@ export const PERIOD_YEAR = 5;
 
 // Signed minutes to the nearest midnight, including fractional-hour DST shifts.
 export function midnightOffset(date) {
-	let mins = date.getHours() * 60 + date.getMinutes();
+	let mins = getHours(date) * 60 + getMinutes(date);
 	return (mins >= 720 ? 1440 : 0) - mins;
 }
 
@@ -293,12 +303,12 @@ export function floorSOP(dz, per) {
 	// initial guess (assumes no DST)
 	let ts2 = ts - (
 		dz.getMilliseconds()       +
-		dz.getSeconds()      * 1e3 +
-		dz.getMinutes() * 60 * 1e3 +
-		dz.getHours() * 3600 * 1e3 +
+		getSeconds(dz)      * 1e3 +
+		getMinutes(dz) * 60 * 1e3 +
+		getHours(dz) * 3600 * 1e3 +
 		(
 			(
-				per == PERIOD_MONTH ? dz.getDate() - 1:
+				per == PERIOD_MONTH ? getDate(dz) - 1:
 				per == PERIOD_YEAR  ? getDayOfYear(dz) - 1:
 				0
 			)

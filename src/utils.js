@@ -328,15 +328,17 @@ export function fmtNumDec(value, min = 0, max = 3) {
 			if (!end)
 				point++;
 		}
-		else
+		else {
+			// Shortest decimals and the incremented carry digit already end
+			// in a nonzero fractional digit. Only truncation can expose zeroes.
+			while (end > point + min && digits[end - 1] === '0')
+				end--;
 			digits = digits.slice(0, end);
+		}
 	}
 
-	end = digits.length;
-	const stop = point + min;
-	while (end > stop && digits[end - 1] === '0')
-		end--;
-	digits = digits.slice(0, end).padEnd(stop, '0');
+	if (digits.length < point + min)
+		digits = digits.padEnd(point + min, '0');
 
 	let out = digits.length > point ? '.' + digits.slice(point) : '';
 	while (point > 3) {
@@ -549,7 +551,8 @@ export function genIncrs(base, minExp, maxExp, mults) {
 //export const assign = Object.assign;
 
 export const EMPTY_OBJ = {};
-export const EMPTY_ARR = [];
+// Gap callbacks can receive this shared array.
+export const EMPTY_ARR = Object.freeze([]);
 
 export const nullNullTuple = [null, null];
 
@@ -571,14 +574,13 @@ export function cmpObj(a, b) {
 }
 
 export function isObj(v) {
-	if (v == null)
+	if (v == null || typeof v != 'object')
 		return false;
 
-	let c = v.constructor;
-	return c == null || c == Object;
+	// A plain object can come from another window, with a different Object constructor.
+	let proto = Object.getPrototypeOf(v);
+	return proto == null || Object.getPrototypeOf(proto) == null;
 }
-
-const TypedArray = Object.getPrototypeOf(Uint8Array);
 
 const __proto__ = "__proto__";
 
@@ -598,7 +600,7 @@ export function copy(o) {
 		else
 			out = o.slice();
 	}
-	else if (o instanceof TypedArray) // also (ArrayBuffer.isView(o) && !(o instanceof DataView))
+	else if (ArrayBuffer.isView(o) && o.slice)
 		out = o.slice();
 	else if (isObj(o)) {
 		out = {};

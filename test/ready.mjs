@@ -210,11 +210,9 @@ describe('ready commit timing', () => {
 		let initial;
 		const { u, trace, ready } = plot(self => {
 			initial = frame(self).y;
-			assert.ok(flags.includes(true), 'initial data uses auto-scale');
-			flags.length = 0;
+			assert.deepEqual(flags, [], 'initial Y calculation does not consult auto');
 			self.batch(() => self.setScale('x', { min: 25, max: 75 }));
-			assert.ok(flags.length > 0, 'explicit X consults the dependent scale auto policy');
-			assert.ok(flags.every(flag => flag === false), 'explicit X is not an auto reset');
+			assert.deepEqual(flags, [false], 'explicit X is not an auto reset');
 			assert.deepEqual(frame(self).y, initial, 'auto-reset-only Y retains its range');
 		}, {
 			scales: {

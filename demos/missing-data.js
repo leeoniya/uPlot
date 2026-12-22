@@ -129,10 +129,7 @@ function renderPointGaps() {
             }
           }
 
-          nullGaps.push(...addlGaps);
-          nullGaps.sort((a, b) => a[0] - b[0]);
-
-          return nullGaps;
+          return addlGaps.length ? nullGaps.concat(addlGaps).sort((a, b) => a[0] - b[0]) : nullGaps;
         }
       },
     ]

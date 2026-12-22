@@ -85,7 +85,10 @@ function hover(u, idx, si = 1) {
 // Read the actual arc and drawing transform, independently of the positioning
 // helpers under test. The shared mock groups consecutive calls in one log entry.
 function drawnCenter(u, idx, si) {
-	const path = u.series[si].points._paths.fill;
+	// The mode 2 fixture has one series and filters its points, so it has no cached path.
+	const path = u.mode === 2
+		? u.ctx.log.findLast(([name]) => name === 'fill').at(-1)[0]
+		: u.series[si].points._paths.fill;
 	const arc = path.log.filter(entry => entry[0] == 'arc').flatMap(entry => entry.slice(1))[idx];
 	let shift = [0, 0];
 	let center;

@@ -20,8 +20,7 @@ function assertRange(u, dim, space, extrema = [13, 87]) {
 	assert.ok(expected);
 	assert.deepEqual(sc._rangeY, expected, 'range uses provisional CSS width and configured spacing');
 	assert.deepEqual(bounds(u), [expected.min, expected.max]);
-	const ticks = expected.count === 1 ? [expected.min, expected.max]
-		: numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
+	const ticks = numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(splits(u), ticks);
 	assert.deepEqual([ticks[0], ticks.at(-1)], bounds(u));
 	if (axis.exact)
@@ -135,10 +134,7 @@ describe('horizontal tick-aware Y ranging', () => {
 				axis: {
 					exact: true,
 					font: '16px horizontal-range-padding-test',
-					size(u, values) {
-						events.push(['numeric-size', values]);
-						return u.axes[1].font[1] / u.pxRatio + 28;
-					},
+					size: 44,
 					space(u, i, min, max, dim) {
 						events.push(['space', i, min, max, dim]);
 						assert.deepEqual(u._padding, baseline, 'ranging uses the tuple minimum');
@@ -174,14 +170,13 @@ describe('horizontal tick-aware Y ranging', () => {
 					else
 						assert.ok(overflow < 180, 'shorter numeric labels reduce overflow');
 					assert.deepEqual(u._padding, [7, 11 + overflow, 13, 17]);
-					assert.equal(u.bbox.height / pxRatio, 300 - u.axes[1]._size - 7 - 13);
+					assert.equal(u.bbox.height / pxRatio, 300 - 44 - 7 - 13);
 					assert.deepEqual(events.map(event => event[0]), [
-						'numeric-size', 'category-size', 'space', 'numeric-values',
+						'category-size', 'space', 'numeric-values',
 					], 'one sizing/ranging pass in layout order');
-					assert.deepEqual(events[0], ['numeric-size', null]);
-					assert.deepEqual(events[1], ['category-size', labels]);
-					assert.deepEqual(events[2], ['space', 1, 13, 87, dim], 'spacing receives raw bounds and provisional CSS width');
-					assert.deepEqual(events[3], ['numeric-values', splits(u)]);
+					assert.deepEqual(events[0], ['category-size', labels]);
+					assert.deepEqual(events[1], ['space', 1, 13, 87, dim], 'spacing receives raw bounds and provisional CSS width');
+					assert.deepEqual(events[2], ['numeric-values', splits(u)]);
 					counts.push(expected.count);
 				}
 			}
@@ -253,6 +248,22 @@ describe('horizontal tick-aware Y ranging', () => {
 			assert.ok(calls > before);
 			assert.deepEqual(notifications.at(-1), { bounds: bounds(u), ticks: splits(u) });
 		}
+	});
+
+	it('keeps the exact grid on a horizontal lock until the plot width changes', async () => {
+		const { u, scans } = mount({ axis: { exact: true, ramp: .25 } });
+		await tick();
+		const { min, max, incr } = assertRange(u, 870, 100);
+		const ticks = splits(u).slice();
+		scans.length = 0;
+		u.batch(() => u.setScale('y', { min, max }));
+		assert.deepEqual(splits(u), ticks);
+		u.batch(() => u.setSize({ width: 900, height: 500 }));
+		assert.deepEqual(splits(u), ticks, 'height does not affect the horizontal grid');
+		u.batch(() => u.setSize({ width: 300, height: 500 }));
+		assert.deepEqual(bounds(u), [min, max]);
+		assert.notEqual(u.axes[1]._found[0], incr);
+		assert.equal(scans.length, 0);
 	});
 
 	it('retains ordinary explicit bounds and restores horizontal ranging after reset', async () => {

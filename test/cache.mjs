@@ -86,6 +86,33 @@ describe('cache categories', () => {
 		});
 	}
 
+	it('clears point geometry retained across a filtered draw even without a series path', t => {
+		let indices = null;
+		const u = new uPlot({
+			mode: 2, width: 400, height: 200, dom: { uplot: false },
+			scales: { x: { time: false } },
+			series: [{}, { paths: () => null, points: { show: true, filter: () => indices } }],
+		}, [null, [[0, 1, 2], [10, 20, 30]]]);
+		t.after(() => u.destroy());
+		u.batch(() => {});
+		const s = u.series[1];
+		const full = s.points._paths;
+		assert.ok(full.fill && full.clip);
+		indices = [1];
+		u.batch(() => u.redraw(false));
+		assert.equal(s._paths, null);
+		assert.equal(s.points._paths, full);
+
+		u.clearCache({ paths: true });
+		assert.equal(s.points._paths, null);
+		u.batch(() => u.redraw(false));
+		assert.equal(s.points._paths, null);
+		indices = null;
+		u.batch(() => u.redraw(false));
+		assert.notEqual(s.points._paths.fill, full.fill);
+		assert.notEqual(s.points._paths.clip, full.clip);
+	});
+
 	it('applies each series’ point spacing after resize and X zoom', async t => {
 		const visible = [];
 		const points = space => ({ space, filter: (u, i, show) => { visible[i - 1] = show; } });
@@ -111,8 +138,10 @@ describe('cache categories', () => {
 		const { u } = makePlot();
 		try {
 			await Promise.resolve();
-			const p = u.series[1].points;
-			const arcs = () => p._paths.fill.log.filter(([op]) => op == 'arc').flatMap(entry => entry.slice(1));
+			// The last series draws the last fill, even when its filter bypasses the cache.
+			const p = u.series[2].points;
+			const arcs = () => u.ctx.log.findLast(([op]) => op === 'fill').at(-1)[0].log
+				.filter(([op]) => op === 'arc').flatMap(entry => entry.slice(1));
 			const initial = arcs();
 			assert.equal(initial.length, 3);
 			p.size += 4;
@@ -120,19 +149,23 @@ describe('cache categories', () => {
 			await Promise.resolve();
 			assert.ok(arcs()[0][2] > initial[0][2]);
 
+			const full = p._paths;
 			let indices = [0];
 			p.filter = () => indices;
 			u.redraw(false);
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[0][0]]);
+			assert.equal(p._paths, full);
 			indices[0] = 2;
 			u.redraw(false);
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[2][0]]);
+			assert.equal(p._paths, full);
 			indices = null;
 			u.redraw(false);
 			await Promise.resolve();
 			assert.equal(arcs().length, 3);
+			assert.equal(p._paths, full);
 		}
 		finally { u.destroy(); }
 	});

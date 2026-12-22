@@ -24,6 +24,8 @@ The current count policy uses the plot dimension, target spacing, and `axis.ramp
 
 ## Scope
 
+### Original prototype
+
 - Mode 1 only.
 - Physical left/right or top/bottom numeric Y axes, not the primary X scale.
 - Independent linear numeric scales only.
@@ -32,7 +34,7 @@ The current count policy uses the plot dimension, target spacing, and `axis.ramp
 - Built-in scanners only for the MVP guarantee. General custom-scanner support is deferred.
 - No dependent scales or parents of dependent scales.
 - Declarative `Range.Config` objects and partial range arrays can participate when active limits align with built-in tick increments.
-- Fixed arrays, range functions, and concrete setter requests remain on the ordinary path.
+- Fixed arrays and range functions use ordinary ranging. Concrete setter requests bypass ranging.
 - No convergence or repeated label measurement.
 - Normal asynchronous rendering and automatic microtask batching only.
 - Legacy synchronous `batch()` behavior and its reentrancy are outside this experiment.
@@ -43,12 +45,11 @@ The tick-aware path requires `scale.axis`. Its value must identify the visible a
 
 All of these conditions must also apply:
 
-- The chart uses mode 1.
-- The scale is an independent linear numeric Y scale.
+- The scale is an independent linear numeric scale. Mode 1 excludes the primary X scale. Mode 2 also supports numeric X.
 - The scale is not a dependent scale or a parent of one.
 - The scale orientation matches its axis side.
-- The scale does not use `auto: false`.
-- The axis uses the built-in `incrs` and `splits` policies.
+
+- The axis uses the built-in `incrs` policy. An explicit `splits` array or callback does not affect eligibility.
 - Vertical axes use the built-in `space` policy. An explicit non-null `space` selects the ordinary path. Horizontal axes accept a number or callback.
 - The range is omitted, a supported `Range.Config`, or a partial range array.
 
@@ -57,12 +58,13 @@ A configuration with a non-null `flat` value uses the ordinary path. Null or und
 
 A partial range array uses hard-plus-soft normalization. For example, `[0, null]` fixes the lower endpoint and automatically ranges the upper endpoint.
 
-A fixed range array or a range function uses the ordinary path. A concrete `setScale()` request also uses the ordinary path.
+A fixed range array or a range function uses the ordinary path. Two concrete bounds bypass ranging and lock the scale.
 
-An automatic reset with null bounds returns the scale to the tick-aware path.
+A reset with two null bounds returns the scale to the tick-aware path. `scale.auto` controls implicit updates, not eligibility.
+The core copies the two scanner extrema for layout. A scanner can reuse its result array on the next call.
 
 Horizontal `space` callbacks receive `(self, axisIdx, rawMin, rawMax, dim)`.
-The raw extrema come from the scanner. `dim` is the provisional plot width in CSS pixels, after vertical-axis auto-size and baseline padding, before overflow padding.
+The raw extrema come from the scanner. `dim` is the provisional plot width in CSS pixels, after baseline padding and before overflow padding.
 Empty data does not call the spacing callback. The spacing value or callback result must be finite and positive.
 Neither `0` nor `Infinity` has a special meaning for tick-aware spacing.
 By contrast, ordinary numeric axes with built-in splits accept `space: 0` and select increments with a one-pixel minimum to limit the tick count.
@@ -101,7 +103,7 @@ The [migration guide](../README.md#soft-limit-migration) explains each old mode 
 
 An active limit must align with the selected built-in tick increment.
 
-Concrete setter requests remain outside the alignment guarantee. This experiment does not change global setter semantics.
+A lock at the automatic bounds preserves the increment and endpoint ticks. A pan preserves the increment but does not force endpoint ticks.
 
 ### Minimum range padding
 
@@ -126,7 +128,8 @@ Padding defaults to `0.1`, as in ordinary numeric ranging. Explicit `pad: 0` dis
 ## Numeric policy
 
 Vertical ranging uses plot height in CSS pixels, after horizontal-axis reservations and baseline padding.
-Horizontal ranging uses provisional plot width after vertical-axis auto-size and baseline padding.
+With fixed horizontal heights, horizontal ranging uses the width after vertical measurement and baseline padding.
+If any active horizontal axis has a size callback, horizontal ranging uses the specified vertical widths or 50px per dynamic width.
 A smaller horizontal `axis.space` requests more intervals. Height alone does not select the horizontal range.
 If a height-only resize leaves provisional width, raw extrema, and spacing policy unchanged, the horizontal range stays unchanged.
 
@@ -170,7 +173,7 @@ The first experiment reuses the baseline rounding helpers. Numeric failures must
 This comparison describes mode 1 charts with independent, linear numeric Y scales in either physical orientation.
 The ordinary path means automatic ranging without the `scale.axis` opt-in.
 
-Both paths use the existing height-first layout. The difference is when Y bounds become final and how those bounds relate to tick selection.
+Both paths measure vertical widths at the final plot height. The sequences below show fixed horizontal heights. With any active horizontal size callback, `calcTicks(0)` runs before horizontal measurement instead. See [axis layout and padding](../README.md#axis-layout--padding).
 
 The sequences show a data-window update that requires layout. `_commit()` skips scale processing or layout when the corresponding work flag is clear.
 
@@ -189,8 +192,8 @@ Setters record pending work
 
        updateLayout()
          Determine visible axes from display bounds
+         Calculate baseline padding
          Reserve horizontal-axis heights: sizeAxes(0)
-         Calculate baseline padding: paddingCalc(0) (Layout)
          Establish final plot height: calcPlotDim(1)
          Choose Y increments and generate ticks/labels: axesCalc(1)
          Measure vertical-axis widths once: sizeAxes(1)
@@ -218,10 +221,10 @@ Setters record pending work
 
        updateLayout()
          Determine eligible Y-axis visibility from raw-data availability
+         Calculate baseline padding
          Reserve horizontal-axis heights: sizeAxes(0)
-         Calculate baseline padding: paddingCalc(0) (Layout)
          Establish final plot height: calcPlotDim(1)
-         Range active vertical scales with rangeYScales(1, plotHgtCss, changedY)
+         Range active vertical scales in calcTicks(1)
            Resolve hard limits, explicit soft anchors, and zero-proximity anchors
            Apply padding requirements only on unanchored sides
            Select the height-derived count, increment, and enclosing bounds once
@@ -230,7 +233,7 @@ Setters record pending work
          Generate vertical ticks/labels from the retained increments: axesCalc(1)
          Measure vertical-axis widths once: sizeAxes(1)
          Establish provisional plot width: calcPlotDim(0)
-         Range active horizontal scales with rangeYScales(0, plotWidCss, changedY)
+         Range active horizontal scales in calcTicks(0)
          Generate horizontal ticks/labels: axesCalc(0)
          Complete overflow padding, canvas, and DOM updates
          Return changedY
@@ -239,25 +242,20 @@ Setters record pending work
        Draw, update interaction state, and finish the commit
 ```
 
-`applyScanRange()` selects the ordinary or deferred path during `setScales()`. `updateLayout()` calls `rangeYScales()` separately for each physical orientation.
-
-Vertical Y bounds become final before vertical tick generation and measurement. Horizontal Y bounds become final after vertical-axis measurement and before horizontal tick generation.
+`updateLayout()` calls `calcTicks()` once for each physical orientation. For each orientation, tick-aware bounds become final before tick generation and label measurement.
 Horizontal tick counts use the provisional plot width and `axis.space`. Overflow padding does not cause another ranging pass.
 
 Empty data produces null bounds and no ticks. Unsupported numeric inputs also produce null bounds and no ticks, rather than an ordinary-range fallback.
 
-`getIncrSpace()` reuses the retained increment instead of performing ordinary increment selection. For one interval, `axesCalc()` uses the two endpoints directly. Otherwise, the baseline split generator starts at the lower bound.
+At the automatic bounds, `axesCalc()` calls the designated `axis.splits` with the retained increment and `forceMin: true`. After a pan, it passes `forceMin: false`. For one interval, `uPlot.numSplits` returns the exact endpoints. A custom splitter can choose other tick positions without changing the bounds.
 
 ### Shared layout completion
 
-Both paths complete layout in this order:
+After tick selection and axis measurement, both paths complete layout in this order:
 
 ```text
-Measured vertical-axis widths
-  -> calcPlotDim(0): provisional plot width
-  -> rangeYScales(0): horizontal numeric bounds and increments
-  -> axesCalc(0): horizontal ticks and labels
-  -> paddingCalc(1) (Overflow): horizontal padding adjustments
+Selected ticks and measured axis sizes
+  -> resolvePadding(): horizontal padding adjustments
   -> calcPlotDim(0): final plot width, without another tick-selection pass
   -> calcAxesRects(): axis positions
   -> update canvas dimensions when requested
@@ -267,7 +265,7 @@ Measured vertical-axis widths
 ```
 
 Vertical labels and horizontal overflow padding can change width, but cannot change the height already used for vertical Y ranging.
-Horizontal-axis reservation receives `null` labels before horizontal tick selection.
+Size callbacks on both orientations receive the selected labels, or `[]` for no ticks.
 
 For tick-aware scales, `setScale` notifications follow layout completion and precede drawing. Ordinary scale notifications occur earlier, during `setScales()`.
 
@@ -281,8 +279,8 @@ In a mixed chart, an ordinary X hook can therefore observe previous tick-aware Y
 | When Y bounds become final | During `setScales()`, before layout | During `updateLayout()`, after final plot height or provisional plot width |
 | Bounds policy | Existing `scale.range()`, including default numeric padding | Tick-aligned enclosure, zero affinity, and declarative limits from `rangeY()` |
 | Increment selection | Axis selects an increment after ranging | Ranger selects an increment together with bounds |
-| Tick count | Depends on each range and selected increment | Depends on plot dimension, target spacing, and ramp |
-| Endpoint ticks | Not guaranteed | Both endpoints are ticks for supported inputs |
+| Default tick count | Depends on each range and selected increment | Depends on plot dimension, target spacing, and ramp |
+| Default endpoint ticks | Not guaranteed | Both endpoints are ticks for supported inputs |
 | Resize without new data | Keeps bounds and selects ticks for the new dimension | Reuses extrema and recalculates bounds and ticks |
 | Y `setScale` notifications | Before layout | After layout, before drawing |
 
@@ -295,11 +293,13 @@ In a mixed chart, an ordinary X hook can therefore observe previous tick-aware Y
 | Series visibility | Refreshes affected unlocked scales and preserves explicit bounds | Recalculates automatic ranges and visible axes |
 | `setSize()` | No data scan | Ordinary bounds remain unchanged. Tick-aware bounds use cached extrema and the new plot dimension |
 | `redraw(false, true)` | No data scan | Recalculates axes. Unchanged geometry and bounds retain series paths |
-| Concrete Y setter request | Locks the bounds and clears the tick-aware cache | Restores ordinary tick selection, even when bounds are unchanged |
+| Two concrete Y bounds | Locks the bounds and clears the raw extrema | Keeps the automatic increment for a lock or pan at the same span and axis length |
 
 These rows describe the requested update without additional work requested by callbacks. Resize never feeds display bounds back into the raw-extrema cache.
 
-`_axisY` records eligibility. A non-null `_rawY` activates deferred ranging, including `[null, null]` for empty data. `_rangeY` holds the result for the current layout.
+`_axisY` records eligibility. A non-null `_rawY` activates deferred ranging, including `[null, null]` for empty data.
+`_rangeY` holds the automatic grid. The designated axis stores its pixel spacing in `_space`.
+A change in span or axis length discards the locked grid. A partial request also restores ordinary tick selection.
 
 ### End of commit and follow-up work
 
@@ -442,7 +442,7 @@ scales: {
 
 The linked axis must be visible and vertical. The scale must meet the agreed mode, distribution, and independence constraints.
 
-Configured `scale.range`, `auto: false`, custom increments, custom splits, and custom spacing retain the ordinary path. Charts without the opt-in remain unchanged.
+At this checkpoint, configured `scale.range`, `auto: false`, custom increments, custom splits and custom spacing retained the ordinary path. See [Activation](#activation) for the current rules.
 
 This opt-in is experimental. Public types and distributed bundles do not expose it yet.
 

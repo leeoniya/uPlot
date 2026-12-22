@@ -116,6 +116,52 @@ let uplot = new uPlot(opts, data, document.body);
 - `width` is the series' line width in CSS pixels.
 - `stroke`, `width`, `fill`, and `dash` map directly to Canvas API's [ctx.strokeStyle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/strokeStyle), [ctx.lineWidth](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/lineWidth), [ctx.fillStyle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/fillStyle), and [ctx.setLineDash](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/setLineDash).
 
+#### Series gaps
+
+For linear, stepped and spline paths, `series.gaps` accepts a fixed list or a callback. Each `[from, to]` pair specifies an interval in canvas pixels along the X axis. List the intervals in ascending pixel order. A fixed list replaces the detected gaps. Use a callback for gaps that move with the data or scale.
+
+**Breaking change:** The callback input `nullGaps` and its pairs are read-only. Return `nullGaps` unchanged or return a new list. To change an endpoint, replace the pair too. A shallow copy of the list still shares its pairs.
+
+```js
+gaps: (u, si, i0, i1, nullGaps) => {
+  if (nullGaps.length == 0)
+    return nullGaps;
+
+  const [from, to] = nullGaps[0];
+  return [[from - 1, to], ...nullGaps.slice(1)];
+}
+```
+
+Equal intervals preserve the default stroke breaks and isolated samples. `[]` removes all detected gaps. `spanGaps: true` skips gap detection and the callback entirely.
+
+For each linear, stepped or spline series, the applicable callbacks run in this order: `gaps → fillTo → points.show → points.filter`. The gap callback can receive an empty list. Both point callbacks receive the final intervals. When uPlot reuses a cached path, it skips `gaps` and `fillTo` but still calls `points.show` and `points.filter`.
+
+For dense linear paths, uPlot draws one vertical envelope per output column. A `null` between valid samples in the same column does not split the envelope. With default gaps, a leading or trailing `null` still breaks the stroke between columns. Gap callbacks and isolated markers use the original samples, not the envelope.
+
+`uPlot.addGap()` modifies its destination list and can update its last pair. Use a separate mutable list for additional gaps. See [missing-data.js](../demos/missing-data.js).
+
+#### Isolated points
+
+An isolated sample has no line segment on either side. For example, in `[2, null, 3, 4, null, 5]`, only `2` and `5` are isolated. With the default gap settings, linear, stepped and spline paths mark these samples even with `points.show: false`.
+
+The default `points.filter` treats a callback result of `false` the same as a literal `false`. A result of `true` shows all markers. For custom markers, draw on `u.ctx` in `points.show` and return `undefined`. A custom `points.filter` receives that `undefined` as its `show` argument.
+
+Treat `filtIdxs` in `points.paths` as read-only. The default filter can return the cached indices of isolated samples. To change the selection, copy the indices first with `filtIdxs.slice()`. A custom filter can change its own array between draws.
+
+To hide all canvas markers, use `points: { show: false, filter: null }`. This leaves area and band fills intact. A custom `points.filter` can select specific indices instead.
+
+#### Point colors and path reuse
+
+After `points.show` and `points.filter`, uPlot resolves point colors for the point builder or a cursor marker. Without either consumer, the draw skips these callbacks. Cursor movement reuses the colors from the draw. A legend marker can request its own colors before the first draw.
+
+Series and point `stroke` and `fill` callbacks can return `null` or `undefined`. By default, the point outline inherits the resolved series stroke. Between draws, `u.series[i].points.stroke(u, i)` returns that stroke for a visible series. To evaluate the current input instead, call `u.series[i].stroke(u, i)`. An explicit `points.stroke` runs independently. A nullish outline color uses the series fill.
+
+Create a native point builder with `uPlot.paths.points(options)` and use it in `series.points.paths`, directly or through a wrapper. At that stage, the point colors are ready. For custom drawing in `points.show`, set the canvas styles yourself.
+
+Treat native builder results and their paths as read-only. A builder can return the same geometry on a later draw. To add geometry, copy the path first with `new Path2D(path)`. A shallow copy of the result still shares the original paths.
+
+The native point builder can reuse a single path for unfiltered points without `each`. If `points.filter` returns an array, the builder draws that selection without replacing the cached path. Builders with `each`, `disp` or `batch: false` do not cache point geometry.
+
 ---
 #### Initial Size and Legend
 
@@ -298,7 +344,7 @@ They are required due to the way uPlot sets defaults:
 
 - `data[0]`, `series[0]` and `axes[0]` represent & inherit `x` defaults, e.g:
 
-  - `"x"` scale w/ `auto: false`
+  - `"x"` scale w/ `auto: true`
   - temporal
   - hz orientation, bottom position
   - larger minimum tick spacing
@@ -413,8 +459,13 @@ let opts = {
 ---
 #### Scale Opts
 
-If a scale does not need auto-ranging from the visible data, you can provide static min/max values.
-This is also a performance optimization, since the data does not need to be scanned on every view change.
+`scale.auto` controls whether a data or X change requests a new range. `scale.scan` controls how uPlot obtains the data limits for a requested calculation.
+
+uPlot calls `scan()` and `range()` on the live scale (`this` is `u.scales[key]` for ordinary functions). The scale keeps its previous bounds until all range callbacks finish. Use the arguments to `range()` for the new data limits or the new bounds of the parent scale. Do not use `this` for temporary results.
+
+For example, `y: { auto: false }` calculates the initial Y range but keeps it on X zoom. To fit Y to the new view, call `u.setRange('y', null, null)`. Neither calculation calls `y.auto()`.
+
+To skip the data scan, use `scan: false`. A static `range` array with two fixed bounds skips the scan by default:
 
 ```js
 let opts = {
@@ -428,11 +479,15 @@ let opts = {
 ```
 
 `u.setRange(scaleKey, min, max)` and `u.setScale(scaleKey, {min, max})` use the same bounds.
-Two explicit bounds bypass `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
+Two explicit bounds bypass the range scan and `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
 If only one bound is `null`, the explicit bound stays exact for that request.
 
 Two explicit bounds lock the scale, even if they match the current view. This also applies to initial `min` and `max` and to drag zoom.
 A legend toggle, a redraw, or a resize preserves the locked range. An X zoom still fits automatic Y scales but preserves a manual Y zoom.
+
+If you lock a tick-aware range or pan it without changing its span, the designated axis keeps its automatic tick increment.
+A pan moves the viewport, not the tick values. A zoom or a change in axis length restores ordinary tick selection.
+An initial explicit range has no automatic increment to retain.
 
 To resume automatic ranging on a scale, pass `null` for either bound. To fit Y to a new X window immediately, request both changes together:
 
@@ -443,6 +498,8 @@ u.setRange('y', null, null);
 
 By default, double-click, `u.setData(data)`, and `u.setRange('x', null, null)` reset both scales. A Y scale with `auto: false` requires its own reset.
 A static `range: [min, max]` supplies the reset bounds. It does not lock the scale.
+
+`auto: false` does not disable `scale.axis` or set a fixed asinh threshold. Even with explicit bounds, adaptive asinh can require data. To fix the threshold at 1, use `asinh: 1`.
 
 On ordinal X (`distr: 2`), explicit bounds are index coordinates, not X data values.
 Both methods keep valid fractional bounds even outside the data indices.
@@ -677,14 +734,17 @@ let opts = {
 }
 ```
 
-- `space` is the tick selection target in CSS pixels. A smaller target selects smaller divisors. It also accepts `(self, axisIdx, scaleMin, scaleMax, dim) => space`, where `dim` is the plot dimension along the axis in CSS pixels. Horizontal selection uses the provisional width. Final spacing can be smaller after overflow padding.
+- `space` is the tick selection target in CSS pixels. A smaller target selects smaller divisors. It also accepts `(self, axisIdx, scaleMin, scaleMax, dim) => space`, where `dim` is the plot dimension along the axis in CSS pixels. The `incrs` callback receives the original target. Standard increment selection uses at least one CSS pixel, regardless of the `splits` callback. Final spacing can be smaller after overflow padding.
   For horizontal tick-aware ranging (`scale.axis`), `space` or its callback must supply a finite, positive target. The callback receives raw extrema, not display bounds.
-- `ramp` controls tick-count growth for tick-aware ranging. It accepts finite, nonnegative numbers and defaults to `1`. Use `ramp: 0` for two endpoint ticks.
+- `ramp` controls the interval count for tick-aware ranging. It accepts finite, nonnegative numbers and defaults to `1`. With `ramp: 0`, the default splitter returns both endpoints.
 - `incrs` are divisors available for segmenting the axis to produce ticks. can also be a function of the form `(self) => divisors`.
 - `splits` accepts an array of tick positions or a callback `(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin = false) => number[]`.
-  - `uPlot.numSplits` starts linear ticks at the first multiple of `foundIncr` at or above `scaleMin`. With `forceMin` set to `true`, ticks start at `scaleMin`, as in the [latency histogram demo](../demos/latency-heatmap.html).
+  - With tick-aware ranging, `scale.axis` selects the axis that determines the bounds and increment. Its `splits` callback receives the final bounds, increment, spacing and `forceMin: true`, even for one interval. Custom splits can change the number and positions of ticks without changing the bounds.
+  - **Breaking change:** Explicit `splits` no longer disables tick-aware ranging. To keep ordinary ranging, omit `scale.axis`. Explicit `incrs` and explicit vertical `space` still select ordinary ranging.
+  - `uPlot.numSplits` starts linear ticks at the first multiple of `foundIncr` at or above `scaleMin`. With `forceMin` set to `true`, ticks start at `scaleMin`, as in the [latency histogram demo](../demos/latency-heatmap.html). For ordinal axes, the callback receives the full viewport. `uPlot.numSplits` limits forced ticks to the visible index range.
   - `uPlot.logSplits` uses the logarithmic base of the scale and the `axis.logExp` option. It ignores `forceMin`.
   - `uPlot.asinhSplits` uses the asinh threshold of the scale. `forceMin` applies only when the entire range is in the linear region.
+  - For whole-year increments, the built-in time axis places ticks on January 1 in years divisible by the increment. For example, a five-year increment on a 2026–2040 axis gives ticks in 2030, 2035 and 2040.
 - `nice` controls calendar adjustments in the built-in time-axis splits. Its defaults are `{dst: true, first: false}`.
   - `dst: true` realigns multi-hour ticks to a local-midnight cadence across DST transitions. `false` keeps uniform elapsed-time intervals. Day-based ticks retain their local-midnight correction with either setting.
   - `first: true` enforces month-start ticks for multi-day increments and removes a preceding tick if the spacing is too small. `false` continues the cadence across month boundaries without forcing a tick on the first. Monthly and yearly increments are unchanged.
@@ -713,23 +773,26 @@ The default vertical `labelSize` uses the nominal `px` size in `labelFont`, not 
 
 To keep the former vertical title spacing, set `labelGap: 0` and `labelSize: 30`.
 
-Layout selects horizontal ticks once. Only a visible, active horizontal axis with `size: uPlot.autoAxisSize` triggers early selection. A wrapper around the function does not trigger it.
+**Size callbacks:** On either orientation, uPlot calls `axis.size(self, values, axisIdx)` once per active axis per layout. `values` contains the formatted tick labels, or `[]` if there are no ticks. A callback can add space to the automatic size:
 
-**Without automatic horizontal axes:**
+```js
+size: (u, values, i) => uPlot.autoAxisSize(u, values, i) + 10
+```
 
-1. uPlot reserves fixed horizontal axis heights and calls each horizontal `axis.size` callback once with `(self, null, axisIdx)`. These heights must include space for rotation, truncation, and multiline labels.
-2. uPlot resolves baseline padding. The horizontal axis heights and baseline padding determine the final plot height.
-3. uPlot selects and formats vertical ticks at that height, then determines vertical axis widths.
-4. uPlot selects and formats horizontal ticks at the width that remains after it subtracts the final vertical axis widths and baseline padding.
+Layout resolves baseline padding first. It selects ticks once per axis. The order depends on the heights of the active horizontal axes.
 
-**With automatic horizontal axes:**
+**Only fixed horizontal heights** (including the default):
 
-1. uPlot resolves baseline padding and reserves provisional vertical axis widths. Numeric sizes reserve their specified widths. Automatic sizes and custom size callbacks reserve 50 CSS pixels per axis at this step. uPlot adds the space for each axis title separately.
-2. uPlot selects and formats ticks for all horizontal axes at the provisional plot width.
-3. uPlot sizes all horizontal axes to determine the final plot height. Horizontal `axis.size` callbacks run once and still receive `(self, null, axisIdx)`, not the selected labels.
-4. uPlot selects and formats vertical ticks at that height, then determines vertical axis widths.
+1. uPlot reserves the horizontal heights to determine the final plot height.
+2. uPlot selects and formats vertical ticks at that height, then measures vertical axis widths.
+3. uPlot selects and formats horizontal ticks at the remaining width.
 
-In both orders, each vertical `axis.size` callback receives `(self, values, axisIdx)` once. `values` contains the formatted labels, or `[]` if there are no ticks. Vertical size callbacks never receive `null`.
+**At least one horizontal size callback** (including `uPlot.autoAxisSize`):
+
+1. uPlot reserves numeric vertical widths and 50 CSS pixels for each vertical axis with a size callback. It adds title space separately.
+2. uPlot selects and formats all horizontal ticks at this provisional width before it calls any size callback.
+3. uPlot measures horizontal heights to determine the final plot height. The horizontal callbacks cannot rely on that height yet.
+4. uPlot selects and formats vertical ticks at the final height, then measures vertical axis widths.
 
 **Automatic sizing:** The automatic axis size includes the visible ticks, gap, and selected tick labels. Outer padding is separate. The width of a vertical axis can change as its tick labels change. To keep the former fixed width, set `size: 50` on the vertical axis.
 
@@ -758,7 +821,7 @@ Plot dimensions must remain positive after axis sizes and padding. Behavior for 
 
 For a grid-only axis, use numeric `size: 0` without an axis title reservation. To hide the axis and its grid, use `show: false`.
 
-**Compatibility:** `axis.size` no longer receives `cycleNum`. Its signature remains `(self, values: Axis.StaticValues | null, axisIdx) => number` because horizontal callbacks receive `null`. `Axis.StaticValues` can contain strings, numbers, and null entries.
+**Compatibility:** `axis.size` no longer receives `cycleNum`. Horizontal size callbacks now receive an array instead of `null`. The array can contain strings, numbers and `null` entries. For a fixed height, use `size: 50` instead of `size: () => 50`. A callback selects horizontal ticks before vertical measurement, which can change tick counts and tick-aware bounds.
 
 Padding callbacks and the `PaddingPhase` enum no longer exist. There are no public padding phases or tick-aware custom padding callbacks.
 
@@ -783,6 +846,8 @@ See [axis sizing performance](investigations/axis-size-performance.md) for zoom 
 #### Cache Retention
 
 `cache` selects which categories to retain after rendering. Omitted categories default to `true`.
+
+The `paths` category covers both series and point paths. This includes the last unfiltered path that the point builder retains across filtered draws.
 
 ```js
 cache: { paths: false, data: false }

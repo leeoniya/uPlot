@@ -1421,18 +1421,27 @@ describe('tooltip', () => {
 		const node = tooltip(u);
 		u.setCursor({ left: 100, top: 100 });
 		assert.equal(node.style.display, '');
+
+		let reads = 0;
+		replace(document.documentElement, 'clientWidth', { get() { reads++; return viewport.width; } });
+		replace(document.documentElement, 'clientHeight', { get() { reads++; return viewport.height; } });
 		u.tooltip.filter = () => false;
 		u.setLegend({ idx: 1 });
 		assert.equal(node.style.display, 'none');
 		u.tooltip.filter = null;
 		u.setLegend({ idx: null });
 		assert.equal(node.style.display, 'none');
+		assert.equal(reads, 0, 'empty selections need no viewport reads');
 		u.setLegend({ idx: 1 });
 		assert.equal(node.style.display, '');
+		assert.equal(reads, 2, 'visible placement reads both viewport dimensions');
+
+		reads = 0;
 		for (const [left, top] of [[-1, 100], [401, 100], [100, -1], [100, 301]]) {
 			u.setCursor({ left, top });
 			assert.equal(node.style.display, 'none');
 		}
+		assert.equal(reads, 0, 'off-plot anchors need no viewport reads');
 		u.setCursor({ left: 100, top: 100 });
 		for (const [left, top] of [[-101, 0], [401, 0], [0, -101], [0, 301]]) {
 			rect.left = left;

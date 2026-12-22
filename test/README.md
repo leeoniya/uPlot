@@ -178,17 +178,20 @@ Run all quantile numerical and integration tests explicitly:
 TEST_QUANTILE_GAM=1 node scripts/test.mjs --no-coverage --workers=1 test/quantile-gam.mjs test/data-smoothing.mjs
 ```
 
-## Scan API declarations
+## Scan and gap API declarations
 
 `test/scale-scan-types.ts` is a compile-only regression fixture, separate from the runtime suite.
 It covers scan callbacks, nullish indices, explicit cache mutation, nullable range inputs, and mixed concrete/null scale bounds.
 It accepts nullable `minAbs` caches on series and facets, but rejects `minAbs` on scales.
 It also checks callback argument optionality and rejects invalid return types.
 
-Run the consumer type check without adding a project dependency:
+`test/gaps-types.ts` checks read-only gap lists and pairs, fixed intervals, and the mutable destination of `uPlot.addGap()`.
+It also covers read-only point indices, `undefined` from `points.show`, and nullish results from series and point paint callbacks.
+
+Run the consumer type checks without adding a project dependency:
 
 ```sh
-npm exec --yes --package=typescript@5.9.3 -- tsc --strict --noEmit --skipLibCheck --target es2020 --module commonjs test/scale-scan-types.ts
+npm exec --yes --package=typescript@5.9.3 -- tsc --strict --noEmit --skipLibCheck --target es2020 --module commonjs --esModuleInterop test/scale-scan-types.ts test/gaps-types.ts
 ```
 
 `--skipLibCheck` skips declaration-file diagnostics, but still checks the consumer fixture against the declared API.

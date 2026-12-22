@@ -18,7 +18,7 @@ export function points(opts) {
 	const singlePath = batch && disp == null;
 	const each = opts.each;
 
-	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
+	const build = (u, seriesIdx, idx0, idx1, filtIdxs) => {
 		let { pxRatio } = u;
 
 		return orient(u, seriesIdx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim) => {
@@ -167,5 +167,27 @@ export function points(opts) {
 				flags: BAND_CLIP_FILL | BAND_CLIP_STROKE,
 			};
 		});
+	};
+
+	if (!singlePath || each != null)
+		return build;
+
+	// Keep cache hits outside build() so they need no closure for orient().
+	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
+		if (filtIdxs)
+			return build(u, seriesIdx, idx0, idx1, filtIdxs);
+
+		let p = u.series[seriesIdx].points;
+		if (!p._paths || p._lo != idx0 || p._hi != idx1 ||
+			p._size != p.size || p._width != p.width || p._shape != p.shape) {
+			p._paths = build(u, seriesIdx, idx0, idx1);
+			p._lo = idx0;
+			p._hi = idx1;
+			p._size = p.size;
+			p._width = p.width;
+			p._shape = p.shape;
+		}
+
+		return p._paths;
 	};
 }

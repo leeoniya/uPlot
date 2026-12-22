@@ -161,7 +161,6 @@
     ["stroke", [{"log": [["lineTo", [45, 321], [228, 209], [410, 298], [593, 506], [775, 61]]]}]],
     ["restore", []],
     ["translate", [0.10000000000000009, 0.10000000000000009]],
-    ["strokeStyle", {"log": [["addColorStop", [0, "blue"], [1, "blue"], [1, "red"]]], "type": "linearGradient", "args": [0, 1023.7777777777777, 0, 283.5]}],
     ["lineWidth", 2.2],
     ["fillStyle", "#fff"],
     ["save", []],

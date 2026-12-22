@@ -16,9 +16,9 @@ The implementation separates automatic recalculation from data scanning. It also
 | `scale.scan` | Controls the data scan for minimum and maximum values during recalculation. |
 | `scale.range` | Derives calculated bounds from the scanned values. |
 
-`scale.scan` accepts a boolean or callback. For fully concrete range arrays, an omitted `scan` defaults to false. Other ranges retain the existing data-driven scan defaults.
+`scale.scan` accepts a boolean, a cutoff object, or a callback. For range arrays with two fixed bounds, `scan` defaults to false. For other ranges, `scan` defaults to true, even with `auto: false`.
 
-The public callback contract receives `(self, scaleKey, i0, i1)` and returns one aggregate `[min, max]` tuple. It runs once for each calculated independent scale.
+The scanner receives `(self, scaleKey, i0, i1, viaAutoScaleX)` once per independent range calculation. It returns `[min, max]`, or `[min, max, minAbs]` for asinh. The caller can reuse the result array on the next call. Tick-aware layout keeps its own copy of the two extrema.
 
 `u.setRange(scaleKey, min, max)` sets scale bounds. Concrete bounds bypass `scale.range()`, while null bounds request calculation.
 `u.setScale(scaleKey, {min, max})` is the object-form API with the same bound rules.
@@ -132,10 +132,9 @@ Programmatic, automatic, redraw, and double-click operations do not call the cal
 
 `scale.scan` selects the scanner used during scale calculation. Series and facet `scan` flags control data participation.
 
-For independent Y scales, `scan: true` uses the current visible indices. It updates participating extrema caches and returns their aggregate.
-Built-in aligned X calculation scans the full X domain before it calls `scale.range()`.
+In mode 1, `scan: true` uses the visible indices for Y and the full domain for X. In mode 2, it scans full participating facets. It updates the extrema caches and returns their aggregate.
 
-The public `uPlot.scan(self, scaleKey, i0?, i1?, cache?)` helper returns one aggregate `[min, max]` tuple. Omitted indices select each full data array. The default `cache: false` performs a pure scan that neither reads nor writes extrema caches.
+The public `uPlot.scan(self, scaleKey, i0?, i1?, cache?)` helper returns the same tuple format. Omitted indices select each full data array. The default `cache: false` performs a pure scan that neither reads nor writes extrema caches.
 
 With `cache: true`, existing non-null participating Y and mode-2 facet caches are authoritative. The helper scans and stores extrema only for cache misses.
 The supplied indices select data for those cache misses; they do not constrain existing caches. Mode-1 aligned X always reads its data.
@@ -156,7 +155,9 @@ A custom `scale.scan` callback must populate the final extrema caches of every p
 
 If `scale.scan` is false, `scale.range()` can still run. In this case, the calculated data bounds are null.
 
-If `scale.auto` is false, uPlot does not schedule implicit recalculation. A public call with null bounds can still request recalculation.
+The initial calculation and explicit requests do not consult `auto()` for the requested scale. For an implicit Y update, the scheduler consults `auto()` before it changes the X window. The scanner does not repeat that decision.
+
+`auto: false` does not disable tick-aware ranges or fix the asinh threshold. For ordinary ranges, omit `scale.axis`. For a fixed threshold, specify `asinh: 1` or another positive number.
 
 For example, this scale does not change after `setData()`:
 
@@ -243,14 +244,14 @@ The main implementation is in `src/uPlot.js`.
 - `autoScaleX()` resets aligned X indices before automatic X calculation.
 - `setRange()` normalizes bounds and handles public and internal requests.
 - `setScale()` is the object-form wrapper around `setRange()`.
-- `scanScaleInternal()` performs pure or cache-aware scanning and returns one scale aggregate.
-- `scanCached()` handles cached independent scans. `scanCachedX()` handles full-domain aligned X scans.
+- `scanScale()` returns one aggregate with or without the cache.
+- `scanCached()` selects the cache for all independent scales.
 - `setDragRange()` applies `cursor.drag.setRange` before it calls `setRange()`.
 - Custom scanners return an aggregate and own their participating extrema caches.
 
 The public TypeScript contract is in `dist/uPlot.d.ts`.
 It includes `Scale.scan`, static `uPlot.scan`, `u.setRange()`, and `cursor.drag.setRange`.
-The declaration names the second `Scale.Auto` callback argument `resetScales`; runtime behavior and these documents use `viaAutoScaleX`.
+The second `Scale.Auto` callback argument is `viaAutoScaleX`.
 
 Commit `e75c8b4` added the static-range fix to the generated bundles. The explicit range locks described here are a later source change.
 

@@ -45,7 +45,19 @@ import {
 	sizeCursorPoint,
 } from './dom.js';
 
-import { floorSOP, midnightOffset, PERIOD_DAY, PERIOD_MONTH, PERIOD_YEAR } from './fmtDate.js';
+import {
+	getFullYear,
+	getMonth,
+	getDate,
+	getHours,
+	getMinutes,
+	getSeconds,
+	floorSOP,
+	midnightOffset,
+	PERIOD_DAY,
+	PERIOD_MONTH,
+	PERIOD_YEAR,
+} from './fmtDate.js';
 
 //export const series = [];
 
@@ -178,17 +190,24 @@ function genTimeStuffs(ms) {
 			}
 
 			let step;
-			if (period != null) {
-				// Step into the target month or year before flooring to its first day.
-				let yearly = period == PERIOD_YEAR;
-				let days = yearly ? 366 : 32;
-				foundIncr = foundIncr / (yearly ? y : mo) * days * d;
-				if (yearly)
-					split += foundIncr * floor(minDate.getYear() / days);
+			if (period == PERIOD_YEAR) {
+				let years = foundIncr / y;
+				if (onlyWhole(years)) {
+					let year = getFullYear(minDate);
+					// Aim a week into the target year before floorSOP. The Gregorian mean
+					// limits leap-day drift, and the margin covers backward offset changes.
+					let intoYear = n => (n * 365.2425 + 7) * d;
+					split += intoYear(ceil(year / years) * years - year);
+					foundIncr = intoYear(years);
+				}
+				else
+					foundIncr = years * 366 * d;
 			}
+			else if (period == PERIOD_MONTH)
+				foundIncr = foundIncr / mo * 32 * d;
 			else {
 				step = foundIncr / (isDays ? d : h);
-				split += foundIncr * floor((isDays ? minDate.getDate() - 1 : minDate.getHours()) / step);
+				split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 			}
 
 			let prev = -inf;
@@ -201,14 +220,14 @@ function genTimeStuffs(ms) {
 					if (adjust != 0) {
 						let next = tzDate(split + adjust);
 						// Do not move into the previous date when midnight is skipped.
-						if (adjust > 0 || next.getDate() == date.getDate()) {
+						if (adjust > 0 || getDate(next) == getDate(date)) {
 							split += adjust;
 							date = next;
 						}
 					}
 
 					// rolled over into next month onto non-divisible incr, reset baseline
-					if (nice.first && (date.getDate() - 1) % step > 0) {
+					if (nice.first && (getDate(date) - 1) % step > 0) {
 						date = floorSOP(date, PERIOD_MONTH);
 						split = date.getTime() * ms;
 
@@ -222,8 +241,8 @@ function genTimeStuffs(ms) {
 						break;
 					prev = split;
 				}
-				else if (nice.dst && tzDate(split).getHours() % step > 0)
-					split += tzDate(split - h).getHours() % step == 0 ? -h : h;
+				else if (nice.dst && getHours(tzDate(split)) % step > 0)
+					split += getHours(tzDate(split - h)) % step == 0 ? -h : h;
 
 				if (split > scaleMax)
 					break;
@@ -259,34 +278,36 @@ export function timeAxisStamps(stampCfg, fmtDate) {
 // currently we ignore this for months since they're *nearly* uniform and the added complexity is not worth it
 export function timeAxisVals(tzDate, stamps) {
 	return (self, splits, axisIdx, foundSpace, foundIncr) => {
-		let s = stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
+		let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] =
+			stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
 
-		// these track boundaries when a full label is needed again
-		let prevYear;
-		let prevMnth;
-		let prevDate;
-		let prevHour;
-		let prevMins;
-		let prevSecs;
+		// NaN keeps comparisons numeric and makes every field roll over on the first tick.
+		let prevYear = NaN;
+		let prevMnth = NaN;
+		let prevDate = NaN;
+		let prevHour = NaN;
+		let prevMins = NaN;
+		let prevSecs = NaN;
 
 		return splits.map(split => {
 			let date = tzDate(split);
 
-			let newYear = date.getFullYear();
-			let newMnth = date.getMonth();
-			let newDate = date.getDate();
-			let newHour = date.getHours();
-			let newMins = date.getMinutes();
-			let newSecs = date.getSeconds();
+			// Keep the calls direct: a loop over the six readers slows down native Dates.
+			let newYear = getFullYear(date);
+			let newMnth = getMonth(date);
+			let newDate = getDate(date);
+			let newHour = getHours(date);
+			let newMins = getMinutes(date);
+			let newSecs = getSeconds(date);
 
 			let stamp = (
-				newYear != prevYear && s[2] ||
-				newMnth != prevMnth && s[3] ||
-				newDate != prevDate && s[4] ||
-				newHour != prevHour && s[5] ||
-				newMins != prevMins && s[6] ||
-				newSecs != prevSecs && s[7] ||
-				                       s[1]
+				newYear != prevYear && fmtYear ||
+				newMnth != prevMnth && fmtMonth ||
+				newDate != prevDate && fmtDay ||
+				newHour != prevHour && fmtHour ||
+				newMins != prevMins && fmtMinute ||
+				newSecs != prevSecs && fmtSecond ||
+				                       fmt
 			);
 
 			prevYear = newYear;
@@ -548,6 +569,16 @@ export function makeNumAxisVals(format) {
 export const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec));
 
 export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
+	// Ordinal viewports can start between categories or extend past either end of the data.
+	if (forceMin && self?.scales[self.axes[axisIdx].scale].distr == 2) {
+		scaleMin = max(0, ceil(scaleMin));
+		scaleMax = min(scaleMax, self.data[0].length - 1);
+	}
+
+	// Adding the span back to the minimum can overshoot the exact upper endpoint.
+	if (forceMin && foundIncr > 0 && foundIncr == scaleMax - scaleMin)
+		return [scaleMin || 0, scaleMax || 0];
+
 	let splits = [];
 
 	let numDec = incrDec(foundIncr);
@@ -757,7 +788,7 @@ const facet = {
 	max: -inf,
 };
 
-export const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
+const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
 
 export const xySeriesOpts = {
 	show: true,
@@ -779,11 +810,6 @@ export const ySeriesOpts = {
 	alpha: 1,
 	points: {
 		show: seriesPointsShow,
-		filter: (u, si, show) => {
-			let s = u.series[si];
-			let isolated = s._paths?._isolated;
-			return !show && s.points.show === seriesPointsShow && isolated?.length ? isolated : null;
-		},
 	//  paths:
 	//	stroke: "#000",
 	//	fill: "#fff",

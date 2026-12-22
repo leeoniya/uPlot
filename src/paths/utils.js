@@ -1,5 +1,4 @@
 import { nonNullIdxs, round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
-import { gaps as defaultGaps } from '../opts.js';
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -122,13 +121,7 @@ export function addGap(gaps, fromX, toX) {
 		gaps.push([fromX, toX]);
 }
 
-export function needsFill(series) {
-	// A configured callback can start painting on a redraw that reuses the paths.
-	return series._bandFill || series.fill != null && series.fill !== retNull;
-}
-
-export function fillPath(line, pixelForY, lineTo, x0, x1) {
-	const {u, si, series, paths} = line;
+function fillPath({u, si, series, paths, x0, x1, corners}, pixelForY, moveTo, lineTo) {
 	let fill = paths.stroke;
 	// Only the fill may take ownership: strokes and lower band clips need the open contour.
 	if (fill != null && series.stroke === retNull && !series._bandClip)
@@ -139,7 +132,29 @@ export function fillPath(line, pixelForY, lineTo, x0, x1) {
 	let base = paths._base = pixelForY(series.fillTo(u, si, series.min, series.max, series._bandFill ?? 0));
 	lineTo(fill, x1, base);
 	lineTo(fill, x0, base);
-	return fill;
+
+	// fill() closes each earlier run B -> A. An opposite A -> B edge
+	// cancels that chord, leaving the contour down to the baseline.
+	if (corners) {
+		for (let j = 0; j < corners.length; j += 4) {
+			moveTo(fill, corners[j], corners[j + 1]);
+			lineTo(fill, corners[j + 2], corners[j + 3]);
+			lineTo(fill, corners[j + 2], base);
+			lineTo(fill, corners[j], base);
+		}
+	}
+}
+
+function refineGaps({u, si, series, paths, idx0, idx1}, gaps) {
+	const refined = paths.gaps = series.gaps(u, si, idx0, idx1, gaps);
+	// The input and its pairs are read-only. Equal replacements preserve the same runs.
+	if (refined !== gaps && paths._isolated) {
+		let same = refined.length == gaps.length;
+		for (let i = 0; same && i < gaps.length; i++)
+			same = refined[i][0] == gaps[i][0] && refined[i][1] == gaps[i][1];
+		if (!same)
+			paths._isolated = null;
+	}
 }
 
 // Builders emit geometry in drawing order; gap callbacks receive ascending data indices.
@@ -158,19 +173,27 @@ export function lineBuilder(opts, draw) {
 			const first = dir == 1 ? idx0 : idx1;
 			const last = dir == 1 ? idx1 : idx0;
 
-			// null: custom gap policy; EMPTY_ARR: eligible, but no isolated samples.
-			const _isolated = align == 0 && series.gaps === defaultGaps ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
+			// null: incompatible gaps; EMPTY_ARR: eligible, but no isolated samples.
+			const _isolated = align == 0 ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
 			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
 
-			const line = {u, si, series, paths, xs, ys, first, last, dir, align, sx, xDim, xOff};
+			// A configured callback can start painting on a redraw that reuses the paths.
+			const filled = series._bandFill || series.fill !== retNull;
+			const line = {u, si, series, paths, filled, xs, ys, idx0, idx1, first, last, dir, align, sx, xDim, xOff};
 			const splitAtGaps = draw(line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo);
 
 			if (!series.spanGaps) {
-				paths.gaps = series.gaps(u, si, idx0, idx1, paths.gaps ?? []);
+				// A refiner can add gaps even when the stroke encountered no nulls.
+				if (paths.gaps == null)
+					refineGaps(line, EMPTY_ARR);
 				// A linear stroke split into separate runs needs no gap clip.
 				if (!splitAtGaps)
 					paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);
 			}
+
+			// Every builder resolves gaps before the fillTo callback.
+			if (filled)
+				fillPath(line, pixelForY, moveTo, lineTo);
 
 			const clipDir = series._bandClip;
 			if (clipDir) {
@@ -197,14 +220,17 @@ export function lineBuilder(opts, draw) {
 	};
 }
 
-export function findGaps(line, pixelForX, cuts, start) {
-	const {paths, xs, ys, first, last, dir, align} = line;
-	const gaps = paths.gaps = [];
+// Start at the first null or its dense column. Only linear strokes use the
+// result to decide whether to split into separate runs instead of clipping.
+export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
+	const {u, series, paths, xs, ys, first, last, dir, align} = line;
+	const gaps = [];
+	let joined = false;
 	let run = first;
 	const stop = last + dir;
 	let isolated;
 
-	for (let i = start ?? run; ; i = run) {
+	for (let i = start; ; i = run) {
 		while (i != stop && ys[i] !== null)
 			i += dir;
 
@@ -216,30 +242,29 @@ export function findGaps(line, pixelForX, cuts, start) {
 			break;
 
 		// Path builders trim leading and trailing missing data; both neighbors exist.
-		let fr = i;
-		while (ys[i + dir] === null)
+		let fr = i, next;
+		while ((next = ys[i + dir]) === null)
 			i += dir;
 
 		run = i + dir;
 
-		const frPx = pixelForX(xs[align <= 0 ? before : fr]);
-		const toPx = pixelForX(xs[align >= 0 ? run : i]);
-		if (toPx >= frPx)
-			gaps.push([frPx, toPx]);
-
-		if (cuts != null) {
-			// A join can leave interpolation between a numeric sample and an undefined
-			// neighbor of the null. Keep clipping in that case rather than erasing it.
-			if (ys[before] === undefined || ys[run] === undefined) {
-				cuts.length = 0;
-				cuts = null;
+		let frPx = pixelForX(xs[align <= 0 ? before : fr]);
+		let toPx = pixelForX(xs[align >= 0 ? run : i]);
+		if (toPx >= frPx) {
+			if (startOffset != null) {
+				frPx += startOffset;
+				toPx += endOffset;
 			}
-			else
-				cuts.push(fr, run);
+			gaps.push([frPx, toPx]);
 		}
+
+		// A linear stroke needs clipping to preserve interpolation next to a join.
+		if (next === undefined || ys[before] === undefined)
+			joined = true;
 	}
 
-	return gaps;
+	refineGaps(line, gaps);
+	return u.mode == 1 && paths._isolated != null && !series._bandFill && !series._bandClip && !joined;
 }
 
 export function pxOffset(width, pxAlign) {

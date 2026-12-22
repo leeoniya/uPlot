@@ -225,6 +225,14 @@ describe('precision: fixedDec generation and lookup', () => {
 		assert.deepEqual([...fixedDec], before);
 	});
 
+	it('keeps both forced endpoints when adding the span overshoots the maximum', () => {
+		const min = -.1, max = .2, span = max - min;
+		assert.ok(min + span > max);
+		assert.deepEqual(uPlot.numSplits(null, 0, min, max, span, 50, true), [min, max]);
+		assert.deepEqual(uPlot.numSplits(null, 0, min, max, span, 50, false), [0]);
+		assert.deepEqual(uPlot.numSplits(null, 0, -0, 1, 1, 50, true), [0, 1]);
+	});
+
 	it('excludes a tick one float below the explicit minimum', () => {
 		assert.deepEqual(numAxisSplits(null, 0, 1.0000000000000001e-20, 3e-20, 1e-20), [2e-20, 3e-20]);
 	});

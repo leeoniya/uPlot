@@ -48,9 +48,7 @@ function assertRange(u, min, max, height = cssHeight(u), range) {
 	const expected = rangeY(min, max, height, range, axis.ramp, axis.exact);
 	assert.ok(expected, 'fixture must have a supported numeric range');
 	assert.deepEqual(bounds(u), [expected.min, expected.max]);
-	const ticks = expected.count == 0 ? [] : expected.count == 1
-		? [expected.min, expected.max]
-		: numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
+	const ticks = expected.count == 0 ? [] : numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(splits(u), ticks, 'ticks use the range increment, not ordinary space selection');
 	if (expected.count > 0) {
 		assert.equal(ticks.length, expected.count + 1);
@@ -224,6 +222,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	for (const [values, expected] of [
 		[[13, 87], [0, 100]], [[-87, -13], [-100, 0]],
 		[[-13, 87], [-100, 100]], [[-.13, .87], [-1, 1]],
+		[[-.001, .099], [-.1, .2]],
 	]) {
 		it(`uses direct endpoints for a one-interval range ${values}`, async () => {
 			const { u } = makePlot({ height: 20, plotData: [[0, 1], values] });
@@ -237,14 +236,14 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	}
 
 	for (const pxRatio of [1, 2]) {
-		it(`resolves after horizontal reservation and padding, before one Y measurement (DPR ${pxRatio})`, async () => {
-			const reservations = [];
+		it(`resolves after horizontal measurement and padding, before one Y measurement (DPR ${pxRatio})`, async () => {
+			const horizontal = [];
 			const measurements = [];
 			let yWidth = 70;
 			const { u, scans } = makePlot({
 				height: 500, pxRatio, padding: [10, 11, 17, 7],
 				axes: [
-					{ size(self, values) { reservations.push(values); return 60; } },
+					{ size(self, values) { horizontal.push(values); return 60; } },
 					{ size(self, values) {
 						measurements.push({ height: cssHeight(self), bounds: bounds(self), splits: splits(self).slice(), values });
 						return yWidth;
@@ -260,7 +259,8 @@ describe('axis-ranging chart POC: one Y scale', () => {
 						await tick();
 					}
 					assertRange(u, 13, 87, plotHeight);
-					assert.deepEqual(reservations, [null], 'one horizontal reservation');
+					assert.equal(horizontal.length, 1, 'one horizontal measurement');
+					assert.equal(horizontal[0], u.axes[0]._values);
 					assert.equal(measurements.length, 1, 'one vertical measurement');
 					assert.deepEqual(measurements[0].bounds, bounds(u));
 					assert.deepEqual(measurements[0].splits, splits(u));
@@ -268,7 +268,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 					assert.ok(Array.isArray(measurements[0].values));
 					assert.equal(u.bbox.width / pxRatio, 700 - 7 - 11 - measuredWidth);
 					assert.equal(scans.length, 1, 'layout does not rescan');
-					reservations.length = measurements.length = 0;
+					horizontal.length = measurements.length = 0;
 				}
 			}
 			finally { u.destroy(); }
@@ -401,7 +401,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		});
 	}
 
-	it('switches automatic endpoint ticks to ordinary ticks for identical explicit bounds without resizing', async () => {
+	it('keeps both automatic endpoint ticks when locking a single mixed-sign interval', async () => {
 		const options = { height: 20, plotData: [[0, 1], [-13, 87]], axes: [{ show: false }, { size: 50 }] };
 		const { u, scans } = makePlot(options);
 		const { u: control } = makePlot({ ...options, optIn: false });
@@ -417,12 +417,70 @@ describe('axis-ranging chart POC: one Y scale', () => {
 			control.setScale('y', { ...request });
 			await tick();
 			assert.deepEqual(bounds(u), [-100, 100], 'numeric bounds do not change');
-			assert.notDeepEqual(splits(control), automaticTicks, 'ordinary tick selection differs from POC endpoints');
-			assertOrdinary(u, control);
+			assert.notDeepEqual(splits(control), automaticTicks, 'ordinary tick selection differs from the automatic endpoints');
+			assert.deepEqual(splits(u), automaticTicks);
+			assert.deepEqual(u.axes[1]._found, [200, 20]);
 			assert.deepEqual(u.bbox, bbox, 'no resize or geometry change is needed');
 			assert.equal(scans.length, 0, 'fully explicit setters do not scan');
 		}
 		finally { u.destroy(); control.destroy(); }
+	});
+
+	for (const mode of [1, 2]) {
+		it(`mode ${mode}: a lock or pan preserves the automatic increment, not the automatic bounds`, async t => {
+			const calls = [];
+			const { u, scans } = makePlot({
+				mode, height: 161, plotData: [[0, 1], [6.47, 11.77]],
+				axes: [{ show: false }, { splits(...args) {
+					calls.push(args.slice(2));
+					return uPlot.numSplits(...args);
+				} }, { scale: 'y', side: 1 }],
+			});
+			t.after(() => u.destroy());
+			await tick();
+			assert.deepEqual(bounds(u), [5, 12.5]);
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+			scans.length = 0;
+			for (const [min, max, ticks] of [
+				[5.01, 12.51, [7.5, 10, 12.5]], // The first drag event already moved the viewport.
+				[.8, 8.3, [2.5, 5, 7.5]],
+				[5, 12.5, [5, 7.5, 10, 12.5]],
+			]) {
+				u.batch(() => u.setRange('y', min, max));
+				assert.deepEqual(bounds(u), [min, max]);
+				assert.deepEqual(splits(u), ticks);
+				assert.deepEqual(calls.at(-1), [min, max, 2.5, 161 / 3, min == 5]);
+				assert.equal(u.axes[2]._found[0], 2, 'the other axis stays ordinary');
+			}
+			u.batch(() => u.redraw(false, true));
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+			assert.equal(u.scales.y._rawY, null);
+			assert.equal(u.scales.y._lock, true);
+			u.batch(() => u.setRange('y', 5, 12.499));
+			assert.deepEqual(splits(u), [6, 8, 10, 12], 'zoom selects an ordinary increment');
+			assert.equal(scans.length, 0);
+			u.batch(() => u.setRange('y', null, null));
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+		});
+	}
+
+	it('does not apply an old grid to a new lock after a zoom, partial range or empty data', async t => {
+		const plotData = [[0, 1], [6.47, 11.77]];
+		const { u } = makePlot({ height: 161, plotData });
+		t.after(() => u.destroy());
+		await tick();
+		for (const change of [
+			() => u.setRange('y', 5, 12.5 - 1e-9), // A real zoom, not subtraction error from a pan.
+			() => u.setRange('y', 4.8, null), // Same span as the automatic range, but only one explicit side.
+			() => { u.setData([[], []], false); u.setRange('y', null, 12.5); },
+			() => u.setData([[], []]),
+		]) {
+			u.batch(() => u.setData(plotData));
+			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
+			u.batch(change);
+			u.batch(() => u.setRange('y', 5, 12.5));
+			assert.deepEqual(splits(u), [6, 8, 10, 12]);
+		}
 	});
 
 	it('rejects a historical stroke after the canvas is cleared without redrawing the retained path', async () => {
@@ -834,6 +892,69 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		});
 	}
 
+	for (const mode of [1, 2]) {
+		it(`mode ${mode}: explicit and wrapped numeric splits keep the automatic grid through resize`, async t => {
+			const calls = [];
+			const wrap = (...args) => {
+				calls.push(args.slice(1));
+				return uPlot.numSplits(...args);
+			};
+			const values = [-.001, .099];
+			const plots = [undefined, uPlot.numSplits, wrap, [0]].map(splits => {
+				const { u } = makePlot({ mode, height: 400, plotData: [[0, 1], values], axes: [{ show: false }, { splits }] });
+				t.after(() => u.destroy());
+				return u;
+			});
+			const [control, direct, wrapped, fixed] = plots;
+			for (const height of [400, 20, 525]) {
+				if (height != 400)
+					plots.forEach(u => u.setSize({ width: 700, height }));
+				await tick();
+				const { min, max, incr, count } = assertRange(control, ...values, height);
+				assert.deepEqual(calls.splice(0), [[1, min, max, incr, height / count, true]]);
+				for (const u of [direct, wrapped, fixed])
+					assert.deepEqual(bounds(u), [min, max]);
+				assert.deepEqual(splits(direct), splits(control));
+				assert.deepEqual(splits(wrapped), splits(control));
+				assert.deepEqual(splits(fixed), [0]);
+			}
+		});
+	}
+
+	for (const mode of [1, 2]) {
+		it(`mode ${mode}: only the designated axis selects the automatic grid, never the zoom bounds`, async t => {
+			const { u, scans } = makePlot({
+				mode, height: 400, y: { auto: false },
+				axes: [{ show: false }, { ramp: 0 }, { scale: 'y', side: 1, space: 30 }],
+			});
+			t.after(() => u.destroy());
+			await tick();
+			assert.deepEqual(splits(u), [0, 100]);
+			assert.notDeepEqual(splits(u), u.axes[2]._splits);
+			scans.length = 0;
+			u.batch(() => u.setRange('y', 23, 67));
+			assert.deepEqual(bounds(u), [23, 67]);
+			assert.deepEqual(splits(u), [25, 30, 35, 40, 45, 50, 55, 60, 65]);
+			assert.deepEqual(splits(u), u.axes[2]._splits);
+			assert.equal(scans.length, 0);
+			u.batch(() => u.setRange('y', null, null));
+			assert.deepEqual(splits(u), [0, 100]);
+		});
+
+		it(`mode ${mode}: auto controls scheduling, not tick-aware range selection`, async t => {
+			for (const auto of [false, () => false]) {
+				const { u } = makePlot({ mode, y: { auto, scan: undefined } });
+				t.after(() => u.destroy());
+				await tick();
+				assertRange(u, 13, 87);
+				u.batch(() => u.setRange('x', 1, 3));
+				assertRange(u, 13, 87);
+				u.batch(() => u.setRange('y', null, null));
+				assertRange(u, ...(mode == 1 ? [24, 51] : [13, 87]));
+			}
+		});
+	}
+
 	for (const [name, options] of [
 		['fixed configured range', { y: { range: [0, 200] } }],
 		['functional configured range', { y: { range: (u, min, max) => [min - 3, max + 7] } }],
@@ -845,13 +966,12 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		['logarithmic Y', { y: { distr: 3 } }],
 		['asinh Y', { y: { distr: 4 } }],
 		['custom distribution', { y: { distr: 100, fwd: v => v, bwd: v => v } }],
-		['auto false', { y: { auto: false } }],
+
 		['derived Y', { y: { from: 'x', ori: 1 } }],
 		// The child has no series or axis; this checks only the parent eligibility gate.
 		['Y is a parent', { extraScales: { child: { from: 'y' } } }],
 		['custom axis space', { axes: [{ show: false }, { space: 30 }] }],
 		['custom axis incrs', { axes: [{ show: false }, { incrs: [1, 5, 10, 25, 50, 100] }] }],
-		['custom axis splits', { axes: [{ show: false }, { splits: (u, i, min, max) => [min, max] }] }],
 		['hidden designated axis', { axes: [{ show: false }, { show: false }] }],
 		['missing designated axis', { y: { axis: 2 } }],
 	]) {

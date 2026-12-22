@@ -19,8 +19,7 @@ function exact(range, height, policy) {
 	if (!(count == 1 && range[0] < 0 && range[1] > 0))
 		assert.ok(numIncrs.includes(incr));
 
-	// All count == 1 ranges use endpoints directly. Other grids use baseline tick generation.
-	const ticks = count == 1 ? [min, max] : numAxisSplits(null, 0, min, max, incr, 0, true);
+	const ticks = numAxisSplits(null, 0, min, max, incr, 0, true);
 	assert.equal(ticks.length, count + 1);
 	assert.deepEqual([ticks[0], ticks.at(-1)], [min, max]);
 	const tolerance = Math.max(1e-12, Math.max(Math.abs(min), Math.abs(max)) * Number.EPSILON * 4 / (max - min));

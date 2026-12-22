@@ -1,57 +1,64 @@
-import { splineInterp } from "./spline.js";
-
-export function monotoneCubic(opts) {
-	return splineInterp(_monotoneCubic, opts);
-}
+import { lineBuilder, resolveGaps } from './utils.js';
 
 // Monotone Cubic Spline interpolation, adapted from the Chartist.js implementation:
 // https://github.com/gionkunz/chartist-js/blob/e7e78201bffe9609915e5e53cfafa29a5d6c49f9/src/scripts/interpolation.js#L240-L369
-function _monotoneCubic(xs, ys, moveTo, lineTo, bezierCurveTo) {
-	const n = xs.length;
+export function monotoneCubic(opts) {
+	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
+		const { series, paths, xs, ys, first, last, dir } = line;
+		let gapStart, path;
+		let x0, y0, dx, d, m;
+		let x1 = line.x0 = pixelForX(xs[first]);
+		let y1 = pixelForY(ys[first]);
+		let count = 1;
 
-	if (n < 2)
-		return null;
+		// One sample of lookahead determines the tangent at the pending segment's end.
+		function curve(nextM) {
+			bezierCurveTo(path, x0 + dx / 3, y0 + m * dx / 3,
+				x1 - dx / 3, y1 - nextM * dx / 3, x1, y1);
+		}
 
-	const path = new Path2D();
+		for (let i = first + dir, stop = last + dir; i != stop; i += dir) {
+			let yVal = ys[i];
+			if (yVal == null) {
+				if (yVal === null)
+					gapStart ??= i;
+				continue;
+			}
 
-	moveTo(path, xs[0], ys[0]);
-
-	if (n == 2)
-		lineTo(path, xs[1], ys[1]);
-	else {
-		// Each interior tangent depends only on the two adjacent secants.
-		// Rounded X coordinates can coincide, so vertical segments use a zero slope.
-		let dx = xs[1] - xs[0];
-		let d = dx == 0 ? 0 : (ys[1] - ys[0]) / dx;
-		let m = d;
-
-		for (let i = 1; i < n; i++) {
-			let nextDx = dx, nextD = d, nextM = d;
-			if (i < n - 1) {
-				nextDx = xs[i + 1] - xs[i];
-				nextD = nextDx == 0 ? 0 : (ys[i + 1] - ys[i]) / nextDx;
-				nextM = 0;
+			let x = pixelForX(xs[i]), y = pixelForY(yVal);
+			let nextDx = x - x1;
+			let nextD = nextDx == 0 ? 0 : (y - y1) / nextDx;
+			if (count == 1) {
+				path = paths.stroke = new Path2D();
+				moveTo(path, x1, y1);
+				m = nextD;
+			}
+			else {
+				let nextM = 0;
 				if (d !== 0 && nextD !== 0 && (d > 0) === (nextD > 0)) {
 					nextM = 3 * (dx + nextDx) / ((2 * nextDx + dx) / d + (nextDx + 2 * dx) / nextD);
 					if (!isFinite(nextM))
 						nextM = 0;
 				}
+				curve(nextM);
+				m = nextM;
 			}
-
-			bezierCurveTo(
-				path,
-				xs[i - 1] + dx / 3,
-				ys[i - 1] + m * dx / 3,
-				xs[i] - dx / 3,
-				ys[i] - nextM * dx / 3,
-				xs[i],
-				ys[i],
-			);
+			x0 = x1;
+			y0 = y1;
+			x1 = x;
+			y1 = y;
 			dx = nextDx;
 			d = nextD;
-			m = nextM;
+			count++;
 		}
-	}
 
-	return path;
+		line.x1 = x1;
+		if (count == 2)
+			lineTo(path, x1, y1);
+		else if (count > 2)
+			curve(d);
+
+		if (gapStart != null && !series.spanGaps)
+			resolveGaps(line, pixelForX, gapStart);
+	});
 }

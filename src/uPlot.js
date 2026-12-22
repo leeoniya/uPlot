@@ -55,7 +55,6 @@ import {
 	noop,
 	retArg0,
 	retArg1,
-	retNull,
 	retTrue,
 	EMPTY_OBJ,
 	EMPTY_ARR,
@@ -195,7 +194,7 @@ import { addGap, clipGaps, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CL
 
 import {
 	seriesIdxMatcher,
-	pointsPath,
+	seriesStroke,
 	initSeriesPaths,
 	initStrokeFill,
 	initBand,
@@ -320,17 +319,18 @@ function cacheExtrema(target, min, max, minAbs) {
 		target.minAbs = minAbs;
 }
 
-function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
+function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let data = self._data;
 	let series = self.series;
 	let scale = self.scales[scaleKey];
+	let aligned = self.mode == 1;
 
 	if (data == null || scale == null)
 		return nullNullTuple;
 
 	let scaleMin = inf;
 	let scaleMax = -inf;
-	let log = !allValues && scale.distr == 3;
+	let log = scale.distr == 3;
 	let asinh = scale.distr == 4;
 	let minAbs = inf;
 
@@ -353,7 +353,8 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 						facetMinAbs = null;
 				}
 				else
-					[facetMin, facetMax] = getMinMax(data, _i0, _i1, facet.sorted, log);
+					// Aligned X ranges use raw endpoints, even on a log scale.
+					[facetMin, facetMax] = getMinMax(data, _i0, _i1, facet.sorted, log && si != 0);
 
 				if (facetMin > facetMax)
 					facetMin = facetMax = null;
@@ -375,23 +376,19 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 		}
 	}
 
-	if (self.mode == 1) {
-		if (series[0].scale == scaleKey)
-			acc(0, data[0], series[0], null);
-		else {
-			for (let i = 1; i < series.length; i++) {
-				let s = series[i];
-
-				if (s.show && s.scan && s.scale == scaleKey)
-					acc(i, data[i], s, null);
-			}
-		}
-	}
+	if (aligned && series[0].scale == scaleKey)
+		acc(0, data[0], series[0], null);
 	else {
 		for (let i = 1; i < series.length; i++) {
 			let s = series[i];
+			if (!s.show || !s.scan)
+				continue;
 
-			if (s.show && s.scan) {
+			if (aligned) {
+				if (s.scale == scaleKey)
+					acc(i, data[i], s, null);
+			}
+			else {
 				for (let fi = 0; fi < s.facets.length; fi++) {
 					let facet = s.facets[fi];
 
@@ -411,34 +408,26 @@ function scanScaleInternal(self, scaleKey, i0, i1, cache, allValues) {
 	return result;
 }
 
-function scanScale(self, scaleKey, i0, i1, cache = false) {
-	return scanScaleInternal(self, scaleKey, i0, i1, cache, false);
-}
-
 function scanCached(self, scaleKey, i0, i1) {
-	return scanScaleInternal(self, scaleKey, i0, i1, true, false);
-}
-
-function adaptiveAsinh(minAbs) {
-	// A negative scan cutoff can admit zero as a magnitude, but not as a divisor.
-	return minAbs == null || minAbs === 0 ? 1 : minAbs;
+	return scanScale(self, scaleKey, i0, i1, true);
 }
 
 function asinhScale(self, scaleKey) {
-	if (self.scales[scaleKey].scan == scanNone)
-		return 1;
-
-	let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
-	return adaptiveAsinh(scanCached(self, scaleKey, idxs[0], idxs[1])[2]);
+	let sc = self.scales[scaleKey];
+	let minAbs = self._asinhScales?.[scaleKey]?._scanAbs;
+	// Explicit bounds and derived scales can bypass the range scan. Null is a completed scan.
+	if (minAbs === undefined && !sc._scanOff) {
+		let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
+		minAbs = scanCached(self, scaleKey, idxs[0], idxs[1])[2];
+	}
+	// A negative scan cutoff can admit zero as a magnitude, but not as a divisor.
+	return minAbs || 1;
 }
 
 function scanNone() {
 	return nullNullTuple;
 }
 
-function scanAuto(self, scaleKey, i0, i1, viaAutoScaleX) {
-	return self.scales[scaleKey].auto(self, viaAutoScaleX) ? scanCached(self, scaleKey, i0, i1) : scanNone(self);
-}
 
 export default function uPlot(opts, data, then) {
 	const self = {
@@ -578,10 +567,11 @@ export default function uPlot(opts, data, then) {
 			let scaleOpts = opts.scales?.[scaleKey] || EMPTY_OBJ;
 
 			if (scaleOpts.from != null) {
-				// ensure parent is initialized
 				initScale(scaleOpts.from);
-				// dependent scales inherit
-				sc = assign({}, scales[scaleOpts.from], scaleOpts, {key: scaleKey});
+				let parent = scales[scaleOpts.from];
+				// Both scales need ordinary bounds before layout resolves tick-aware ranges.
+				parent._policyY = null;
+				sc = assign({}, parent, scaleOpts, {key: scaleKey});
 				scales[scaleKey] = sc;
 			}
 			else {
@@ -623,14 +613,16 @@ export default function uPlot(opts, data, then) {
 					scaleKey == xScaleKey ? snapNumX : snapNumY
 				));
 
-				if (scaleOpts.asinh == null && (rangeIsArr || sc.auto === false))
-					sc.asinh = 1;
+				if (rangeIsArr) {
+					sc.asinh ??= 1;
+					if (isFullyExplicit(rn[0], rn[1]))
+						sc.scan ??= false;
+				}
 
 				sc.auto = fnOrSelf(sc.auto);
 				// Retains the declarative range policy for tick-aware ranging, or null for unsupported policies.
 				sc._policyY = rangeYPolicy;
 
-				sc.scan ??= rangeIsArr && rn[0] != null && rn[1] != null ? false : null;
 
 				// caches for expensive ops like asinh() & log()
 				sc._min = sc._max = null;
@@ -639,9 +631,11 @@ export default function uPlot(opts, data, then) {
 			sc.valToPct = initValToPct(sc);
 			let scan = sc.scan;
 			// Live scale _minAbs stores the fixed scan.minAbs cutoff. Dependent scales inherit it unless scan is overridden.
-			if (sc.from == null || scaleOpts.scan != null)
+			if (sc.from == null || scaleOpts.scan != null) {
 				sc._minAbs = isObj(scan) ? scan.minAbs ?? 0 : 0;
-			sc.scan = scan == null ? scanAuto : scan === true || isObj(scan) ? scanCached : scan === false ? scanNone : scan;
+				sc._scanOff = scan === false;
+			}
+			sc.scan = scan === false ? scanNone : isFn(scan) ? scan : scanCached;
 
 			sc.clamp = fnOrSelf(sc.clamp ?? clampScale);
 			sc.asinh = sc.asinh == null ? asinhScale : fnOrSelf(sc.asinh);
@@ -976,7 +970,7 @@ export default function uPlot(opts, data, then) {
 				if (reserve)
 					size = axis._sizeHint;
 				else {
-					size = ceil(axis.size(self, ori == 0 ? null : axis._values, i));
+					size = ceil(axis.size(self, axis._values, i));
 					changed ||= size != axis._size;
 					axis._size = size;
 				}
@@ -1058,7 +1052,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		axesCalc(self, ori, dim, data0, _timeAxisSplits);
+		axesCalc(self, ori, dim, data0);
 	}
 
 	function updateLayout() {
@@ -1087,24 +1081,22 @@ export default function uPlot(opts, data, then) {
 			axesChanged = axesChanged || axis._show != show;
 			axis._show = show;
 			axis._splits = axis._values = axis._labelValues = null;
-			early = early || show && axis.size === autoAxisSize && axis.side % 2 == 0;
+			early ||= show && axis._early;
 
 			if (show && (axis._sizeHint > 0 || axis.label != null && axis.labelSize > 0))
 				sidesWithAxes[axis.side] = true;
 		});
 
 		let changedY = [];
-		if (!early)
-			axesChanged = sizeAxes(0, sizes) || axesChanged;
 		padding.forEach((p, i) => { _padding[i] = isArr(p) ? p[0] : p ?? autoPadSide(i); });
 
+		// Horizontal size callbacks need labels before the vertical widths are known.
 		if (early) {
-			// Freeze horizontal ticks before their label heights determine the vertical layout.
 			sizeAxes(1, sizes, true);
 			calcTicks(0, sizes, changedY);
-			axesChanged = sizeAxes(0, sizes) || axesChanged;
 			sizes[1] = sizes[3] = 0;
 		}
+		axesChanged = sizeAxes(0, sizes) || axesChanged;
 
 		// Height is final before vertical tick selection and measurement.
 		calcTicks(1, sizes, changedY);
@@ -1411,19 +1403,18 @@ export default function uPlot(opts, data, then) {
 
 			let { distr, log } = sc;
 
-			// Experimental opt-in; custom and fixed range policies remain authoritative.
-			let cfg = opts.scales?.[axis.scale];
-			// Caches whether the selected axis and scale support tick-aware ranging, not the axis index.
-			sc._axisY = sc._axisY || (sc.axis === i && (mode == 2 || axis.scale != xScaleKey) &&
-				sc.ori == isVt && distr == 1 && !sc.time && cfg?.auto !== false && sc._policyY != null &&
-				sc.from == null && !Object.values(scales).some(s => s.from == axis.scale) &&
-				axis.incrs == null && axis.splits == null && (!isVt || opts.axes?.[i]?.space == null));
+			if (sc.axis === i)
+				sc._axisY = (mode == 2 || axis.scale != xScaleKey) &&
+					sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null &&
+					axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
 
 			// also set defaults for incrs & values based on axis distr
 			let isTime = FEAT_TIME && sc.time;
 
 			let size = axis.size ?? (isVt ? autoAxisSize : axisSizeHint);
-			axis._sizeHint = isFn(size) ? axisSizeHint : size;
+			let dynamic = isFn(size);
+			axis._early = !isVt && dynamic;
+			axis._sizeHint = dynamic ? axisSizeHint : size;
 
 			axis.size   = fnOrSelf(size);
 			axis.space  = fnOrSelf(axis.space);
@@ -1646,23 +1637,21 @@ export default function uPlot(opts, data, then) {
 			ctx.textBaseline = ctxBaseline = baseline;
 	}
 
-	function scanRange(key, wsc, psc, fullX, lo, hi) {
-		if (isFullyExplicit(psc.min, psc.max))
+	function scanRange(key, result, request, lo, hi) {
+		if (isFullyExplicit(request.min, request.max))
 			return;
 
-		// The built-in aligned X scan includes nonpositive values even on a log scale.
-		let minMax = fullX && (wsc.scan == scanAuto || wsc.scan == scanCached) ?
-			scanScaleInternal(self, key, null, null, true, true) :
-			wsc.scan(self, key, lo, hi, viaAutoScaleX);
 		let sc = scales[key];
+		let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
 
-		wsc._minAbs = minMax[2];
-		if (wsc._axisY && isFullyImplicit(psc.min, psc.max)) {
-			// Stores raw scanner extrema for layout-time ranging and preserves them across resizes.
-			sc._rawY = minMax;
+		if (sc.distr == 4)
+			result._scanAbs = minMax[2];
+		if (sc._axisY && isFullyImplicit(request.min, request.max)) {
+			// Layout reuses these extrema across resizes. The scanner can reuse its array immediately.
+			sc._rawY = [minMax[0], minMax[1]];
 			shouldLayout = true;
 		}
-		else if (!applyCalculatedRange(wsc, psc, wsc.range(self, minMax[0], minMax[1], key), sc))
+		else if (!applyCalculatedRange(result, request, sc.range(self, minMax[0], minMax[1], key), sc))
 			return;
 
 		sc._lock = false;
@@ -1726,49 +1715,45 @@ export default function uPlot(opts, data, then) {
 		if (xUpdate != null || resetKey != null)
 			resetYSeries(false, resetKeys, xUpdate != null, resetKey);
 
-		let wipScales = {};
+		// Keep new bounds separate until all range callbacks have read the previous bounds.
+		let results = {};
 
 		for (let k in pendScales) {
-			let psc = pendScales[k];
+			let request = pendScales[k];
 
-			if (psc != null) {
+			if (request != null) {
 				let sc = scales[k];
 				if (sc._rawY != null) {
 					shouldLayout = true;
 					sc._rawY = null;
 				}
 
-				// Explicit bounds need no working copy for scan or range callbacks.
-				if (isFullyExplicit(psc.min, psc.max)) {
-					if (!psc.redraw)
+				if (isFullyExplicit(request.min, request.max)) {
+					if (!request.redraw)
 						sc._lock = true;
-					wipScales[k] = psc;
+					results[k] = request;
 					continue;
 				}
 
-				let wsc = wipScales[k] = {...sc, _minAbs: undefined};
-				if (dataLen == 0 && wsc.from == null)
-					scanRange(k, wsc, psc);
-				else if (k != xScaleKey || mode == 2) {
-					wsc.min = inf;
-					wsc.max = -inf;
-				}
+				let result = results[k] = {};
+				if (dataLen == 0 && sc.from == null)
+					scanRange(k, result, request);
 			}
 		}
 
 		if (dataLen > 0) {
 			if (mode == 1 && xUpdate != null) {
-				let wsc = wipScales[xScaleKey];
-				scanRange(xScaleKey, wsc, xUpdate, true);
+				let xRange = results[xScaleKey];
+				scanRange(xScaleKey, xRange, xUpdate);
 
-				i0 = closestIdx(wsc.min, data[0]);
-				i1 = closestIdx(wsc.max, data[0]);
+				i0 = closestIdx(xRange.min, data[0]);
+				i1 = closestIdx(xRange.max, data[0]);
 
 				// Contract out-of-view endpoints only if the indices are not adjacent.
 				if (i1 - i0 > 1) {
-					if (data[0][i0] < wsc.min)
+					if (data[0][i0] < xRange.min)
 						i0++;
-					if (data[0][i1] > wsc.max)
+					if (data[0][i1] > xRange.max)
 						i1--;
 				}
 
@@ -1779,62 +1764,61 @@ export default function uPlot(opts, data, then) {
 			}
 
 			// range independent scales
-			for (let k in wipScales) {
-				let wsc = wipScales[k];
-				if (wsc.from == null && (mode == 2 || k != xScaleKey))
-					scanRange(k, wsc, pendScales[k], false, i0, i1);
+			for (let k in results) {
+				if (scales[k].from == null && (mode == 2 || k != xScaleKey))
+					scanRange(k, results[k], pendScales[k], i0, i1);
 			}
 		}
 
 		// range dependent scales
-		for (let k in wipScales) {
-			let wsc = wipScales[k];
+		for (let k in results) {
+			let sc = scales[k];
 
-			if (wsc.from != null) {
-				let base = wipScales[wsc.from];
-
-				if (base.min == null)
-					wsc.min = wsc.max = null;
-				else {
-					let minMax = wsc.range(self, base.min, base.max, k);
-					wsc.min = minMax[0];
-					wsc.max = minMax[1];
-				}
+			if (sc.from != null) {
+				let base = results[sc.from];
+				let minMax = base.min == null ? nullNullTuple : sc.range(self, base.min, base.max, k);
+				let result = results[k];
+				result.min = minMax[0];
+				result.max = minMax[1];
 			}
 		}
 
 		let changed = {};
 		let anyChanged = false;
 
-		for (let k in wipScales) {
-			let wsc = wipScales[k];
-			let sc = scales[k];
-			let distr = sc.distr;
+		// A threshold callback can delegate to another scale, regardless of scale order.
+		self._asinhScales = results;
+		try {
+			for (let k in results) {
+				let sc = scales[k];
 
-			if (sc._rawY != null)
-				continue;
+				if (sc._rawY != null)
+					continue;
 
-			if (sc.min != wsc.min || sc.max != wsc.max) {
-				sc.min = wsc.min;
-				sc.max = wsc.max;
+				let result = results[k];
+				if (sc.min != result.min || sc.max != result.max) {
+					sc.min = result.min;
+					sc.max = result.max;
 
-				changed[k] = anyChanged = true;
-			}
-
-			if (distr == 4) {
-				let linthresh = sc.asinh == asinhScale && wsc._minAbs !== undefined ? adaptiveAsinh(wsc._minAbs) : sc.asinh(self, k);
-
-				if (sc._asinh != linthresh) {
-					// _asinh is the effective transform threshold from configuration or adaptive selection, including fallback 1.
-					sc._asinh = linthresh;
 					changed[k] = anyChanged = true;
 				}
-			}
 
-			if (changed[k]) {
-				sc._min = scaleBound(sc, sc.min);
-				sc._max = scaleBound(sc, sc.max);
+				if (sc.distr == 4) {
+					let linthresh = sc.asinh(self, k);
+					if (sc._asinh != linthresh) {
+						sc._asinh = linthresh;
+						changed[k] = anyChanged = true;
+					}
+				}
+
+				if (changed[k]) {
+					sc._min = scaleBound(sc, sc.min);
+					sc._max = scaleBound(sc, sc.max);
+				}
 			}
+		}
+		finally {
+			self._asinhScales = null;
 		}
 
 		if (anyChanged) {
@@ -1935,8 +1919,10 @@ export default function uPlot(opts, data, then) {
 
 		series.forEach((s, i) => {
 			if (i > 0 && s.show) {
-				FEAT_PATHS && cacheStrokeFill(s, i, null);
-				FEAT_POINTS && cacheStrokeFill(s.points, i, s._fill);
+				if (FEAT_PATHS) {
+					seriesStroke(self, i);
+					s._fill = s.fill(self, i);
+				}
 
 				if (s._paths == null) {
 					let prevAlpha = setCtxAlpha(s.alpha);
@@ -1988,7 +1974,7 @@ export default function uPlot(opts, data, then) {
 		if (s.show) {
 			let prevAlpha = setCtxAlpha(s.alpha);
 
-			FEAT_PATHS && draw != 0 && s._paths != null && drawPath(i, false, draw);
+			FEAT_PATHS && draw != 0 && s._paths != null && drawPath(i, null, draw);
 
 			if (_points && FEAT_POINTS) {
 				let p = s.points;
@@ -1998,20 +1984,16 @@ export default function uPlot(opts, data, then) {
 				let show = p.show(self, i, idx0, idx1, gaps);
 				let idxs = p.filter(self, i, show, gaps);
 
+				// Cursor markers use the draw-time colors even when no canvas points are visible.
+				if (show || idxs || cursorPts[cursorOnePt ? 0 : i]) {
+					p._stroke = p.stroke(self, i) ?? s._fill;
+					p._fill = p.fill(self, i);
+				}
+
 				if (show || idxs) {
-					// Custom builders can paint immediately and filters can change between draws.
-					let cache = p.paths === pointsPath && !idxs;
-					let path = p._paths;
-					if (!cache || !path || path.size != p.size || path.width != p.width || path.shape != p.shape) {
-						path = p._paths = p.paths(self, i, idx0, idx1, idxs);
-						if (cache) {
-							path.size = p.size;
-							path.width = p.width;
-							path.shape = p.shape;
-						}
-					}
+					let path = p.paths(self, i, idx0, idx1, idxs);
 					if (path != null)
-						drawPath(i, true);
+						drawPath(i, path);
 				}
 			}
 
@@ -2022,13 +2004,8 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	function cacheStrokeFill(s, si, fallback) {
-		s._stroke = s.stroke === retNull ? fallback : s.stroke(self, si);
-		s._fill   = s.fill(self, si);
-	}
-
-	function drawPath(si, _points, draw = CLIP_FILL_STROKE) {
-		let s = _points ? series[si].points : series[si];
+	function drawPath(si, pointPaths, draw = CLIP_FILL_STROKE) {
+		let s = pointPaths ? series[si].points : series[si];
 
 		let {
 			stroke,
@@ -2038,7 +2015,7 @@ export default function uPlot(opts, data, then) {
 
 			_stroke: strokeStyle = s._stroke,
 			_fill:   fillStyle   = s._fill,
-		} = s._paths;
+		} = pointPaths ?? s._paths;
 
 		let width = roundDec(s.width * pxRatio, 3);
 		let offset = pxOffset(width, s.pxAlign);
@@ -2048,7 +2025,7 @@ export default function uPlot(opts, data, then) {
 		if (!(draw & BAND_CLIP_STROKE) || !(width > 0) || !hasPaint(stroke, strokeStyle))
 			stroke = null;
 
-		if (_points)
+		if (pointPaths)
 			fillStyle ??= width > 0 ? "#fff" : strokeStyle;
 
 		if (!drawFill && stroke == null)
@@ -2057,10 +2034,10 @@ export default function uPlot(opts, data, then) {
 		let { dash, cap } = s;
 
 		// Points supply their own bounds clip. Series share one across all their bands.
-		let boundsClip = _points ? clip : null;
-		let gapsClip = _points ? null : clip;
+		let boundsClip = pointPaths ? clip : null;
+		let gapsClip = pointPaths ? null : clip;
 		let painted = false;
-		let bi = !_points && flags != 0 ? firstBand[si] ?? -1 : -1;
+		let bi = !pointPaths && flags != 0 ? firstBand[si] ?? -1 : -1;
 
 		// With no owner or zero flags, paint once without band clipping.
 		do {
@@ -2095,14 +2072,14 @@ export default function uPlot(opts, data, then) {
 
 			if (!painted) {
 				painted = true;
-				if (!_points) {
+				if (!pointPaths) {
 					boundsClip = new Path2D();
 					boundsClip.rect(plotLft - width / 2, plotTop - width / 2, plotWid + width, plotHgt + width);
 				}
 				translateOffset(offset);
 			}
 
-			let isolatedSi = !_points && (sj == null || bandClip) ? si : null;
+			let isolatedSi = !pointPaths && (sj == null || bandClip) ? si : null;
 			strokeFill(strokeStyle, width, dash, cap, _fillStyle, stroke, fillPath, flags,
 				boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, b, offset);
 		} while (bi != -1 && (bi = nextBand[bi]) != -1);
@@ -2221,7 +2198,7 @@ export default function uPlot(opts, data, then) {
 
 	function paintPath(path, fill) {
 		const paint = fill ? doFill : doStroke;
-		if (path instanceof Map) {
+		if (path.forEach) {
 			path.forEach((paths, style) => {
 				if (fill)
 					ctx.fillStyle = ctxFill = style;
@@ -2695,6 +2672,16 @@ export default function uPlot(opts, data, then) {
 		let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
 		if (didDraw) {
 			ctx.clearRect(0, 0, can.width, can.height);
+
+			// A hook or another series can request the inherited stroke before its own series draws.
+			for (let i = 1; i < series.length; i++) {
+				let s = series[i];
+				if (!FEAT_PATHS || s._stroke !== undefined) {
+					s._stroke = undefined;
+					FEAT_POINTS && (s.points._stroke = s.points._fill = null);
+				}
+			}
+
 			fire("drawClear");
 			drawOrder.forEach(fn => fn());
 			fire("draw");

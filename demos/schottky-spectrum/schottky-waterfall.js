@@ -374,7 +374,7 @@ class SchottkyWaterfall extends HTMLElement {
         },
         y: {
           auto: false,
-          range: () => [-60, 0],
+          range: [-60, 0],
           ori: 0,
           dir: -1
         }
@@ -430,6 +430,7 @@ class SchottkyWaterfall extends HTMLElement {
       scales: {
         x: {
           auto: false,
+          scan: false,
           time: false,
           range: () => [0, this.maxHistory]
         },

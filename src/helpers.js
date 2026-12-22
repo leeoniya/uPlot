@@ -1,12 +1,12 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { abs, assign, ceil, clamp, closestIdx, fnOrSelf, max, min, retNull } from './utils.js';
-import { asinhAxisSplits, logAxisSplits, numAxisSplits, ptDia } from './opts.js';
+import { abs, assign, clamp, closestIdx, fnOrSelf, max, min, retNull } from './utils.js';
+import { ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
 import { pxRoundGen, seriesFillTo } from './paths/utils.js';
 
 const linearPath = FEAT_PATHS && FEAT_PATHS_LINEAR ? linear() : null;
-export const pointsPath = FEAT_POINTS ? points() : null;
+const pointsPath = FEAT_POINTS ? points() : null;
 
 export const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 
@@ -15,23 +15,45 @@ export function initStrokeFill(style) {
 	style.fill   = fnOrSelf(style.fill);
 }
 
+export function seriesStroke(self, si) {
+	let s = self.series[si];
+
+	if (!s.show)
+		return s.stroke(self, si);
+
+	// A null stroke is a resolved value. Only undefined needs a callback.
+	if (s._stroke === undefined)
+		s._stroke = s.stroke(self, si) ?? null;
+
+	return s._stroke;
+}
+
+function seriesPointsFilter(self, si, show) {
+	let isolated = self.series[si]._paths?._isolated;
+	return show === false && isolated?.length ? isolated : null;
+}
+
 export function initSeriesPaths(s, pxAlign) {
 	s.width  = s.width ?? 1;
 	s.paths  = s.paths || linearPath || retNull;
+	s.gaps   = fnOrSelf(s.gaps);
 	s.fillTo = fnOrSelf(s.fillTo || seriesFillTo);
 	s.pxAlign = +(s.pxAlign ?? pxAlign);
 	s.pxRound = pxRoundGen(s.pxAlign);
 
 	s.stroke = fnOrSelf(s.stroke || retNull);
 	s.fill   = fnOrSelf(s.fill || retNull);
-	s._stroke = s._fill = s._paths = s._focus = null;
+	s._stroke = undefined;
+	s._fill = s._paths = s._focus = null;
 
 	let _ptDia = ptDia(max(1, s.width), 1);
 	let points = s.points = assign({
+		show: false,
+		filter: seriesPointsFilter,
 		shape: 1,
 		size: _ptDia,
 		width: max(1, _ptDia * .2),
-		stroke: s.stroke,
+		stroke: seriesStroke,
 		space: _ptDia * 2,
 		paths: pointsPath,
 		_stroke: null,
@@ -150,7 +172,7 @@ export function getOuterIdxs(ydata, i0, i1, dataLen) {
 }
 
 export function hasPaint(path, style) {
-	return path instanceof Map ? path.size > 0 : path != null && style != null;
+	return path?.forEach ? path.size > 0 : path != null && style != null;
 }
 
 export function getHPos(val, scale, dim, off) {
@@ -170,18 +192,29 @@ export function getPos(val, scale, dim, off) {
 export const isFullyExplicit = (min, max) => min != null && max != null;
 export const isFullyImplicit = (min, max) => min == null && max == null;
 
-export function applyCalculatedRange(wsc, psc, minMax, scale) {
-	let min = psc.min ?? minMax[0];
-	let max = psc.max ?? minMax[1];
+export function applyCalculatedRange(result, request, minMax, scale) {
+	let min = request.min ?? minMax[0];
+	let max = request.max ?? minMax[1];
 
-	let crossed = min > max && isFullyExplicit(min, max) && (psc.min == null) != (psc.max == null);
-	wsc.min = crossed ? scale.min : min;
-	wsc.max = crossed ? scale.max : max;
+	let crossed = min > max && isFullyExplicit(min, max) && (request.min == null) != (request.max == null);
+	result.min = crossed ? scale.min : min;
+	result.max = crossed ? scale.max : max;
 	return !crossed;
 }
 
 // dim is logical (getClientBoundingRect) pixels, not canvas pixels
-function findIncr(minVal, maxVal, incrs, dim, minSpace) {
+function findIncr(minVal, maxVal, incrs, dim, minSpace, log) {
+	// Callbacks see the data bounds. Only increment selection uses exponents.
+	if (log) {
+		minVal = log(minVal);
+		maxVal = log(maxVal);
+		if (!(minVal < maxVal))
+			return [0, 0];
+	}
+
+	// Bound the number of generated ticks, not how far the scale can zoom.
+	minSpace = max(1, minSpace);
+
 	// Exclude half-ULP ties as well as increments that cannot advance at all.
 	let minIncr = max(abs(minVal), abs(maxVal)) * (Number.EPSILON / 2);
 
@@ -200,53 +233,45 @@ function findIncr(minVal, maxVal, incrs, dim, minSpace) {
 	return [0, 0];
 }
 
-function getIncrSpace(self, axisIdx, fullDim, timeAxisSplits) {
-	let axis = self.axes[axisIdx];
-
-	let incrSpace;
-	let sc = self.scales[axis.scale];
-	let {min, max} = sc;
-
-	if (sc._rawY != null && sc.axis == axisIdx) {
-		let result = sc._rangeY;
-		incrSpace = result?.count > 0 ? [result.incr, fullDim / result.count] : [0, 0];
-		axis._space = incrSpace[1];
-	}
-	else if (fullDim <= 0)
-		incrSpace = [0, 0];
-	else {
-		let minSpace = axis._space = axis.space(self, axisIdx, min, max, fullDim);
-		let incrs = axis.incrs(self, axisIdx, min, max, fullDim, minSpace);
-		// Callbacks see the data bounds. Only increment selection uses exponents.
-		if (axis._log) {
-			min = axis._log(min);
-			max = axis._log(max);
-		}
-		// Bound the number of generated ticks, not how far the scale can zoom.
-		let splits = axis.splits;
-		if (minSpace < 1 && (splits == numAxisSplits || splits == timeAxisSplits || splits == asinhAxisSplits ||
-			axis._log && (splits == logAxisSplits || minSpace <= 0)))
-			minSpace = 1;
-		incrSpace = axis._log && !(min < max) ? [0, 0] : findIncr(min, max, incrs, fullDim, minSpace);
-	}
-
-	return (axis._found = incrSpace);
-}
-
 export function ordinalTicks(indices, data0) {
 	let splits = indices.map(i => data0[i]);
 	return [splits, splits[1] - splits[0]];
 }
 
-export function axesCalc(self, ori, fullDim, data0, timeAxisSplits) {
+export function axesCalc(self, ori, fullDim, data0) {
 	self.axes.forEach((axis, i) => {
-		if (!axis._show || axis.side % 2 != ori)
+		if (axis.side % 2 != ori)
 			return;
 
 		let scale = self.scales[axis.scale];
-		let {min: splitMin, max: splitMax} = scale;
+		let {min: lo, max: hi} = scale;
+		let grid = scale.axis == i ? scale._rangeY : null;
 
-		let [_incr, _space] = getIncrSpace(self, i, fullDim, timeAxisSplits);
+		// A lock or pan keeps the automatic grid at the same pixel spacing.
+		// Allow subtraction error in the span, capped as in makeIncrRound().
+		if (grid && !scale._rawY) {
+			let mag = max(-lo, hi);
+			let tol = min(grid.incr * 1e-7, max(mag, -grid.min, grid.max) * Number.EPSILON * 2);
+			if (!scale._lock || fullDim / grid.count != axis._space ||
+				mag / grid.incr >= 1e15 || abs((hi - lo) - (grid.max - grid.min)) > tol)
+				grid = scale._rangeY = null;
+		}
+
+		if (!axis._show)
+			return;
+
+		let found;
+		if (lo == null || fullDim <= 0)
+			found = [0, axis._space = 0];
+		else if (grid)
+			found = [grid.incr, axis._space = fullDim / grid.count];
+		else {
+			let minSpace = axis._space = axis.space(self, i, lo, hi, fullDim);
+			let incrs = axis.incrs(self, i, lo, hi, fullDim, minSpace);
+			found = findIncr(lo, hi, incrs, fullDim, minSpace, axis._log);
+		}
+
+		let [_incr, _space] = axis._found = found;
 
 		if (_space == 0) {
 			axis._splits = axis._values = [];
@@ -254,19 +279,12 @@ export function axesCalc(self, ori, fullDim, data0, timeAxisSplits) {
 			return;
 		}
 
-		// A padded ordinal viewport can start between categories or outside the data.
-		if (scale.distr == 2 && axis.splits == numAxisSplits && data0 != null) {
-			splitMin = max(0, ceil(splitMin));
-			splitMax = min(splitMax, data0.length - 1);
-		}
+		let ordinal = scale.distr == 2;
+		// After a pan, keep the increment but do not move the grid with the viewport.
+		let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
+		let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
 
-		let rangedY = scale._rawY != null && scale.axis == i;
-		let forceMin = scale.distr == 2 || rangedY;
-
-		let splits = axis._splits = rangedY && scale._rangeY.count == 1 ? [splitMin, splitMax] :
-			axis.splits(self, i, splitMin, splitMax, _incr, _space, forceMin);
-
-		if (scale.distr == 2)
+		if (ordinal)
 			[splits, _incr] = ordinalTicks(splits, data0);
 
 		let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);

@@ -84,7 +84,7 @@ function assertDraw(d3, data, width, height, { ramp = 1, exact = false, pad = .1
 			const result = rangeY(...extent, height - 50, { min: { pad }, max: { pad } }, ramp, exact);
 			assert.ok(result);
 			domain = [result.min, result.max];
-			ticks = result.count === 1 ? domain : numAxisSplits(null, i + 1, ...domain, result.incr, undefined, true);
+			ticks = numAxisSplits(null, i + 1, ...domain, result.incr, undefined, true);
 			labels = numAxisVals(null, ticks, i + 1, undefined, result.incr);
 		}
 		axes.push({ domain, ticks, labels });
