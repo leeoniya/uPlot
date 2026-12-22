@@ -108,6 +108,16 @@ describe('default series points at isolated samples', () => {
 			checkPoints(t, samples, [0, 5, 10], { paths: uPlot.paths[name]() }));
 		it(`${name}: marks the only survivor after trimming nulls`, t =>
 			checkPoints(t, [null, null, 4, null, null], [2], { paths: uPlot.paths[name]() }));
+		for (const alignGaps of [-1, 1]) {
+			for (const spanGaps of [false, true]) {
+				it(`${name}: marks a lone sample with alignGaps: ${alignGaps}, spanGaps: ${spanGaps}`, async t => {
+					const series = { paths: uPlot.paths[name](), alignGaps, spanGaps, points: { show: false } };
+					await checkPoints(t, [4], [0], series, { scales: { x: { time: false, range: [-1, 1] } } });
+					await checkPoints(t, [null, 4, null], [1], series);
+					await checkPoints(t, [2, null, 3, 4], [], series);
+				});
+			}
+		}
 		it(`${name}: show: false keeps only isolated samples at any density`, async t => {
 			const series = { paths: uPlot.paths[name](), points: { show: false } };
 			await checkPoints(t, samples, [0, 5, 10], series);
@@ -251,6 +261,8 @@ describe('aligned bands at isolated samples', () => {
 	}
 	it('paints the only surviving sample against a continuous edge', t =>
 		checkBand(t, [null, null, 7, null, null], [1, 2, 3, 4, 5], [2]));
+	it('fills to a lone sample on an edge with nonzero gap alignment', t =>
+		checkBand(t, [8, 8, 8], [null, 4, null], [1], { lowerOpts: { alignGaps: -1 } }));
 	it('skips the band when the other edge is all null', t => checkBand(t, upper, Array(upper.length).fill(null), []));
 	it('skips an inverted interval even when both edges are isolated', t =>
 		checkBand(t, [null, 2, null], [null, 6, null], []));

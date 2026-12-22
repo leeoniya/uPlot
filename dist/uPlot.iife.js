@@ -2120,7 +2120,7 @@ var uPlot = (function() {
 					band: null,
 					gaps: null,
 					flags: 1,
-					_isolated: align == 0 ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null
+					_isolated: idx0 == idx1 ? [idx0] : align == 0 ? EMPTY_ARR : null
 				};
 				const filled = series._bandFill || series.fill !== retNull;
 				const line = {

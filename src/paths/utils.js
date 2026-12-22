@@ -174,7 +174,7 @@ export function lineBuilder(opts, draw) {
 			const last = dir == 1 ? idx1 : idx0;
 
 			// null: incompatible gaps; EMPTY_ARR: eligible, but no isolated samples.
-			const _isolated = align == 0 ? idx0 == idx1 ? [idx0] : EMPTY_ARR : null;
+			const _isolated = idx0 == idx1 ? [idx0] : align == 0 ? EMPTY_ARR : null;
 			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
 
 			// A configured callback can start painting on a redraw that reuses the paths.

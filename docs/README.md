@@ -144,6 +144,8 @@ For dense linear paths, uPlot draws one vertical envelope per output column. A `
 
 An isolated sample has no line segment on either side. For example, in `[2, null, 3, 4, null, 5]`, only `2` and `5` are isolated. With the default gap settings, linear, stepped and spline paths mark these samples even with `points.show: false`.
 
+If only one valid sample remains, there is no line segment to align or extend across gaps. The default filter marks that sample for all `alignGaps` and `spanGaps` settings.
+
 The default `points.filter` treats a callback result of `false` the same as a literal `false`. A result of `true` shows all markers. For custom markers, draw on `u.ctx` in `points.show` and return `undefined`. A custom `points.filter` receives that `undefined` as its `show` argument.
 
 Treat `filtIdxs` in `points.paths` as read-only. The default filter can return the cached indices of isolated samples. To change the selection, copy the indices first with `filtIdxs.slice()`. A custom filter can change its own array between draws.
