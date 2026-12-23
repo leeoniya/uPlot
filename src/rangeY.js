@@ -1,122 +1,137 @@
-import { abs, clamp, closestIdx, floor, max, min, round, roundDec, incrRound, incrRoundDn, incrRoundUp, fixedDec, inf, isFinite, rangePad, rangeZeroIf, rangeAnchors } from './utils.js';
-import { numIncrs } from './opts.js';
+import { abs, ceil, clamp, closestIdx, floor, max, min, round, roundDec, pow10, incrRoundDn, incrRoundUp, fixedDec, inf, isInt, isFinite, rangeZeroIf, rangeAnchors, EMPTY_OBJ } from './utils.js';
+import { numIncrs, yAxisSpace } from './opts.js';
 
-export function rangeYCount(dim, ramp = 1, space = 50) {
-	if (!(dim > 0) || !isFinite(dim))
+// The vertical count curve targets 60% of the ordinary tick density.
+export function rangeYCount(dim, ramp = 1, space = yAxisSpace / 0.6) {
+	if (dim <= 0 || !isFinite(dim))
 		return 0;
 
 	let target = dim / space;
-	target += Math.exp(-target / 3);
-	return max(1, round(1 + (target - 1) * ramp));
+	return max(1, round(1 + (target + Math.exp(-target / 3) - 1) * ramp));
 }
 
 /** @typedef {{pad?: number | null, hard?: number | null, soft?: number | null}} RangeYLimit */
 
-const autoLimit = Object.freeze({ pad: rangePad });
+// Ordinary ranging shares this policy but supplies its own padding default.
 /** @type {Readonly<{zeroIf: number, min: Readonly<RangeYLimit>, max: Readonly<RangeYLimit>}>} */
-export const rangeYAuto = Object.freeze({ zeroIf: rangeZeroIf, min: autoLimit, max: autoLimit });
+export const rangeYAuto = Object.freeze({ zeroIf: rangeZeroIf, min: EMPTY_OBJ, max: EMPTY_OBJ });
 
 // Returns null when the built-in increments cannot support the requested range/count/policy.
-export function rangeY(dataMin, dataMax, dim, range, ramp, exactCount, space) {
+export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
 	if (dataMin == null && dataMax == null)
 		return { min: null, max: null, incr: 0, count: 0 };
 
-	let count = rangeYCount(dim, ramp, space);
-	if (!Number.isSafeInteger(count) || count < 1 || !isFinite(dataMin) || !isFinite(dataMax) || dataMax < dataMin)
-		return null;
-
 	range ??= rangeYAuto;
-	let cmin = range.min ?? autoLimit;
-	let cmax = range.max ?? autoLimit;
+	let cmin = range.min ?? EMPTY_OBJ;
+	let cmax = range.max ?? EMPTY_OBJ;
 	let hardMin = cmin.hard ?? -inf;
 	let hardMax = cmax.hard ?? inf;
+	let count = rangeYCount(dim, ramp, space);
+	if (!Number.isSafeInteger(count) || count < 1 || !isFinite(dataMin) || !isFinite(dataMax) ||
+		max(dataMin, hardMin) > min(dataMax, hardMax))
+		return null;
+
 	let rawSpan = dataMax - dataMin;
 	let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, range.zeroIf ?? rangeZeroIf);
-	if (minAnchor != null)
-		minAnchor = max(minAnchor, hardMin);
-	if (maxAnchor != null)
-		maxAnchor = min(maxAnchor, hardMax);
-
-	let fallbackMin = dataMin;
-	let fallbackMax = dataMax;
 
 	if (dataMin == dataMax) {
-		fallbackMin = dataMin - abs(dataMin);
-		fallbackMax = dataMax == 0 ? 100 : dataMax + abs(dataMax);
-
-		if (dataMin == 0 && (maxAnchor == 0 && minAnchor == null || hardMax == 0)) {
-			fallbackMin = -100;
-			fallbackMax = 0;
+		if (dataMin != 0) {
+			dataMin -= abs(dataMin);
+			dataMax += abs(dataMax);
+		}
+		else if (maxAnchor == 0 && minAnchor == null || hardMax == 0) {
+			dataMin = -100;
 			if (cmin.soft != 0)
 				minAnchor = null;
 		}
+		else
+			dataMax = 100;
 	}
 
-	let span = fallbackMax - fallbackMin;
-	if (!isFinite(span))
-		return null;
-
-	let boundedMin = max(dataMin, hardMin);
-	let boundedMax = min(dataMax, hardMax);
-	if (boundedMin > boundedMax)
-		return null;
-
-	// Padding uses raw extrema, never the fallback span or selected ticks.
-	if (minAnchor == null)
-		boundedMin = max(fallbackMin - rawSpan * (cmin.pad ?? rangePad), hardMin);
-	if (maxAnchor == null)
-		boundedMax = min(fallbackMax + rawSpan * (cmax.pad ?? rangePad), hardMax);
-	let requiredMin = minAnchor ?? boundedMin;
-	let requiredMax = maxAnchor ?? boundedMax;
+	// Hard limits clip both anchors and padding. Only the raw span contributes padding.
+	let span = dataMax - dataMin;
+	let requiredMin = max(minAnchor ?? dataMin - rawSpan * (cmin.pad ?? 0), hardMin);
+	let requiredMax = min(maxAnchor ?? dataMax + rawSpan * (cmax.pad ?? 0), hardMax);
 	let requiredSpan = requiredMax - requiredMin;
-	if (!isFinite(requiredSpan))
+	if (!isFinite(span) || !isFinite(requiredSpan))
 		return null;
 
-	// Include the step immediately below the target for decimal-rounding tolerance.
-	let target = requiredSpan / count;
-	let start = closestIdx(target, numIncrs);
-	if (start > 0 && numIncrs[start] >= target)
-		start--;
 	let approximate = !exactCount && count > 1;
+	// Horizontal axes supply explicit spacing. Constraints can require a denser fallback.
+	let auto = approximate && space == null && hardMin == -inf && hardMax == inf && !minAnchor && !maxAnchor;
+	// Allow 25% more intervals on short axes when a tighter grid needs them.
+	let compact = auto && count <= 4;
+	let capacity = dim * ramp / yAxisSpace;
+	if (compact)
+		count = clamp(floor(capacity * 1.25), count, 4);
+
+	// Once three ticks fit, also consider five ticks with every other tick removed.
+	let searchCount = compact && capacity >= 2 ? 4 : count;
+	let target = requiredSpan / searchCount;
+	let i = closestIdx(target, numIncrs);
+	// The count-based search also considers a denser neighbor.
+	if (!compact && i > 0 && numIncrs[i] >= target)
+		i--;
+	let end = numIncrs.length;
 	let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 	let best = null;
 
-	for (let i = start; i < numIncrs.length; i++) {
+	for (; i < end; i++) {
+		let slot = i % 4;
 		let incr = numIncrs[i];
-		let dec = fixedDec.get(incr);
+		let dec = isInt(incr) ? 0 : fixedDec.get(incr);
 		let tickSpan = count * incr;
 		let magnitude = requiredMagnitude + tickSpan;
 
-		// Stay within baseline quotient/decimal budgets and exact integer arithmetic.
-		if (dec > 32 || magnitude / incr >= 1e15 || magnitude > Number.MAX_SAFE_INTEGER || dec > 0 && magnitude * 10 ** dec >= 1e15)
+		// Decimal grids need 15-digit coefficients. Integer grids can use all 53 bits.
+		// Above 22, 10 ** dec can differ from the parsed power of ten.
+		let scale = dec > 22 ? 10 ** dec : pow10(dec);
+		let limit = dec ? 1e15 : 2 ** 53;
+		if (dec > 32 || magnitude / incr >= 1e15 || magnitude * scale >= limit)
 			continue;
 
-		let lo = minAnchor;
-		let hi = maxAnchor;
-		if (lo != null && incrRound(lo, incr) != lo || hi != null && incrRound(hi, incr) != hi)
+		let lo, hi;
+		if (!dec) {
+			lo = floor(requiredMin / incr) * incr;
+			hi = ceil(requiredMax / incr) * incr;
+		}
+		else {
+			// Snap to the nearest tick first: floor(.3 / .1) would lose a valid anchor.
+			lo = roundDec(round(requiredMin / incr) * incr, dec);
+			hi = roundDec(round(requiredMax / incr) * incr, dec);
+		}
+		if (minAnchor != null && lo != requiredMin || maxAnchor != null && hi != requiredMax)
 			continue;
 
 		let foundCount = count;
-		if (!approximate && lo != null) {
+		if (!approximate && minAnchor != null) {
 			hi = roundDec(lo + tickSpan, dec);
-			if (maxAnchor != null && hi != maxAnchor)
+			if (maxAnchor != null && hi != requiredMax)
 				continue;
 		}
-		else if (!approximate && hi != null)
+		else if (!approximate && maxAnchor != null)
 			lo = roundDec(hi - tickSpan, dec);
 		else {
-			lo ??= incrRoundDn(boundedMin, incr);
-			hi ??= incrRoundUp(boundedMax, incr);
-
-			// Grid rounding tolerates residue, but the ticks must enclose the raw bounds.
-			if (lo > boundedMin)
+			if (lo > requiredMin)
 				lo = roundDec(lo - incr, dec);
-			if (hi < boundedMax)
+			if (hi < requiredMax)
 				hi = roundDec(hi + incr, dec);
 
+			// The quotient limit above keeps the interval count within safe integer range.
 			let used = round((hi - lo) / incr);
 			if (approximate) {
-				if (!Number.isSafeInteger(used) || used < 1)
+				// Keep both edges and, when the grid crosses zero, the tick at zero.
+				// numIncrs repeats 1, 2, 2.5, 5. Only doubling 2 leaves the set.
+				if (compact && used <= searchCount && used > capacity &&
+					used % 2 == 0 && slot != 1 && (lo >= 0 || hi <= 0 || round(lo / incr) % 2 == 0)) {
+					used /= 2;
+					incr *= 2;
+				}
+				if (used < 1)
+					continue;
+				// Five steps of 0.5 can replace one step of 2.5 at the same bounds.
+				if (compact && used > count &&
+					(used > capacity || used != 5 || slot != 3 || round(lo / incr) % used != 0))
 					continue;
 				foundCount = used;
 			}
@@ -132,30 +147,35 @@ export function rangeY(dataMin, dataMax, dim, range, ramp, exactCount, space) {
 					minLo = max(minLo, incrRoundUp(hardMin, incr));
 				if (isFinite(hardMax))
 					maxLo = min(maxLo, incrRoundDn(hardMax - tickSpan, incr));
-				if (boundedMin >= 0)
+				if (requiredMin >= 0)
 					minLo = max(0, minLo);
-				if (boundedMax <= 0)
+				if (requiredMax <= 0)
 					maxLo = min(-tickSpan, maxLo);
 				if (minLo > maxLo)
 					continue;
 
-				lo = roundDec(lo - floor((count - used) / 2) * incr, dec);
-				lo = clamp(lo, minLo, maxLo);
+				lo = clamp(roundDec(lo - floor((count - used) / 2) * incr, dec), minLo, maxLo);
 				hi = roundDec(lo + tickSpan, dec);
 			}
 		}
 
-		magnitude = max(abs(lo), abs(hi));
-		if (magnitude <= Number.MAX_SAFE_INTEGER && (dec == 0 || magnitude * 10 ** dec < 1e15) &&
+		if (max(-lo, hi) * scale < limit &&
 			lo >= hardMin && hi <= hardMax &&
-			lo <= boundedMin && hi >= boundedMax && hi > lo) {
-			// Compare rounded counts, retaining a denser fallback when limits reject coarser increments.
-			if (best == null || abs(foundCount - count) <= abs(best.count - count))
-				best = { min: lo == 0 ? 0 : lo, max: hi == 0 ? 0 : hi, incr: foundCount == 1 ? hi - lo : incr, count: foundCount };
+			lo <= requiredMin && hi >= requiredMax && hi > lo) {
+			// Once a grid fits the budget, only accept a narrower enclosure.
+			if (best == null || (best.count <= count
+				? hi - lo < best.max - best.min
+				: abs(foundCount - count) <= best.count - count))
+				best = { min: lo || 0, max: hi || 0, incr: !auto && foundCount == 1 ? hi - lo : incr, count: foundCount };
 
-			// Stop at the first valid sparse grid; ties favor fewer ticks.
-			if (foundCount <= count)
-				return best;
+			if (compact || foundCount <= count) {
+				// Multiples cannot tighten a fit. Only 2.5 can beat a 1 or 2 step.
+				if (!auto || best.count > count || slot >= 2)
+					break;
+				if (slot == 0)
+					i++;
+				end = i + 2;
+			}
 		}
 	}
 

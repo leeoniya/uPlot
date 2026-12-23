@@ -236,10 +236,10 @@ export function createCharts({data, fields}, target, preset = 'uPlot', {range, v
 			},
 			scales: {
 				x: {min: xMin, max: xMax, range: xRange},
-				y: {axis: 1, auto: () => !manual.has('y')},
+				y: {axis: 1, auto: () => !manual.has('y'), range: {min: {pad: .1}, max: {pad: .1}}},
 				volume: {
 					axis: 2, auto: () => !manual.has('volume'),
-					range: price ? (u, min, max) => [0, Math.max(1, max ?? 0) * 7] : [0, null],
+					range: price ? (u, min, max) => [0, Math.max(1, max ?? 0) * 7] : {min: {hard: 0, soft: 0}, max: {pad: .1}},
 				},
 			},
 			axes: [

@@ -82,19 +82,31 @@ describe('aligned random-walk demo', () => {
 		approximate(u);
 	});
 
+	it('fills the left grid without moving either scale at 210px', async () => {
+		u.setData([[0, 1, 2], [22.33, 20.45, 22.48], [.0001183, -.00019, .00139]]);
+		for (const height of [199, 260, 199]) {
+			input('height').value = height;
+			input('height').dispatchEvent(new Event('input'));
+			await Promise.resolve();
+			assert.equal(u.bbox.height / u.pxRatio, height - 50);
+			assert.deepEqual(u.axes[1]._splits, height == 260 ? [20, 20.5, 21, 21.5, 22, 22.5] : [20, 22.5]);
+			assert.deepEqual(u.axes[2]._splits, [-.0005, 0, .0005, .001, .0015]);
+		}
+	});
+
 	it('updates both Y scales at every padding step without replacing data or resetting zoom', async () => {
 		assert.equal(input('scale-padding').min, '0');
 		assert.equal(input('scale-padding').max, '20');
-		assert.equal(input('scale-padding').step, '5');
-		assert.equal(input('scale-padding').valueAsNumber, 10);
-		assert.equal(input('scale-padding-value').value, '10%');
+		assert.equal(input('scale-padding').step, '1');
+		assert.equal(input('scale-padding').valueAsNumber, 0);
+		assert.equal(input('scale-padding-value').value, '0%');
 		u.setScale('x', { min: 100, max: 200 });
 		await Promise.resolve();
 		const data = u.data;
 		for (const exact of [false, true]) {
 			input('exact-count').checked = exact;
 			input('exact-count').dispatchEvent(new Event('change'));
-			for (const percent of [0, 5, 10, 15, 20]) {
+			for (let percent = 0; percent <= 20; percent++) {
 				input('scale-padding').value = percent;
 				input('scale-padding').dispatchEvent(new Event('input'));
 				await Promise.resolve();

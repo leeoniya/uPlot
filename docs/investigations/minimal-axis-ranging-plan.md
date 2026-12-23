@@ -76,7 +76,8 @@ Ordinary and tick-aware numeric rangers share these defaults:
 - The top-level `zeroIf` threshold is `0.1`.
 - Neither side has an implicit soft anchor.
 - No hard limit applies.
-- Each side defaults to `pad: 0.1`.
+
+Padding differs. Ordinary numeric ranging defaults to `pad: 0.1` per side. Tick-aware ranging defaults to `pad: 0`.
 
 Zero proximity anchors zero when its distance from one-sided data is at most `zeroIf * rawSpan`.
 For nonnegative data, the distance is `rawMin`. For nonpositive data, the distance is `-rawMax`.
@@ -123,7 +124,7 @@ The ranger resolves anchors from raw extrema before one tick-grid selection. The
 Anchored sides ignore even huge padding values whose multiplication by the raw span overflows. No padding-overflow fallback is necessary on those sides.
 Unanchored padding requirements still apply.
 
-Padding defaults to `0.1`, as in ordinary numeric ranging. Explicit `pad: 0` disables padding on that side. Padding must be a finite, nonnegative number. Malformed options have no defined result. Flat data has zero raw span, so padding leaves the existing flat-data fallback unchanged. Neither padding nor anchors alter scan results or extrema caches.
+An omitted or null `pad` adds no clearance to the tick-aware range. Padding must be a finite, nonnegative number. Malformed options have no defined result. Flat data has zero raw span, so padding leaves the existing flat-data fallback unchanged. Neither padding nor anchors alter scan results or extrema caches.
 
 ## Numeric policy
 
@@ -133,7 +134,18 @@ If any active horizontal axis has a size callback, horizontal ranging uses the s
 A smaller horizontal `axis.space` requests more intervals. Height alone does not select the horizontal range.
 If a height-only resize leaves provisional width, raw extrema, and spacing policy unchanged, the horizontal range stays unchanged.
 
-The current interval budget comes from `rangeYCount(dim, ramp, space)`. Vertical ranging retains its 50px spacing target. Horizontal ranging uses `axis.space`.
+The interval target comes from `rangeYCount(dim, ramp, space)`. Horizontal ranging uses `axis.space`.
+The vertical curve targets 60% of the ordinary tick density. With the default `yAxisSpace` of 30px, the target spacing is 50px.
+With `exact: true`, equal dimensions, ramps and spacing targets give equal counts. The default splitter places ticks at both endpoints.
+For approximate vertical targets of two to four intervals, the budget allows 125% of the ordinary density. At `ramp: 1`, this gives 24px per interval.
+This gives up to four ticks at 75px and five at 96px. Hard limits and active nonzero anchors can require a different count.
+At `ramp: 1`, three ticks fit at the ordinary 30px spacing at 60px. Five ticks fit at 120px.
+On shorter plots, the selector can reduce three ticks to two or five ticks to three.
+The doubled increment must belong to `numIncrs`. The selector keeps both edge ticks and zero whenever the grid contains zero.
+Once three ticks fit, the selector also considers five ticks before it applies the visible tick limit.
+For 79.95–90.11 at 95px, the grid uses a step of 5. The visible ticks are `75, 85, 95`.
+At `ramp: 1`, five intervals fit at 30px each from 150px. The selector permits them in place of a single interval with the same bounds.
+For 20–22.5 at 210px, this gives six ticks at a step of 0.5 instead of two ticks at a step of 2.5.
 `axis.ramp` must be finite and nonnegative. Its default is `1`. A ramp of `0` requests one interval between the two endpoint ticks.
 Malformed ramp or spacing options have no defined fallback. If valid options produce an unsafe interval count, the ranger returns no range.
 
@@ -160,7 +172,7 @@ Each scale selects an allowed increment that encloses its extrema within the int
 For one-sided data, zero qualifies as an anchor when its distance from the nearest raw extremum is at most `zeroIf * rawSpan`.
 Hard limits and active explicit soft anchors take precedence. Zero can still occur outside this threshold when the selected grid requires it.
 
-The range limits normally lie on increment multiples. One-sided data avoids unnecessary zero crossing when possible.
+The range limits normally lie on increment multiples. After thinning, a one-sided range can start half a visible increment from a multiple.
 
 Mixed-sign data cannot fit one zero-aligned interval. The tiny-axis case uses two endpoint ticks on a grid offset from the lower bound.
 
@@ -431,7 +443,7 @@ These results describe the numeric checkpoint, before chart integration. `lux.pa
 
 ### One-axis chart POC
 
-The experimental opt-in links a scale to its axis index:
+`scale.axis: 1` links the Y scale to the axis at index 1:
 
 ```js
 scales: {
@@ -444,11 +456,11 @@ The linked axis must be visible and vertical. The scale must meet the agreed mod
 
 At this checkpoint, configured `scale.range`, `auto: false`, custom increments, custom splits and custom spacing retained the ordinary path. See [Activation](#activation) for the current rules.
 
-This opt-in is experimental. Public types and distributed bundles do not expose it yet.
+At this checkpoint, the public types and distributed bundles did not yet expose `scale.axis`.
 
 The chart retains three pieces of internal state:
 
-- `_axisY`: eligibility for the experimental path.
+- `_axisY`: eligibility for tick-aware ranging.
 - `_rawY`: cached scanner extrema. `null` means ordinary ranging. `[null, null]` means active automatic ranging with empty data.
 - `_rangeY`: the numeric result for the current plot height.
 
@@ -519,7 +531,7 @@ The implementation still consists of the 72-line numeric module and 61 net lines
 
 Legacy synchronous `batch()` handling is not an MVP requirement. Its existing implementation remains unchanged. Ordinary scale hooks still run before layout-stage Y notifications.
 
-These results establish the scoped MVP for the tested inputs and update paths. The documented numeric limits and experimental API status still apply.
+These results establish the scoped MVP for the tested inputs and update paths. The documented numeric limits still apply.
 
 ### Interactive demo
 
@@ -545,7 +557,7 @@ The dependency-free server in `scripts/demos.mjs` serves local demo assets under
 
 Full command: `npm test -- --reporter dot` — 1,198 passing. The DOM/canvas test harness validates behavior, not browser appearance.
 
-Public types and distributed bundles remain deferred until the experimental API is accepted.
+The 1.7.0 implementation includes `scale.axis` in the [public types](../../dist/uPlot.d.ts) and distributed bundles.
 
 ## Audit assessment and follow-ups
 

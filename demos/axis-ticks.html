@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Y-axis tick comparison · uPlot</title>
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<link rel="stylesheet" href="../src/uPlot.css">
+	<style>
+		body { margin: 0; background: #eef2f6; color: #122d46; font: 14px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+		main { max-width: 1760px; margin: auto; padding: clamp(12px, 2vw, 28px); }
+		h1 { margin: 0; font-size: 26px; }
+		h2 { margin: 0; font-size: 17px; }
+		p { margin: 6px 0 18px; color: #425971; }
+		code { font-size: 1em; }
+		button, input { font: inherit; color: inherit; accent-color: #1464cd; }
+		button, input[type="number"] { border: 1px solid #bfcddd; border-radius: 5px; background: white; padding: 5px 9px; }
+		button { cursor: pointer; font-size: 13px; }
+		button:hover { background: #e6f1ff; border-color: #1464cd; }
+		button[aria-pressed="true"] { color: white; background: #1464cd; border-color: #1464cd; }
+		:focus-visible { outline: 2px solid #122d46; outline-offset: 2px; }
+		.controls, label, .height, #heights, .buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+		.controls { gap: 12px 20px; margin-bottom: 14px; }
+		label, .height { font-weight: 600; gap: 9px; }
+		input[type="number"] { width: 7em; font-weight: 400; }
+		.height { flex: 1 1 320px; }
+		input[type="range"] { min-width: 100px; flex: 1; cursor: pointer; }
+		#height-value { min-width: 5ch; color: #105bb9; }
+		#error { color: #a33715; }
+		#charts { display: grid; grid-template-columns: repeat(5, minmax(226px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+		article, #presets { background: white; border-radius: 10px; box-shadow: 0 1px 3px #10283f17; }
+		article { padding: 14px 0 12px; }
+		.u-under { background: aliceblue; }
+		header, footer, .scale { margin: 0 14px; display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+		header { margin-bottom: 10px; }
+		header span, .scale { color: #425971; font-size: 13px; }
+		footer { border-top: 1px solid #e3eaf2; padding-top: 9px; margin-top: 5px; }
+		strong { color: #09736b; }
+		.low { color: #a3520b; }
+		.scale { margin-top: 4px; overflow-wrap: anywhere; }
+		#presets { margin-top: 18px; padding: 16px; }
+		.group { display: grid; grid-template-columns: 130px 1fr; gap: 8px; margin-top: 12px; }
+		h3 { font-size: 13px; color: #425971; margin: 6px 0 0; }
+		@media (max-width: 680px) {
+			.group { grid-template-columns: 1fr; }
+			.controls { gap: 10px; }
+			label:not([for]) { flex-direction: column; align-items: start; gap: 4px; }
+		}
+	</style>
+</head>
+<body>
+	<main id="demo">
+		<h1>uPlot · Y-axis ticks</h1>
+		<p>The first chart uses default ranging and ticks. The other four use <code>scale.axis: 1</code>. Exact mode sets the tick count from the plot height.</p>
+		<div class="controls">
+			<label>Data min <input id="min" type="number" step="any" value="101" required></label>
+			<label>Data max <input id="max" type="number" step="any" value="102" required></label>
+			<div class="height">
+				<label for="height">Plot height</label>
+				<input id="height" type="range" min="30" max="600" step="1" value="75">
+				<output id="height-value" for="height">75 px</output>
+			</div>
+			<div id="heights" role="group" aria-label="Plot height presets in pixels"></div>
+		</div>
+		<p id="error" role="alert" hidden></p>
+		<section id="charts" aria-label="Y-axis comparisons"></section>
+		<section id="presets" aria-labelledby="presets-title">
+			<h2 id="presets-title">Data range presets</h2>
+		</section>
+	</main>
+	<script type="module">
+		import { createDemo } from './axis-ticks.js';
+		createDemo(document.querySelector('#demo'));
+	</script>
+</body>
+</html>

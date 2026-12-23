@@ -77,18 +77,19 @@ function assertLinePaths(u) {
 
 describe('axis-ranging chart POC: one Y scale', () => {
 	it('defaults omitted axis.exact to the tighter approximate range', async () => {
-		const { u: omitted } = makePlot({ height: 400 });
-		const { u: approximate } = makePlot({ height: 400, axes: [{ show: false }, { exact: false }] });
-		const { u: exact } = makePlot({ height: 400, axes: [{ show: false }, { exact: true }] });
+		const options = { height: 400, plotData: [[0, 1], [9, 81]] };
+		const { u: omitted } = makePlot(options);
+		const { u: approximate } = makePlot({ ...options, axes: [{ show: false }, { exact: false }] });
+		const { u: exact } = makePlot({ ...options, axes: [{ show: false }, { exact: true }] });
 		try {
 			await tick();
 			assert.equal(omitted.axes[1].exact, false);
 			for (const u of [omitted, approximate, exact])
-				assertRange(u, 13, 87, 400);
-			assert.deepEqual(bounds(omitted), [0, 100]);
+				assertRange(u, 9, 81, 400);
+			assert.deepEqual(bounds(omitted), [0, 90]);
 			assert.deepEqual(bounds(omitted), bounds(approximate));
 			assert.deepEqual(splits(omitted), splits(approximate));
-			assert.deepEqual(splits(omitted), [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+			assert.deepEqual(splits(omitted), [0, 10, 20, 30, 40, 50, 60, 70, 80, 90]);
 			assert.deepEqual(bounds(exact), [0, 160]);
 			assert.equal(splits(exact).length, 9);
 			assert.notDeepEqual(splits(omitted), splits(exact));
@@ -97,8 +98,10 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		finally { omitted.destroy(); approximate.destroy(); exact.destroy(); }
 	});
 
-	for (const [extrema, expectedTicks] of [
-		[[-880, -240], [-1000, -500, 0]],
+	for (const [extrema, shortTicks, fullTicks = shortTicks] of [
+		[[41, 59], [40, 60], [40, 50, 60]],
+		[[13, 27], [10, 30], [10, 20, 30]],
+		[[-880, -240], [-1000, 0], [-1000, -500, 0]],
 		[[-6e6, 2e6], [-1e7, 0, 1e7]],
 	]) {
 		for (const pxRatio of [1, 2]) {
@@ -107,20 +110,40 @@ describe('axis-ranging chart POC: one Y scale', () => {
 				try {
 					await tick();
 					assert.equal(u.axes[1].exact, false);
-					for (const height of [51, 20, 51]) {
+					for (const height of [51, 20, 36, 59, 60, 51]) {
 						u.setSize({ width: 700, height });
 						await tick();
 						assertRange(u, ...extrema, height);
-						if (height == 51)
-							assert.deepEqual(splits(u), expectedTicks);
-						else
+						if (height == 20)
 							assert.equal(splits(u).length, 2);
+						else
+							assert.deepEqual(splits(u), height < 60 ? shortTicks : fullTicks);
 						assert.equal(scans.length, 1, 'density selection reuses cached extrema');
 					}
 				}
 				finally { u.destroy(); }
 			});
 		}
+	}
+
+	for (const pxRatio of [1, 2]) {
+		it(`keeps both edges on a shifted grid through resize and lock (DPR ${pxRatio})`, async t => {
+			const extrema = [79.95, 90.11];
+			const { u, scans } = makePlot({ height: 95, pxRatio, plotData: [[0, 1], extrema] });
+			t.after(() => u.destroy());
+			await tick();
+			for (const height of [95, 120, 119, 60, 95]) {
+				u.setSize({ width: 700, height });
+				await tick();
+				assertRange(u, ...extrema, height);
+				assert.deepEqual(splits(u), height < 120 ? [75, 85, 95] : [75, 80, 85, 90, 95]);
+			}
+			u.batch(() => u.setRange('y', 75, 95));
+			assert.deepEqual(splits(u), [75, 85, 95]);
+			u.batch(() => u.setRange('y', -5, 15));
+			assert.deepEqual(splits(u), [0, 10], 'a pan no longer forces the first tick');
+			assert.equal(scans.length, 1);
+		});
 	}
 
 	for (const exact of [true, false]) {
@@ -166,7 +189,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 
 	it('switches exact mode without rescanning and rebuilds paths for the new bounds', async () => {
 		const events = [];
-		const { u, scans } = makePlot({ height: 400, paths: null,
+		const { u, scans } = makePlot({ height: 400, paths: null, plotData: [[0, 1], [9, 81]],
 			axes: [{ show: false }, { exact: true }],
 			hooks: { setScale: [(u, key) => { if (key == 'y') events.push(bounds(u)); }] },
 		});
@@ -175,7 +198,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 			assert.equal(u.axes[1].exact, true);
 			assert.equal(u.axes[1].ramp, 1);
 			const initialScans = scans.length;
-			for (const [exact, expected, count] of [[false, [0, 100], 11], [true, [0, 160], 9]]) {
+			for (const [exact, expected, count] of [[false, [0, 90], 10], [true, [0, 160], 9]]) {
 				const paths = assertLinePaths(u);
 				events.length = 0;
 				u.axes[1].exact = exact;
@@ -222,7 +245,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	for (const [values, expected] of [
 		[[13, 87], [0, 100]], [[-87, -13], [-100, 0]],
 		[[-13, 87], [-100, 100]], [[-.13, .87], [-1, 1]],
-		[[-.001, .099], [-.1, .2]],
+		[[-.001, .099], [-.1, .1]],
 	]) {
 		it(`uses direct endpoints for a one-interval range ${values}`, async () => {
 			const { u } = makePlot({ height: 20, plotData: [[0, 1], values] });
@@ -426,11 +449,13 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		finally { u.destroy(); control.destroy(); }
 	});
 
+
 	for (const mode of [1, 2]) {
 		it(`mode ${mode}: a lock or pan preserves the automatic increment, not the automatic bounds`, async t => {
 			const calls = [];
 			const { u, scans } = makePlot({
 				mode, height: 161, plotData: [[0, 1], [6.47, 11.77]],
+				y: { range: { min: { pad: .1 }, max: { pad: .1 } } },
 				axes: [{ show: false }, { splits(...args) {
 					calls.push(args.slice(2));
 					return uPlot.numSplits(...args);
@@ -466,7 +491,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 
 	it('does not apply an old grid to a new lock after a zoom, partial range or empty data', async t => {
 		const plotData = [[0, 1], [6.47, 11.77]];
-		const { u } = makePlot({ height: 161, plotData });
+		const { u } = makePlot({ height: 161, plotData, y: { range: { min: { pad: .1 }, max: { pad: .1 } } } });
 		t.after(() => u.destroy());
 		await tick();
 		for (const change of [
@@ -593,6 +618,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		try {
 			await tick();
 			const ordinary = control.scales.y.range(control, 13, 87, 'y');
+			assert.deepEqual(ordinary, [5, 95], 'ordinary ranging still adds 10% before rounding');
 			assert.deepEqual(bounds(control), ordinary);
 			assert.deepEqual(u.scales.y.range(u, 13, 87, 'y'), ordinary);
 			assert.notDeepEqual(bounds(u), ordinary, 'the opt-in has an observable effect');
@@ -608,7 +634,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 		try {
 			await tick();
 			const expected = rangeY(10, 110, 543);
-			assert.deepEqual([expected.min, expected.max], [0, 120]);
+			assert.deepEqual([expected.min, expected.max], [0, 110]);
 			assert.deepEqual(bounds(omitted), [expected.min, expected.max]);
 			assert.deepEqual(bounds(partial), bounds(omitted));
 			assert.deepEqual(splits(partial), splits(omitted));
@@ -684,7 +710,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 			});
 		}
 
-		it(`defaults omitted padding to .1 and allows explicit zero (exact ${exact})`, async () => {
+		it(`defaults omitted padding to zero and honors explicit padding (exact ${exact})`, async () => {
 			const range = { zeroIf: 0, min: { soft: null }, max: { soft: null } };
 			const paddedRange = { zeroIf: 0, min: { soft: null, pad: .1 }, max: { soft: null, pad: .1 } };
 			const zeroRange = { zeroIf: 0, min: { soft: null, pad: 0 }, max: { soft: null, pad: 0 } };
@@ -699,16 +725,16 @@ describe('axis-ranging chart POC: one Y scale', () => {
 					padded.setSize({ width: 700, height });
 					zero.setSize({ width: 700, height });
 					await tick();
-					assert.deepEqual(bounds(u), bounds(padded));
-					assert.deepEqual(splits(u), splits(padded));
-					assert.ok(u.scales.y.min <= 12 && u.scales.y.max >= 108, 'default padding clears both raw extrema by .1 * 80');
+					assert.deepEqual(bounds(u), bounds(zero));
+					assert.deepEqual(splits(u), splits(zero));
+					assert.ok(padded.scales.y.min <= 12 && padded.scales.y.max >= 108, 'explicit padding clears both raw extrema by .1 * 80');
 					assertRange(u, 20, 100, height, range);
 					assertRange(padded, 20, 100, height, paddedRange);
 					assertRange(zero, 20, 100, height, zeroRange);
 					if (height == 413) {
 						assert.deepEqual(bounds(zero), [20, 100], 'explicit pad: 0 retains an unpadded range');
-						assert.notDeepEqual(bounds(u), bounds(zero));
-						assert.notDeepEqual(splits(u), splits(zero));
+						assert.notDeepEqual(bounds(u), bounds(padded));
+						assert.notDeepEqual(splits(u), splits(padded));
 					}
 				}
 			}

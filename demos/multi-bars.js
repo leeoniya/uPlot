@@ -140,6 +140,7 @@ function makeChart2(d) {
 		width:  800,
 		height: 400,
 		title: "Variable bar colors",
+		scales: { y: { range: { min: { soft: 0, pad: .1 }, max: { soft: 0, pad: .1 } } } },
 		axes: [
 			{},
 			{

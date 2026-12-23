@@ -83,7 +83,7 @@ describe('minimal Y range: prior numeric/count assertions with built-in incremen
 		}
 	}
 
-	// Default padding makes [113, 127] require step 2.5 instead of 2.
+	// Explicit 10% padding makes [113, 127] require step 2.5 instead of 2.
 	// With a zero anchor, [1, 19] needs step 5 to enclose the padded maximum 20.8.
 	for (const [range, expected] of [
 		[[9, 81], [0, 160]],
@@ -93,8 +93,8 @@ describe('minimal Y range: prior numeric/count assertions with built-in incremen
 		[[1, 19], [0, 40]],
 		[[-19, -1], [-40, 0]],
 	]) {
-		it(`balances spare intervals with default padding: ${range}`, () => {
-			const r = exact(range, 400);
+		it(`balances spare intervals with 10% padding: ${range}`, () => {
+			const r = exact(range, 400, { min: { pad: .1 }, max: { pad: .1 } });
 			assert.deepEqual([r.min, r.max], expected);
 		});
 	}
@@ -155,6 +155,14 @@ describe('minimal Y range: prior numeric/count assertions with built-in incremen
 			});
 		}
 	}
+
+	it('preserves the 15-digit cutoff at 23 decimal places', () => {
+		const range = [9.9999999999997e-9, 9.9999999999998e-9];
+		// The finer grid reaches 1e-8 in the precision check. Some engines round 10 ** 23 differently from 1e23.
+		const step = 1e-8 * 10 ** 23 >= 1e15 ? 1e-22 : 5e-23;
+		assert.equal(exact(range, 210, unpadded).incr, step);
+		assert.equal(rangeY(...range, 210).incr, step);
+	});
 
 	for (const sign of [1, -1]) {
 		it(`uses a coarser grid within the 32-decimal limit, sign ${sign}`, () => {

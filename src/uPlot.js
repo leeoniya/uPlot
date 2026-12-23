@@ -62,6 +62,7 @@ import {
 	nullNullTuple,
 	retEq,
 	rangePad,
+	rangeZeroIf,
 	hasData,
 	isUndef,
 	cmpObj,
@@ -590,12 +591,12 @@ export default function uPlot(opts, data, then) {
 
 				if (scaleKey != xScaleKey || (mode == 2 && !isTime) || logBase) {
 					// if range array has null limits, it should be auto
-					if (rangeIsArr && (rn[0] == null || rn[1] == null)) {
+					if (rangeIsArr && !isFullyExplicit(rn[0], rn[1])) {
 						let [min, max] = rn;
 						rn = {
-							zeroIf: rangeYAuto.zeroIf,
-							min: min == null ? rangeYAuto.min : {hard: min, soft: min},
-							max: max == null ? rangeYAuto.max : {hard: max, soft: max},
+							zeroIf: rangeZeroIf,
+							min: min == null ? EMPTY_OBJ : {hard: min, soft: min},
+							max: max == null ? EMPTY_OBJ : {hard: max, soft: max},
 						};
 						rangeIsArr = false;
 					}
@@ -623,7 +624,6 @@ export default function uPlot(opts, data, then) {
 				sc.auto = fnOrSelf(sc.auto);
 				// Retains the declarative range policy for tick-aware ranging, or null for unsupported policies.
 				sc._policyY = rangeYPolicy;
-
 
 				// caches for expensive ops like asinh() & log()
 				sc._min = sc._max = null;
@@ -1076,7 +1076,7 @@ export default function uPlot(opts, data, then) {
 
 			let axis = axes[sc.axis];
 			let [rawMin, rawMax] = sc._rawY;
-			let space = ori == 0 && rawMin != null && rawMax != null ? axis.space(self, sc.axis, rawMin, rawMax, dim) : 50;
+			let space = ori == 0 && isFullyExplicit(rawMin, rawMax) ? axis.space(self, sc.axis, rawMin, rawMax, dim) : undefined;
 			// Stores the layout-derived bounds, tick increment, and interval count, or null when no range exists.
 			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space);
 			// Unsupported numeric inputs have no display range or ticks, not a fallback count.

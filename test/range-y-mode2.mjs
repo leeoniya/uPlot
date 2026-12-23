@@ -14,7 +14,7 @@ function assertRange(u, key, extrema, dim) {
 	const ai = sc.axis;
 	const axis = u.axes[ai];
 	dim ??= u.bbox[sc.ori == 0 ? 'width' : 'height'] / u.pxRatio;
-	const space = sc.ori == 0 && extrema[0] != null ? axis.space(u, ai, ...extrema, dim) : 50;
+	const space = sc.ori == 0 && extrema[0] != null ? axis.space(u, ai, ...extrema, dim) : undefined;
 	const expected = rangeY(...extrema, dim, sc._policyY, axis.ramp, axis.exact, space);
 	assert.equal(sc._axisY, true);
 	assert.deepEqual(sc._rawY, extrema, `${key}: raw facet aggregate`);
@@ -147,7 +147,7 @@ describe('mode 2 tick-aware ranging', () => {
 
 	it('invalidates only paths using changed facets on fixed-geometry layout-only redraw, including scan:false', async () => {
 		const { u, state, reset } = mount({
-			data: [null, pair(), pair(), pair(), pair()],
+			data: [null, [[9, 38, 81], [9, 81, 38]], pair(), pair(), pair()],
 			scales: { otherX: { time: false, ori: 0, range: [0, 100] }, otherY: { range: [0, 100] } },
 			series: [{},
 				{ facets: [{ scale: 'x', scan: false }, { scale: 'otherY' }] },
@@ -165,7 +165,7 @@ describe('mode 2 tick-aware ranging', () => {
 			u.axes[ai].exact = false;
 			u.redraw(false, true);
 			await tick();
-			assertRange(u, key, [13, 87]);
+			assertRange(u, key, [9, 81]);
 			assert.notDeepEqual(bounds(u.scales[key]), before, 'fixture changes bounds without changing geometry');
 			assert.deepEqual(u.bbox, bbox);
 			assert.equal(u.series[0]._paths, paths[0]);

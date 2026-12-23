@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import { rangeY, rangeYCount } from '../src/rangeY.js';
-import { numAxisSplits, numIncrs } from '../src/opts.js';
+import { numAxisSplits, numIncrs, yAxisSpace } from '../src/opts.js';
 
 const noAffinity = { zeroIf: 0, min: { soft: null }, max: { soft: null } };
 // Keep increment-selection regressions independent of padding.
@@ -15,9 +15,18 @@ function checked(data, height = 400, policy, ramp = 1) {
 	const { min, max, incr, count } = result;
 	assert.ok(Number.isFinite(min) && Number.isFinite(max) && min < max);
 	assert.ok(Number.isSafeInteger(count) && count > 0);
-	if (count > 1)
-		assert.ok(numIncrs.includes(incr), `original nice increment: ${incr}`);
 	const ticks = numAxisSplits(null, 0, min, max, incr, 0, true);
+	if (rangeYCount(height, ramp) > 1) {
+		assert.ok(numIncrs.includes(incr), `standard increment: ${incr}`);
+		const first = min / incr;
+		if (Math.abs(first - Math.round(first)) > 1e-8) {
+			assert.ok(numIncrs.includes(incr / 2), `standard underlying increment: ${incr / 2}`);
+			assert.ok(Math.abs(2 * first - Math.round(2 * first)) < 1e-8, `not a half-step offset: ${ticks}`);
+			assert.ok(count <= 2 && height * ramp < 2 * count * yAxisSpace, `unexpected offset without thinning: ${ticks}`);
+		}
+		if (min <= 0 && max >= 0)
+			assert.ok(ticks.includes(0), `missing zero: ${ticks}`);
+	}
 	assert.equal(ticks.length, count + 1);
 	assert.deepEqual([ticks[0], ticks.at(-1)], [min, max]);
 	for (let i = 0; i < ticks.length; i++) {
@@ -31,10 +40,10 @@ function checked(data, height = 400, policy, ramp = 1) {
 const bounds = result => [result.min, result.max];
 
 describe('approximate Y interval counts', () => {
-	// Default padding expands [13, 87] to [5.6, 94.4], so step 10 now needs ten intervals.
+	// Nine intervals of 10 fit the data more closely than eight intervals of 20.
 	for (const [data, approximate, exact] of [
-		[[13, 87], { min: 0, max: 100, incr: 10, count: 10 }, { min: 0, max: 160, incr: 20, count: 8 }],
-		[[-87, -13], { min: -100, max: 0, incr: 10, count: 10 }, { min: -160, max: 0, incr: 20, count: 8 }],
+		[[9, 81], { min: 0, max: 90, incr: 10, count: 9 }, { min: 0, max: 160, incr: 20, count: 8 }],
+		[[-81, -9], { min: -90, max: 0, incr: 10, count: 9 }, { min: -160, max: 0, incr: 20, count: 8 }],
 	]) {
 		it(`defaults omitted exactCount to the tighter approximate range for ${data}`, () => {
 			const omitted = rangeY(...data, 400);
@@ -48,10 +57,9 @@ describe('approximate Y interval counts', () => {
 	}
 
 	it('tightens bounds without new increments', () => {
-		assert.deepEqual(checked([13, 87]), { min: 0, max: 100, incr: 10, count: 10 });
-		assert.deepEqual(checked([13, 87], 400, noAffinity), { min: 0, max: 100, incr: 10, count: 10 });
-		assert.deepEqual(checked([13, 87], 400, unpaddedNoAffinity), { min: 10, max: 90, incr: 10, count: 8 });
-		assert.deepEqual(checked([-87, -13]), { min: -100, max: 0, incr: 10, count: 10 });
+		assert.deepEqual(checked([13, 87]), { min: 10, max: 90, incr: 10, count: 8 });
+		assert.deepEqual(checked([13, 87], 400, noAffinity), checked([13, 87], 400, unpaddedNoAffinity));
+		assert.deepEqual(checked([-87, -13]), { min: -90, max: -10, incr: 10, count: 8 });
 	});
 
 	// Omit zeroIf, but disable padding and soft anchors to expose its 10% threshold.
@@ -68,18 +76,18 @@ describe('approximate Y interval counts', () => {
 	}
 
 	it('allows counts above and below the target for independent ranges', () => {
-		assert.equal(checked([13, 87]).count, 10);
+		assert.equal(checked([9, 81]).count, 9);
 		assert.equal(checked([112, 126]).count, 7);
 	});
 
 	for (const [data, expected] of [
-		[[-880, -240], { min: -1000, max: 0, incr: 500, count: 2 }],
-		[[240, 880], { min: 0, max: 1000, incr: 500, count: 2 }],
+		[[-880, -240], { min: -1000, max: 0, incr: 1000, count: 1 }],
+		[[240, 880], { min: 0, max: 1000, incr: 1000, count: 1 }],
 		[[-6e6, 2e6], { min: -1e7, max: 1e7, incr: 1e7, count: 2 }],
 		[[-2e6, 6e6], { min: -1e7, max: 1e7, incr: 1e7, count: 2 }],
 	]) {
 		for (const mag of [1e-6, 1, 1e6]) {
-			it(`uses rounded counts to avoid a dense grid for ${data} scaled by ${mag} at 51px`, () => {
+			it(`thins aligned grids but preserves zero for ${data} scaled by ${mag} at 51px`, () => {
 				assert.equal(rangeYCount(51), 2);
 				const scaled = data.map(value => value * mag);
 				for (const policy of [undefined, noAffinity]) {
@@ -111,10 +119,8 @@ describe('approximate Y interval counts', () => {
 		assert.deepEqual(checked([-2, 6], 51, mirrored), { min: -5, max: 10, incr: 5, count: 3 });
 	});
 
-	for (const height of [40, 51, 75, 99]) {
-		it(`uses at most two intervals for unconstrained data at ${height}px`, () => {
-			const target = rangeYCount(height);
-			assert.equal(target, 2);
+	for (const [height, target] of [[40, 2], [51, 2], [54, 2], [71, 2], [72, 3], [75, 3], [95, 3], [96, 4], [100, 4], [149, 4], [150, 5], [160, 5], [210, 5]]) {
+		it(`uses at most ${target} intervals for unconstrained data at ${height}px`, () => {
 			const values = [-880, -600, -240, -200, -60, 0, 60, 200, 240, 600, 880];
 			for (const mag of [1e-6, 1, 1e4]) {
 				for (let i = 0; i < values.length; i++) {
@@ -125,12 +131,166 @@ describe('approximate Y interval counts', () => {
 							const context = `${data}, height ${height}, policy ${JSON.stringify(policy)}`;
 							assert.ok(r.min <= data[0] && r.max >= data[1], `encloses ${context}`);
 							assert.ok(r.count <= target, `${r.count} intervals exceed target ${target}: ${context}`);
+							if (target == 5) {
+								const shorter = checked(data, 149, policy);
+								assert.deepEqual(bounds(r), bounds(shorter), context);
+								assert.equal(r.count, shorter.count == 1 ? 5 : shorter.count, context);
+							}
 						}
 					}
 				}
 			}
 		});
 	}
+
+	it('fits four ticks at 72px and permits a fifth at 96px only when it tightens the grid', () => {
+		assert.deepEqual(checked([56, 59], 71), { min: 56, max: 60, incr: 2, count: 2 });
+		for (const h of [72, 75])
+			assert.deepEqual(checked([56, 59], h), { min: 56, max: 59, incr: 1, count: 3 });
+		assert.deepEqual(checked([11, 18], 95), { min: 10, max: 20, incr: 5, count: 2 });
+		assert.deepEqual(checked([11, 18], 96), { min: 10, max: 18, incr: 2, count: 4 });
+		for (const h of [75, 96, 100, 119])
+			assert.deepEqual(checked([101, 102], h), { min: 101, max: 102, incr: .5, count: 2 });
+		assert.deepEqual(checked([101, 102], 160), { min: 101, max: 102, incr: .25, count: 4 });
+	});
+
+	it('scales compact density with the ramp without rounding up partial intervals', () => {
+		const height = 4 * yAxisSpace;
+		for (const [data, ramp, below, at] of [
+			[[56, 59], .6, 2, 3],
+			[[11, 18], .8, 2, 4],
+			[[20.45, 22.48], 1.25, 1, 5],
+		]) {
+			assert.equal(checked(data, height, undefined, ramp - Number.EPSILON).count, below);
+			assert.equal(checked(data, height, undefined, ramp).count, at);
+		}
+	});
+
+	it('keeps the middle tick once the ramp allows 30px per interval', () => {
+		const edges = { min: 40, max: 60, incr: 20, count: 1 };
+		const full = { min: 40, max: 60, incr: 10, count: 2 };
+		for (const policy of [undefined, { min: { pad: .005 }, max: { pad: .005 } }]) {
+			for (const h of [35, 36, 59])
+				assert.deepEqual(checked([41, 59], h, policy), edges);
+			for (const h of [60, 75, 119])
+				assert.deepEqual(checked([41, 59], h, policy), full);
+			assert.deepEqual(checked([41, 59], 75, policy, .75), edges);
+			assert.deepEqual(checked([41, 59], 40, policy, 1.5), full);
+			assert.deepEqual(rangeY(41, 59, 36, policy, 1, true), full);
+		}
+	});
+
+	it('thins only even interval counts when a large ramp gives an odd search budget', () => {
+		const height = 6e-15, ramp = 8e15;
+		// Rounding the exponential term gives a target of three at an effective height of 48px.
+		assert.equal(rangeYCount(height, ramp), 3);
+		assert.deepEqual(checked([41, 59], height, null, ramp), { min: 40, max: 60, incr: 20, count: 1 });
+		assert.deepEqual(checked([0, 30], height, null, ramp), { min: 0, max: 30, incr: 10, count: 3 });
+	});
+
+	it('allows half-step offsets without admitting a five-tick grid below 60px', () => {
+		for (const h of [36, 59])
+			assert.deepEqual(checked([13, 27], h), { min: 10, max: 30, incr: 20, count: 1 });
+		assert.deepEqual(checked([13, 27], 60), { min: 10, max: 30, incr: 10, count: 2 });
+		assert.deepEqual(checked([19, 31], 75), { min: 15, max: 35, incr: 10, count: 2 });
+		assert.deepEqual(checked([37, 63], 95), { min: 30, max: 70, incr: 20, count: 2 });
+	});
+
+	it('fits shifted five-tick grids into three visible ticks before checking the budget', () => {
+		for (const h of [60, 75, 95, 96, 119]) {
+			assert.deepEqual(checked([79.95, 90.11], h), { min: 75, max: 95, incr: 10, count: 2 });
+			assert.deepEqual(checked([-90.11, -79.95], h), { min: -95, max: -75, incr: 10, count: 2 });
+			assert.deepEqual(checked([.7995, .9011], h), { min: .75, max: .95, incr: .1, count: 2 });
+		}
+		assert.deepEqual(checked([79.95, 90.11], 120), { min: 75, max: 95, incr: 5, count: 4 });
+	});
+
+	it('rejects thinning that drops zero or doubles 2 to a nonstandard step of 4', () => {
+		assert.deepEqual(checked([56, 59], 36), { min: 56, max: 60, incr: 2, count: 2 });
+		assert.deepEqual(checked([-3, 7], 35), { min: -10, max: 10, incr: 20, count: 1 });
+		assert.deepEqual(checked([-3, 7], 36), { min: -10, max: 10, incr: 10, count: 2 });
+		assert.deepEqual(checked([-3, 13], 95), { min: -10, max: 20, incr: 10, count: 3 });
+		assert.deepEqual(checked([-3, 13], 96), { min: -5, max: 15, incr: 5, count: 4 });
+		assert.deepEqual(checked([-13, 3], 96), { min: -15, max: 5, incr: 5, count: 4 });
+		assert.deepEqual(checked([-7, 7], 96), { min: -10, max: 10, incr: 10, count: 2 });
+	});
+
+	it('keeps five ticks once the ramp allows 30px per interval', () => {
+		const sparse = { min: 48, max: 52, incr: 2, count: 2 };
+		const full = { min: 48, max: 52, incr: 1, count: 4 };
+		assert.deepEqual(checked([48, 52], 119), sparse);
+		assert.deepEqual(checked([48, 52], 120), full);
+		assert.deepEqual(checked([48, 52], 160), full);
+		assert.deepEqual(checked([48, 52], 160, undefined, .7), sparse);
+		assert.deepEqual(checked([48, 52], 160, undefined, .75), full);
+		assert.deepEqual(checked([48, 52], 100, undefined, 1.2), full);
+	});
+
+	it('subdivides a single 2.5 step when five intervals fit at 30px each', () => {
+		const edges = { min: 20, max: 22.5, incr: 2.5, count: 1 };
+		const full = { min: 20, max: 22.5, incr: .5, count: 5 };
+		const data = [20.45, 22.48];
+		assert.deepEqual(checked(data, 149), edges);
+		for (const h of [150, 210, 212, 213])
+			assert.deepEqual(checked(data, h), full);
+		assert.deepEqual(checked(data, 200, undefined, .7), edges);
+		assert.deepEqual(checked(data, 200, undefined, .75), full);
+		assert.deepEqual(checked([-22.48, -20.45], 210), { min: -22.5, max: -20, incr: .5, count: 5 });
+		assert.deepEqual(checked([0, .023], 210), { min: 0, max: .025, incr: .005, count: 5 });
+		assert.deepEqual(checked([.2, 4.6], 210), { min: 0, max: 5, incr: 2.5, count: 2 });
+		assert.deepEqual(checked([0, 30], 210), { min: 0, max: 30, incr: 10, count: 3 });
+		assert.deepEqual(checked([20.51, 22.99], 210), { min: 20, max: 23, incr: 1, count: 3 });
+		assert.equal(rangeY(...data, 210, undefined, 1, true).count, 4);
+		assert.deepEqual(rangeY(...data, 210, undefined, 1, false, 50), { min: 20, max: 23, incr: 1, count: 3 });
+	});
+
+	it('keeps the 40–60 grid at 135px with and without a small padding request', () => {
+		for (const policy of [undefined, { min: { pad: .005 }, max: { pad: .005 } }]) {
+			assert.deepEqual(checked([41, 59], 135, policy), { min: 40, max: 60, incr: 5, count: 4 });
+			assert.deepEqual(rangeY(41, 59, 135, policy, 1, true), { min: 40, max: 70, incr: 10, count: 3 });
+		}
+	});
+
+	const pad3 = { min: { pad: .03 }, max: { pad: .03 } };
+
+	it('uses the tightest grid that preserves the requested clearance at 75px', () => {
+		const padHalf = { min: { pad: .005 }, max: { pad: .005 } };
+		assert.deepEqual(checked([51, 99], 75, padHalf), { min: 50, max: 100, incr: 25, count: 2 });
+		// The tighter 40–120 grid needs five ticks: doubling 20 to 40 is not allowed.
+		assert.deepEqual(checked([51, 99], 75, pad3), { min: 25, max: 125, incr: 50, count: 2 });
+		assert.deepEqual(checked([998, 1013], 75, pad3), { min: 995, max: 1015, incr: 10, count: 2 });
+		assert.deepEqual(checked([27, 98], 75, pad3), { min: 0, max: 150, incr: 50, count: 3 });
+	});
+
+	for (const [data, expected, at160 = expected] of [
+		[[101, 102], { min: 100.5, max: 102.5, incr: 1, count: 2 }, { min: 100.5, max: 102.5, incr: .5, count: 4 }],
+		[[51, 99], { min: 40, max: 120, incr: 20, count: 4 }],
+		[[23, 77], { min: 20, max: 80, incr: 20, count: 3 }],
+		[[.2, 4.6], { min: 0, max: 5, incr: 2.5, count: 2 }],
+		[[41, 59], { min: 40, max: 60, incr: 10, count: 2 }, { min: 40, max: 60, incr: 5, count: 4 }],
+		[[-3, 7], { min: -5, max: 10, incr: 5, count: 3 }],
+		[[-48, 48], { min: -100, max: 100, incr: 100, count: 2 }, { min: -100, max: 100, incr: 50, count: 4 }],
+	]) {
+		it(`uses the tightest grid at each target for ${data}`, () => {
+			for (const height of [96, 100])
+				assert.deepEqual(checked(data, height, pad3), expected);
+			assert.deepEqual(checked(data, 160, pad3), at160);
+		});
+	}
+
+	it('considers a coarser step on taller plots without discarding useful dense grids', () => {
+		for (const height of [160, 250, 300, 400])
+			assert.deepEqual(checked([48, 52], height, pad3), { min: 47.5, max: 52.5, incr: 2.5, count: 2 });
+		assert.deepEqual(checked([998, 1013], 300, pad3), { min: 997.5, max: 1015, incr: 2.5, count: 7 });
+	});
+
+	it('retains ramp control, exact counts and horizontal spacing on short axes', () => {
+		assert.deepEqual(checked([101, 102], 75, pad3, .5), { min: 100, max: 102.5, incr: 2.5, count: 1 });
+		assert.deepEqual(checked([101, 102], 51, pad3, 2), { min: 100.5, max: 102.5, incr: 1, count: 2 });
+		assert.deepEqual(rangeY(101, 102, 75, pad3, 1, true), { min: 100, max: 104, incr: 2, count: 2 });
+		assert.deepEqual(rangeY(101, 102, 75, pad3, 1, false, 50), { min: 100, max: 104, incr: 2, count: 2 });
+		assert.deepEqual(checked([-10, 10], 75, pad3, 0), { min: -20, max: 20, incr: 40, count: 1 });
+	});
 
 	for (const height of [1, 40, 125, 333, 400, 525, 1000]) {
 		for (const ramp of [0, .25, 1, 2]) {
@@ -158,11 +318,11 @@ describe('approximate Y interval counts', () => {
 	});
 
 	it('tries the smaller neighbor when a raw soft anchor rejects the preferred increment', () => {
-		// The anchor still requires step 5; default padding extends the other bound past 70.
+		// The anchor requires step 5 even though step 10 would fit the interval budget.
 		const policy = { zeroIf: 0, min: { soft: 5 }, max: { soft: null } };
-		assert.deepEqual(checked([16, 69], 400, policy), { min: 5, max: 75, incr: 5, count: 14 });
+		assert.deepEqual(checked([16, 69], 400, policy), { min: 5, max: 70, incr: 5, count: 13 });
 		const negative = { zeroIf: 0, min: { soft: null }, max: { soft: -5 } };
-		assert.deepEqual(checked([-69, -16], 400, negative), { min: -75, max: -5, incr: 5, count: 14 });
+		assert.deepEqual(checked([-69, -16], 400, negative), { min: -70, max: -5, incr: 5, count: 13 });
 	});
 
 	it('retains the unpadded natural grid when zero affinity is already satisfied', () => {
@@ -184,8 +344,7 @@ describe('approximate Y interval counts', () => {
 	});
 
 	it('retains hard limits without forcing data to reach them', () => {
-		// The padded grid reaches 100; keep the hard maximum beyond it to test non-forcing.
-		assert.deepEqual(bounds(checked([13, 87], 400, { min: { hard: 0 }, max: { hard: 200 } })), [0, 100]);
+		assert.deepEqual(bounds(checked([13, 87], 400, { min: { hard: 0 }, max: { hard: 200 } })), [10, 90]);
 		assert.deepEqual(bounds(checked([-20, 80], 400, { min: { hard: 0 }, max: { hard: 50 } })), [0, 50]);
 	});
 
@@ -209,8 +368,8 @@ describe('approximate Y interval counts', () => {
 		assert.equal(checked([-100, -20], 400, negative).max, 0);
 		assert.ok(checked([-20, 100], 400, positive).min <= -32);
 		assert.ok(checked([-100, 20], 400, negative).max >= 32);
-		assert.deepEqual(checked([-20, 100], 400, positive), checked([-20, 100], 400, noAffinity));
-		assert.deepEqual(checked([-100, 20], 400, negative), checked([-100, 20], 400, noAffinity));
+		assert.deepEqual(checked([-20, 100], 400, positive), checked([-20, 100], 400, { zeroIf: 0, min: { pad: .1 } }));
+		assert.deepEqual(checked([-100, 20], 400, negative), checked([-100, 20], 400, { zeroIf: 0, max: { pad: .1 } }));
 	});
 
 	it('ignores crossed nonzero soft limits instead of constraining the increment', () => {

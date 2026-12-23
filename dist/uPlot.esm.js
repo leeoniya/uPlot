@@ -351,7 +351,7 @@ function genIncrs(base, minExp, maxExp, mults) {
 	}
 	return incrs;
 }
-const EMPTY_OBJ = {};
+const EMPTY_OBJ = Object.freeze({});
 const EMPTY_ARR = Object.freeze([]);
 const nullNullTuple = [null, null];
 const isArr = Array.isArray;
@@ -1252,6 +1252,7 @@ const xAxisOpts = {
 	lineGap,
 	rotate: 0
 };
+const yAxisSpace = 30;
 const yAxisOpts = {
 	...xAxisOpts,
 	scale: "y",
@@ -1278,11 +1279,13 @@ function makeNumAxisVals(format) {
 }
 const numAxisVals = makeNumAxisVals(fmtNum);
 function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
-	if (forceMin && self?.scales[self.axes[axisIdx].scale].distr == 2) {
-		scaleMin = max(0, ceil(scaleMin));
-		scaleMax = min(scaleMax, self.data[0].length - 1);
+	if (forceMin) {
+		if (self?.scales[self.axes[axisIdx].scale].distr == 2) {
+			scaleMin = max(0, ceil(scaleMin));
+			scaleMax = min(scaleMax, self.data[0].length - 1);
+		}
+		if (foundIncr > 0 && foundIncr == scaleMax - scaleMin) return [scaleMin || 0, scaleMax || 0];
 	}
-	if (forceMin && foundIncr > 0 && foundIncr == scaleMax - scaleMin) return [scaleMin || 0, scaleMax || 0];
 	let splits = [];
 	let numDec = incrDec(foundIncr);
 	if (forceMin) numDec = max(numDec, exactDec(scaleMin));
@@ -1309,7 +1312,7 @@ function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace,
 		if (first < scaleMin) return [];
 	}
 	for (let val = first; val <= scaleMax;) {
-		splits.push(Object.is(val, -0) ? 0 : val);
+		splits.push(val || 0);
 		if (val == scaleMax) break;
 		let next = roundDec(val + foundIncr, numDec);
 		if (!(next > val)) return [];
@@ -1452,88 +1455,94 @@ const yScaleOpts = assign({}, xScaleOpts, {
 });
 
 // src/rangeY.js
-function rangeYCount(dim, ramp = 1, space = 50) {
-	if (!(dim > 0) || !isFinite$1(dim)) return 0;
+function rangeYCount(dim, ramp = 1, space = 30 / .6) {
+	if (dim <= 0 || !isFinite$1(dim)) return 0;
 	let target = dim / space;
-	target += Math.exp(-target / 3);
-	return max(1, round(1 + (target - 1) * ramp));
+	return max(1, round(1 + (target + Math.exp(-target / 3) - 1) * ramp));
 }
 /** @typedef {{pad?: number | null, hard?: number | null, soft?: number | null}} RangeYLimit */
-const autoLimit = Object.freeze({ pad: rangePad });
 /** @type {Readonly<{zeroIf: number, min: Readonly<RangeYLimit>, max: Readonly<RangeYLimit>}>} */
 const rangeYAuto = Object.freeze({
 	zeroIf: rangeZeroIf,
-	min: autoLimit,
-	max: autoLimit
+	min: EMPTY_OBJ,
+	max: EMPTY_OBJ
 });
-function rangeY(dataMin, dataMax, dim, range, ramp, exactCount, space) {
+function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
 	if (dataMin == null && dataMax == null) return {
 		min: null,
 		max: null,
 		incr: 0,
 		count: 0
 	};
-	let count = rangeYCount(dim, ramp, space);
-	if (!Number.isSafeInteger(count) || count < 1 || !isFinite$1(dataMin) || !isFinite$1(dataMax) || dataMax < dataMin) return null;
 	range ??= rangeYAuto;
-	let cmin = range.min ?? autoLimit;
-	let cmax = range.max ?? autoLimit;
+	let cmin = range.min ?? EMPTY_OBJ;
+	let cmax = range.max ?? EMPTY_OBJ;
 	let hardMin = cmin.hard ?? -1e400;
 	let hardMax = cmax.hard ?? 1e400;
+	let count = rangeYCount(dim, ramp, space);
+	if (!Number.isSafeInteger(count) || count < 1 || !isFinite$1(dataMin) || !isFinite$1(dataMax) || max(dataMin, hardMin) > min(dataMax, hardMax)) return null;
 	let rawSpan = dataMax - dataMin;
 	let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, range.zeroIf ?? .1);
-	if (minAnchor != null) minAnchor = max(minAnchor, hardMin);
-	if (maxAnchor != null) maxAnchor = min(maxAnchor, hardMax);
-	let fallbackMin = dataMin;
-	let fallbackMax = dataMax;
 	if (dataMin == dataMax) {
-		fallbackMin = dataMin - abs(dataMin);
-		fallbackMax = dataMax == 0 ? 100 : dataMax + abs(dataMax);
-		if (dataMin == 0 && (maxAnchor == 0 && minAnchor == null || hardMax == 0)) {
-			fallbackMin = -100;
-			fallbackMax = 0;
+		if (dataMin != 0) {
+			dataMin -= abs(dataMin);
+			dataMax += abs(dataMax);
+		} else if (maxAnchor == 0 && minAnchor == null || hardMax == 0) {
+			dataMin = -100;
 			if (cmin.soft != 0) minAnchor = null;
-		}
+		} else dataMax = 100;
 	}
-	let span = fallbackMax - fallbackMin;
-	if (!isFinite$1(span)) return null;
-	let boundedMin = max(dataMin, hardMin);
-	let boundedMax = min(dataMax, hardMax);
-	if (boundedMin > boundedMax) return null;
-	if (minAnchor == null) boundedMin = max(fallbackMin - rawSpan * (cmin.pad ?? .1), hardMin);
-	if (maxAnchor == null) boundedMax = min(fallbackMax + rawSpan * (cmax.pad ?? .1), hardMax);
-	let requiredMin = minAnchor ?? boundedMin;
-	let requiredMax = maxAnchor ?? boundedMax;
+	let span = dataMax - dataMin;
+	let requiredMin = max(minAnchor ?? dataMin - rawSpan * (cmin.pad ?? 0), hardMin);
+	let requiredMax = min(maxAnchor ?? dataMax + rawSpan * (cmax.pad ?? 0), hardMax);
 	let requiredSpan = requiredMax - requiredMin;
-	if (!isFinite$1(requiredSpan)) return null;
-	let target = requiredSpan / count;
-	let start = closestIdx(target, numIncrs);
-	if (start > 0 && numIncrs[start] >= target) start--;
+	if (!isFinite$1(span) || !isFinite$1(requiredSpan)) return null;
 	let approximate = !exactCount && count > 1;
+	let auto = approximate && space == null && hardMin == -1e400 && hardMax == 1e400 && !minAnchor && !maxAnchor;
+	let compact = auto && count <= 4;
+	let capacity = dim * ramp / 30;
+	if (compact) count = clamp(floor(capacity * 1.25), count, 4);
+	let searchCount = compact && capacity >= 2 ? 4 : count;
+	let target = requiredSpan / searchCount;
+	let i = closestIdx(target, numIncrs);
+	if (!compact && i > 0 && numIncrs[i] >= target) i--;
+	let end = numIncrs.length;
 	let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 	let best = null;
-	for (let i = start; i < numIncrs.length; i++) {
+	for (; i < end; i++) {
+		let slot = i % 4;
 		let incr = numIncrs[i];
-		let dec = fixedDec.get(incr);
+		let dec = isInt(incr) ? 0 : fixedDec.get(incr);
 		let tickSpan = count * incr;
 		let magnitude = requiredMagnitude + tickSpan;
-		if (dec > 32 || magnitude / incr >= 1e15 || magnitude > Number.MAX_SAFE_INTEGER || dec > 0 && magnitude * 10 ** dec >= 1e15) continue;
-		let lo = minAnchor;
-		let hi = maxAnchor;
-		if (lo != null && incrRound(lo, incr) != lo || hi != null && incrRound(hi, incr) != hi) continue;
+		let scale = dec > 22 ? 10 ** dec : pow10(dec);
+		let limit = dec ? 1e15 : 2 ** 53;
+		if (dec > 32 || magnitude / incr >= 1e15 || magnitude * scale >= limit) continue;
+		let lo, hi;
+		if (!dec) {
+			lo = floor(requiredMin / incr) * incr;
+			hi = ceil(requiredMax / incr) * incr;
+		} else {
+			lo = roundDec(round(requiredMin / incr) * incr, dec);
+			hi = roundDec(round(requiredMax / incr) * incr, dec);
+		}
+		if (minAnchor != null && lo != requiredMin || maxAnchor != null && hi != requiredMax) continue;
 		let foundCount = count;
-		if (!approximate && lo != null) {
+		if (!approximate && minAnchor != null) {
 			hi = roundDec(lo + tickSpan, dec);
-			if (maxAnchor != null && hi != maxAnchor) continue;
-		} else if (!approximate && hi != null) lo = roundDec(hi - tickSpan, dec);
+			if (maxAnchor != null && hi != requiredMax) continue;
+		} else if (!approximate && maxAnchor != null) lo = roundDec(hi - tickSpan, dec);
 		else {
-			lo ??= incrRoundDn(boundedMin, incr);
-			hi ??= incrRoundUp(boundedMax, incr);
-			if (lo > boundedMin) lo = roundDec(lo - incr, dec);
-			if (hi < boundedMax) hi = roundDec(hi + incr, dec);
+			if (lo > requiredMin) lo = roundDec(lo - incr, dec);
+			if (hi < requiredMax) hi = roundDec(hi + incr, dec);
 			let used = round((hi - lo) / incr);
 			if (approximate) {
-				if (!Number.isSafeInteger(used) || used < 1) continue;
+				if (compact && used <= searchCount && used > capacity && used % 2 == 0 && slot != 1 && (lo >= 0 || hi <= 0 || round(lo / incr) % 2 == 0)) {
+					used /= 2;
+					incr *= 2;
+				}
+				if (used < 1) continue;
+				if (compact && used > count && (used > capacity || used != 5 || slot != 3 || round(lo / incr) % used != 0)) continue;
 				foundCount = used;
 			} else if (!(count == 1 && lo < 0 && hi > 0 && incr >= span)) {
 				if (used > count) continue;
@@ -1541,23 +1550,25 @@ function rangeY(dataMin, dataMax, dim, range, ramp, exactCount, space) {
 				let maxLo = lo;
 				if (isFinite$1(hardMin)) minLo = max(minLo, incrRoundUp(hardMin, incr));
 				if (isFinite$1(hardMax)) maxLo = min(maxLo, incrRoundDn(hardMax - tickSpan, incr));
-				if (boundedMin >= 0) minLo = max(0, minLo);
-				if (boundedMax <= 0) maxLo = min(-tickSpan, maxLo);
+				if (requiredMin >= 0) minLo = max(0, minLo);
+				if (requiredMax <= 0) maxLo = min(-tickSpan, maxLo);
 				if (minLo > maxLo) continue;
-				lo = roundDec(lo - floor((count - used) / 2) * incr, dec);
-				lo = clamp(lo, minLo, maxLo);
+				lo = clamp(roundDec(lo - floor((count - used) / 2) * incr, dec), minLo, maxLo);
 				hi = roundDec(lo + tickSpan, dec);
 			}
 		}
-		magnitude = max(abs(lo), abs(hi));
-		if (magnitude <= Number.MAX_SAFE_INTEGER && (dec == 0 || magnitude * 10 ** dec < 1e15) && lo >= hardMin && hi <= hardMax && lo <= boundedMin && hi >= boundedMax && hi > lo) {
-			if (best == null || abs(foundCount - count) <= abs(best.count - count)) best = {
-				min: lo == 0 ? 0 : lo,
-				max: hi == 0 ? 0 : hi,
-				incr: foundCount == 1 ? hi - lo : incr,
+		if (max(-lo, hi) * scale < limit && lo >= hardMin && hi <= hardMax && lo <= requiredMin && hi >= requiredMax && hi > lo) {
+			if (best == null || (best.count <= count ? hi - lo < best.max - best.min : abs(foundCount - count) <= best.count - count)) best = {
+				min: lo || 0,
+				max: hi || 0,
+				incr: !auto && foundCount == 1 ? hi - lo : incr,
 				count: foundCount
 			};
-			if (foundCount <= count) return best;
+			if (compact || foundCount <= count) {
+				if (!auto || best.count > count || slot >= 2) break;
+				if (slot == 0) i++;
+				end = i + 2;
+			}
 		}
 	}
 	return best;
@@ -3337,15 +3348,15 @@ function uPlot(opts, data, then) {
 				let rangeIsArr = isArr(rn);
 				let logBase = !isTime && sc.distr == 3 ? sc.log : null;
 				if (scaleKey != xScaleKey || mode == 2 && !isTime || logBase) {
-					if (rangeIsArr && (rn[0] == null || rn[1] == null)) {
+					if (rangeIsArr && !isFullyExplicit(rn[0], rn[1])) {
 						let [min, max] = rn;
 						rn = {
-							zeroIf: rangeYAuto.zeroIf,
-							min: min == null ? rangeYAuto.min : {
+							zeroIf: rangeZeroIf,
+							min: min == null ? EMPTY_OBJ : {
 								hard: min,
 								soft: min
 							},
-							max: max == null ? rangeYAuto.max : {
+							max: max == null ? EMPTY_OBJ : {
 								hard: max,
 								soft: max
 							}
@@ -3709,7 +3720,7 @@ function uPlot(opts, data, then) {
 			if (sc._rawY == null || sc.ori != ori) continue;
 			let axis = axes[sc.axis];
 			let [rawMin, rawMax] = sc._rawY;
-			let space = ori == 0 && rawMin != null && rawMax != null ? axis.space(self, sc.axis, rawMin, rawMax, dim) : 50;
+			let space = ori == 0 && isFullyExplicit(rawMin, rawMax) ? axis.space(self, sc.axis, rawMin, rawMax, dim) : void 0;
 			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space);
 			let min = result?.min ?? null;
 			let max = result?.max ?? null;

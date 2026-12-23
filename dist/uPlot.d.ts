@@ -321,8 +321,8 @@ declare namespace uPlot {
 		export type Function = (self: uPlot, initMin: number | null, initMax: number | null, scaleKey: string) => MinMax;
 
 		export interface Limit {
-			/** padding as a fraction of the data range */
-			pad?: number; // 0.1
+			/** Minimum padding as a fraction of the data range. Defaults to 0 for tick-aware ranging and 0.1 for ordinary numeric ranging. */
+			pad?: number;
 
 			/** soft limit */
 			soft?: number;
@@ -915,7 +915,7 @@ declare namespace uPlot {
 		range?: Scale.Range;
 
 		/**
-		 * Experimental axis index for tick-aware ranging of independent linear numeric scales.
+		 * Axis index for tick-aware ranging of independent linear numeric scales.
 		 * Supports both modes, except the primary X scale in mode 1. Requires a compatible axis and declarative range policy.
 		 * The scale selects bounds and an increment before axis.splits selects ticks.
 		 * Explicit bounds bypass ranging. A lock or pan retains the automatic increment until the span or axis length changes.

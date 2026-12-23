@@ -534,10 +534,12 @@ export const xAxisOpts = {
 	rotate: 0,
 };
 
+export const yAxisSpace = 30;
+
 export const yAxisOpts = {
 	...xAxisOpts,
 	scale: "y",
-	space: 30,
+	space: yAxisSpace,
 	ramp: 1,
 	exact: false,
 	side: 3,
@@ -569,15 +571,17 @@ export function makeNumAxisVals(format) {
 export const numAxisVals = makeNumAxisVals(fmtNum);
 
 export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
-	// Ordinal viewports can start between categories or extend past either end of the data.
-	if (forceMin && self?.scales[self.axes[axisIdx].scale].distr == 2) {
-		scaleMin = max(0, ceil(scaleMin));
-		scaleMax = min(scaleMax, self.data[0].length - 1);
-	}
+	if (forceMin) {
+		// Ordinal viewports can start between categories or extend past either end of the data.
+		if (self?.scales[self.axes[axisIdx].scale].distr == 2) {
+			scaleMin = max(0, ceil(scaleMin));
+			scaleMax = min(scaleMax, self.data[0].length - 1);
+		}
 
-	// Adding the span back to the minimum can overshoot the exact upper endpoint.
-	if (forceMin && foundIncr > 0 && foundIncr == scaleMax - scaleMin)
-		return [scaleMin || 0, scaleMax || 0];
+		// Adding the span back to the minimum can overshoot the exact upper endpoint.
+		if (foundIncr > 0 && foundIncr == scaleMax - scaleMin)
+			return [scaleMin || 0, scaleMax || 0];
+	}
 
 	let splits = [];
 
@@ -616,7 +620,7 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 	}
 
 	for (let val = first; val <= scaleMax;) {
-		splits.push(Object.is(val, -0) ? 0 : val);		// coalesces -0
+		splits.push(val || 0);		// coalesces -0
 
 		if (val == scaleMax)
 			break;

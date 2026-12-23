@@ -66,7 +66,7 @@ describe('rangeY fourth-argument policy', () => {
 			assert.ok(Object.isFrozen(rangeYAuto.min));
 			assert.ok(Object.isFrozen(rangeYAuto.max));
 			assert.equal(rangeYAuto.zeroIf, 0.1);
-			assert.deepEqual(rangeYAuto.min, { pad: 0.1 });
+			assert.equal(rangeYAuto.min.pad, undefined);
 			assert.equal(rangeYAuto.min, rangeYAuto.max);
 
 			const positive = checked([0.1, 1.1], 490);
@@ -185,22 +185,20 @@ describe('rangeY fourth-argument policy', () => {
 				assert.deepEqual(checked([13, 87], 400, policy, exact), checked([13, 87], 400, noAffinity, exact));
 			});
 
-			it(`defaults omitted padding to 10% on each side (exact ${exact})`, () => {
+			it(`defaults omitted padding to zero on each side (exact ${exact})`, () => {
 				for (const data of [[10, 110], [-110, -10], [13, 87], [-87, -13], [-20, 100]]) {
-					const explicit = checked(data, 400, { min: { pad: .1 }, max: { pad: .1 } }, exact);
-					for (const policy of [undefined, null, {}, { min: {}, max: {} }, { min: { pad: .1 } }, { max: { pad: .1 } }])
+					const explicit = checked(data, 400, noPadding, exact);
+					for (const policy of [undefined, null, {}, { min: {}, max: {} }, { min: { pad: 0 } }, { max: { pad: 0 } }])
 						assert.deepEqual(checked(data, 400, policy, exact), explicit);
-
-					for (const limit of [{}, { soft: null }]) {
-						const omitted = { zeroIf: 0, min: limit, max: limit };
-						const padded = { zeroIf: 0, min: { ...limit, pad: .1 }, max: { ...limit, pad: .1 } };
-						const result = checked(data, 400, omitted, exact);
-						assert.deepEqual(result, checked(data, 400, padded, exact));
-						const span = data[1] - data[0];
-						assert.ok(result.min <= data[0] - span * .1);
-						assert.ok(result.max >= data[1] + span * .1);
-					}
 				}
+			});
+
+			it(`snaps only the requested padding into the endpoint ticks (exact ${exact})`, () => {
+				const select = range => bounds(checked([101, 102], 75, range, exact));
+				assert.deepEqual(select(), [101, 102]);
+				assert.deepEqual(select({ min: { pad: .01 } }), [exact ? 100 : 100.5, 102]);
+				assert.deepEqual(select({ max: { pad: .01 } }), [101, exact ? 103 : 102.5]);
+				assert.deepEqual(select({ min: { pad: .01 }, max: { pad: .01 } }), [exact ? 100 : 100.5, exact ? 104 : 102.5]);
 			});
 
 			it(`lets explicit zero disable padding on either side (exact ${exact})`, () => {
@@ -297,7 +295,7 @@ describe('rangeY fourth-argument policy', () => {
 						const crossed = checked(mirror([-20, 100]), height, policy, exact);
 						assert.ok(mirrored ? crossed.max >= 32 : crossed.min <= -32,
 							'inactive soft zero restores .1 * raw span 120 padding');
-						assert.deepEqual(crossed, checked(mirror([-20, 100]), height, { zeroIf: 0 }, exact));
+						assert.deepEqual(crossed, checked(mirror([-20, 100]), height, { zeroIf: 0, [side]: { pad: .1 } }, exact));
 					}
 				});
 
@@ -359,8 +357,8 @@ describe('rangeY fourth-argument policy', () => {
 				max: rangeYAuto.max,
 			};
 			const result = checked([20, 80], 400, config);
-			assert.deepEqual(result, checked([20, 80], 400, { min: config.min, max: { pad: .1 } }));
-			assert.ok(result.max >= 86, 'automatic maximum includes 10% of the raw span');
+			assert.deepEqual(result, checked([20, 80], 400, { min: config.min, max: { pad: 0 } }));
+			assert.equal(result.max, 80);
 			assertAnchor(result, 'min', 0);
 		});
 
@@ -372,6 +370,16 @@ describe('rangeY fourth-argument policy', () => {
 			const soft = checked([20, 80], 400, { min: { soft: 10, pad: 0 }, max: { pad: 0 } });
 			assert.deepEqual(bounds(soft), [10, 90]);
 			assertAnchor(soft, 'min', 10);
+		});
+
+		it('checks decimal anchors after clipping to hard limits in either direction', () => {
+			for (const exact of [false, true]) {
+				const positive = { min: { soft: .2, hard: .3 }, max: { soft: .7, hard: .6 } };
+				const negative = { min: { soft: -.7, hard: -.6 }, max: { soft: -.2, hard: -.3 } };
+				assert.deepEqual(checked([.31, .59], 100, positive, exact), { min: .3, max: .6, incr: .1, count: 3 });
+				assert.deepEqual(checked([-.59, -.31], 100, negative, exact), { min: -.6, max: -.3, incr: .1, count: 3 });
+				assert.equal(rangeY(.31, .59, 100, { min: { soft: .1 + .2 }, max: { soft: .6 } }, 1, exact), null);
+			}
 		});
 
 		it('returns null when an active limit cannot align to a built-in increment', () => {
@@ -402,8 +410,8 @@ describe('rangeY fourth-argument policy', () => {
 
 		it('keeps hard limits ahead of soft anchors and zero affinity', () => {
 			for (const exact of [false, true]) {
-				const lo = checked([10, 110], 400, { min: { hard: 20, soft: -20, pad: 1e100 } }, exact);
-				const hi = checked([-110, -10], 400, { max: { hard: -20, soft: 20, pad: 1e100 } }, exact);
+				const lo = checked([10, 110], 400, { min: { hard: 20, soft: -20, pad: 1e100 }, max: { pad: .1 } }, exact);
+				const hi = checked([-110, -10], 400, { min: { pad: .1 }, max: { hard: -20, soft: 20, pad: 1e100 } }, exact);
 				assertAnchor(lo, 'min', 20);
 				assertAnchor(hi, 'max', -20);
 				assert.ok(lo.max >= 120);

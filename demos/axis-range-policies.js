@@ -40,24 +40,24 @@ function policyConfigs() {
 	return [
 		{
 			title: 'Default policy',
-			descr: 'The defaults use 10% padding and 10% zero affinity, both relative to the raw data span. There is no automatic soft limit. Padding and tick rounding can reach zero outside the affinity threshold.',
+			descr: 'The defaults use no padding and 10% zero affinity. Tick rounding can still reach zero outside the affinity threshold.',
 			code: 'range omitted',
 		},
 		{
-			title: 'No zero affinity',
-			descr: 'A zeroIf threshold of 0 disables the proximity rule. Default 10% padding and tick rounding can still reach zero.',
-			code: 'range: {zeroIf: 0, min: {}, max: {}}',
-			range: { zeroIf: 0, min: {}, max: {} },
+			title: '10% padding, no zero affinity',
+			descr: 'A zeroIf threshold of 0 disables the proximity rule. Padding and tick rounding can still reach zero.',
+			code: 'range: {zeroIf: 0, min: {pad: .1}, max: {pad: .1}}',
+			range: { zeroIf: 0, min: { pad: .1 }, max: { pad: .1 } },
 		},
 		{
 			title: '20% zero affinity',
-			descr: 'A zeroIf threshold of 0.2 extends zero affinity to 20% of the raw data span. Padding remains at the default 10%.',
+			descr: 'A zeroIf threshold of 0.2 extends zero affinity to 20% of the raw data span. No padding applies.',
 			code: 'range: {zeroIf: .2, min: {}, max: {}}',
 			range: { zeroIf: .2, min: {}, max: {} },
 		},
 		{
 			title: 'Explicit 10% padding',
-			descr: 'Explicit 10% padding is equivalent to the default padding. Active anchors override padding on their side. The opposite side retains padding based on the raw data span.',
+			descr: 'Each unanchored side gets at least 10% of the raw data span. Active anchors override padding on their side.',
 			code: 'range: {min: {pad: .1}, max: {pad: .1}}',
 			range: { min: { pad: .1 }, max: { pad: .1 } },
 		},

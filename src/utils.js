@@ -374,7 +374,7 @@ export const isFinite = Number.isFinite;
 
 // The 2.5e-32 increment needs 33 decimal places.
 const decPows = Array.from({length: 66}, (_, i) => +`1e${i - 32}`);
-const pow10 = exp => decPows[exp + 32] ?? +`1e${exp}`;
+export const pow10 = exp => decPows[exp + 32] ?? +`1e${exp}`;
 
 export function clamp(num, _min, _max) {
 	return min(max(num, _min), _max);
@@ -550,7 +550,7 @@ export function genIncrs(base, minExp, maxExp, mults) {
 
 //export const assign = Object.assign;
 
-export const EMPTY_OBJ = {};
+export const EMPTY_OBJ = Object.freeze({});
 // Gap callbacks can receive this shared array.
 export const EMPTY_ARR = Object.freeze([]);
 

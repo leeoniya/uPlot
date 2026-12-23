@@ -75,8 +75,35 @@ function makePlot({ count = 2, pxRatio = 1, opposite = false, plotData, shared =
 }
 
 describe('per-axis exact and ramp options', () => {
+	it('aligns short exact axes even when the tightest automatic grids use different counts', async () => {
+		const { u, keys } = makePlot({ plotData: [[0, 1], [101, 102], [56, 59]] });
+		try {
+			await Promise.resolve();
+			u.setSize({ width: 700, height: 75 });
+			const axes = u.axes.slice(1);
+			for (const axis of axes)
+				axis.exact = false;
+			await Promise.resolve();
+			assert.deepEqual(axes.map(a => a._splits), [[101, 101.5, 102], [56, 57, 58, 59]]);
+			for (const [ramp, ticks] of [[1, 3], [1.5, 4], [0, 2]]) {
+				for (const axis of axes) {
+					axis.exact = true;
+					axis.ramp = ramp;
+				}
+				u.redraw(false, true);
+				await Promise.resolve();
+				const positions = axes.map((a, i) => a._splits.map(v => u.valToPos(v, keys[i])));
+				assert.equal(positions[0].length, ticks);
+				assert.deepEqual(positions[0], positions[1]);
+				for (const [i, axis] of axes.entries())
+					assert.deepEqual([axis._splits[0], axis._splits.at(-1)], bounds(u, keys[i]));
+			}
+		}
+		finally { u.destroy(); }
+	});
+
 	it('allows independent counts without changing other axes, and restores alignment', async () => {
-		const f = makePlot({ plotData: [data[0], data[1], [112, 114, 116, 118, 120, 122, 124, 126]] });
+		const f = makePlot({ plotData: [[0, 1], [9, 81], [112, 126]] });
 		const { u } = f;
 		try {
 			await Promise.resolve();
@@ -86,12 +113,12 @@ describe('per-axis exact and ramp options', () => {
 			u.axes[1].exact = false;
 			u.redraw(false, true);
 			await Promise.resolve();
-			assert.deepEqual(u.axes.slice(1).map(axis => axis._splits.length), [11, 9]);
+			assert.deepEqual(u.axes.slice(1).map(axis => axis._splits.length), [10, 9]);
 			assert.deepEqual(u.axes[2]._splits, original);
 			u.axes[2].exact = false;
 			u.redraw(false, true);
 			await Promise.resolve();
-			assert.deepEqual(u.axes.slice(1).map(axis => axis._splits.length), [11, 8]);
+			assert.deepEqual(u.axes.slice(1).map(axis => axis._splits.length), [10, 8]);
 			for (const [i, key] of f.keys.entries()) {
 				const ticks = u.axes[i + 1]._splits;
 				assert.deepEqual([ticks[0], ticks.at(-1)], bounds(u, key));

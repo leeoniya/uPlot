@@ -3,7 +3,7 @@ import { numAxisSplits, numAxisVals } from '../../src/opts.js';
 
 const margins = {top: 10, right: 100, bottom: 40, left: 100};
 
-export function createD3CanvasAligned(d3, host, stats, data, size, { ramp = 1, exact = false, pad = .1, useUplot = false } = {}) {
+export function createD3CanvasAligned(d3, host, stats, data, size, { ramp = 1, exact = false, pad = 0, useUplot = false } = {}) {
 	const canvas = document.createElement('canvas');
 	const ctx = canvas.getContext('2d');
 	host.appendChild(canvas);
@@ -133,7 +133,7 @@ export function createD3CanvasAligned(d3, host, stats, data, size, { ramp = 1, e
 			draw();
 		},
 		setRanging(options) {
-			const nextPad = options.pad ?? .1;
+			const nextPad = options.pad ?? 0;
 			const changed = options.useUplot != useUplot || options.useUplot && (options.ramp != ramp || options.exact != exact || nextPad != pad);
 			({ ramp, exact, useUplot } = options);
 			pad = nextPad;

@@ -132,7 +132,10 @@ export function createDemo(root) {
 			...(percent ? {
 				scales: { y: { range: (u, min, max) => min < 0 ? [-1, max > 0 ? 1 : 0] : [0, 1] } },
 				axes: [{}, { values: (u, splits) => splits.map(value => `${Math.round(value * 100)}%`) }],
-			} : {}),
+			} : {
+				// Reserve room for totals even when value labels are toggled after layout.
+				scales: { y: { range: { min: { soft: 0, pad: .1 }, max: { soft: 0, pad: .1 } } } },
+			}),
 			series,
 			cursor: { focus: { prox: 0 } },
 			focus: { alpha: 1 },

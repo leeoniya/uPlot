@@ -69,7 +69,7 @@ describe('axis range policy demo', () => {
 		assert.equal(demo.state.policies.length, 8);
 		assert.deepEqual(demo.state.policies.map(policy => policy.title), [
 			'Default policy',
-			'No zero affinity',
+			'10% padding, no zero affinity',
 			'20% zero affinity',
 			'Explicit 10% padding',
 			'Explicit soft zero',
@@ -90,14 +90,14 @@ describe('axis range policy demo', () => {
 		assert.equal(Math.max(...demo.state.scenario.data[1]), 120);
 		assert.equal(demo.state.scenario.gapRatio, .2);
 		assert.match(input('scenario').value, /start 20 \| spread 100 .* zero gap 20\.00% of span/);
-		assert.deepEqual(demo.state.policies[1].range, { zeroIf: 0, min: {}, max: {} });
+		assert.deepEqual(demo.state.policies[1].range, { zeroIf: 0, min: { pad: .1 }, max: { pad: .1 } });
 		assert.deepEqual(demo.state.policies[2].range, { zeroIf: .2, min: {}, max: {} });
 		assert.deepEqual(demo.state.policies[3].range, { min: { pad: .1 }, max: { pad: .1 } });
 		assert.deepEqual(demo.state.policies[4].range, { min: { soft: 0 }, max: { soft: 0 } });
 		assert.deepEqual(demo.state.policies[5].range, { zeroIf: 0, min: { pad: 0 }, max: { pad: 0 } });
 		demo.plots.forEach((u, i) => assertPolicyPlot(u, demo.state.scenario, demo.state.policies[i]));
 		assert.equal(demo.plots[1].scales.y.min, 0, 'padded endpoint ticks can reach zero without zero affinity');
-		assert.equal(demo.plots[0].scales.y.min, 0);
+		assert.equal(demo.plots[0].scales.y.min, 20);
 		assert.equal(demo.plots[2].scales.y.min, 0);
 		assert.deepEqual([demo.plots[5].scales.y.min, demo.plots[5].scales.y.max], [20, 120]);
 		assert.equal(root.querySelectorAll('.policy').length, 8);
@@ -129,9 +129,9 @@ describe('axis range policy demo', () => {
 			});
 			const scales = demo.plots.map(u => u.scales.y);
 			if (index == 0 || index == 1 || index == 3) {
-				assert.equal(scales[0].min, 0);
+				assert.equal(scales[0].min, dataMin);
 				assert.equal(scales[1].min, 0, 'padding can reach zero outside the affinity threshold');
-				assert.equal(scales[2].min, 0);
+				assert.equal(scales[2].min, index == 1 ? dataMin : 0);
 			}
 			if (index == 1 || index == 2) {
 				if (index == 2)
@@ -143,7 +143,7 @@ describe('axis range policy demo', () => {
 			if (index == 2)
 				assert.ok(scales[6].min > 0);
 			if (index == 4) {
-				assert.equal(scales[0].max, 0);
+				assert.equal(scales[0].max, -20);
 				assert.equal(scales[1].max, 0, 'padded negative data can reach zero without zero affinity');
 				assert.equal(scales[4].max, 0, 'explicit soft zero anchors the negative preset');
 				assert.deepEqual([scales[5].min, scales[5].max], [-120, -20]);

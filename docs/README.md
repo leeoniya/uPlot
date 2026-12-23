@@ -610,7 +610,10 @@ Both rangers use the same anchor precedence:
 4. Padding.
 
 Each side accepts `hard`, `soft`, and `pad`. There is no `mode` property or implicit `soft: 0`.
-An omitted or null `soft` supplies no soft anchor. Each side defaults to `pad: 0.1`.
+An omitted or null `soft` supplies no soft anchor.
+Ordinary numeric ranging defaults to `pad: 0.1` per side. Tick-aware ranging defaults to `pad: 0`, so the data can touch an outer tick.
+To request clearance on one side, set its `pad` to a fraction of the raw data span. For example, `max: {pad: 0.01}` requests at least 1% above the maximum.
+The outer ticks enclose the padded range, so the actual clearance can be larger.
 Supply `pad` and `zeroIf` as finite, nonnegative numbers, not strings. If you set both hard limits, `min.hard` must be less than `max.hard`.
 Malformed range options have no defined result.
 
@@ -773,6 +776,9 @@ let opts = {
 - `space` is the tick selection target in CSS pixels. A smaller target selects smaller divisors. It also accepts `(self, axisIdx, scaleMin, scaleMax, dim) => space`, where `dim` is the plot dimension along the axis in CSS pixels. The `incrs` callback receives the original target. Standard increment selection uses at least one CSS pixel, regardless of the `splits` callback. Final spacing can be smaller after overflow padding.
   For horizontal tick-aware ranging (`scale.axis`), `space` or its callback must supply a finite, positive target. The callback receives raw extrema, not display bounds.
 - `ramp` controls the interval count for tick-aware ranging. It accepts finite, nonnegative numbers and defaults to `1`. With `ramp: 0`, the default splitter returns both endpoints.
+- `exact` defaults to `false`. The default splitter puts ticks at both ends of the automatic range. It can adjust the count to fit the data more closely.
+  On short vertical axes, it can omit alternate ticks without removing either endpoint or a tick at zero. For example, `75, 80, 85, 90, 95` becomes `75, 85, 95`.
+  To align grids across independent Y axes, set `exact: true` and use the same `ramp` on each axis. Padding can change the increment but not the requested count.
 - `incrs` are divisors available for segmenting the axis to produce ticks. can also be a function of the form `(self) => divisors`.
 - `splits` accepts an array of tick positions or a callback `(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin = false) => number[]`.
   - With tick-aware ranging, `scale.axis` selects the axis that determines the bounds and increment. Its `splits` callback receives the final bounds, increment, spacing and `forceMin: true`, even for one interval. Custom splits can change the number and positions of ticks without changing the bounds.

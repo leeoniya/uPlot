@@ -11,8 +11,8 @@ function makeChart({ori, groupWidth = 0.9, distribution = SPACE_BETWEEN, hoverMo
 		scales: {
 			y: {
 				range: {
-					min: {soft: 0},
-					max: {soft: 0},
+					min: {soft: 0, pad: .1},
+					max: {soft: 0, pad: .1},
 				},
 			}
 		},
