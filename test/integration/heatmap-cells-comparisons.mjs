@@ -671,6 +671,16 @@ describe('native-library heatmap comparisons', () => {
 		finally { HTMLCanvasElement.prototype.getContext = getContext; demo?.destroy(); root.remove(); }
 	});
 
+	it('loads the Plotly and SwiftPlot versions shown in the demo headings', () => {
+		const plotly = comparisonPage('plotly');
+		const [, plotlyVersion] = plotly.querySelector('h1').textContent.match(/Plotly\.js (\d+\.\d+\.\d+)$/);
+		assert.equal(plotly.querySelector('script[src]').getAttribute('src'), `https://cdn.jsdelivr.net/npm/plotly.js-dist-min@${plotlyVersion}/plotly.min.js`);
+
+		const swiftplot = comparisonPage('swiftplot');
+		const [, swiftplotVersion] = swiftplot.querySelector('h1').textContent.match(/SwiftPlot (\d+\.\d+\.\d+)$/);
+		assert.ok(swiftplot.querySelector('script[type="module"]').textContent.includes(`import('https://esm.sh/swiftplot@${swiftplotVersion}?`));
+	});
+
 	it('loads matching upstream Bokeh core, WebGL, and plotting API bundles', () => {
 		const page = comparisonPage('bokeh');
 		const [, version] = page.querySelector('h1').textContent.match(/BokehJS (\d+\.\d+\.\d+)$/);

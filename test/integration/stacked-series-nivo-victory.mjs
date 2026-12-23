@@ -234,7 +234,7 @@ describe('Nivo and Victory injected adapters', {timeout: 5000}, () => {
 describe('Nivo and Victory pinned pages', () => {
 	for (const [id, name, packageName, version] of [
 		['nivo', 'Nivo', '@nivo/line', '0.99.0'],
-		['victory', 'Victory', 'victory', '38.2.0'],
+		['victory', 'Victory', 'victory', '38.2.1'],
 	]) {
 		it(`${name}: uses exact esm.sh pins and one external React identity`, () => {
 			const html = readFileSync(new URL(`../../demos/stacked-series-${id}.html`, import.meta.url), 'utf8');

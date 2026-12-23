@@ -343,7 +343,7 @@ describe('benchmark demo asset loader', () => {
 
 	it('loads the pinned SwiftPlot module without a chart wrapper or framework', () => {
 		const {dependencies} = loadBenchDemoSources(root, 'swiftplot');
-		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.17.0', 'module']]);
+		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.20.0', 'module']]);
 		assert.equal(dependencies[0].url, `https://esm.sh/swiftplot@${dependencies[0].version}?bundle&target=es2022&exports=hover,legend,line,plot,time`);
 		assert.deepEqual(loadBenchDemoSources(root, 'swiftplot', {dashboard: true}).dependencies, dependencies);
 	});
@@ -385,8 +385,8 @@ describe('benchmark demo asset loader', () => {
 		assert.equal(new Set(dependencies.map(dep => dep.cacheName)).size, dependencies.length);
 		const amcharts = loadBenchDemoSources(root, 'amcharts').dependencies;
 		assert.deepEqual(amcharts.map(dep => dep.url), [
-			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.3/index.js',
-			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.3/xy.js',
+			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.4/index.js',
+			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.4/xy.js',
 		]);
 		for (const dep of dependencies) {
 			assert.equal(dep.route, '/bench/vendor/' + dep.cacheName);
@@ -405,11 +405,11 @@ describe('benchmark demo asset loader', () => {
 		assert.deepEqual(d3fc.map(dep => dep.name), ['d3', 'd3fc']);
 		assert.deepEqual(d3fc[0], d3[0]);
 		const deckgl = loadBenchDemoSources(root, 'deckgl');
-		assert.deepEqual(deckgl.dependencies.map(dep => [dep.name, dep.version]), [['d3', '7.9.2'], ['deck.gl', '9.4.2']]);
+		assert.deepEqual(deckgl.dependencies.map(dep => [dep.name, dep.version]), [['d3', '7.9.2'], ['deck.gl', '9.4.3']]);
 		assert.deepEqual(deckgl.dependencies[0], d3[0]);
-		assert.equal(deckgl.dependencies[1].url, 'https://cdn.jsdelivr.net/npm/deck.gl@9.4.2/dist.min.js');
-		assert.equal(deckgl.dependencies[1].cacheName, 'deck.gl-9.4.2-dist.min.js');
-		assert.equal(deckgl.dependencies[1].route, '/bench/vendor/deck.gl-9.4.2-dist.min.js');
+		assert.equal(deckgl.dependencies[1].url, 'https://cdn.jsdelivr.net/npm/deck.gl@9.4.3/dist.min.js');
+		assert.equal(deckgl.dependencies[1].cacheName, 'deck.gl-9.4.3-dist.min.js');
+		assert.equal(deckgl.dependencies[1].route, '/bench/vendor/deck.gl-9.4.3-dist.min.js');
 		assert.equal(deckgl.files.has('/bench/deckgl.mjs'), true);
 		assert.equal(deckgl.files.has('/bench/d3.mjs'), false);
 		assert.equal(deckgl.files.has('/bench/d3fc.mjs'), false);
@@ -458,9 +458,9 @@ describe('benchmark demo asset loader', () => {
 	it('preserves both SciChart binary types and runtime option names without treating them as scripts or styles', () => {
 		const {dependencies, localScripts, localStyles, files} = loadBenchDemoSources(root, 'scichart');
 		assert.deepEqual(dependencies.map(dep => [dep.name, dep.version, dep.type, dep.option]), [
-			['scichart', '6.0.21', undefined, undefined],
-			['scichart', '6.0.21', 'wasm', 'wasmBinary'],
-			['scichart', '6.0.21', 'wasm', 'wasmNoSimdBinary'],
+			['scichart', '6.1.1', undefined, undefined],
+			['scichart', '6.1.1', 'wasm', 'wasmBinary'],
+			['scichart', '6.1.1', 'wasm', 'wasmNoSimdBinary'],
 		]);
 		assert.deepEqual(localScripts, []);
 		assert.deepEqual(localStyles, ['/bench/demo.css']);

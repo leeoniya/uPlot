@@ -1,4 +1,4 @@
-// fusioncharts@4.2.3: fusioncharts.js, then fusioncharts.timeseries.js.
+// fusioncharts@4.3.0: fusioncharts.js, then fusioncharts.timeseries.js.
 // https://www.fusioncharts.com/dev/fusiontime/fusiontime-component/y-axis-in-fusiontime
 // https://www.fusioncharts.com/dev/fusiontime/fusiontime-data-engine/fusiontime-methods
 function prepData(packed) {
@@ -33,8 +33,8 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 		// DataStore appends _row_id to input rows. Copy inside timed init so
 		// repeated samples can reuse prepData's output without vendor mutation.
 		const table = store.createDataTable(data.map(row => row.slice()), [
-			// With native calendar bins, %Q makes 4.2.3 cache the gap between the first two
-			// timestamps as the minimum bin. Numeric epochs need no parser in this mode.
+			// With native calendar bins, %Q can cache the first timestamp gap as the
+			// minimum bin. Numeric epochs need no parser in this mode.
 			{name: 'Time', type: 'date', ...(sampled ? {} : {format: '%Q'})},
 			{name: 'CPU', type: 'number'},
 			{name: 'RAM', type: 'number'},
@@ -153,7 +153,7 @@ async function resizeChart(handle, {width, height}, host, wait) {
 				listeners.push([name, listener]);
 				chart.addEventListener(name, listener);
 			};
-			// resizeTo schedules work; resized runs as a post-render job in 4.2.3.
+			// resizeTo schedules work. Wait for the post-render resized event.
 			on('resized', (event, detail) => {
 				if (Number(detail?.width) === width && Number(detail?.height) === height)
 					resolve();

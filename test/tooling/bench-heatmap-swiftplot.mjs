@@ -7,11 +7,11 @@ import {it} from 'node:test';
 import {prepareSwiftplot} from '../../scripts/bench-heatmap-swiftplot.mjs';
 
 const demo = 'demos/heatmap-cells-swiftplot.html';
-const filename = 'swiftplot-0.17.0.mjs';
+const filename = 'swiftplot-0.20.0.mjs';
 const profile = `.cache/heatmap-height-profile/${filename}`;
 const pinned = process.env.HEATMAP_SWIFTPLOT_MODULE || new URL(`../../${profile}`, import.meta.url);
-const sourceUrl = 'https://esm.sh/swiftplot@0.17.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,onHover,plot,time,zoom';
-const bundleBytes = 63230;
+const sourceUrl = 'https://esm.sh/swiftplot@0.20.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,onHover,plot,time,zoom';
+const bundleBytes = 64932;
 
 async function fixture(t) {
 	// A shared Happy DOM worker's timeout signals keep it alive after the download ends.
@@ -38,7 +38,7 @@ it('rejects the CDN wrapper, an invalid override, and a changed demo import', as
 	const requests = [];
 	globalThis.fetch = url => {
 		requests.push(url);
-		return new Response('export * from "/swiftplot@0.17.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,onHover,plot,time,zoom";');
+		return new Response('export * from "/swiftplot@0.20.0/es2022/swiftplot.bundle.mjs?exports=brush,dark,heatmap,log,onHover,plot,time,zoom";');
 	};
 	await assert.rejects(prepareSwiftplot(root, cache), /SHA-256 mismatch/);
 	assert.equal(existsSync(join(cache, filename)), false);
@@ -59,7 +59,7 @@ it('caches the verified download and returns identical local assets offline', {s
 	globalThis.fetch = url => { assert.equal(url, sourceUrl); return new Response(bytes); };
 	const result = await prepareSwiftplot(root, cache);
 	assert.equal(result.sourceUrl, sourceUrl);
-	assert.equal(result.sha256, '8d73696baea10bebed8c8e0c72c12cbd89652def964c915d2d08105b16fed718');
+	assert.equal(result.sha256, '587ff3624c4d5d4ff1cc1280f29fa7f739ec32cec61b9e3c13aa5479aca3e203');
 	assert.equal(result.module.length, bundleBytes);
 	assert.equal(result.modulePath, '/scripts/bench-heatmap-swiftplot-local.mjs');
 	assert.deepEqual(result.html, Buffer.from(text.replace(/https:\/\/esm\.sh\/[^']+/, result.modulePath)));

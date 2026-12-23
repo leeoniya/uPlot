@@ -400,8 +400,8 @@ describe('managed benchmark adapters', () => {
 		for (const [name, url] of [
 			['anychart-core.js', 'https://cdn.jsdelivr.net/npm/anychart@9.0.0/dist/js/anychart-core.min.js'],
 			['anychart-stock.js', 'https://cdn.jsdelivr.net/npm/anychart@9.0.0/dist/js/anychart-stock.min.js'],
-			['fusioncharts.js', 'https://cdn.jsdelivr.net/npm/fusioncharts@4.2.3/fusioncharts.js'],
-			['fusioncharts.timeseries.js', 'https://cdn.jsdelivr.net/npm/fusioncharts@4.2.3/fusioncharts.timeseries.js'],
+			['fusioncharts.js', 'https://cdn.jsdelivr.net/npm/fusioncharts@4.3.0/fusioncharts.js'],
+			['fusioncharts.timeseries.js', 'https://cdn.jsdelivr.net/npm/fusioncharts@4.3.0/fusioncharts.timeseries.js'],
 		]) {
 			const response = await fetch(url, {signal: AbortSignal.timeout(30000)});
 			assert.equal(response.status, 200, url);

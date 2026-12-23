@@ -309,7 +309,7 @@ function validateChart({variant, chart, host, input, operation}) {
 			throw new Error(`ChartGPU canvas backing size does not match DPR ${dpr}`);
 	}
 	if (variant === 'victory-canvas' && dpr !== 1)
-		throw new Error(`Victory CanvasGroup 38.2.0 renders at DPR 1, not DPR ${dpr}. Use --dpr 1.`);
+		throw new Error(`Victory CanvasGroup 38.2.1 renders at DPR 1, not DPR ${dpr}. Use --dpr 1.`);
 	if (variant === 'echarts-gl') {
 		const model = chart.native.getModel(), series = model.getSeries();
 		const extent = model.getComponent('xAxis').axis.scale.getExtent();

@@ -25,7 +25,7 @@ export function buildChart(raw, React, Victory) {
 			style: {grid: {stroke: 'rgba(0,0,0,0.1)'}},
 		}),
 		// VictoryStack stacks raw children A–D, then paints them in D–A order.
-		// Victory 38.2.0 treats zero as nonnegative, even inside the negative stack.
+		// Victory 38.2.1 treats zero as nonnegative, even inside the negative stack.
 		// Keep its native baseline at those samples rather than synthesizing a y0.
 		...['positive', 'negative'].map(group => h(Victory.VictoryStack, {key: group, animate: false, events: []},
 			...layers.filter(series => series.group === group).map(series => h(Victory.VictoryArea, {

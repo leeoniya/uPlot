@@ -214,9 +214,9 @@ describe('shared benchmark binary and module runtime', () => {
 	});
 
 	it('uses rewritten worker URLs and option names without mutating dependency metadata', async () => {
-		const dependency = Object.freeze({name: 'scichart', version: '6.0.21', path: '_wasm/scichart.wasm',
-			type: 'wasm', option: 'wasmBinary', url: '/bench/vendor/scichart-6.0.21-_wasm-scichart.wasm',
-			route: '/bench/vendor/scichart-6.0.21-_wasm-scichart.wasm', cacheName: 'scichart-6.0.21-_wasm-scichart.wasm'});
+		const dependency = Object.freeze({name: 'scichart', version: '6.1.1', path: '_wasm/scichart.wasm',
+			type: 'wasm', option: 'wasmBinary', url: '/bench/vendor/scichart-6.1.1-_wasm-scichart.wasm',
+			route: '/bench/vendor/scichart-6.1.1-_wasm-scichart.wasm', cacheName: 'scichart-6.1.1-_wasm-scichart.wasm'});
 		const bytes = new ArrayBuffer(8);
 		globalThis.fetch = async url => {
 			assert.equal(url, dependency.route);

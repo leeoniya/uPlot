@@ -154,7 +154,7 @@ describe('MUI X Charts native stacked-series configuration', () => {
 		const imports = importMap(html), rechartsImports = importMap(rechartsHtml);
 		for (const name of ['react', 'react-dom', 'react-dom/client']) assert.equal(imports[name], rechartsImports[name]);
 		const dependency = frameworkDependencies.muicharts.find(item => item.name === '@mui/x-charts');
-		assert.equal(dependency.version, '9.19.0');
+		assert.equal(dependency.version, '9.20.0');
 		assert.equal(imports['@mui/x-charts/LineChart'], `${dependency.url}&external=react,react-dom`);
 		assert.equal(imports['react/jsx-runtime'], 'https://esm.sh/react@19.3.1/jsx-runtime?target=es2022&deps=react@19.3.1,react-dom@19.3.1,react-is@19.3.1&external=react,react-dom');
 		const deps = new URL(imports['@mui/x-charts/LineChart']).searchParams.get('deps');

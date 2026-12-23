@@ -1,7 +1,7 @@
 import {stackedSeries, stackDimensions, stackDomain, strokeWidth, fillOpacity} from './lib/stackedSeriesData.js';
 
 export function chartOptions(raw) {
-	// CanvasJS 3.18.3 renderStackedArea accumulates one offset per x, not one per sign.
+	// CanvasJS 3.18.4 renderStackedArea accumulates one offset per x, not one per sign.
 	// The comparison mounts this adapter once for each already-signed set of rows.
 	const negative = raw.slice(1).some(row => row.some(y => y < 0));
 	const limit = stackDomain.y[1];
@@ -45,9 +45,9 @@ export async function createDemo(host, data, Library = globalThis.CanvasJS) {
 	}
 
 	try {
-		// Keep the default credit link required by @canvasjs/charts@3.18.3/LICENSE.
+		// Keep the default credit link required by @canvasjs/charts@3.18.4/LICENSE.
 		plot = new Library.Chart(root, chartOptions(data));
-		// In 3.18.3 render() completes the Canvas draw synchronously when animation is disabled.
+		// In 3.18.4 render() completes the Canvas draw synchronously when animation is disabled.
 		plot.render();
 	}
 	catch (error) {

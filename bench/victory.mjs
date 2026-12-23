@@ -18,7 +18,7 @@ export function validateInput(series, count) {
 function FreshCanvasCurve(props) {
 	const React = globalThis.benchmarkReact;
 	const {canvasRef} = benchmarkVictory.useCanvasContext();
-	// In victory-canvas 38.2.0, CanvasGroup calls clearRect(), which leaves the current path intact.
+	// In victory-canvas 38.2.1, CanvasGroup calls clearRect(), which leaves the current path intact.
 	// Reset it before CanvasCurve's useEffect calls stroke() so the update does not redraw the two-point line.
 	React.useLayoutEffect(() => { canvasRef.current?.getContext('2d')?.beginPath(); });
 	return React.createElement(benchmarkVictory.CanvasCurve, props);

@@ -2,7 +2,7 @@ import {hoverTargets, nearHoverIndex, visibleText} from './hover.mjs';
 
 // Load the production dx.viz.js from the pinned DevExpress CDN release.
 // https://js.devexpress.com/jQuery/Documentation/ApiReference/UI_Components/dxChart/
-// Evaluation warnings remain intact. Licensed runs must configure a valid v26.1 runtime key.
+// Evaluation warnings remain intact. Licensed runs must configure a valid v26.2 runtime key.
 function prepData(packed) {
 	const fields = packed[0];
 	const data = new Array((packed.length - fields - 1) / fields);

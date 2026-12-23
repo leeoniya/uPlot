@@ -228,7 +228,7 @@ async function chartSample(rows, ratio) {
 	it('checks native readiness, full paths, axes, fences and teardown at DPR 1 and 2 within 5s per sample', {timeout: 55000}, async function(t) {
 		let browser, client, server, profile, totalTimer, sampleTimer;
 		let phase = 'loading cache', log = '';
-		const report = {package: 'deck.gl', version: '9.4.2', status: 'running', sampleMs, samples: [], exceptions: []};
+		const report = {package: 'deck.gl', version: '9.4.3', status: 'running', sampleMs, samples: [], exceptions: []};
 		let rejectFailure;
 		const failure = new Promise((_, reject) => { rejectFailure = reject; });
 		failure.catch(() => {});
@@ -248,7 +248,7 @@ async function chartSample(rows, ratio) {
 			assert.ok(version, `No Chrome version in ${versionOutput.trim()}`);
 			const {files, dependencies} = loadBenchDemoSources(root, 'deckgl');
 			assert.deepEqual(dependencies.map(({name, version, cacheName}) => [name, version, cacheName]), [
-				['d3', '7.9.2', 'd3-7.9.2-dist-d3.min.js'], ['deck.gl', report.version, 'deck.gl-9.4.2-dist.min.js'],
+				['d3', '7.9.2', 'd3-7.9.2-dist-d3.min.js'], ['deck.gl', report.version, 'deck.gl-9.4.3-dist.min.js'],
 			]);
 			const assets = new Map([['/', '<!doctype html><meta charset="utf-8"><title>deck.gl hardware smoke</title><style>body{margin:0;background:white}</style>'],
 				['/bench/deckgl.mjs', files.get('/bench/deckgl.mjs')], ['/bench/hover.mjs', files.get('/bench/hover.mjs')]]);

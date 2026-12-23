@@ -270,6 +270,8 @@ Vendor license checks and publication requirements remain separate from technica
 The [benchmark guide](../../scripts/benchmarks.md#license-and-availability-limits) describes license configuration and restrictions.
 
 Twenty charts can exceed native WebGL context limits, including with `bokeh`, `d3fc`, `deckgl`, and `scichart`.
+Chrome Headless Shell 159 reported `Too many active WebGL contexts` during initialization on Linux with Vulkan.
+After context loss, deck.gl 9.4.2 and 9.4.3 timed out. SciChart 6.0.21 and 6.1.1 reloaded the page and interrupted the measurement.
 Bokeh caches its shared initializer result after module loading, not the pending promise. Concurrent first use can therefore allocate extra contexts.
 The benchmark uses no context-limit overrides, renderer fallback, or prewarming. Only dashboard Plotly uses virtual WebGL.
 ChartGPU creates one WebGPU device per chart and requires hardware WebGPU support.

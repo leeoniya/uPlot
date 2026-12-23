@@ -72,7 +72,7 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | --- | --- |
 | `uplot` | Local production assets in `dist/` |
 | `uplot-release` | `uplot` 1.6.32, production JS and CSS |
-| `swiftplot` | `swiftplot` 0.17.0, production ESM through esm.sh |
+| `swiftplot` | `swiftplot` 0.20.0, production ESM through esm.sh |
 | `chartjs` | `chart.js` 4.6.3, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
 | `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.2 |
 | `echarts` | `echarts` 6.1.0 |
@@ -81,33 +81,33 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.10.1, including `dist/features/renderer-canvas.js` |
 | `highcharts`, `highcharts-svg` | `highcharts` 13.1.1, including `modules/boost.js` |
 | `lightweight` | `lightweight-charts` 5.4.0 |
-| `plotly`, `plotly-svg` | `plotly.js-dist-min` 4.3.1 |
-| `canvasjs` | `@canvasjs/charts` 3.18.3 |
+| `plotly`, `plotly-svg` | `plotly.js-dist-min` 4.4.0 |
+| `canvasjs` | `@canvasjs/charts` 3.18.4 |
 | `zingchart` | `zingchart` 2.9.16-1 |
-| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.25.3, `index.js` and `xy.js` |
+| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.25.4, `index.js` and `xy.js` |
 | `bokeh`, `bokeh-canvas` | `@bokeh/bokehjs` 3.10.2, core, GL, and plotting API bundles |
 | `d3fc`, `d3fc-canvas` | `d3fc` 15.2.13 and `d3` 7.9.2 |
-| `deckgl` | `d3` 7.9.2, then `deck.gl` 9.4.2, `dist.min.js` |
-| `deckgl-webgpu` | `d3` 7.9.2, `@deck.gl/core` and `@deck.gl/layers` 9.4.2, `@luma.gl/webgpu` and its luma.gl peers 9.4.3 |
+| `deckgl` | `d3` 7.9.2, then `deck.gl` 9.4.3, `dist.min.js` |
+| `deckgl-webgpu` | `d3` 7.9.2, `@deck.gl/core` and `@deck.gl/layers` 9.4.3, `@luma.gl/webgpu` and its luma.gl peers 9.4.3 |
 | `agcharts` | `ag-charts-community` 15.0.0, Community UMD bundle |
 | `vega` | `vega` 6.4.3, `build/vega.min.js` |
-| `scichart` | `scichart` 6.0.21, `index.min.js` and SIMD/non-SIMD WASM assets |
+| `scichart` | `scichart` 6.1.1, `index.min.js` and SIMD/non-SIMD WASM assets |
 | `lightningchart` | `@lightningchart/lcjs` 9.1.1, `dist/lcjs.iife.es2019.js` |
-| `billboard` | `billboard.js` 4.1.5, packaged D3 bundle and CSS |
+| `billboard` | `billboard.js` 4.2.1, packaged D3 bundle and CSS |
 | `g2` | `@antv/g2` 5.4.9, Canvas bundle |
 | `g2-webgl` | `@antv/g2` 5.4.9, `@antv/g-lite` 2.7.3, `@antv/g-webgl` 2.1.4, production UMD bundles in that order |
-| `syncfusion` | `@syncfusion/ej2-charts` 35.2.15 and its global dependencies |
-| `devextreme`, `devextreme-sampled` | DevExpress 26.1.7, production `dx.viz.js` |
+| `syncfusion` | `@syncfusion/ej2-charts` 36.1.30 and its global dependencies at 36.1.28 or 36.1.30 |
+| `devextreme`, `devextreme-sampled` | DevExpress 26.2.3, production `dx.viz.js` |
 | `jscharting` | `jscharting` 3.4.0, minified `dist/jscharting.js`, reported build `3.4.0.20230215`. Standalone only. |
 | `kendo` | `@progress/kendo-ui` 2026.4.1214, `umd/kendo.dataviz.min.js`, with jQuery 4.1.0 |
 | `chartgpu` | `chartgpu` 0.4.0, production ESM through esm.sh |
 | `anychart`, `anychart-sampled` | `anychart` 9.0.0, core and stock bundles |
-| `fusiontime`, `fusiontime-sampled` | `fusioncharts` 4.2.3, core and timeseries bundles |
+| `fusiontime`, `fusiontime-sampled` | `fusioncharts` 4.3.0, core and timeseries bundles |
 | `googlecharts` | Frozen `52`, `corechart`, mutable `https://www.gstatic.com/charts/loader.js` |
-| `elastic` | `@elastic/charts` 74.2.0 and its light theme, `moment` 2.31.0, `moment-timezone` 0.5.48, `d3-array` 2.12.1 |
-| `victory`, `victory-canvas` | `victory` 38.2.0 |
+| `elastic` | `@elastic/charts` 74.3.0 and its light theme, `moment` 2.31.0, `moment-timezone` 0.5.48, `d3-array` 2.12.1 |
+| `victory`, `victory-canvas` | `victory` 38.2.1 |
 | `recharts` | `recharts` 3.11.3, `d3-scale` 4.0.3 |
-| `muicharts` | `@mui/x-charts` 9.19.0, `LineChart` entry |
+| `muicharts` | `@mui/x-charts` 9.20.0, `LineChart` entry |
 | `financialcharts` | `react-financial-charts` 2.0.1, `d3-scale` 4.0.3 |
 | `visx` | `@visx/shape`, `@visx/axis`, `@visx/scale`, and `@visx/grid` 4.0.0 |
 
@@ -259,7 +259,7 @@ Multiple observations within a minute can merge and hide peaks. This configurati
 
 Both FusionTime variants use `timeSpread` to show the full initial interval. `connectNullData` joins the two endpoints across empty bins.
 The sampled variant passes numeric timestamps without `format: '%Q'`.
-With `%Q`, FusionTime 4.2.3 can reuse the initial timestamp gap as the minimum calendar bin after a data update.
+With `%Q`, FusionTime can reuse the initial timestamp gap as the minimum calendar bin after a data update.
 
 C3 0.7.20 creates 166,650 invisible SVG circles for the full fixture despite `point.show: false`.
 Some internal transitions still run for 250 ms despite `transition.duration: 0`.
@@ -379,7 +379,7 @@ Runnable code does not establish permission for every use. The applicable vendor
 
 The adapters retain vendor technical checks, evaluation notices, and license branding.
 Successful browser rendering does not establish license or publication permission for Syncfusion, DevExtreme, JSCharting, Kendo, AnyChart, or FusionTime.
-DevExtreme evaluation warnings remain visible. Licensed v26.1 use requires the appropriate vendor runtime key.
+DevExtreme evaluation warnings remain visible. Licensed v26.2 use requires the appropriate vendor runtime key.
 The adapters do not remove branding to improve timing or appearance.
 
 The harness retains vendor license enforcement.

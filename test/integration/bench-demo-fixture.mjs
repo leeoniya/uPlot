@@ -164,7 +164,7 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 	it('pins deck.gl after D3 and permits standalone and benchmark selection', () => {
 		assert.deepEqual(demoDependencies.deckgl, [
 			{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
-			{name: 'deck.gl', version: '9.4.2', path: 'dist.min.js'},
+			{name: 'deck.gl', version: '9.4.3', path: 'dist.min.js'},
 		]);
 		assert.deepEqual(demoDependencies.deckgl[0], demoDependencies.d3[0]);
 		assert.ok(benchmarkVariants.includes('deckgl'));

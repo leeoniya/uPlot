@@ -557,9 +557,9 @@ describe('stacked-series comparison pages', () => {
 				for (const binding of ['react', 'react-dom', 'react-dom/client'])
 					assert.equal(imports[binding], reference[binding], `${id}: shared pinned React`);
 				const [binding, pathname, version] = {
-					muicharts: ['@mui/x-charts/LineChart', '/@mui/x-charts@9.19.0/LineChart', '9.19.0'],
+					muicharts: ['@mui/x-charts/LineChart', '/@mui/x-charts@9.20.0/LineChart', '9.20.0'],
 					nivo: ['@nivo/line', '/@nivo/line@0.99.0', '0.99.0'],
-					victory: ['victory', '/victory@38.2.0', '38.2.0'],
+					victory: ['victory', '/victory@38.2.1', '38.2.1'],
 				}[id];
 				const url = new URL(imports[binding]);
 				assert.equal(url.origin, 'https://esm.sh');
