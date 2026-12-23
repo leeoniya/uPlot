@@ -112,7 +112,7 @@ describe('demo migrations', () => {
 	it('disables grouped-bar drag zoom', async () => {
 		const plots = await render(barsGroupedStacked);
 		for (const plot of plots)
-			assert.equal(plot.cursor.drag.setScale, false);
+			assert.equal(plot.cursor.drag.setRange, false);
 	});
 
 	it('uses explicit baselines without bands in every grouped-bar stack', async () => {

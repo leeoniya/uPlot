@@ -237,7 +237,9 @@ describe('standalone issue demos', () => {
 		const {u, fixture} = f;
 		const first = fixture.querySelector('input');
 		const ticks = () => u.axes[0]._splits.filter(ts => new Date(ts).getUTCMonth() == 1).map(ts => new Date(ts).getUTCDate());
-		const start = ranges(u).x;
+		const start = [Date.UTC(2026, 0, 30), Date.UTC(2026, 2, 10)];
+		assert.deepEqual(ranges(u).x, start);
+		assert.equal(u.ctx.log.filter(([op]) => op === 'clearRect').length, 1, 'draw the initial view once');
 		const rect = u.over.getBoundingClientRect();
 		u.syncRect();
 
@@ -264,8 +266,7 @@ describe('standalone issue demos', () => {
 		assert.deepEqual(ticks(), [5, 12, 19, 26]);
 		await pan(-dx);
 		assert.deepEqual(ticks(), [8, 15, 22]);
-		fixture.querySelector('button').click();
-		await settle();
+		await f.reset();
 		assert.deepEqual(ranges(u).x, start);
 		assert.deepEqual(ticks(), [5, 12, 19, 26]);
 	});

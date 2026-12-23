@@ -148,7 +148,7 @@ export default function touchZoomPlugin() {
     e.preventDefault();
     const { touches } = e;
     const { pinch, ranges, axes, x, y } = gesture;
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = u.pxRatio;
     let fx, fy, xFactor, yFactor;
     if (pinch && touches.length === 2) {
       const current = distances(touches[0], touches[1]);

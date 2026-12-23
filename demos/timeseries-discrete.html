@@ -6,8 +6,15 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
+		<style>
+			body { width: max-content; }
+			#legends { display: flex; width: max-content; margin: auto; font: 12px/1.5 system-ui; }
+			#legends .duplicate-time { display: none; }
+		</style>
 	</head>
 	<body>
+		<div id="charts"></div>
+		<div id="legends"></div>
 		<script type="module">
 			import uPlot from "../dist/uPlot.esm.js";
 
@@ -19,6 +26,9 @@
 
 			// Align both plots and leave room for the first date tick.
 			const yAxisSize = 60;
+			const charts = document.querySelector('#charts');
+			const legends = document.querySelector('#legends');
+			const legend = {mount: (u, el) => legends.append(el)};
 
 			// floats
 			let data1 = [
@@ -29,6 +39,7 @@
 			const opts1 = {
 				width: 1920,
 				height: 600,
+				legend,
 				padding: [5,10,0,0],
 				cursor: {
 					y: false,
@@ -52,7 +63,7 @@
 				],
 			};
 
-			let u = new uPlot(opts1, data1, document.body);
+			new uPlot(opts1, data1, charts);
 
 
 			// discretes
@@ -68,6 +79,7 @@
 			const opts2 = {
 				width: 1920,
 				height: 200,
+				legend,
 				padding: [5,10,0,0],
 				cursor: {
 					y: false,
@@ -89,7 +101,7 @@
 					},
 				],
 				series: [
-					{},
+					{class: 'duplicate-time'},
 					{
 						stroke: "green",
 						paths: uPlot.paths.stepped({align: 1}),
@@ -108,19 +120,12 @@
 				],
 			};
 
-			let u2 = new uPlot(opts2, data2.map((vals, seriesIdx) => {
+			new uPlot(opts2, data2.map((vals, seriesIdx) => {
 				if (seriesIdx == 0)
 					return vals;
 
 				return vals.map(v => v + (seriesIdx - 1) * 2);
-			}), document.body);
-
-			// combine legends
-			setTimeout(() => {
-				let tr = u.root.querySelector('.u-series:nth-child(2)');
-				u2.root.querySelector('.u-legend tbody').insertBefore(tr, u2.root.querySelector('.u-series:nth-child(2)'));
-				u.root.querySelector('.u-legend').style.display = 'none';
-			});
+			}), charts);
 		</script>
 	</body>
 </html>

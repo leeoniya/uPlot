@@ -69,16 +69,7 @@
 				const align = opts.align ?? 0;
 
 				const gapFactor = 1 - size[0];
-
-				let font      = '';
-				let maxWidth  = 0;
-
-				function recalcDppxVars() {
-					font      = round(14 * uPlot.pxRatio) + "px Arial";
-					maxWidth  = (size[1] ?? inf) * uPlot.pxRatio;
-				}
-
-				recalcDppxVars();
+				const maxWidth = size[1] ?? Infinity;
 
 				const fillPaths = new Map();
 				const strokePaths = new Map();
@@ -120,7 +111,7 @@
 
 				function drawPaths(u, sidx, idx0, idx1) {
 					uPlot.orient(u, sidx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
-						let strokeWidth = round((series.width || 0) * uPlot.pxRatio);
+						let strokeWidth = round((series.width || 0) * u.pxRatio);
 
 						u.ctx.save();
 						rect(u.ctx, u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
@@ -136,9 +127,9 @@
 									right: -Infinity,
 									box: {
 										left: -10,
-										top: round((round(yOff + y0) - yOff) / uPlot.pxRatio),
+										top: round((round(yOff + y0) - yOff) / u.pxRatio),
 										width: 0,
-										height: round(round(hgt) / uPlot.pxRatio),
+										height: round(round(hgt) / u.pxRatio),
 										didx: null,
 									},
 								},
@@ -176,7 +167,7 @@
 							else {
 								let colWid = valToPosX(dataX[1], scaleX, xDim, xOff) - valToPosX(dataX[0], scaleX, xDim, xOff);
 								let gapWid = colWid * gapFactor;
-								let barWid = round(min(maxWidth, colWid - gapWid) - strokeWidth);
+								let barWid = round(min(maxWidth * u.pxRatio, colWid - gapWid) - strokeWidth);
 								let xShift = align == 1 ? 0 : align == -1 ? barWid : barWid / 2;
 								lane.barWid = barWid;
 								lane.xShift = xShift;
@@ -216,14 +207,14 @@
 					u.ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
 					u.ctx.clip();
 
-					u.ctx.font         = font;
+					u.ctx.font         = round(14 * u.pxRatio) + "px Arial";
 					u.ctx.fillStyle    = "black";
 					u.ctx.textAlign    = mode == 1 ? "left" : "center";
 					u.ctx.textBaseline = "middle";
 
 					uPlot.orient(u, sidx, (series, dataX, dataY, scaleX, scaleY, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
-						let strokeWidth = round((series.width || 0) * uPlot.pxRatio);
-						let textOffset = mode == 1 ? strokeWidth + 2 : 0;
+						let strokeWidth = round((series.width || 0) * u.pxRatio);
+						let textOffset = mode == 1 ? strokeWidth + 2 * u.pxRatio : 0;
 
 						let y = round(yOff + yMids[sidx - 1]);
 
@@ -256,17 +247,11 @@
 
 				return {
 					hooks: {
-						init: u => {
-							window.addEventListener('dppxchange', recalcDppxVars);
-						},
 						ready: u => {
 							if (mode == 1) {
 								let el = u.root.querySelector('.u-series:first-child .u-value');
 								legendTimeValueNode = el.firstChild ?? el.appendChild(document.createTextNode(''));
 							}
-						},
-						destroy: u => {
-							window.removeEventListener('dppxchange', recalcDppxVars);
 						},
 						drawClear: u => {
 							lanes.fill(null);
@@ -291,7 +276,7 @@
 
 									let iy = seriesIdx - 1;
 									let lane = lanes[iy];
-									let cx = round(u.cursor.left * uPlot.pxRatio);
+									let cx = round(u.cursor.left * u.pxRatio);
 									hovered[iy] = null;
 
 									if (lane == null || !u.series[seriesIdx].show || closestIdx == null || cx < 0 || cx > u.bbox.width)
@@ -321,8 +306,8 @@
 											// Cache gaps too, so moving through them does not repeat the scan.
 											span.left = left;
 											span.right = right;
-											box.left = round(left / uPlot.pxRatio);
-											box.width = round((right - left) / uPlot.pxRatio);
+											box.left = round(left / u.pxRatio);
+											box.width = round((right - left) / u.pxRatio);
 											box.didx = dataY[ix] == null ? null : ix;
 										}
 
@@ -336,8 +321,8 @@
 
 											let left = round(xPos(u, ix) - lane.xShift) - u.bbox.left;
 											if (cx >= left && cx <= left + lane.barWid) {
-												box.left = round(left / uPlot.pxRatio);
-												box.width = round(lane.barWid / uPlot.pxRatio);
+												box.left = round(left / u.pxRatio);
+												box.width = round(lane.barWid / u.pxRatio);
 												box.didx = ix;
 												hovered[iy] = box;
 												break;
@@ -410,7 +395,7 @@
 								walk(null, count, u.bbox.height, (iy, y0, hgt) => {
 									// vertical midpoints of each series' timeline (stored relative to .u-over)
 									yMids[iy] = round(y0 + hgt / 2);
-									ySplits[iy] = u.posToVal(yMids[iy] / uPlot.pxRatio, "y");
+									ySplits[iy] = u.posToVal(yMids[iy] / u.pxRatio, "y");
 								});
 
 								return ySplits;

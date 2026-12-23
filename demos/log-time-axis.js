@@ -322,7 +322,7 @@ export function createLogTimeDemo(uPlot, root, now = Date.now(), data = latencyD
 			padding: [0, TICK_MARGIN, 0, 0],
 			tzDate: ts => uPlot.tzDate(ts, 'UTC'),
 			cursor: {
-				drag: { setScale: false },
+				drag: { setRange: false },
 				sync: { key: syncKey },
 			},
 			scales: {

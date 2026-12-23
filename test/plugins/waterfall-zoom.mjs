@@ -38,7 +38,7 @@ it('handles each drag move once, including outside the overlay, and cleans up on
 
 async function chart(t, ...plugins) {
 	const u = new uPlot({
-		width: 200, height: 200, pxRatio: window.devicePixelRatio || 1,
+		width: 200, height: 200,
 		axes: [{show: false}, {show: false}], padding: [0, 0, 0, 0],
 		scales: {
 			x: {time: false, range: () => [0, 100]},
@@ -160,8 +160,10 @@ it('undoes a mouse drag back to a touch zoom and releases it on pinch-out', asyn
 	assert.equal(touch('start', [50, 50]), false, 'page scrolling resumes at full extent');
 });
 
-it('pinches around an offset center, pans to the limits, and resets on double tap', async t => {
+it('pinches around an offset center, pans to the limits, and resets on double tap at a custom pixel ratio', async t => {
 	const u = await chart(t, touchZoomPlugin());
+	u.setPxRatio(2);
+	await Promise.resolve();
 	const {range, auto} = u.scales.y;
 	const {touch} = gestures(u);
 	assert.equal(touch('start', [50, 50]), false, 'allow page scrolling at full extent');

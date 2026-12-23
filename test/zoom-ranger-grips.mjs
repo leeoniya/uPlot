@@ -4,9 +4,22 @@ import { readFileSync } from 'node:fs';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
-const html = readFileSync(new URL('../demos/zoom-ranger-grips.html', import.meta.url), 'utf8');
-const script = html.match(/<script>([^]*?)<\/script>/)[1];
-const mount = new Function('uPlot', script + '\nreturn [uRanger, uZoomed];');
+async function mount(t, demo, Plot = uPlot) {
+	const html = readFileSync(new URL(`../demos/${demo}.html`, import.meta.url), 'utf8');
+	const script = html.match(/<script>([^]*?)<\/script>/)[1];
+	const [ranger, detail] = new Function('uPlot', script + '\nreturn [uRanger, uZoomed];')(Plot);
+	t.after(() => { ranger.destroy(); detail.destroy(); });
+	await Promise.resolve();
+	return [ranger, detail];
+}
+
+class HiDpiRanger extends uPlot {
+	constructor(opts, ...args) {
+		if (opts.cursor.drag?.setRange === false)
+			opts.pxRatio = 2;
+		super(opts, ...args);
+	}
+}
 
 function mouse(target, type, clientX) {
 	const e = new MouseEvent(type, {bubbles: true, button: 0, clientX, clientY: 10});
@@ -14,10 +27,30 @@ function mouse(target, type, clientX) {
 	target.dispatchEvent(e);
 }
 
+for (const demo of ['zoom-ranger', 'zoom-ranger-xy', 'zoom-ranger-grips']) {
+	it(`${demo} starts with a full-height selection at a custom pixel ratio`, async t => {
+		const [ranger] = await mount(t, demo, HiDpiRanger);
+		assert.notEqual(ranger.pxRatio, devicePixelRatio);
+		assert.equal(ranger.select.height, parseFloat(ranger.over.style.height));
+	});
+}
+
+for (const selector of ['.u-grip-r', '.u-select']) {
+	it(`clamps ${selector} to the ranger's right edge at a custom pixel ratio`, async t => {
+		const [ranger, detail] = await mount(t, 'zoom-ranger-grips', HiDpiRanger);
+		const plotWidth = parseFloat(ranger.over.style.width);
+		const {left, width} = ranger.select;
+		const start = left + (selector === '.u-grip-r' ? width : width / 2);
+		mouse(ranger.over.querySelector(selector), 'mousedown', start);
+		mouse(document, 'mouseup', start + plotWidth);
+		await Promise.resolve();
+		assert.equal(ranger.select.left + ranger.select.width, plotWidth);
+		assert.equal(detail.scales.x.max, ranger.scales.x.max);
+	});
+}
+
 it('syncs ranger grips and ordinary drags, then resets both charts from either plot or the selection', async t => {
-	const [ranger, detail] = mount(uPlot);
-	t.after(() => { ranger.destroy(); detail.destroy(); });
-	await Promise.resolve();
+	const [ranger, detail] = await mount(t, 'zoom-ranger-grips');
 	for (const u of [ranger, detail]) {
 		u.over.getBoundingClientRect = () => new DOMRect(0, 0, parseFloat(u.over.style.width), parseFloat(u.over.style.height));
 		u.syncRect();

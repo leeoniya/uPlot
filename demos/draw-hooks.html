@@ -42,7 +42,7 @@
 					u.ctx.save();
 				//	u.ctx.rect(left, top, width, height);
 				//	u.ctx.clip();
-					u.ctx.filter = 'blur(' + radius + 'px)';
+					u.ctx.filter = 'blur(' + radius * u.pxRatio + 'px)';
 				}
 
 				function stopBlur(u) {
@@ -58,7 +58,7 @@
 			}
 
 			function seriesMediansPlugin({ lineWidth = 50, blur = 6 } = {}) {
-				lineWidth *= devicePixelRatio;
+
 				let medians;
 
 				function hexToRgbA(hex, a) {
@@ -95,10 +95,10 @@
 					ctx.rect(left, top, width, height);
 					ctx.clip();
 					ctx.strokeStyle = hexToRgbA(_stroke, 0.2);
-					ctx.lineWidth = lineWidth;
+					ctx.lineWidth = lineWidth * u.pxRatio;
 
 					if (blur)
-						ctx.filter = 'blur(' + blur + 'px)';
+						ctx.filter = 'blur(' + blur * u.pxRatio + 'px)';
 
 					ctx.beginPath();
 					ctx.moveTo(left, cy);
@@ -117,11 +117,9 @@
 			}
 
 			function seriesPointsPlugin({ spikes = 4, outerRadius = 8, innerRadius = 4} = {}) {
-				outerRadius *= devicePixelRatio;
-				innerRadius *= devicePixelRatio;
 
 				// https://stackoverflow.com/questions/25837158/how-to-draw-a-star-by-using-canvas-html5
-				function drawStar(ctx, cx, cy) {
+				function drawStar(ctx, cx, cy, outerRadius, innerRadius) {
 					let rot = Math.PI / 2 * 3;
 					let x = cx;
 					let y = cy;
@@ -154,13 +152,15 @@
 
 					ctx.fillStyle = _stroke;
 
+					const outer = outerRadius * u.pxRatio;
+					const inner = innerRadius * u.pxRatio;
 					let j = i0;
 
 					while (j <= i1) {
 						let val = u.data[i][j];
 						let cx = Math.round(u.valToPos(u.data[0][j], 'x', true));
 						let cy = Math.round(u.valToPos(val, scale, true));
-						drawStar(ctx, cx, cy);
+						drawStar(ctx, cx, cy, outer, inner);
 						ctx.fill();
 						j++;
 					};
@@ -184,7 +184,6 @@
 			}
 
 			function renderStatsPlugin({ textColor = 'red', font} = {}) {
-				font = font ?? `${Math.round(12 * devicePixelRatio)}px Arial`;
 
 				let startRenderTime;
 
@@ -199,11 +198,12 @@
 
 					ctx.save();
 
-					ctx.font = font;
+					ctx.font = font ?? `${Math.round(12 * u.pxRatio)}px Arial`;
 					ctx.fillStyle = textColor;
 					ctx.textAlign = "left";
 					ctx.textBaseline = "top";
-					ctx.fillText(displayText, left + 10, top + 10);
+					const pad = 10 * u.pxRatio;
+					ctx.fillText(displayText, left + pad, top + pad);
 
 					ctx.restore();
 				}

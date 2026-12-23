@@ -291,7 +291,7 @@ export function barChartPlugin({
 			}, opts.cursor, {
 				x: false,
 				y: false,
-				drag: { setScale: false },
+				drag: { setRange: false },
 				dataIdx: hover.dataIdx,
 				points: { bbox: hover.bbox },
 			});

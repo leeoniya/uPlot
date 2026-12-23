@@ -30,7 +30,6 @@ function makeChart() {
 			},
 			{
 				scale: 'z',
-				range: (u, min, max) => [Math.ceil(min), Math.ceil(max)],
 				values: (u, vals, space) => vals.map(v => v + '° C'),
 				side: 1,
 				grid: {show: false},

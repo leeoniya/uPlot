@@ -122,7 +122,7 @@
 						const {min, max} = u.scales.x;
 						const left = Math.round(uRanger.valToPos(min, 'x'));
 						const width = Math.round(uRanger.valToPos(max, 'x')) - left;
-						const height = uRanger.bbox.height / devicePixelRatio;
+						const height = uRanger.bbox.height / uRanger.pxRatio;
 						uRanger.setSelect({left, width, height}, false);
 					}],
 				},
@@ -148,7 +148,7 @@
 
 				const {target, clientX} = e;
 				const {left: start, width} = uRanger.select;
-				const maxRight = uRanger.bbox.width / uPlot.pxRatio;
+				const maxRight = uRanger.bbox.width / uRanger.pxRatio;
 				let lastX = clientX;
 
 				function move(e) {

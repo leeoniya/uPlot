@@ -20,6 +20,19 @@
 				overflow: hidden;
 				border: 1px solid #ccc;
 			}
+
+			#weight-height .uplot {
+				width: 100%;
+				height: 100%;
+				grid-template-columns: max-content minmax(0, 1fr) max-content;
+				grid-template-rows: auto auto minmax(0, 1fr) auto;
+			}
+
+			/* The grid sizes the plot after the title and legend wrap. */
+			#weight-height .u-wrap {
+				width: auto !important;
+				height: auto !important;
+			}
 		</style>
 	</head>
 	<body>
@@ -313,12 +326,9 @@
 			const host = document.body.appendChild(document.createElement('div'));
 			host.id = 'weight-height';
 
-			let titleLegendHeight;
 			const observer = new ResizeObserver(([{contentRect}]) => {
-				const width = Math.floor(contentRect.width);
-				const height = Math.floor(contentRect.height) - titleLegendHeight;
-				if (width > 0 && height > 0)
-					weightHeight.setSize({width, height});
+				if (contentRect.width > 0 && contentRect.height > 0)
+					weightHeight.setSize(contentRect);
 			});
 
 			function weightHeightValues(u, seriesIdx, dataIdx) {
@@ -332,13 +342,10 @@
 			const weightHeight = new uPlot({
 				title: 'Weight vs. Height',
 				mode: 2,
-				width: host.clientWidth,
-				height: host.clientHeight,
+				width: 0,
+				height: 0,
 				hooks: {
-					ready: [u => {
-						titleLegendHeight = u.root.querySelector('.u-title').offsetHeight + u.root.querySelector('.u-legend').offsetHeight;
-						observer.observe(host);
-					}],
+					init: [u => observer.observe(u.root.querySelector('.u-wrap'))],
 					destroy: [() => observer.disconnect()],
 				},
 				legend: {live: false},

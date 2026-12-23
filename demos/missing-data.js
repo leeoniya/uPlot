@@ -30,17 +30,6 @@ function renderGaps() {
     title: "Missing Data (null values)",
     width: 1920,
     height: 600,
-    /*
-        hooks: {
-            setLegend: [
-                u => {
-                    if (u.legend.idx == null) {
-                        u.setLegend({idx: u.data[0].length - 1}, false);
-                    }
-                },
-            ]
-        },
-    */
     series: [
       {},
       {

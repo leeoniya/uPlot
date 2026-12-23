@@ -28,7 +28,7 @@ const script = html.match(/<script\b[^>]*type="module"[^>]*>([^]*?)<\/script>/)?
 assert.ok(script, 'scatter demo has an inline module');
 const source = script.replace(/^\s*import\s+[^\n]+;\s*$/gm, '').replace(/let points\s*=\s*10000\s*;/, 'let points = 4;');
 const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-const runDemo = new AsyncFunction('uPlot', 'scatterPlugin', 'readText', source + '\nreturn {u: u2, shapeToggle, host};');
+const runDemo = new AsyncFunction('uPlot', 'scatterPlugin', 'readText', 'ResizeObserver', source + '\nreturn {u: u2, shapeToggle, host};');
 
 async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData, levels = false, weightHeight = false, configure = () => {}} = {}) {
 	const indexes = [], titles = [];
@@ -100,7 +100,7 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 		if (opts.title == 'Weight vs. Height') {
 			if (!weightHeight)
 				return {};
-			Object.assign(opts, {width: 640, height: 400, pxRatio});
+			opts.pxRatio = pxRatio;
 			return weightHeightPlot = new uPlot(opts, demoData, target);
 		}
 		assert.equal(opts.title, 'Bubble Plot');
@@ -114,10 +114,17 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 	}
 	Object.assign(DemoPlot, uPlot);
 	const trackedPlugin = createTrackedPlugin(uPlot, TrackedFlatbush);
-	const {u, shapeToggle, host} = await runDemo(DemoPlot, trackedPlugin, weightHeight ? readText : () => '');
+	let resize;
+	const {u, shapeToggle, host} = await runDemo(DemoPlot, trackedPlugin, weightHeight ? readText : () => '', class {
+		constructor(callback) {
+			resize = (width, height) => callback([{contentRect: new DOMRect(0, 0, width, height)}]);
+		}
+		observe(el) { assert.ok(el.matches('#weight-height .u-wrap')); }
+		disconnect() {}
+	});
 	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level', 'Weight vs. Height']);
 	return {
-		u, scatter, levelPlot, weightHeightPlot, shapeToggle, indexes,
+		u, scatter, levelPlot, weightHeightPlot, shapeToggle, indexes, resize,
 		latest(count) {
 			const index = indexes.at(-1);
 			assert.ok(index, 'draw creates an index');
@@ -531,6 +538,10 @@ describe('scatter demo bubbles', () => {
 		t.mock.getter(document.documentElement, 'clientHeight', () => 768);
 		await plot(undefined, {weightHeight: true});
 		const u = demo.weightHeightPlot;
+		assert.equal(u.status, 0, 'wait for the grid before drawing');
+		demo.resize(640, 400);
+		await tick();
+		assert.deepEqual([u.width, u.height], [640, 400]);
 		t.mock.method(u.over, 'getBoundingClientRect', () => new DOMRect(0, 0, u.bbox.width, u.bbox.height));
 		u.syncRect();
 		const tooltip = u.over.querySelector('.u-tooltip');
@@ -543,8 +554,9 @@ describe('scatter demo bubbles', () => {
 			assert.equal(tooltip.querySelector('tbody .u-label').textContent, label);
 			assert.deepEqual([...tooltip.querySelectorAll('.u-value')].map(el => el.textContent), [height, weight]);
 			if (si == 1) {
-				u.setSize({width: 800, height: 480});
+				demo.resize(800, 480);
 				await tick();
+				assert.deepEqual([u.width, u.height], [800, 480]);
 			}
 		}
 		u.setCursor({left: 1, top: 1});
