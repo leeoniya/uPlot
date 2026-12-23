@@ -1,4 +1,4 @@
-import { zoomRanges } from './zoom-ranges.js';
+import { zoomOpts, snapshotRanges, applyRanges } from './zoom-ranges.js';
 
 /**
  * uPlot Zoom Plugin
@@ -8,19 +8,15 @@ import { zoomRanges } from './zoom-ranges.js';
  * - Right click: Zoom out one step
  * - Middle click: Reset to initial state
  * - Zoom stack management
- * - Scroll freeze for time-based charts
  * - Click on axis extremes to edit limits (treated as zoom)
  *
  * Options:
- * - scrollingFreeze: Enable scroll freeze behavior for time-based charts (default: false)
- * - freezeThreshold: Threshold for freeze detection as fraction of X range (default: 0.025 = 2.5%)
  * - editAxis: Enable click-to-edit axis limits (default: true)
  */
 
 function zoomPlugin(opts = {}) {
   const editAxis = opts.editAxis ?? true;
   const zoomStack = [];
-  let zoom;
   let dragStart = null;
   let dragRect = null;
   let u = null;
@@ -40,8 +36,6 @@ function zoomPlugin(opts = {}) {
       u.cursor.drag.y = false;
       u.cursor.drag.setRange = false;
     }
-
-    zoom = zoomRanges(u, opts, () => zoomStack.length > 0);
 
     // Add event listeners
     over.addEventListener('mousedown', onMouseDown);
@@ -142,12 +136,9 @@ function zoomPlugin(opts = {}) {
     over.ownerDocument.removeEventListener('mouseup', onMouseUp);
   }
 
-  function zoomIn(ranges, followData) {
-    zoomStack.push({ ranges: zoom.snapshot(), frozen: zoom.frozen });
-    zoom.setFrozen(zoom.frozen || zoom.shouldFreeze(ranges.x.max, u.scales.x));
-    if (followData) zoom.follow(ranges.x);
-    zoom.disableAuto();
-    zoom.apply(ranges);
+  function zoomIn(ranges) {
+    zoomStack.push(snapshotRanges(u, true));
+    applyRanges(u, ranges);
   }
 
   function performZoom(x1, y1, x2, y2) {
@@ -159,33 +150,20 @@ function zoomPlugin(opts = {}) {
       const max = key === 'x' ? Math.max(x1, x2) : Math.min(y1, y2);
       ranges[key] = { min: u.posToVal(min, key), max: u.posToVal(max, key) };
     }
-    zoomIn(ranges, true);
+    zoomIn(ranges);
   }
 
   function onRightClick(e) {
     e.preventDefault();
-    zoomOut();
+    applyRanges(u, zoomStack.pop());
   }
 
   function onMiddleClick(e) {
     if (e.button === 1) {
       e.preventDefault();
-      resetZoom();
+      zoomStack.length = 0;
+      applyRanges(u);
     }
-  }
-
-  function zoomOut() {
-    if (zoomStack.length === 0) return resetZoom();
-    const { ranges, frozen } = zoomStack.pop();
-    zoom.setFrozen(frozen);
-    zoom.follow(ranges.x, true);
-    zoom.apply(ranges);
-    if (zoomStack.length === 0) zoom.restoreAuto();
-  }
-
-  function resetZoom() {
-    zoomStack.length = 0;
-    zoom.reset();
   }
 
   // === Axis editing ===
@@ -396,9 +374,9 @@ function zoomPlugin(opts = {}) {
     if (extreme === 'min' && newValue >= currentMax) return;
     if (extreme === 'max' && newValue <= currentMin) return;
 
-    const ranges = zoom.snapshot();
+    const ranges = snapshotRanges(u);
     ranges[scaleKey][extreme] = newValue;
-    zoomIn(ranges, false);
+    zoomIn(ranges);
   }
 
   function closeEditor() {
@@ -431,14 +409,7 @@ function zoomPlugin(opts = {}) {
     }
   }
 
-  return {
-    hooks: {
-      init,
-      setData: () => zoom.scroll(),
-      setSeries: () => zoom.preserve(),
-      destroy
-    }
-  };
+  return { opts: zoomOpts, hooks: { init, destroy } };
 }
 
 export default zoomPlugin;

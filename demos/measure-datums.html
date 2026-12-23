@@ -43,7 +43,7 @@
 
 			const clearDatums = (u) => {
 				x1 = x2 = y1 = y2 = null;
-				u.redraw();
+				u.redraw(false);
 			};
 
 			const drawDelta = (u) => {
@@ -83,11 +83,11 @@
 										if (e.key == "1") {
 											x1 = u.posToVal(left, "x");
 											y1 = u.posToVal(top, "y");
-											u.redraw();
+											u.redraw(false);
 										} else if (e.key == "2") {
 											x2 = u.posToVal(left, "x");
 											y2 = u.posToVal(top, "y");
-											u.redraw();
+											u.redraw(false);
 										}
 									}
 								}

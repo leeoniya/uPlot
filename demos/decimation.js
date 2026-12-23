@@ -59,8 +59,8 @@ function renderSpikes(nonUniform) {
     width: 500,
     height: 250,
     scales: {
-      x: {time: false, range: () => [0, data[0][data[0].length - 1]]},
-      y: {range: () => [-120, 120]},
+      x: {time: false, range: [0, data[0].at(-1)]},
+      y: {range: [-120, 120]},
     },
     series: [
       {},

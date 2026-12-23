@@ -103,7 +103,7 @@ export const libraries = {
 export function referenceOptions(data) {
 	return {
 		width, height, legend: {show: false}, cursor: {show: false}, select: {show: false},
-		scales: {x: {time: false, range: () => [data[0][0], data[0].at(-1)]}, y: {range: () => [-120, 120]}},
+		scales: {x: {time: false, range: [data[0][0], data[0].at(-1)]}, y: {range: [-120, 120]}},
 		series: [{}, {stroke: green, width: 1, points: {show: false}}],
 	};
 }

@@ -494,7 +494,8 @@ Zero counts use 1, as in the log-scale demo.
 One chart starts with a scalar table legend through `legend.mode: 'table'` and a right-side position through `legend.side: 1`.
 A mode selector offers inline and table layouts. A position selector offers top, right, bottom, and left.
 Mode and position changes recreate the chart because `legend.mode` and `legend.side` are initialization options.
-The demo preserves behavior, control values, cursor position, scale bounds, and series visibility.
+The demo preserves behavior, control values, cursor position, the X window, and series visibility.
+The new chart calculates Y bounds from the visible series. Restoring explicit Y bounds would lock the scale.
 An external behavior selector starts with a simple five-server limit, without filtering or sorting.
 The other behaviors show top servers, select nearby servers, or rank all servers.
 Behavior changes replace all three callbacks and call `setLegend({})`, without chart recreation or cursor movement.

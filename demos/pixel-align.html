@@ -7,11 +7,9 @@
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
 	</head>
 	<body>
-		<p>By default µPlot will round down all coordinates to integer values for crisp looking charts and
-			maximum drawing speed. However this introduces a caterpillar effect on live updating charts:
-		</p>
+		<p>By default, µPlot rounds coordinates to the nearest pixel for crisp lines. This can cause jitter as the chart scrolls:</p>
 		<div id="chart1"></div>
-		<p>You can turn off this rounding by setting opts.pxAlign and series.pxAlign to 0:</p>
+		<p>Set <code>pxAlign: 0</code> on the chart to turn off rounding for all series:</p>
 		<div id="chart2"></div>
 		<script src="../dist/uPlot.iife.js"></script>
 		<script>
@@ -19,52 +17,31 @@
 			const interval = 1000;
 			const loop = 1000;
 
-			const data = [
-				[],
-				[],
-				[],
-				[],
-				[],
-			];
+			const data = [[], [], [], []];
 
 			function addData() {
 				if (data[0].length == loop) {
-					data[0].shift();
-					data[1].shift();
-					data[2].shift();
-					data[3].shift();
+					for (const column of data)
+						column.shift();
 				}
 
 				data[0].push(Date.now());
 				data[1].push(0 - Math.random());
 				data[2].push(-1 - Math.random());
 				data[3].push(-2 - Math.random());
+
+				u1.setData(data, false);
+				u2.setData(data, false);
 			}
 
-			setInterval(addData, interval);
-
-			function getSize() {
-				return {
-					width: window.innerWidth - 100,
-					height: window.innerHeight / 3,
-				}
-			}
-
-			const scales = {
-				x: {},
-				y: {
-					auto: false,
-					range: [-3.5, 1.5]
-				}
-			};
-
-			const opts1 = {
-				title: "pxAlign: 1 (default)",
-				...getSize(),
+			const opts = {
+				width: window.innerWidth - 100,
+				height: window.innerHeight / 3,
 				ms: 1,
-				scales,
-				series:
-				[
+				scales: {
+					y: {auto: false, range: [-3.5, 1.5]},
+				},
+				series: [
 					{},
 					{
 						stroke: "red",
@@ -87,57 +64,18 @@
 				],
 			};
 
-			let u1 = new uPlot(opts1, data, document.getElementById('chart1'));
-
-			const opts2 = {
-				title: "pxAlign: 0 (off)",
-				...getSize(),
-				pxAlign: 0,
-				ms: 1,
-				scales,
-				pxSnap: false,
-				series:
-				[
-					{},
-					{
-						stroke: "red",
-						paths: uPlot.paths.linear(),
-						spanGaps: true,
-						pxAlign: 0,
-						points: { show: true }
-					},
-					{
-						stroke: "blue",
-						paths: uPlot.paths.spline(),
-						spanGaps: true,
-						pxAlign: 0,
-						points: { show: true }
-					},
-					{
-						stroke: "purple",
-						paths: uPlot.paths.stepped({align: 1, pxSnap: false}),
-						spanGaps: true,
-						pxAlign: 0,
-						points: { show: true }
-					},
-				],
-			};
-
-			let u2 = new uPlot(opts2, data, document.getElementById('chart2'));
-
+			const u1 = new uPlot({...opts, title: "pxAlign: 1 (default)"}, data, document.getElementById('chart1'));
+			const u2 = new uPlot({...opts, title: "pxAlign: 0 (off)", pxAlign: 0}, data, document.getElementById('chart2'));
 
 			function update() {
-				const now 	= Date.now();
-				const scale = {min: now - windowSize, max: now};
-
-				u1.setData(data, false);
-				u2.setData(data, false);
-				u1.setScale('x', scale);
-				u2.setScale('x', scale);
+				const now = Date.now();
+				u1.setRange('x', now - windowSize, now);
+				u2.setRange('x', now - windowSize, now);
 
 				requestAnimationFrame(update);
 			}
 
+			setInterval(addData, interval);
 			requestAnimationFrame(update);
 		</script>
 	</body>

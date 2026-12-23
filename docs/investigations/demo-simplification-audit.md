@@ -1,0 +1,97 @@
+# Demo simplification audit
+
+Scope: `master` at `1d5dd39b` plus the working-tree [hook contract](../README.md#hooks-and-option-callbacks). This audit proposes changes to demos and plugins, not to the core.
+
+**Restoring automatic bounds as explicit bounds locks the scale.** The picture stays the same, but the next visibility or data change can leave stale bounds. The audit found this problem in the legend and waterfall demos.
+
+| Priority | Demo | Result |
+| --- | --- | --- |
+| Done | Ranger grips | One initial selection write. Both charts reset together. Both handles and the selection body follow the release position. |
+| Done | Legend selection | Layout changes preserve X zoom and keep Y automatic. |
+| Done | Waterfall zoom | One draw per visibility change. Undo restores manual bounds and recalculates automatic bounds. |
+| Done | Waterfall replay | The image scrolls under a fixed zoom. Neither zoom plugin needs a `setData` hook. |
+| 1 | Heatmap, issue #764 | A hook calls a method that changes the same chart. |
+| Done | X and XY rangers | Native drag sync and one initial selection write. The custom pixel ratio issue remains open. |
+| Done | Pixel alignment | Two charts now send four data notifications for two appends, down from 240. |
+| Done | Scroll, measurements, fixed ranges | The demos use automatic scroll invalidation, cached paths, and fixed bounds. |
+
+## Rangers
+
+### X and XY
+
+[Zoom ranger](../../demos/zoom-ranger.html#L34) and [XY ranger](../../demos/zoom-ranger-xy.html#L35) use [native drag sync](../../src/uPlot.js#L3428). The X ranger uses `drag: {setRange: false}`. Its detail chart uses the default X drag. Both XY charts retain `y: true`, `dist`, `uni`, and `sync.scales`.
+
+Each demo constructs the fixed-size ranger first. The detail chart reads its initial X bounds in `ready` and calls `uRanger.setSelect({left, width, height}, false)` once. The ranger already has its layout, so no microtask is necessary. All 21 comparisons per demo matched the previous behavior, including drags and resets from either chart.
+
+**Open: custom pixel ratios.** With a chart ratio of 2 and a window ratio of 1, all three demos set a 66 px selection on a 33 px plot. The instance ratio `uRanger.pxRatio` gave 33 px. The grips demo also uses the global ratio to clamp the right edge.
+
+### Grips
+
+The [grips demo](../../demos/zoom-ranger-grips.html#L61) now uses the same native drag sync as the X ranger. The old `setSelect` and `setScale` hooks copied bounds between the charts. Together with the deferred `ready` callback, they wrote the initial selection three times. The detail chart now [sets it once](../../demos/zoom-ranger-grips.html#L121). Y-only changes no longer update it.
+
+A double-click on either chart restores the full X range and clears the selection and grips. The [ranger binding](../../demos/zoom-ranger-grips.html#L76) also accepts double-clicks from the selection and its handles. The default handler only accepts events directly on the overlay. The next drag on either chart restores the grips.
+
+Only custom drags of the selection body or handles [update both charts explicitly](../../demos/zoom-ranger-grips.html#L180). A programmatic `setRange()` does not publish a drag. The [demo regression test](../../test/zoom-ranger-grips.mjs) covers rapid grip movement, reset, and subsequent drags from both charts.
+
+**Fixed: lost release position.** The old throttle kept only the first move per frame. Moves of +10 and +30 px followed by release at +40 px produced +10 px. The [drag handler](../../demos/zoom-ranger-grips.html#L154) now applies each new X position immediately. The final position was +40 px. A click or release at the same X position causes no extra update.
+
+## Automatic and manual ranges
+
+### Legend layout changes
+
+[Legend selection](../../demos/legend-selection.js#L222) offers X zoom only. The demo used to restore both X and Y bounds after a layout change. The new chart treated the calculated Y limits as a manual zoom. With only the last server visible, Y stayed at `[1, 1000000]` instead of `[1000, 100000]`.
+
+The demo now restores the X window and series visibility but keeps `y: {distr: 3}` automatic. The [regression test](../../test/legend-selection-demo.mjs#L497) hides all but the last server after reconstruction. It verifies that Y refits without a change to the X window.
+
+### Waterfall zoom
+
+[Manual bounds](../../dist/uPlot.d.ts#L89) already survive visibility changes. The mouse and touch plugins no longer use `setSeries` hooks to restore the same bounds in separate microtasks.
+
+| Hide series 1 after zoom in the [zoom fixture](../../test/plugins/waterfall-zoom.mjs#L107) | Draws before | Draws now |
+| --- | ---: | ---: |
+| Mouse plugin | 2 | 1 |
+| Mouse and touch plugins | 3 | 1 |
+
+The original probe kept X `[51, 100]` and Y `[4, 64]`. Without a shift to the latest sample, the test keeps the exact drag bounds of X `[50, 99]` and Y `[4, 64]`. The [waterfall panel](../../demos/schottky-spectrum/schottky-waterfall.js#L452) has no legend. These counts describe the plugin fixture, not normal spectrum updates.
+
+**Last undo.** The old code restored calculated bounds as explicit limits. The [waterfall regression test](../../test/plugins/waterfall-zoom.mjs#L78) zooms from 16 bins to `[4, 12]`, undoes the zoom, then appends a 32-bin spectrum. Y now changes to `[0, 32]` instead of staying at `[0, 16]`.
+
+The [history snapshot](../../demos/schottky-spectrum/zoom-ranges.js#L14) reads `_lock` and saves only manual limits on independent scales. [Undo](../../demos/schottky-spectrum/zoom-plugin.js#L156) requests `null, null` for the other independent scales. This preserves a [manual X window](../../test/plugins/waterfall-zoom.mjs#L125) or a [previous touch zoom](../../test/plugins/waterfall-zoom.mjs#L139).
+
+Neither plugin replaces live `range` or `auto` callbacks during a gesture. The [X policy](../../demos/schottky-spectrum/zoom-ranges.js#L2) prevents a full reset on `setData()` during a manual zoom. The waterfall already sets `x.auto: false`. The [touch plugin](../../demos/schottky-spectrum/touch-zoom-plugin.js#L85) tracks the full limits separately from the zoomed view.
+
+### Waterfall replay
+
+The [original CERN demo](https://michi.web.cern.ch/tmp/uPlot/waterfall/schottky-waterfall.js) came from [issue #1141](https://github.com/leeoniya/uPlot/issues/1141). It loaded all 1,000 spectra into a 1,000-column history before replay. Each tick replaced the oldest column. The last index in `data[0]` stayed at `999`.
+
+The `waterfall-demo` branch, the first import (`e2f6948c`), and the [current demo](../../demos/schottky-spectrum/schottky-waterfall.js#L547) use `null` for `data[0]`. None enabled `scrollingFreeze`. That option required an advancing X value in `data[0]`. It could not hold a historical spectrum in place as the columns moved.
+
+We removed `scrollingFreeze`, `freezeThreshold`, and both zoom plugins’ `setData` hooks. The [image buffer](../../demos/schottky-spectrum/schottky-waterfall.js#L504) still advances under a [fixed zoom](../../test/plugins/waterfall-zoom.mjs#L78). The [raster tests](../../test/plugins/waterfall-raster.mjs#L49) cover the pixels at the buffer boundary.
+
+## Same-chart hook calls
+
+The [contract](../README.md#hooks-and-option-callbacks) permits chart readback, external UI updates, and event registration in hooks. Only regular `legend.mount` permits synchronous `setSize()` on that chart. An event handler can call setters directly. Consecutive calls already share a commit unless the caller needs synchronous results.
+
+
+- **Heatmap.** [prepare()](../../demos/lib/heatmapPlugin.js#L216) calls `redraw(false, true)` from `setData`. Labels, log spacing, and the zero bucket can change without a change in bounds. Removing the redraw alone leaves stale axes. A plugin flag let the caller request layout immediately after `setData()` returned, before the pending draw. All 21 [frame tests](../../test/plugins/heatmap-frame-updates.mjs#L544) passed, with no layout for count-only changes. Any API change must cover [cells](../../demos/heatmap-cells.js#L236), [aggregation](../../demos/heatmap-aggregation.js#L77), and the [documented update sequence](../../demos/lib/heatmapPlugin.md#L23). Do not defer a second draw.
+- **[Issue #764](../../demos/issues/issue-764-stable-time-ticks.html#L28).** `ready: [reset]` calls `setRange()` on the same chart. A single `queueMicrotask(() => reset(u))` after construction passed all 18 issue tests. Constructor bounds alone failed the pan test. The [pan plugin](../../demos/lib/panZoomPlugin.js#L32) first needs the full navigation extent for `bounds: 'initial'`. The initial display window is narrower.
+
+## Smaller changes
+
+- **[Pixel alignment](../../demos/pixel-align.html#L22).** Both charts call `setData(data, false)` only after an append. The [frame callback](../../demos/pixel-align.html#L70) still calls `setRange('x', now - windowSize, now)` on each chart. Across 120 simulated frames and two appends, the charts kept all 240 range updates and 240 draws. Data notifications fell from 240 to 4. Bounds, visible indices, alignment, and stroke paths matched. Without any `setData()` calls, the indices stayed null.
+- **[Measurements](../../demos/measure-datums.html#L44).** Marker edits and clears use `redraw(false)`. Keys `1`, `2`, and `Escape` produced the same markers and delta text. The series reused its path on all three draws.
+- **[Scroll sync](../../demos/scroll-sync.html#L63).** The core captures scroll and invalidates `u.rect` without a container handler. After a nested scroll, the next read returned the new top (−35 instead of 10) without an eager geometry read.
+- **[Decimation](../../demos/decimation.js#L62) and [reduction accuracy](../../demos/reduction-accuracy.js#L106).** Both demos use `[min, max]` for fixed limits. Two concrete bounds [disable the default scan](../../src/uPlot.js#L617). All 13 focused tests passed after the [options test](../../test/integration/reduction-accuracy.mjs#L39) compared arrays instead of calling functions.
+- **Open: obsolete options.** Replace `cursor.drag.setScale` with `cursor.drag.setRange` in [fetch zoom](../../demos/zoom-fetch.html#L18), [log time](../../demos/log-time-axis.js#L325), [bars](../../demos/lib/barChartPlugin.js#L294), and [stream data](../../demos/stream-data.html#L81). The public `setScale()` method and `setScale` hook are **not** deprecated. Remove the unused [axis `range`](../../demos/dependent-scale.js#L33). Keep the conversion on the derived scale. Remove the commented [nested legend setter](../../demos/missing-data.js#L33).
+
+## Cases that need different treatment
+
+- **[Fetch zoom](../../demos/zoom-fetch.html#L44).** Native drag, `x.auto: false`, and `setData(response)` matched the immediate mock response. With a delayed response, native zoom changed the view before the data arrived and drew twice. If the selection must stay visible until the response arrives, keep the manual sequence.
+- **[Scatter sizing](../../demos/scatter.html#L316).** The chart measures the title and legend once after the first draw. Try zero initial dimensions and observe the [grid-sized `.u-wrap`](../../demos/resize.html#L132). Verify narrow layouts and legend wrapping in a browser.
+- **[Combined legends](../../demos/timeseries-discrete.html#L118).** The demo moves a table row between charts after a timeout. Hover and series toggles still worked. Mounting both complete legends in a shared host avoids dependence on row order. It also needs a layout for the duplicate time row.
+- **Chart pixels.** Review [timeline](../../demos/timeline-discrete.html#L76), [draw hooks](../../demos/draw-hooks.html#L60), [resize](../../demos/update-cursor-select-resize.html#L44), and [touch zoom](../../demos/schottky-spectrum/touch-zoom-plugin.js#L151) for the same instance-ratio issue. Browser comparison canvases can still need the window ratio.
+- **Keep intentional policies.** The [wheel demo](../../demos/zoom-wheel.html#L32) refits Y only on reset. The [heatmap](../../demos/heatmap-cells.js#L428) restores only manual zooms. [Bar distribution](../../demos/lib/barChartPlugin.js#L147) can change geometry without a scale change. Old-build repros [#882](../../demos/issues/issue-882-ranger-selection.html#L11), [#1055](../../demos/issues/issue-1055-synced-selection.html#L31), and [#1063](../../demos/issues/issue-1063-scrollbar-set-scale.html#L22) need their original API calls.
+
+## Evidence and limits
+
+The probes used the demo scripts, current source, Happy DOM, and instrumented or raster canvas contexts. The initial probes applied changes in memory only. The follow-up probes used the updated demos for the rows marked **Done**. Counts describe calls or draws, not browser timings. The unchanged baseline across 16 relevant test files was 568 passes, one skip, and no failures. Browser layout and pointer capture still need separate checks.

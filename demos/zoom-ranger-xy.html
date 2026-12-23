@@ -12,9 +12,6 @@
 				width: 800px;
 			}
 
-			.uplot .select {
-				background: rgba(127,0,256,0.3);
-			}
 		</style>
 	</head>
 	<body>
@@ -35,10 +32,7 @@
 				data[1][i] = y;
 			}
 
-			let initXmin =  1.0;
-			let initXmax =  4.5;
-		//	let initYmin = -1.5;
-		//	let initYmax =  1.5;
+			const sync = {key: "moo", scales: ["x", "y"]};
 
 			const rangerOpts = {
 				width: 800,
@@ -47,17 +41,8 @@
 					points: {
 						show: false,
 					},
-					drag: {
-						setScale: false,
-						x: true,
-						y: true,
-						dist: 10,
-						uni: 10
-					},
-					sync: {
-						key: "moo",
-						scales: ["x", "y"]
-					}
+					drag: {setRange: false, y: true, dist: 10, uni: 10},
+					sync,
 				},
 				legend: {
 					show: false
@@ -66,12 +51,6 @@
 					x: {
 						time: false,
 					},
-				//	y: {
-				//		auto: false,
-				//		min: initYmin,
-				//		max: initYmax,
-				//		range: () => [initYmin, initYmax],
-				//	},
 				},
 				series: [
 					{},
@@ -79,35 +58,16 @@
 						stroke: "purple",
 					}
 				],
-				hooks: {
-					ready: [
-						uRanger => {
-							let left = Math.round(uRanger.valToPos(initXmin, 'x'));
-							let width = Math.round(uRanger.valToPos(initXmax, 'x')) - left;
-							let height = uRanger.bbox.height / devicePixelRatio;
-							uRanger.setSelect({left, width, height}, false);
-						}
-					]
-				}
 			};
 
 			let uRanger = new uPlot(rangerOpts, data, document.body);
 
 			const zoomedOpts = {
-			//	title: "Zoomed Area",
 				width: 800,
 				height: 400,
 				cursor: {
-					drag: {
-						x: true,
-						y: true,
-						dist: 10,
-						uni: 20
-					},
-					sync: {
-						key: "moo",
-						scales: ["x", "y"]
-					}
+					drag: {y: true, dist: 10, uni: 20},
+					sync,
 				},
 				select: {
 					over: false,
@@ -115,15 +75,9 @@
 				scales: {
 					x: {
 						time: false,
-						min: initXmin,
-						max: initXmax,
+						min: 1,
+						max: 4.5,
 					},
-				//	y: {
-				//		auto: false,
-				//		min: initYmin,
-				//		max: initYmax,
-				//		range: () => [initYmin, initYmax],
-				//	},
 				},
 				series: [
 					{
@@ -133,7 +87,16 @@
 						label: "sin(x)",
 						stroke: "purple",
 					}
-				]
+				],
+				hooks: {
+					ready: [u => {
+						const {min, max} = u.scales.x;
+						const left = Math.round(uRanger.valToPos(min, 'x'));
+						const width = Math.round(uRanger.valToPos(max, 'x')) - left;
+						const height = uRanger.bbox.height / devicePixelRatio;
+						uRanger.setSelect({left, width, height}, false);
+					}],
+				},
 			};
 
 			let uZoomed = new uPlot(zoomedOpts, data, document.body);

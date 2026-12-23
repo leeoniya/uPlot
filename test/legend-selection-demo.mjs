@@ -493,6 +493,13 @@ describe('legend selection demo', () => {
 			window.dispatchEvent(new Event('resize'));
 			await frame();
 			assertReadback(root, demo);
+
+			for (let si = 1; si < u.series.length - 1; si++)
+				u.setSeries(si, { show: false });
+			await frame();
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], scales.slice(0, 2));
+			assert.ok(u.scales.y.min > scales[2] && u.scales.y.max < scales[3],
+				'Y still fits the last visible server after a layout change');
 		}
 		finally {
 			demo.destroy();

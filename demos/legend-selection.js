@@ -155,7 +155,7 @@ export function createDemo(root) {
 				focus: { prox: -1 },
 			},
 			legend: { ...config.legend, mode: mode.value, side: Number(position.value) },
-			scales: { x: saved?.x ?? {}, y: { ...saved?.y, distr: 3 } },
+			scales: { x: saved?.x ?? {}, y: { distr: 3 } },
 			axes: [{}, { size: 70, label: 'Players (log scale)' }],
 			series: [
 				{ label: 'Time' },
@@ -223,7 +223,6 @@ export function createDemo(root) {
 		const saved = {
 			cursor: { left: u.cursor.left, top: u.cursor.top },
 			x: { min: u.scales.x.min, max: u.scales.x.max },
-			y: { min: u.scales.y.min, max: u.scales.y.max },
 			shown: u.series.map(series => series.show),
 		};
 		u.destroy();

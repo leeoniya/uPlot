@@ -36,8 +36,8 @@ describe('reduction accuracy comparisons', () => {
 	it('uses the default uPlot pathbuilder without input reduction or pixel-ratio overrides', () => {
 		for (const {data} of accuracyCases) {
 			const opts = referenceOptions(data);
-			assert.deepEqual(opts.scales.x.range(), [data[0][0], data[0].at(-1)]);
-			assert.deepEqual(opts.scales.y.range(), [-120, 120]);
+			assert.deepEqual(opts.scales.x.range, [data[0][0], data[0].at(-1)]);
+			assert.deepEqual(opts.scales.y.range, [-120, 120]);
 			assert.equal(opts.series[1].paths, undefined);
 			assert.equal(opts.series[1].pxAlign, undefined);
 			assert.equal(opts.pxRatio, undefined);

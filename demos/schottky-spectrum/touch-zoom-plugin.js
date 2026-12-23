@@ -1,4 +1,4 @@
-import { zoomRanges } from './zoom-ranges.js';
+import { zoomOpts, snapshotRanges, applyRanges } from './zoom-ranges.js';
 
 // Project the starting interval once. Only the output range changes during a gesture.
 function startAxis(scale, range, bounds, horizontal) {
@@ -66,34 +66,31 @@ function distances(a, b) {
   };
 }
 
-export default function touchZoomPlugin(opts = {}) {
-  let u, over, zoom;
+export default function touchZoomPlugin() {
+  let u, over;
+  const bounds = Object.create(null);
   let gesture = null;
   let lastTouchTime = 0;
 
   function init(plot) {
     u = plot;
     over = u.over;
-    zoom = zoomRanges(u, opts, () => !atInitialBounds());
+
     over.addEventListener('touchstart', onTouchStart, { passive: false });
     over.addEventListener('touchmove', onTouchMove, { passive: false });
     over.addEventListener('touchend', onTouchEnd, { passive: false });
     over.addEventListener('touchcancel', onTouchEnd, { passive: false });
   }
 
-  function updateBounds() {
-    for (const key in zoom.initial) {
-      const { min, max } = u.scales[key];
-      zoom.initial[key].min = min;
-      zoom.initial[key].max = max;
-    }
+  function setScale(u, key) {
+    // Keep the full navigation extent while either plugin controls the view.
+    const { from, min, max, _lock } = u.scales[key];
+    if (from == null && (!_lock || !bounds[key])) bounds[key] = { min, max };
   }
 
   function atInitialBounds() {
-    const { x } = zoom.initial;
-    if (x.auto !== false) return u.scales.x.range === x.range;
-    for (const key in zoom.initial) {
-      const { min, max } = zoom.initial[key];
+    for (const key in bounds) {
+      const { min, max } = bounds[key];
       const scale = u.scales[key];
       if (Math.abs(scale.min - min) >= 1e-6 || Math.abs(scale.max - max) >= 1e-6) return false;
     }
@@ -101,8 +98,8 @@ export default function touchZoomPlugin(opts = {}) {
   }
 
   function canPan() {
-    for (const key in zoom.initial) {
-      const { min, max } = zoom.initial[key];
+    for (const key in bounds) {
+      const { min, max } = bounds[key];
       if (min == null || max == null) continue;
       const scale = u.scales[key];
       const span = max - min;
@@ -112,15 +109,6 @@ export default function touchZoomPlugin(opts = {}) {
   }
 
   function onTouchStart(e) {
-    zoom.syncScales();
-    for (const key in zoom.initial) {
-      const { min, max } = zoom.initial[key];
-      if (min == null || max == null || (key !== 'x' && min == 0 && max == 0)) {
-        updateBounds();
-        break;
-      }
-    }
-
     const { touches } = e;
     if (touches.length === 1) {
       // Leave single-finger scrolling to the page until the chart is zoomed.
@@ -131,7 +119,7 @@ export default function touchZoomPlugin(opts = {}) {
       e.preventDefault();
       const now = Date.now();
       if (now - lastTouchTime < 300) {
-        zoom.reset();
+        applyRanges(u);
         lastTouchTime = 0;
         return;
       }
@@ -140,11 +128,10 @@ export default function touchZoomPlugin(opts = {}) {
       e.preventDefault();
     } else return;
 
-    zoom.disableAuto(true);
-    const ranges = zoom.snapshot();
+    const ranges = snapshotRanges(u);
     const axes = [];
-    for (const key in ranges) {
-      axes.push(startAxis(u.scales[key], ranges[key], zoom.initial[key], key === 'x'));
+    for (const key in bounds) {
+      axes.push(startAxis(u.scales[key], ranges[key], bounds[key], key === 'x'));
     }
     const a = touches[0], b = touches[1];
     const rect = over.getBoundingClientRect();
@@ -179,26 +166,13 @@ export default function touchZoomPlugin(opts = {}) {
       if (axis.horizontal) transform(axis, fx, xFactor);
       else transform(axis, fy, yFactor);
     }
-    zoom.apply(ranges);
-    zoom.setFrozen(zoom.shouldFreeze(ranges.x.max, zoom.initial.x));
+    applyRanges(u, ranges);
   }
 
   function onTouchEnd(e) {
-    if (e.touches.length !== 0) return;
+    if (!gesture || e.touches.length !== 0) return;
     gesture = null;
-    if (atInitialBounds()) zoom.reset();
-    else zoom.setFrozen(zoom.shouldFreeze(u.scales.x.max, zoom.initial.x));
-  }
-
-  function setScale() {
-    // setData fires before uPlot has the new limits.
-    if (u.scales.x.range === zoom.initial.x.range) updateBounds();
-  }
-
-  function setData() {
-    if (gesture) return;
-    zoom.syncScales();
-    zoom.scroll(zoom.initial.x);
+    if (atInitialBounds()) applyRanges(u);
   }
 
   function destroy() {
@@ -210,5 +184,5 @@ export default function touchZoomPlugin(opts = {}) {
     }
   }
 
-  return { hooks: { init, setData, setScale, setSeries: () => zoom.preserve(), destroy } };
+  return { opts: zoomOpts, hooks: { init, setScale, destroy } };
 }

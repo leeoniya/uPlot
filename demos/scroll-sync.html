@@ -2,7 +2,7 @@
 <html>
 	<head>
 		<meta charset="utf-8">
-		<title>Scroll syncRect()</title>
+		<title>Cursor alignment in a scrollable container</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
@@ -37,7 +37,7 @@
 			const opts = {
 				width: 400,
 				height: 200,
-				title: ".syncRect()",
+				title: "Automatic cursor alignment on scroll",
 				scales: {
 					x: {
 						time: false,
@@ -60,12 +60,7 @@
 				],
 			};
 
-			let fooEl = document.querySelector("#foo");
-			let u = new uPlot(opts, data, fooEl);
-
-			fooEl.onscroll = e => {
-				u.syncRect();
-			};
+			new uPlot(opts, data, document.querySelector("#foo"));
 		</script>
 	</body>
 </html>
