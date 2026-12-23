@@ -31,7 +31,11 @@ plot.setData(frame.data);
 
 Without a new config, the plugin compares the heatmap facet tuple (`frame.data[1]`) by reference. If the tuple is the same object, the plugin reuses the prepared heatmap. A new tuple triggers preparation, even with the original columns. A new `config()` call forces preparation at the next data update, even with the original tuple.
 
-For a label-only change, stage the updated grid before you call `plot.setData(frame.data)`. Preparation uses the `setData` hook before scale calculation. If you use `plot.batch()`, keep hook deferral off.
+For a label-only change, stage the updated grid before you call `plot.setData(frame.data)`. If you use `plot.batch()`, keep hook deferral off.
+
+The `setData` hook prepares the frame before scale calculation. If labels or log ticks change, the hook calls [`plot.redraw(false, true)`](../../docs/README.md#hooks-and-option-callbacks) to refresh the axes in the same commit. Count-only updates do not request axis layout.
+
+`heatmap.scanY()` returns the outer Y edges of the prepared grid. The plugin uses this function as the default `scales.y.scan`. A custom scan can call `heatmap.scanY()` to adjust the bounds.
 
 ## Painting and hover
 
@@ -145,7 +149,11 @@ The first column holds the shared timestamps. Each series has one field in `sche
 
 **Bucket labels.** Ascending `le` rows use `(lo, hi]` with a `-Inf` lower end. Ascending `ge` rows use `[lo, hi)` with a `+Inf` upper end. Irregular paired Y edges use `(lo, hi]`. A null edge marks an open end. In either representation, `grid.y.labels` contains the source strings.
 
-Ordinal ticks show the original strings at integer ranks. Numeric ticks use the normal formatter, except at the finite grid edge that represents `-Inf` or `+Inf`. Zoom does not move that label to another tick. Custom axis splits and values take precedence.
+The plugin sets axis defaults in `opts`, before uPlot normalizes the options. Explicit `axis.splits` and `axis.values` take precedence independently. The plugin leaves time axes unchanged.
+
+Ordinal ticks show the original strings at integer ranks. Numeric ticks use `opts.fmtNum` or, by default, `uPlot.fmtNum` with the precision of the visible ticks. The plugin option `formatY(value)` overrides this formatter for numeric Y ticks.
+
+At a finite grid edge that represents an open end, the label stays `-Inf` or `+Inf` even with `formatY`. Zoom does not move that label to another tick.
 
 If a linear display ends at an open grid edge, the default splits include a tick at that edge. The endpoint replaces the nearest numeric tick only if the two ticks are closer than the axis’s minimum spacing. Log and asinh displays keep their native split positions.
 

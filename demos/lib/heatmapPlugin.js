@@ -1,3 +1,4 @@
+import uPlot from '../../src/uPlot.js';
 import { prepareHeatmapColorScale } from './heatmapColorLut.js';
 import { compileGridAxis, factorInfo } from './heatmapGrid.js';
 import { heatmapRunEnd, onLogGrid } from './heatmapFrame.js';
@@ -32,10 +33,11 @@ const integerColumn = a => ArrayBuffer.isView(a) && (a instanceof Uint8Array || 
 // and count for a current source index, or null for a miss or no prepared cells.
 // Each successful cellAt call overwrites the same result object for this plugin instance.
 // On a category axis, the midpoint is the label index.
+// formatY(value) overrides numeric Y labels except at open ends.
 // onPrepare receives (u, minY, maxY, asinhThreshold, zeroMin, zeroMax). Empty data has null extrema.
 // zeroMin and zeroMax are the source bounds of the straddling bucket, or undefined if absent.
 // asinhThreshold is the smallest nonzero absolute edge of a regular Y bucket, with fallback 1.
-export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, hover = true, tooltip = false, onHover, onPrepare } = {}) {
+export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: colorOption = ['steelblue'], colorScale = 'linear', colorDomain = [null, null], onColorScale, hover = true, tooltip = false, formatY, onHover, onPrepare } = {}) {
 	let painter;
 	let grid, preparedFacets, gridY, frameCounts, axesChanged = false;
 	let xRange = [null, null], yRange = [null, null], asinhThreshold = 1;
@@ -439,47 +441,30 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 		return null;
 	}
 
+	const scanY = () => yRange;
 
-	function initLabelAxis(axis, opts) {
-		const key = axis.scale;
-		if (!axis.show || (key !== 'x' && key !== 'y')) return;
-		const state = key === 'x' ? x : y;
-		const {splits, values} = axis;
-		if (opts?.splits == null) {
-			axis.splits = (u, i, min, max, incr, space, forceMin) => {
-				const labels = state.labels;
-				if (!labels) {
-					const ticks = splits(u, i, min, max, incr, space, forceMin);
-					if ((state.openMin != null || state.openMax != null) && u.scales[key].distr === 1)
-						includeOpenEnds(ticks, min, max, state, incr * (axis._space / space));
-					return ticks;
-				}
-				const step = state.rankAlign === 0 ? Math.max(1, Math.ceil(incr)) : 1, ticks = [];
-				for (let v = Math.max(0, Math.ceil(min / step) * step); v <= max && v < labels.length; v += step)
-					ticks.push(v);
-				return ticks;
-			};
-		}
-		if (opts?.values == null) {
-			axis.values = (u, ticks, ...rest) => {
-				if (state.labels) return ticks.map(v => state.labels[v] ?? null);
-				const text = values(u, ticks, ...rest);
-				const {openMin, openMax} = state;
-				if (openMin != null || openMax != null) {
-					for (let i = 0; i < ticks.length; i++) {
-						const v = ticks[i];
-						if (v == null) continue;
-						if (atEdge(v, openMin)) text[i] = '-Inf';
-						else if (atEdge(v, openMax)) text[i] = '+Inf';
-					}
-				}
-				return text;
-			};
-		}
+	function setLabelAxes(opts) {
+		const axes = opts.axes ??= [];
+		axes[0] ??= {};
+		axes[1] ??= {};
+		const format = opts.fmtNum ?? uPlot.fmtNum;
+
+		axes.forEach((axis, i) => {
+			const key = axis.scale ?? (i === 0 ? 'x' : 'y');
+			if (axis.show === false || (key !== 'x' && key !== 'y')) return;
+			const scale = opts.scales[key];
+			if (scale.time) return;
+
+			const state = key === 'x' ? x : y;
+			if ((scale.distr ?? 1) === 1)
+				axis.splits ??= gridSplits(state);
+			axis.values ??= gridValues(state, format, key === 'y' && formatY);
+		});
 	}
 
 	return {
 		config,
+		scanY,
 		get asinhThreshold() { return asinhThreshold; },
 		cellAt,
 		filterLogSplits,
@@ -489,7 +474,8 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 			const x = scales.x ??= {}, y = scales.y ??= {};
 			x.time ??= false;
 			x.scan ??= () => xRange;
-			y.scan ??= () => yRange;
+			y.scan ??= scanY;
+			setLabelAxes(opts);
 			const series = opts.series[seriesIdx];
 			series.facets = [{ scale: 'x', sorted: 1 }, { scale: 'y' }];
 			series.paths = () => null;
@@ -504,10 +490,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 			}
 		},
 		hooks: {
-			init: (u, opts) => {
-				painter = createHeatmapPainter(hover);
-				u.axes.forEach((axis, i) => initLabelAxis(axis, opts.axes?.[i]));
-			},
+			init: () => { painter = createHeatmapPainter(hover); },
 			setData: prepare,
 			...(hover && {
 				drawClear: invalidate, // Hidden and empty series can skip paths entirely.
@@ -545,6 +528,37 @@ function mapRows(ys, out, {index, values}) {
 		}
 		out[i] = row;
 	}
+}
+
+function gridSplits(state) {
+	return (u, i, min, max, incr, space, forceMin) => {
+		if (state.labels) {
+			const step = state.rankAlign === 0 ? Math.max(1, Math.ceil(incr)) : 1, ticks = [];
+			for (let v = Math.max(0, Math.ceil(min / step) * step); v <= max && v < state.labels.length; v += step)
+				ticks.push(v);
+			return ticks;
+		}
+		const ticks = uPlot.numSplits(u, i, min, max, incr, space, forceMin);
+		if (state.openMin != null || state.openMax != null)
+			includeOpenEnds(ticks, min, max, state, incr * (u.axes[i]._space / space));
+		return ticks;
+	};
+}
+
+function gridValues(state, format, unitFormat) {
+	return (u, ticks) => {
+		const {labels, openMin, openMax} = state;
+		if (labels) return ticks.map(v => labels[v] ?? null);
+
+		const dec = unitFormat ? 0 : uPlot.numDec(ticks);
+		const fmt = dec > 100 ? uPlot.fmtNum : format;
+		return ticks.map(v => {
+			if (v == null) return unitFormat ? null : '';
+			if (atEdge(v, openMin)) return '-Inf';
+			if (atEdge(v, openMax)) return '+Inf';
+			return unitFormat ? unitFormat(v) : fmt(v === 0 ? 0 : v, dec);
+		});
+	};
 }
 
 // On a linear axis minGap is the axis's minimum tick spacing in data units.

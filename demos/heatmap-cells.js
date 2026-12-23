@@ -1,4 +1,5 @@
 import uPlot from '../src/uPlot.js';
+import { log2AxisValsFilt } from '../src/opts.js';
 import { rangeY } from '../src/rangeY.js';
 import { generateHeatmapCells } from './lib/heatmapCellsData.js';
 import { adaptHeatmapFrame, inferHeatmapGrid } from './lib/heatmapFrameAdapters.js';
@@ -346,7 +347,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 				x: { time, range: exactRange },
 				y: {
 					distr, log: logBase, asinh: () => heatmap.asinhThreshold,
-					...(tickAware ? {axis: 1} : {range: frameYRange}),
+					...(tickAware ? {axis: 1, scan: () => includeZero(...heatmap.scanY())} : {range: frameYRange}),
 				},
 			},
 			axes: [
@@ -360,23 +361,6 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 					size: histogram ? uPlot.autoAxisSize : 85,
 				},
 			],
-			hooks: {init: [u => {
-				if (tickAware) {
-					const y = u.scales.y, scan = y.scan;
-					y.scan = (...args) => includeZero(...scan(...args));
-				}
-				const axis = u.axes[1], filter = axis.filter;
-				// Supply the numeric fallback before the plugin installs its grid-label formatter.
-				if (yKind !== 'category' && (!histogram || numericView && yUnit))
-					axis.values = (u, splits) => splits.map(v => v == null ? null : formatY(v));
-				// Layout filters the labels first. Both line passes use those same positions until the next layout.
-				let candidates, visible;
-				axis.filter = (u, splits, ...rest) => {
-					candidates = splits;
-					return visible = filter(u, splits, ...rest);
-				};
-				axis.ticks.filter = axis.grid.filter = (u, splits, ...rest) => splits === candidates ? visible : axis.filter(u, splits, ...rest);
-			}]},
 			series: [
 				{},
 				{ label: 'Heatmap', values: cellHover ? cellValues : undefined },
@@ -384,6 +368,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 			],
 			plugins: [heatmap = heatmapPlugin({
 				hover: cellHover, tooltip: true,
+				formatY: yKind !== 'category' && (!histogram || numericView && yUnit) ? formatY : undefined,
 				cellGap: () => gap,
 				zeroHeight,
 				colors: () => palette,
@@ -410,7 +395,22 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 				mouseleave: () => null,
 			};
 		}
-		if (isLog) Object.assign(opts.axes[1], {logExp: true, filter: heatmap.filterLogSplits});
+		if (isLog || distr === 4) {
+			const axis = opts.axes[1];
+			const filter = isLog ? heatmap.filterLogSplits : log2AxisValsFilt;
+			if (isLog) axis.logExp = true;
+
+			// Layout filters the labels first. Grid lines and ticks reuse the same positions.
+			let candidates, visible;
+			axis.filter = (u, splits, ...rest) => {
+				candidates = splits;
+				return visible = filter(u, splits, ...rest);
+			};
+			axis.grid = axis.ticks = {
+				...axisLines,
+				filter: (u, splits, ...rest) => splits === candidates ? visible : filter(u, splits, ...rest),
+			};
+		}
 		return new uPlot(opts, null, host);
 	}
 

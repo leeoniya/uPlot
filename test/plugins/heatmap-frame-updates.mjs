@@ -432,6 +432,71 @@ describe('sparse heatmap frame updates', () => {
 		assert.deepEqual(pixel(u, 0, 2), navy);
 	});
 
+	it('supplies default axis callbacks in opts and keeps their identities through init', async t => {
+		const instance = heatmapPlugin();
+		const grid = {x: categoryAxis(['A', 'B']), y: {start: 0, bins: 4, align: 1, step: .25}};
+		instance.config({grid});
+		let configured, initialized;
+		const callbacks = axes => axes.map(({splits, values}) => [splits, values]);
+		const observer = {
+			opts: (u, opts) => { configured = callbacks(opts.axes); },
+			hooks: {init: u => { initialized = callbacks(u.axes); }},
+		};
+		const {u} = await mount(t, instance, true, {
+			axes: undefined, plugins: [instance, observer], data: data([0], [0], [2]),
+		});
+		assert.equal(configured.length, 2);
+		assert.ok(configured.flat().every(fn => typeof fn === 'function'));
+		assert.deepEqual(initialized, configured);
+		assert.deepEqual(u.axes[0]._values, ['A', 'B']);
+		assert.equal(u.scales.y.scan, instance.scanY);
+		assert.deepEqual(instance.scanY(), [0, 1]);
+		assert.deepEqual(u.axes[1].values(u, [0, .25, .5]), ['0.00', '0.25', '0.50']);
+	});
+
+	it('leaves hidden, unrelated and time axes alone and uses native log and asinh splits', async t => {
+		for (const [distr, splits] of [[3, uPlot.logSplits], [4, uPlot.asinhSplits]]) {
+			const instance = heatmapPlugin();
+			const x = {start: 60000, bins: 4, step: 60000, align: -1, time: true};
+			instance.config({grid: {x, y: {start: 1, bins: 4, factor: 2, align: 1}}});
+			const observer = {opts(u, {axes}) {
+				for (const i of [0, 2, 3]) {
+					assert.equal(axes[i].splits, undefined);
+					assert.equal(axes[i].values, undefined);
+				}
+				assert.equal(axes[1].splits, undefined);
+			}};
+			const {u} = await mount(t, instance, true, {
+				ms: 1, plugins: [instance, observer], data: data([60000], [1], [2]),
+				scales: {x: {time: true, range: exactRange}, y: {range: exactRange, distr}, other: {range: [0, 1]}},
+				axes: [{}, {}, {show: false}, {scale: 'other'}],
+			});
+			assert.ok(u.axes[0]._values.length);
+			assert.equal(u.axes[1].splits, splits);
+		}
+	});
+
+	it('uses chart precision for visible numeric ticks and bypasses the formatter above 100 places', async t => {
+		const {u} = await mount(t, heatmapPlugin(), true, {
+			axes: [{show: false}],
+			fmtNum: (v, dec) => `${uPlot.fmtNum(v, dec)}!`,
+		});
+		const {values} = u.axes[1];
+		assert.deepEqual(values(u, [-0, null, .25, .5]), ['0.00!', '', '0.25!', '0.50!']);
+		assert.deepEqual(values(u, [0, null, 1]), ['0!', '', '1!']);
+		assert.deepEqual(values(u, [0, 1e-101]), ['0e+0', '1e-101']);
+	});
+
+	it('applies formatY only to numeric Y ticks between open ends', async t => {
+		const instance = heatmapPlugin({formatY: v => `${v} ms`});
+		const y = {start: 0, bins: 3, align: 1, step: 1, labels: ['-Inf', '1', '2', '+Inf']};
+		const {u, apply} = await mount(t, instance, true, {fmtNum: v => `n${v}`});
+		await apply({data: data([0], [0], [1]), grid: {x: y, y}});
+		const ticks = [0, 1, null, 3];
+		assert.deepEqual(u.axes[0].values(u, ticks), ['-Inf', 'n1', '', '+Inf']);
+		assert.deepEqual(u.axes[1].values(u, ticks), ['-Inf', '1 ms', null, '+Inf']);
+	});
+
 	it('refreshes ordinal edge labels without changing the cells or adding a paint', async t => {
 		const {u, apply} = await mount(t, heatmapPlugin(), true);
 		const raw = data([0], [2], [3]);

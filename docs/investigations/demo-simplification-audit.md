@@ -10,7 +10,8 @@ Scope: `master` at `1d5dd39b` plus the working-tree [hook contract](../README.md
 | Done | Legend selection | Layout changes preserve X zoom and keep Y automatic. |
 | Done | Waterfall zoom | One draw per visibility change. Undo restores manual bounds and recalculates automatic bounds. |
 | Done | Waterfall replay | The image scrolls under a fixed zoom. Neither zoom plugin needs a `setData` hook. |
-| 1 | Heatmap, issue #764 | A hook calls a method that changes the same chart. |
+| Keep | Heatmap | The synchronous `setData` hook requests axis layout only for changes to labels or ticks. |
+| 1 | Issue #764 | The `ready` hook calls `setRange()` on the same chart. |
 | Done | X and XY rangers | Native drag sync and one initial selection write. The custom pixel ratio issue remains open. |
 | Done | Pixel alignment | Two charts now send four data notifications for two appends, down from 240. |
 | Done | Scroll, measurements, fixed ranges | The demos use automatic scroll invalidation, cached paths, and fixed bounds. |
@@ -70,10 +71,12 @@ We removed `scrollingFreeze`, `freezeThreshold`, and both zoom plugins’ `setDa
 
 ## Same-chart hook calls
 
-The [contract](../README.md#hooks-and-option-callbacks) permits chart readback, external UI updates, and event registration in hooks. Only regular `legend.mount` permits synchronous `setSize()` on that chart. An event handler can call setters directly. Consecutive calls already share a commit unless the caller needs synchronous results.
+The [contract](../README.md#hooks-and-option-callbacks) permits two synchronous layout requests on the same chart. Both reach uPlot before layout in the same commit.
 
+- **Keep: legend measurement.** The regular `legend.mount` callback can measure the legend and call `u.setSize()`. The [first layout and draw](../../test/legend-contracts.mjs#L316) use that size. This exception excludes `tooltip.mount`.
+- **Keep: heatmap axes.** In the `setData` hook, [prepare()](../../demos/lib/heatmapPlugin.js#L218) calls `u.redraw(false, true)` for changes to labels, log spacing, log origin, or the zero bucket. Scale bounds can stay the same. Without this request, the axes can show stale ticks. The [frame tests](../../test/plugins/heatmap-frame-updates.mjs#L609) require one draw per update and no layout for count-only changes.
 
-- **Heatmap.** [prepare()](../../demos/lib/heatmapPlugin.js#L216) calls `redraw(false, true)` from `setData`. Labels, log spacing, and the zero bucket can change without a change in bounds. Removing the redraw alone leaves stale axes. A plugin flag let the caller request layout immediately after `setData()` returned, before the pending draw. All 21 [frame tests](../../test/plugins/heatmap-frame-updates.mjs#L544) passed, with no layout for count-only changes. Any API change must cover [cells](../../demos/heatmap-cells.js#L236), [aggregation](../../demos/heatmap-aggregation.js#L77), and the [documented update sequence](../../demos/lib/heatmapPlugin.md#L23). Do not defer a second draw.
+The [cells](../../demos/heatmap-cells.js#L237) and [aggregation](../../demos/heatmap-aggregation.js#L77) demos keep the [documented update sequence](../../demos/lib/heatmapPlugin.md#L23). A prototype exposed a plugin flag to the caller. It passed all 21 frame tests but made the caller responsible for axis layout.
 - **[Issue #764](../../demos/issues/issue-764-stable-time-ticks.html#L28).** `ready: [reset]` calls `setRange()` on the same chart. A single `queueMicrotask(() => reset(u))` after construction passed all 18 issue tests. Constructor bounds alone failed the pan test. The [pan plugin](../../demos/lib/panZoomPlugin.js#L32) first needs the full navigation extent for `bounds: 'initial'`. The initial display window is narrower.
 
 ## Smaller changes

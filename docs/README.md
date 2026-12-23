@@ -4,6 +4,7 @@
 - [Data Format](#data-format)
 - [Data Modes: Aligned and Faceted](data-modes.md)
 - [Basics](#basics)
+- [Hooks and option callbacks](#hooks-and-option-callbacks)
 - [Initial Size and Legend](#initial-size-and-legend)
 - [Numeric Formatting](#numeric-formatting)
 - [Date Formatting](#date-formatting)
@@ -165,6 +166,27 @@ Treat native builder results and their paths as read-only. A builder can return 
 The native point builder can reuse a single path for unfiltered points without `each`. If `points.filter` returns an array, the builder draws that selection without replacing the cached path. Builders with `each`, `disp` or `batch: false` do not cache point geometry.
 
 ---
+#### Hooks and option callbacks
+
+**Except for the two layout requests below, do not change the same chart from hooks or option callbacks.** This includes setters, `redraw()`, `batch()`, `clearCache()`, and `destroy()`.
+A hook can run before uPlot finishes an update. A nested change can overwrite pending work, leave stale bounds, or trigger a feedback loop.
+uPlot does not detect these calls or guarantee another draw.
+
+- Use hooks, including `init` and `ready`, to read chart state, update external UI, or install event listeners. Draw hooks can paint on `u.ctx` and must restore its state.
+- In option callbacks, use the supplied arguments and return the requested values or objects. Read-only methods such as `valToPos()` are safe. Do not use the chart as scratch storage.
+- Plugin `opts` callbacks can change the supplied options before initialization.
+
+Two synchronous calls can affect layout in the same commit:
+
+- **`legend.mount` → `u.setSize()`**: The regular `legend.mount` callback can measure the legend and supply the size for the [first layout](#initial-size-and-legend). This exception does not apply to `tooltip.mount`.
+- **`hooks.setData` → `u.redraw(false, true)`**: If new data changes tick positions or labels without a change in scale bounds, the hook can request axis recalculation. The [heatmap plugin](../demos/lib/heatmapPlugin.js#L218) does this before layout. With `batch(fn, true)`, hooks run too late to affect that commit.
+
+Call setters directly from application code or event handlers. Synchronous changes to scale ranges and series visibility share the next scheduled commit.
+
+If an update depends on a hook result, schedule it outside the current call, for example with `queueMicrotask()`.
+If the chart already has the desired state, skip the update. Deferral alone does not prevent feedback loops, including between synchronized charts.
+
+---
 #### Initial Size and Legend
 
 If the regular legend is visible, uPlot appends the [populated legend](tooltip.md#initial-legend-contents) to `u.root` and calls `legend.mount(u, el)` once.
@@ -198,14 +220,26 @@ Default numeric labels use English formatting, independent of the browser locale
 This replaces the previous locale-dependent defaults. Default numeric formatting no longer constructs `Intl.NumberFormat` objects.
 
 - `uPlot.fmtNum(value)` and default legend values use comma grouping and up to three fractional digits.
-- Numeric axes use the precision of their visible splits, with equal fractional padding across labels.
-- Axis precision above 100 fractional digits still uses scientific notation.
+- `uPlot.fmtNum(value, fractionDigits)` uses exactly that many fractional digits. For example, `uPlot.fmtNum(1234.5, 2)` returns `"1,234.50"`. Zero requests an integer.
+- Numeric axes use the same precision for all visible ticks. Above 100 fractional digits, both `uPlot.fmtNum` and numeric axes use scientific notation.
 - Decimal rounding uses the shortest decimal representation, so ties round away from zero without `toFixed()` residue.
 
+`Array.map` passes the index as the second argument. For default precision, use `values.map(v => uPlot.fmtNum(v))` instead of `values.map(uPlot.fmtNum)`.
+
+For custom axis labels, use `uPlot.numDec(splits)` to get the precision of the visible ticks.
+Like the default axis, this example converts negative zero to zero:
+
+```js
+opts.axes[1].values = (u, splits) => {
+  const dec = uPlot.numDec(splits);
+  return splits.map(v => v == null ? '' : `${uPlot.fmtNum(v === 0 ? 0 : v, dec)} ms`);
+};
+```
+
 `opts.fmtNum(value, fractionDigits?)` sets the default numeric formatter for one chart.
-Numeric axes pass the number of fractional digits that the visible ticks need. Zero means an integer label.
+Numeric axes pass the number of fractional digits that the visible ticks need.
 Above 100 fractional digits, the axis uses scientific notation instead of the callback.
-Legends and tooltips pass only the value. Time formatting and the static `uPlot.fmtNum` do not change.
+Legends and tooltips pass only the value. The option does not change time labels or the static `uPlot.fmtNum`.
 Explicit `axis.values` and `series.value` callbacks take precedence.
 
 This example uses the browser locale and reuses one `Intl.NumberFormat` per precision:

@@ -46,6 +46,7 @@ describe('English number formatting', () => {
 			[9.995, 2, '10.00'], [999.9995, 3, '1,000.000'],
 			[999999.9995, 3, '1,000,000.000'],
 		]) {
+			assert.equal(uPlot.fmtNum(value, dec), expected, `${value}, ${dec} places`);
 			assert.equal(fmtNumDec(value, dec, dec), expected, `${value}, ${dec} places`);
 			assert.equal(fmtNumDec(-value, dec, dec), '-' + expected, `${-value}, ${dec} places`);
 		}
@@ -60,10 +61,10 @@ describe('English number formatting', () => {
 		])
 			assert.equal(fmtNumDec(value), expected);
 
-		assert.equal(fmtNumDec(-0, 2, 2), '-0.00');
+		assert.equal(uPlot.fmtNum(-0, 2), '-0.00');
 		assert.equal(fmtNumDec(-.004, 2, 2), '-0.00');
 		for (const [value, expected] of [[NaN, 'NaN'], [Infinity, '∞'], [-Infinity, '-∞']])
-			assert.equal(fmtNumDec(value, 100, 100), expected);
+			assert.equal(uPlot.fmtNum(value, 100), expected);
 	});
 
 	it('honors minimum and maximum precision through 100 places', () => {
@@ -101,14 +102,17 @@ describe('English number formatting', () => {
 		assert.equal(fmtNumDec(-Number.MAX_VALUE, 2, 2), '-' + largest + '.00');
 	});
 
-	it('keeps both one-argument wrappers safe as Array.map callbacks', () => {
+	it('distinguishes omitted precision from a fixed number of fraction digits', () => {
+		assert.equal(uPlot.fmtNum(1234.5678, undefined), '1,234.568');
+		assert.equal(uPlot.fmtNum(1234.5678, 0), '1,235');
+		assert.equal(uPlot.fmtNum(1234.5, 3), '1,234.500');
+		assert.equal(uPlot.fmtNum(1.1, 100), '1.1' + '0'.repeat(99));
+	});
+
+	it('uses default precision when the map callback passes only the value', () => {
 		const values = [1234.5678, 2, .0005, -0, 999.9995, NaN, Infinity];
 		const expected = ['1,234.568', '2', '0.001', '-0', '1,000', 'NaN', '∞'];
-		for (const format of [fmtNum, uPlot.fmtNum]) {
-			assert.equal(format.length, 1);
-			assert.deepEqual(values.map(format), expected);
-			assert.equal(format(1.23456, 0, 0), '1.235', 'extra callback arguments are ignored');
-		}
+		assert.deepEqual(values.map(v => uPlot.fmtNum(v)), expected);
 	});
 
 	it('matches explicit en-US Intl for deterministic values and precision pairs', () => {
@@ -146,7 +150,12 @@ describe('numeric axis and legend formatting', () => {
 		assert.equal(numSeriesVal(null, 1234.5678, 1, 0), '1,234.568');
 	});
 
-	it('renders default axes and legend without constructing Intl.NumberFormat', async () => {
+	it('renders the same axes and legend with the implicit and explicit default formatter', async () => {
+		await checkDefaultFormat();
+		await checkDefaultFormat(uPlot.fmtNum);
+	});
+
+	async function checkDefaultFormat(fmtNum) {
 		const NumberFormat = Intl.NumberFormat;
 		let u;
 		try {
@@ -156,7 +165,7 @@ describe('numeric axis and legend formatting', () => {
 			assert.equal(fmtNumDec(1.1, 37, 37), '1.1' + '0'.repeat(36));
 			assert.deepEqual(labels([-0, 1e-37]), ['0.' + '0'.repeat(37), '0.' + '0'.repeat(36) + '1']);
 			u = new uPlot({
-				width: 500, height: 400, padding: [0, 0, 0, 0],
+				fmtNum, width: 500, height: 400, padding: [0, 0, 0, 0],
 				cursor: { show: false },
 				scales: { x: { time: false }, y: { range: [1000, 1001] } },
 				axes: [{ incrs: [1] }, { incrs: [.25], space: 30 }],
@@ -178,7 +187,7 @@ describe('numeric axis and legend formatting', () => {
 			Intl.NumberFormat = NumberFormat;
 			u?.destroy();
 		}
-	});
+	}
 
 	it('passes visible tick precision to opts.fmtNum and omits it for tooltip values', async () => {
 		const u = new uPlot({

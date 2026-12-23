@@ -61,13 +61,19 @@ describe('public decimal precision helper', () => {
 		const splits = [0, .125, .25, .375];
 		const dec = uPlot.numDec(splits);
 		assert.equal(dec, 3);
-		assert.deepEqual(splits.map(v => v.toFixed(dec)), ['0.000', '0.125', '0.250', '0.375']);
+		assert.deepEqual(splits.map(v => uPlot.fmtNum(v, dec)), ['0.000', '0.125', '0.250', '0.375']);
 	});
 
 	it('handles scientific notation without formatter precision limits', () => {
 		for (const [value, dec] of [[2.5e-24, 25], [1e-32, 32], [1e-200, 200], [Number.MIN_VALUE, 324], [1e21, 0]]) {
 			assert.equal(uPlot.numDec([-value, 0, value]), dec);
 		}
+	});
+
+	it('matches numeric axes when visible precision exceeds 100 places', () => {
+		const splits = [0, Number.MIN_VALUE, 1e-101];
+		const dec = uPlot.numDec(splits);
+		assert.deepEqual(splits.map(v => uPlot.fmtNum(v, dec)), ['0e+0', '5e-324', '1e-101']);
 	});
 
 	it('does not mutate splits or require a chart instance', () => {
@@ -86,7 +92,7 @@ describe('public decimal precision helper', () => {
 				filter: (u, splits) => splits.map(v => v == 2.5 ? null : v),
 				values: (u, splits) => {
 					const dec = uPlot.numDec(splits);
-					return splits.map(v => v == null ? '' : `${v.toFixed(dec)} ms`);
+					return splits.map(v => v == null ? '' : `${uPlot.fmtNum(v, dec)} ms`);
 				},
 			}],
 			series: [{}, {}],

@@ -22,7 +22,6 @@ import {
 	roundDec,
 	floor,
 	fmtNum,
-	fmtNumDec,
 	fixedDec,
 	incrDec,
 	numDec,
@@ -562,11 +561,12 @@ export const xSeriesOpts = {
 export function makeNumAxisVals(format) {
 	return (self, splits) => {
 		let dec = numDec(splits);
-		return splits.map(v => v == null ? "" : dec > 100 ? v.toExponential() : format(v == 0 ? 0 : v, dec));
+		let fmt = dec > 100 ? fmtNum : format;
+		return splits.map(v => v == null ? "" : fmt(v == 0 ? 0 : v, dec));
 	};
 }
 
-export const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec));
+export const numAxisVals = makeNumAxisVals(fmtNum);
 
 export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 	// Ordinal viewports can start between categories or extend past either end of the data.

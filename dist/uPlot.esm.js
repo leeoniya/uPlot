@@ -193,7 +193,7 @@ function rangeConfig(dataMin, dataMax, cfg, logBase) {
 	}
 	return [max(hardMin, minLim), min(hardMax, maxLim)];
 }
-const fmtNum = (val) => fmtNumDec(val);
+const fmtNum = (val, dec) => dec > 100 ? val.toExponential() : fmtNumDec(val, dec, dec);
 function fmtNumDec(value, min = 0, max = 3) {
 	const sign = value < 0 || Object.is(value, -0) ? "-" : "";
 	if (!isFinite$1(value)) return isNaN(value) ? "NaN" : sign + "∞";
@@ -1272,10 +1272,11 @@ const xSeriesOpts = {
 function makeNumAxisVals(format) {
 	return (self, splits) => {
 		let dec = numDec(splits);
-		return splits.map((v) => v == null ? "" : dec > 100 ? v.toExponential() : format(v == 0 ? 0 : v, dec));
+		let fmt = dec > 100 ? fmtNum : format;
+		return splits.map((v) => v == null ? "" : fmt(v == 0 ? 0 : v, dec));
 	};
 }
-const numAxisVals = makeNumAxisVals((val, dec) => fmtNumDec(val, dec, dec));
+const numAxisVals = makeNumAxisVals(fmtNum);
 function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin) {
 	if (forceMin && self?.scales[self.axes[axisIdx].scale].distr == 2) {
 		scaleMin = max(0, ceil(scaleMin));

@@ -1,10 +1,13 @@
 // Compile-only regression: tsc --strict --noEmit --target es2020 --module nodenext test/scale-scan-types.ts
 import uPlot from '../dist/uPlot.js';
+import type uPlotCjs = require('../dist/uPlot.js');
 
 declare const u: uPlot;
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type Assert<T extends true> = T;
+
+type SameConstructor = Assert<Equal<typeof uPlot, typeof uPlotCjs>>;
 
 const full: uPlot.ScanResult = uPlot.scan(u, 'y');
 const windowed: uPlot.ScanResult = uPlot.scan(u, 'y', 0, 10);
@@ -154,6 +157,9 @@ type SetRangeBounds = Assert<Equal<Parameters<uPlot['setRange']>, [string, numbe
 type NumDecArgs = Assert<Equal<Parameters<typeof uPlot.numDec>, [readonly (number | null)[]]>>;
 const splitDecimals: number = uPlot.numDec([0, 0.125, null, 0.25]);
 const readonlyDecimals: number = uPlot.numDec([0, 0.125, null] as const);
+type FmtNum = Assert<Equal<typeof uPlot.fmtNum, NonNullable<uPlot.Options['fmtNum']>>>;
+const tickLabel: string = uPlot.fmtNum(0.25, splitDecimals);
+const legendValue: string = uPlot.fmtNum(0.25);
 // @ts-expect-error numDec accepts splits, not an increment.
 uPlot.numDec(0.25);
 // @ts-expect-error The splits are required.

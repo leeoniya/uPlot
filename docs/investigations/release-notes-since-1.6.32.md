@@ -108,6 +108,8 @@ See the [rounding investigation](precision-regressions.md#grid-aware-rounding-an
 
 ### Numeric formatting
 - Numeric axis labels use the precision of the visible ticks. The default number formatter uses English separators without constructing `Intl.NumberFormat` objects.
+- `uPlot.fmtNum(value, fractionDigits)` now accepts a fixed precision. For the same precision as a numeric axis, pass `uPlot.numDec(splits)` as the second argument.
+  **Breaking change:** `values.map(uPlot.fmtNum)` now uses the array index as the precision. Replace it with `values.map(v => uPlot.fmtNum(v))`.
 - `opts.fmtNum` overrides numeric formatting for one chart. Explicit axis and series formatters still take precedence.
 - `uPlot.numDec`, `uPlot.numSplits`, `uPlot.logSplits`, and `uPlot.asinhSplits` expose the built-in precision and tick helpers.
 
@@ -195,6 +197,7 @@ Other new or revised examples:
 | Isolated points | To hide all canvas markers, use `points: {show: false, filter: null}`. `show: false` alone preserves isolated samples. |
 | Non-live legend | Set `valueSrc` to display statistics. Otherwise, only labels and markers appear. An active tooltip makes the regular legend non-live. |
 | Plugin initialization | Move code that needs DOM, the context, or chart methods from `opts` to `hooks.init`. |
+| [Hooks and option callbacks](../README.md#hooks-and-option-callbacks) | Do not change the same chart from `init`, `ready`, or other hooks and callbacks. Nested calls can lose updates or trigger feedback loops. Two synchronous exceptions apply. The regular `legend.mount` can call `setSize()` after measurement. For data-dependent ticks or labels, `hooks.setData` can call `redraw(false, true)`. |
 | Custom CSS | Review grid placement, legend selectors, and assumptions about `.u-wrap`. Without a title or visible legend, the root can be the wrapper. |
 | Native stacking | In mode 1, nonempty `stack.groups` owns all bands. The chart ignores explicit bands and band edits. |
 | Manual Y zoom | To fit Y to a new X window after a manual Y zoom, also call `u.setRange('y', null, null)`. |

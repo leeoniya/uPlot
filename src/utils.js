@@ -294,7 +294,7 @@ export function rangeConfig(dataMin, dataMax, cfg, logBase) {
 	return [max(hardMin, minLim), min(hardMax, maxLim)];
 }
 
-export const fmtNum = val => fmtNumDec(val);
+export const fmtNum = (val, dec) => dec > 100 ? val.toExponential() : fmtNumDec(val, dec, dec);
 
 // English decimal formatting; Number inputs and integer 0 <= min <= max <= 100.
 // Round shortest-decimal digits, not the binary value used by toFixed().

@@ -183,8 +183,10 @@ declare class uPlot {
 	/** Built-in axis size callback. A custom size callback can also call it to fit tick labels. */
 	static autoAxisSize: uPlot.Axis.SizeCallback;
 
-	/** English numeric formatter with comma grouping and up to three fraction digits; independent of browser locale */
-	static fmtNum(val: number): string;
+	/** English formatter with comma grouping and up to three fraction digits by default.
+	 * Pass 0–100 for a fixed number of fraction digits, or more than 100 for scientific notation.
+	 * Use `values.map(v => uPlot.fmtNum(v))` to avoid passing the index as the precision. */
+	static fmtNum(value: number, fractionDigits?: number): string;
 
 	/** maximum decimal places needed for numeric splits */
 	static numDec(splits: readonly (number | null)[]): number;
@@ -221,7 +223,7 @@ declare class uPlot {
 	static pxRatio: number;
 }
 
-export default uPlot;
+export = uPlot;
 
 declare namespace uPlot {
 	type OrientCallback = (
@@ -508,6 +510,9 @@ declare namespace uPlot {
 		percent?: boolean;
 	}
 
+	/** Option callbacks read the chart and return the requested result. Do not change the same chart.
+	 * Two synchronous layout requests are valid: setSize() in the regular legend.mount after measurement,
+	 * and redraw(false, true) in hooks.setData for data-dependent ticks or labels. */
 	export interface Options {
 		/** 1: aligned & ordered, single-x / y-per-series, 2: unordered & faceted, per-series/per-point x,y,size,label,color,shape,etc. */
 		mode?: Mode,
@@ -1614,7 +1619,8 @@ declare namespace uPlot {
 			/** fires after a series is toggled or focused */
 			setSeries?:  (self: uPlot, seriesIdx: number | null, opts: Series.Action) => void;
 
-			/** fires after data is updated updated */
+			/** Fires after uPlot installs the data. If ticks or labels change at the same scale bounds,
+			 * a synchronous setData hook can call self.redraw(false, true) to recalculate axes in the same commit. */
 			setData?:    (self: uPlot) => void;
 
 			/** fires after chart size, plot geometry, or axes change */
