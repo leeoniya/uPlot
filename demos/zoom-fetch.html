@@ -10,62 +10,6 @@
 	<body>
 		<script src="../dist/uPlot.iife.js"></script>
 		<script>
-			const opts = {
-				width: 800,
-				height: 400,
-				cursor: {
-					drag: {
-						setRange: false,
-						x: true,
-						y: false,
-					}
-				},
-				scales: {
-					x: {
-						time: false,
-					}
-				},
-				series: [
-					{},
-					{
-						stroke: "red"
-					}
-				],
-				hooks: {
-					init: [
-						u => {
-							u.over.ondblclick = e => {
-								console.log("Fetching data for full range");
-
-								u.setData(data);
-							}
-						}
-					],
-					setSelect: [
-						u => {
-							if (u.select.width > 0) {
-								let min = u.posToVal(u.select.left, 'x');
-								let max = u.posToVal(u.select.left + u.select.width, 'x');
-
-								console.log("Fetching data for range...", {min, max});
-
-								// set new data
-								u.setData([
-									[ 3, 4, 5, 6],
-									[30,23,35,27],
-								], false);
-
-								// zoom to selection
-								u.setScale('x', {min, max});
-
-								// reset selection
-								u.setSelect({width: 0, height: 0}, false);
-							}
-						}
-					]
-				}
-			};
-
 			const data = [
 				[ 1, 2, 3, 4, 5, 6, 7, 9,10],
 				[40,43,60,65,71,73,40,22,20],
@@ -73,7 +17,50 @@
 				[15,13,39,17,21,53,10,11,13],
 			];
 
-			let u = new uPlot(opts, data, document.body);
+			// Stand-in for a server request. Null bounds request the full dataset.
+			async function fetchData(min, max) {
+				if (min == null) {
+					console.log("Fetching data for full range");
+					return data;
+				}
+
+				console.log("Fetching data for range...", {min, max});
+				return [
+					[ 3, 4, 5, 6],
+					[30,23,35,27],
+				];
+			}
+
+			let latest = 0;
+
+			async function load(u, min = null, max = null) {
+				const id = ++latest;
+				const response = await fetchData(min, max);
+				if (id != latest) return; // A later drag or reset superseded this request.
+
+				// The selected bounds need not coincide with the first and last samples.
+				u.setData(response, false);
+				u.setRange('x', min, max);
+				u.setSelect({width: 0, height: 0}, false);
+			}
+
+			const u = new uPlot({
+				width: 800,
+				height: 400,
+				cursor: {
+					drag: {setRange: false}, // Keep the selection visible until the response arrives.
+					bind: {dblclick: u => () => load(u)},
+				},
+				scales: {x: {time: false}},
+				series: [{}, {stroke: "red"}],
+				hooks: {
+					setSelect: [u => {
+						const {left, width} = u.select;
+						if (width > 0)
+							load(u, u.posToVal(left, 'x'), u.posToVal(left + width, 'x'));
+					}],
+				},
+			}, data, document.body);
 		</script>
 	</body>
 </html>
