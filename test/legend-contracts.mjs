@@ -269,51 +269,7 @@ for (const table of [false, true]) {
 			}
 		});
 
-		for (const mounted of [false, true]) {
-			it(`destroys ${mounted ? 'a mounted plot with a pending commit' : 'a plot before its first commit'} without legend frames`, async () => {
-				const frames = trackFrames();
-				const work = { rows: 0, mounts: 0 };
-				try {
-					const u = await plot({ mount: () => work.mounts++, hooks: {
-						init: [self => {
-							if (!mounted)
-								self.destroy();
-						}],
-					} });
-					if (mounted) {
-						Object.defineProperty(u.series[1], 'class', { get() { work.rows++; return ''; } });
-						u.setLegend({ idx: 1 });
-						assertValues(row(u, 1), 20);
-						u.setSize({ width: 620, height: 420 });
-						u.destroy();
-					}
-					plots.splice(plots.indexOf(u), 1);
-					await Promise.resolve();
-					assert.equal(frames.queued.length, 0);
-					assert.equal(frames.canceled.length, 0);
-					assert.equal(frames.pending.size, 0);
-					assert.deepEqual(work, { rows: mounted ? 1 : 0, mounts: mounted ? 1 : 0 });
-					assert.equal(u.root.isConnected, false);
-					assert.equal(u.root.querySelector('.u-legend') === null, true);
-				}
-				finally {
-					frames.restore();
-				}
-			});
-
-			it(`ignores render calls after destroying ${mounted ? 'a mounted' : 'an unmounted'} renderer`, () => {
-				const { renderer, parent, series, work, valuesAt } = rendererFixture();
-				if (mounted)
-					renderer.render(valuesAt(0), null);
-				renderer.destroy();
-				renderer.render(valuesAt(1), series[2]);
-				renderer.render(valuesAt(2), series[1]);
-				assert.deepEqual(work, { rows: mounted ? 1 : 0, mounts: mounted ? 1 : 0 });
-				assert.equal(parent.querySelector('.u-legend') === null, true);
-			});
-		}
-
-		it('applies synchronous mount setters before the first layout and draw', async () => {
+		it('uses the size from legend.mount in the first layout and draw', async () => {
 			const frames = trackFrames();
 			const work = { draws: 0, mounts: 0 };
 			const order = [];
@@ -324,13 +280,6 @@ for (const table of [false, true]) {
 					assert.equal(self.status, 0);
 					assert.equal(self.bbox.width, 0);
 					assert.equal(element.querySelectorAll('tbody tr').length, table ? 2 : 3);
-					self.setLegend({ idx: 1 });
-					assertValues(row(self, 1), 20);
-					self.setSeries(2, { focus: true });
-					assertRowFocus(row(self, 1), false);
-					assertRowFocus(row(self, 2), true);
-					self.setLegend({ idx: 2 });
-					assertValues(row(self, 1), 30);
 					self.setSize({ width: 620, height: 420 });
 				}, hooks: {
 					setSize: [self => {
@@ -345,7 +294,7 @@ for (const table of [false, true]) {
 					}],
 					ready: [self => {
 						order.push('ready');
-						assertValues(row(self, 1), 30);
+						assert.equal(self.status, 1);
 					}],
 				} });
 				await Promise.resolve();
@@ -359,114 +308,6 @@ for (const table of [false, true]) {
 				frames.restore();
 			}
 		});
-
-		it('stops initialization if the mount callback destroys the chart', async () => {
-			const events = [];
-			const u = await plot({
-				mount(self) {
-					events.push('mount');
-					self.destroy();
-				},
-				hooks: {
-					setSize: [() => events.push('size')],
-					draw: [() => events.push('draw')],
-					ready: [() => events.push('ready')],
-					destroy: [() => events.push('destroy')],
-				},
-			});
-			assert.deepEqual(events, ['mount', 'destroy']);
-			assert.equal(u.root.isConnected, false);
-			assert.equal(u.status, 0);
-		});
-
-		for (const mounted of [false, true]) {
-			it(`completes commit-hook focus selection on ${mounted ? 'a mounted' : 'an initial'} plot with default caches`, async () => {
-				const lifecycle = [];
-				const drawData = [];
-				let changedFocus = false;
-				let mounts = 0;
-				let ready = 0;
-				let legendElement;
-				const assertSelection = self => {
-					assert.deepEqual(self.legend.order, [2]);
-					assert.deepEqual(self.series.slice(1).map(s => s._focus), [false, true]);
-					assert.equal(self.root.querySelector('.u-legend'), legendElement);
-					const rows = [...legendElement.querySelectorAll('tbody tr')];
-					assert.deepEqual(rows.map(tr => tr.querySelector('.u-label').textContent), table ? ['Beta'] : ['Time', 'Beta']);
-					const beta = rows.at(-1);
-					assertRowFocus(beta, true);
-					assert.equal(beta.classList.contains('u-off'), false);
-					if (mounted)
-						assertValues(beta, 51);
-					else
-						assert.deepEqual([...beta.querySelectorAll('td')].map(td => td.textContent), table ? ['--', '--'] : ['--']);
-				};
-				const changeFocus = self => {
-					if (changedFocus)
-						return;
-					changedFocus = true;
-					lifecycle.push('focus');
-					assert.equal(drawData.length, 1, 'the hook runs after the initiating commit draws');
-					self.setSeries(2, { focus: true });
-					assert.deepEqual(self.legend.order, [1, 2], 'focus-dependent selection waits for the followup commit');
-					assert.equal(mounts, 1);
-					assert.equal(ready, mounted ? 1 : 0);
-					assert.equal(self.root.querySelector('.u-legend'), legendElement);
-				};
-				const u = await plot({
-					cursor: { focus: { prox: -1 } },
-					legend: { filter: (self, si) => self.series[si]._focus !== false },
-					mount(self, element) {
-						mounts++;
-						legendElement = element;
-						lifecycle.push('mount');
-						assert.equal(self.status, 0);
-						assert.equal(ready, 0);
-						assert.deepEqual(self.legend.order, [1, 2]);
-					},
-					hooks: {
-						draw: [self => {
-							lifecycle.push('draw');
-							drawData.push(self.data.map(column => column.length));
-						}],
-						setLegend: mounted ? [] : [changeFocus],
-						ready: [self => {
-							ready++;
-							lifecycle.push('ready');
-							assert.equal(mounts, 1);
-							if (!mounted)
-								assertSelection(self);
-						}],
-					},
-				});
-				let beta;
-				if (mounted) {
-					assert.deepEqual(lifecycle, ['mount', 'draw', 'ready']);
-					beta = row(u, 2);
-					u.setCursor({ left: u.valToPos(1, 'x'), top: 20 });
-					drawData.length = 0;
-					u.hooks.setLegend = [changeFocus];
-					u.setData([data[0], [11, 21, 31], [41, 51, 61]]);
-				}
-				await commit();
-				await commit();
-				assert.equal(changedFocus, true);
-				assertSelection(u);
-				if (mounted)
-					assert.equal(legendElement.querySelector('tbody').lastElementChild, beta);
-				assert.deepEqual(drawData, [[3, 3, 3], [3, 3, 3]], 'both the initiating draw and followup draw retain data');
-				assert.deepEqual(lifecycle, mounted
-					? ['mount', 'draw', 'ready', 'draw', 'focus', 'draw']
-					: ['mount', 'draw', 'focus', 'draw', 'ready']);
-				assert.equal(mounts, 1);
-				assert.equal(ready, 1);
-				assert.deepEqual(u.data.map(column => column.length), [3, 3, 3]);
-				await commit();
-				assert.equal(drawData.length, 2, 'the followup settles without another draw');
-				assert.equal(scheduledFrames.queued.length, 0);
-				assert.equal(scheduledFrames.pending.size, 0);
-			});
-		}
 
 		it('cancels a pending chart commit when the plot is destroyed', async () => {
 			const work = { draws: 0, legends: 0, mounts: 0 };
@@ -956,61 +797,6 @@ for (const table of [false, true]) {
 			assertValues(row(u, 1), 30);
 			assertRowFocus(row(u, 1), false);
 			assert.equal(row(u, 2).classList.contains('u-off'), false);
-		});
-
-		it('renders each reentrant setter before nested hooks observe its state', async () => {
-			// Keep the scale fixed so visibility does not trigger a separate cursor recalculation.
-			const u = await plot({ scales: { y: { range: [0, 100] } } });
-			let rowReads = 0;
-			Object.defineProperty(u.series[1], 'class', { get() { rowReads++; return ''; } });
-			const events = [];
-			let idx = 1;
-			let focus = 1;
-			let show = true;
-			const assertState = self => {
-				assert.equal(self.legend.idx, idx);
-				assert.deepEqual(self.cursor.idxs, [idx, idx, idx]);
-				assert.deepEqual(values(self), [`v=${data[1][idx]}`, `v=${data[2][idx]}`]);
-				assert.deepEqual(self.series.slice(1).map(s => s._focus), [focus == 1, focus == 2]);
-				assert.deepEqual(self.series.slice(1).map(s => s.alpha), focus == 1 ? [1, 0.25] : [0.25, 1]);
-				assert.deepEqual(self.series.slice(1).map(s => s.show), [true, show]);
-				assertValues(row(self, 1), data[1][idx]);
-				assertValues(row(self, 2), data[2][idx]);
-				assertRowFocus(row(self, 1), focus == 1);
-				assertRowFocus(row(self, 2), focus == 2);
-				assert.equal(row(self, 2).classList.contains('u-off'), !show);
-			};
-			for (const name of ['setLegend', 'setCursor']) {
-				u.hooks[name] = [self => {
-					events.push(name);
-					assertState(self);
-				}];
-			}
-			u.hooks.setSeries = [(self, si) => {
-				events.push(`focus:${si}`);
-				assertState(self);
-				if (si != 1)
-					return;
-				idx = 2;
-				self.setLegend({ idx });
-				assertState(self);
-				focus = 2;
-				show = false;
-				self.setSeries(2, { focus: true, show });
-				assertState(self);
-			}];
-			u.setCursor({ left: u.valToPos(1, 'x'), top: u.valToPos(20, 'y') });
-			u.hooks.setSeries = [];
-			assert.equal(rowReads, 3);
-			assert.deepEqual(events.slice().sort(), ['focus:1', 'focus:2', 'setCursor', 'setLegend', 'setLegend']);
-			assertState(u);
-			assert.equal(u.legend.idx, 2);
-			await commit();
-			assert.equal(rowReads, 3);
-			assertValues(row(u, 1), 30);
-			assertRowFocus(row(u, 1), false);
-			assertRowFocus(row(u, 2), true);
-			assert.equal(row(u, 2).classList.contains('u-off'), true);
 		});
 
 		it('publishes current data and DOM together and clears received hidden focus without echo', async () => {
@@ -2038,33 +1824,6 @@ for (const table of [false, true]) {
 				u.setLegend({});
 				assertNodes([...u.root.querySelectorAll('tbody tr')], rows);
 				assert.deepEqual(u.legend.order, [1, 2]);
-			});
-		}
-
-		for (const operation of ['setLegend', 'setCursor']) {
-			it(`retains structural dirty work created by a ${operation} hook until an explicit completion`, async () => {
-				const u = await plot({ cursor: { focus: { prox: -1 } } });
-				const rows = [...u.root.querySelectorAll('tbody tr')];
-				let added = false;
-				u.hooks.setLegend = [self => {
-					if (added)
-						return;
-					added = true;
-					assertValues(row(self, 1), 20);
-					self.addSeries({ label: 'From hook', stroke: 'blue', ...(table && { values: () => ({ Value: '--', Double: '--' }) }) });
-					self.setData([...data, [70, 80, 90]], false);
-				}];
-				if (operation == 'setLegend')
-					u.setLegend({ idx: 1 });
-				else
-					u.setCursor({ left: u.valToPos(1, 'x'), top: 20 });
-				assert.equal(added, true);
-				assertNodes([...u.root.querySelectorAll('tbody tr')], rows);
-				await commit();
-				assertNodes([...u.root.querySelectorAll('tbody tr')], rows);
-				u.setLegend({});
-				assert.equal(u.root.querySelectorAll('tbody tr').length, rows.length + 1);
-				assert.deepEqual(u.legend.order, [1, 2, 3]);
 			});
 		}
 

@@ -404,7 +404,7 @@ export function barChartPlugin({
 				values.reset(u, valuesShown);
 			},
 			draw: u => {
-				hover.draw(u);
+				hover.draw();
 				values.draw(u);
 			},
 			destroy: () => {

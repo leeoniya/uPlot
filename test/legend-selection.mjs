@@ -179,53 +179,29 @@ describe('legend selection', () => {
 	});
 
 	for (const deferred of [false, true]) {
-		it(`preserves sparse hook iteration and list replacement with deferred hooks=${deferred}`, async () => {
+		it(`passes the series index and options to hooks in order with deferred hooks=${deferred}`, async () => {
 			const { u } = await plot();
 			const observed = [];
 			const opts = { show: true };
-			const fns = Array(4);
-			fns[0] = function(self, si, options) {
-				assert.equal(this, null);
-				assert.equal(self, u);
-				assert.equal(si, 1);
-				assert.equal(options, opts);
-				observed.push('first');
-				fns[1] = () => observed.push('filled hole');
-				delete fns[2];
-				fns.push(() => observed.push('appended'));
-				u.hooks.setSeries = [() => observed.push('replacement list')];
-			};
-			fns[2] = () => assert.fail('deleted hook must not run');
-			fns[3] = () => observed.push('last');
-			u.hooks.setSeries = fns;
-			if (deferred)
-				u.batch(() => u.setSeries(1, opts), true);
-			else
-				u.setSeries(1, opts);
-			await frame();
-			assert.deepEqual(observed, ['first', 'filled hole', 'last']);
-			u.setSeries(1, opts);
-			assert.deepEqual(observed, ['first', 'filled hole', 'last', 'replacement list']);
+			u.hooks.setSeries = [
+				function(self, si, options) {
+					assert.equal(this, null);
+					assert.equal(self, u);
+					assert.equal(si, 1);
+					assert.equal(options, opts);
+					observed.push('first');
+				},
+				() => observed.push('last'),
+			];
+			u.batch(() => u.setSeries(1, opts), deferred);
+			if (deferred) {
+				assert.deepEqual(observed, []);
+				await Promise.resolve();
+			}
+			assert.deepEqual(observed, ['first', 'last']);
 		});
 	}
 
-	it('skips absent hooks and postpones appended hooks until the next dispatch', async () => {
-		const { u } = await plot();
-		const observed = [];
-		let appended = false;
-		const fns = [() => {
-			observed.push('first');
-			if (!appended) {
-				appended = true;
-				fns.push(() => observed.push('appended'));
-			}
-		}, , () => observed.push('last')];
-		u.hooks.setLegend = fns;
-		u.setLegend({});
-		assert.deepEqual(observed, ['first', 'last']);
-		u.setLegend({});
-		assert.deepEqual(observed, ['first', 'last', 'first', 'last', 'appended']);
-	});
 
 	it('breaks comparator ties by original series index rather than the previous display order', async () => {
 		let tied = false;
@@ -761,77 +737,6 @@ describe('legend selection', () => {
 				globalThis.requestAnimationFrame = raf;
 			}
 		});
-	}
-
-	for (const show of [true, false]) {
-		for (const adding of [true, false]) {
-			it(`keeps hook-created ${adding ? 'addition' : 'deletion'} pending until explicit refresh with legend.show=${show}`, async () => {
-				const { u, formats } = await plot({ legend: {
-					show,
-					sort(u, a, b) {
-						assert.equal(u.data.length, u.series.length, 'hook-created changes select only after data alignment');
-						return b - a;
-					},
-				} });
-				const observed = [];
-				let frames = 0, draws = 0;
-				u.hooks.draw = [() => draws++];
-				u.hooks.setLegend = [self => {
-					observed.push({ ...selection(self), rows: rowLabels(self) });
-					if (observed.length == 1) {
-						if (adding)
-							self.addSeries({ label: 'Added', stroke: 'orange' }, 1);
-						else
-							self.delSeries(1);
-					}
-				}];
-				const raf = globalThis.requestAnimationFrame;
-				globalThis.requestAnimationFrame = callback => { frames++; return raf(callback); };
-				try {
-					u.addSeries({ label: 'Trigger', stroke: 'black' }, 2);
-					assert.deepEqual(observed, [], 'structural selection requires a refresh');
-					const aligned = [data[0], data[1], [15, 35, 55], ...data.slice(2)];
-					u.setData(aligned, false);
-					u.setLegend({});
-					const first = {
-						order: [5, 4, 3, 2, 1], count: 5, range: [0, 5],
-						rows: show ? ['Time', 'Delta', 'Gamma', 'Beta', 'Trigger', 'Alpha'] : [],
-					};
-					assert.deepEqual(observed, [first], 'hook sees completed DOM before its structural mutation');
-					const firstFormats = show ? [0, 1, 3, 4, 5].map(si => [si, null]) : [];
-					assert.deepEqual(formats, firstFormats, 'explicit refresh formats the aligned original series at inactive indices');
-					await Promise.resolve();
-					await new Promise(raf);
-					await new Promise(raf);
-					expectSelection(u, first.order);
-					assert.deepEqual(rowLabels(u), first.rows, 'hook-created structural work stays pending');
-					assert.deepEqual(observed, [first]);
-					assert.deepEqual(formats, firstFormats, 'hook-created structural work does not format unaligned data');
-					assert.equal(frames, 0);
-					assert.equal(draws, 0);
-
-					formats.length = 0;
-					u.setData(adding ? [aligned[0], [5, 6, 7], ...aligned.slice(1)] : [aligned[0], ...aligned.slice(2)], false);
-					u.setLegend({});
-					const order = adding ? [6, 5, 4, 3, 2, 1] : [4, 3, 2, 1];
-					const expectedRows = !show ? [] : adding ? ['Time', 'Delta', 'Gamma', 'Beta', 'Trigger', 'Alpha', 'Added'] : ['Time', 'Delta', 'Gamma', 'Beta', 'Trigger'];
-					expectSelection(u, order);
-					assert.deepEqual(rowLabels(u), expectedRows);
-					assert.deepEqual(observed, [first, { order, count: order.length, range: [0, order.length], rows: expectedRows }]);
-					assert.equal(u.cursor.idx, null);
-					const finalFormats = show ? (adding ? [0, 2, 4, 5, 6] : [0, 2, 3, 4]).map(si => [si, null]) : [];
-					assert.deepEqual(formats, finalFormats, 'explicit refresh formats original series at their aligned new indices');
-					await new Promise(raf);
-					assert.deepEqual(formats, finalFormats, 'completed refresh does not format values again');
-					assert.equal(frames, 0);
-					assert.equal(draws, 0);
-					assert.equal(observed.length, 2, 'explicit refresh leaves no scheduled legend work');
-				}
-				finally {
-					globalThis.requestAnimationFrame = raf;
-				}
-			});
-		}
 	}
 
 	for (const refresh of ['setLegend', 'redraw']) {

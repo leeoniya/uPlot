@@ -41,10 +41,6 @@ async function drainCommits() {
 	await new Promise(requestAnimationFrame);
 }
 
-function strokeCount(ctx) {
-	return ctx.log.reduce((count, entry) => count + (entry[0] == 'stroke' ? entry.length - 1 : 0), 0);
-}
-
 describe('master lifecycle bugs (4aa4c1d801fe6f61c07881f037411807bdd3a26b)', () => {
 	// delSeries calls remove() on the null slot reserved for a shared cursor point.
 	it.skip('delSeries preserves the shared cursor point when deleting a null point slot', async () => {
@@ -172,44 +168,6 @@ describe('master lifecycle bugs (4aa4c1d801fe6f61c07881f037411807bdd3a26b)', () 
 			if (listener)
 				document.removeEventListener('mouseup', listener);
 			if (needsDestroy)
-				u.destroy();
-		}
-	});
-
-	// The active commit continues through drawOrder and draw after drawClear destroys it.
-	it.skip('destroy in drawClear stops the active commit before subsequent paint or draw hooks', async () => {
-		let armed = false;
-		let destroyed = false;
-		let strokesAtDestroy = 0;
-		let seriesAfterDestroy = 0;
-		let drawsAfterDestroy = 0;
-		const u = plot({}, {
-			drawClear: [self => {
-				if (armed) {
-					strokesAtDestroy = strokeCount(self.ctx);
-					self.destroy();
-				}
-			}],
-			destroy: [() => { destroyed = true; }],
-			drawSeries: [() => { if (destroyed) seriesAfterDestroy++; }],
-			draw: [() => { if (destroyed) drawsAfterDestroy++; }],
-		});
-		try {
-			await Promise.resolve();
-			assert.equal(strokeCount(u.ctx) > 0, true, 'the fixture must paint a series before destruction');
-			armed = true;
-			u.redraw();
-			await Promise.resolve();
-			assert.equal(destroyed, true, 'the active commit must reach drawClear');
-			const strokesAfterDestroy = strokeCount(u.ctx) - strokesAtDestroy;
-			assert.equal(
-				`strokes=${strokesAfterDestroy}, drawSeries=${seriesAfterDestroy}, draw=${drawsAfterDestroy}`,
-				'strokes=0, drawSeries=0, draw=0',
-				'destroy in drawClear must stop subsequent paint and draw hooks',
-			);
-		}
-		finally {
-			if (!destroyed)
 				u.destroy();
 		}
 	});

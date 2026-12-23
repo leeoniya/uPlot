@@ -561,17 +561,10 @@ The candidate guard now rejects increments beyond 32 decimal places and continue
 
 Before the fix, both new numeric tests failed. After the fix, all 118 numeric tests passed. The obsolete comment about unused chart integration was removed.
 
-### Fixed: work requested by late Y hooks
+### Superseded: work requested by late Y hooks
 
-A Y `setScale` hook can call an asynchronous setter after the relevant commit phase finishes. Previously, the active commit prevented another microtask from being queued.
-
-The commit now queues a follow-up microtask when scale or layout work remains pending. The completed automatic-range flag resets after scale processing, before late hooks.
-
-This preserves a new automatic reset from a hook without retaining the flag from the previous update. It does not repeat measurement inside a commit.
-
-Seven regressions cover resize, pixel ratio, X zoom, data replacement, explicit Y bounds, combined hook requests, and no-op setters. Before the fix, six failed. All seven now pass.
-
-Legacy synchronous `batch()` remains outside the MVP requirements. Its implementation and pre-existing tests remain unchanged.
+The prototype queued another commit for scale or layout changes from Y `setScale` hooks. Seven tests covered that behavior.
+The [hook contract](../README.md#hooks-and-option-callbacks) excludes these nested calls. We removed the retry and those tests.
 
 ### Strengthened test assertions
 

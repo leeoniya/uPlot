@@ -140,24 +140,18 @@ describe('tooltip', () => {
 		assert.deepEqual(cells(stats(u)), [['60']]);
 	});
 
-	it('updates stats while waiting for a size and accepts cursor changes in tooltip.mount', async () => {
+	it('updates stats while waiting for a size and mounts the tooltip after drawing', async () => {
 		const events = [];
 		const { u } = await plot({
 			width: 0, height: 0,
 			legend: {
 				valueSrc: 'value',
-				mount(self) {
-					events.push('legend');
-					self.setData([data[0], [5, 10, 15], data[2]]);
-				},
+				mount: () => events.push('legend'),
 			},
-			tooltip: { mount(self, el) {
-				events.push('tooltip');
-				hover(self);
-				assert.equal(cells(el).at(-1)[0], 'v:50');
-			} },
+			tooltip: { mount: () => events.push('tooltip') },
 			hooks: { draw: [() => events.push('draw')], ready: [() => events.push('ready')] },
 		});
+		u.setData([data[0], [5, 10, 15], data[2]]);
 		await commit();
 		assert.deepEqual(events, ['legend']);
 		assert.deepEqual(cells(stats(u)), [['sum:30'], ['sum:150']]);
@@ -1468,17 +1462,13 @@ describe('tooltip', () => {
 		assert.deepEqual(events.map(([event, display]) => [event, display]), [['legend', 'none'], ['legend', '']]);
 	});
 
-	it('honors rect invalidations from observing hooks and from a standalone batch', async () => {
+	it('honors rect invalidations from a standalone batch', async () => {
 		const { u, rect } = await plot({ legend: { show: false }, tooltip: { gap: 5 } });
 		const node = tooltip(u);
-		u.hooks.setLegend = [() => {
-			assert.equal(node.style.transform, 'translate(65px, 85px)');
-			rect.left += 10;
-			u.syncRect(true);
-		}];
-		u.hooks.setCursor = [() => assert.equal(node.style.transform, 'translate(75px, 85px)')];
 		u.setCursor({ left: 40, top: 50 });
+		assert.equal(node.style.transform, 'translate(65px, 85px)');
 		u.batch(() => {
+			rect.left += 10;
 			rect.top += 10;
 			u.syncRect(true);
 		});

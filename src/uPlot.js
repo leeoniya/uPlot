@@ -749,7 +749,7 @@ export default function uPlot(opts, data, then) {
 	let statsCandidates = null;
 	let shouldSelectLegend = true;
 
-	function hasLegendSelection(stats = false) {
+	function hasLegendSelection(stats) {
 		const view = stats ? legend : liveView?.opts;
 		return (stats || live && view != null) && (view.filter != null || view.sort != null || view.limit != null);
 	}
@@ -762,7 +762,7 @@ export default function uPlot(opts, data, then) {
 		return legend.sort(self, a, b) || a - b;
 	}
 
-	function selectLegend(force = false, stats = false) {
+	function selectLegend(force, stats) {
 		if (!FEAT_LEGEND || !stats && !force && !shouldSelectLegend)
 			return false;
 
@@ -870,6 +870,12 @@ export default function uPlot(opts, data, then) {
 	if (live)
 		setLegendColumns();
 
+	function requestLegendUpdate() {
+		shouldRefreshStats = showStats;
+		if (showStats || showTooltip)
+			commit();
+	}
+
 	function refreshStats() {
 		shouldRefreshStats = false;
 		const hasValues = legend.valueSrc != null;
@@ -976,9 +982,8 @@ export default function uPlot(opts, data, then) {
 	let shouldSetScales = false;
 	let shouldSetCanvas = false;
 	let shouldLayout = false;
-	let shouldSetCursor = false;
-	let shouldSetSelect = false;
-	let shouldSetLegend = false;
+	let shouldSetCursor = true;
+	let shouldSetLegend = true;
 
 	function setSize({width, height}) {
 		if (width != self.width || height != self.height) {
@@ -1143,7 +1148,7 @@ export default function uPlot(opts, data, then) {
 
 		let plotChanged = plotLftCss != prevLeft || plotTopCss != prevTop || plotWidCss != prevWidth || plotHgtCss != prevHeight;
 		let resized = shouldSetCanvas;
-		shouldSetCanvas = false;
+		shouldLayout = shouldSetCanvas = false;
 
 		if (resized)
 			setCanvasSize();
@@ -1173,7 +1178,8 @@ export default function uPlot(opts, data, then) {
 			fire("setSize");
 		}
 
-		return changedY;
+		for (let k of changedY)
+			fire("setScale", k);
 	}
 
 	function calcAxesRects() {
@@ -1355,12 +1361,14 @@ export default function uPlot(opts, data, then) {
 		focusedSeries != null && setSeriesFocus(s, i);
 	}
 
-	function refreshLegendSeries() {
+	function spliceLegendSeries(...args) {
+		legend.values.splice(...args);
+		if (showTooltip)
+			for (let group of liveViews) group.opts.values.splice(...args);
+
 		shouldSelectLegend = true;
 		shouldRenderLegend = hasLegendView;
 		shouldSetLegendColumns = live;
-		shouldRefreshStats = showStats;
-		(showStats || showTooltip) && commit();
 	}
 
 	function addSeries(opts, si) {
@@ -1371,16 +1379,14 @@ export default function uPlot(opts, data, then) {
 		clearDispCache();
 		series.splice(si, 0, opts);
 		invalidateBandGroups();
-		FEAT_LEGEND && legend.values.splice(si, 0, null);
-		if (showTooltip)
-			for (let group of liveViews) group.opts.values.splice(si, 0, null);
+		FEAT_LEGEND && spliceLegendSeries(si, 0, null);
 
 		initSeries(series[si], si);
 		if (cursorPtSeries != null && cursorPtSeries >= si) {
 			cursorPtSeries++;
 			shouldSetCursor = true;
 		}
-		FEAT_LEGEND && refreshLegendSeries();
+		requestLegendUpdate();
 		fire("addSeries", si);
 	}
 
@@ -1391,11 +1397,8 @@ export default function uPlot(opts, data, then) {
 		series.splice(i, 1);
 		invalidateBandGroups();
 
-		FEAT_LEGEND && legend.values.splice(i, 1);
-		if (showTooltip)
-			for (let group of liveViews) group.opts.values.splice(i, 1);
-
-		FEAT_LEGEND && refreshLegendSeries();
+		FEAT_LEGEND && spliceLegendSeries(i, 1);
+		requestLegendUpdate();
 		activeIdxs.splice(i, 1);
 		cursorDists?.splice(i, 1);
 
@@ -1604,10 +1607,7 @@ export default function uPlot(opts, data, then) {
 		if (reselect || showTooltip)
 			refreshDataCursorAndLegend();
 
-		shouldRefreshStats = showStats;
-		if (showStats || showTooltip)
-			commit();
-
+		requestLegendUpdate();
 		fire("setData");
 
 		// forces x axis tick values to re-generate when neither x scale nor y scale changes
@@ -1861,10 +1861,9 @@ export default function uPlot(opts, data, then) {
 			if (xUpdate == null)
 				resetScalePaths(changed);
 
-			for (let k in changed) {
-				shouldLayout = true;
+			shouldLayout = true;
+			for (let k in changed)
 				fire("setScale", k);
-			}
 
 			refreshScaleCursorAndLegend();
 		}
@@ -2470,7 +2469,7 @@ export default function uPlot(opts, data, then) {
 
 	function syncLegend(position = false) {
 		// The initial stats table need not wait for the tooltip's cursor selection.
-		if (FEAT_LEGEND && shouldRenderLegend && !destroyed && (!shouldSelectLegend || !ready && shouldRenderStats)) {
+		if (FEAT_LEGEND && shouldRenderLegend && (!shouldSelectLegend || !ready && shouldRenderStats)) {
 			shouldRenderLegend = false;
 			if (legendView && (!showStats || shouldRenderStats)) {
 				shouldRenderStats = false;
@@ -2492,14 +2491,14 @@ export default function uPlot(opts, data, then) {
 	function flushHooks() {
 		deferHooks = false;
 
-		for (let i = 0; i < hooksQueue.length; i++)
-			fire(...hooksQueue[i])
+		for (let args of hooksQueue)
+			fire(...args);
 
 		hooksQueue.length = 0;
 	}
 
 	function commit() {
-		if (!destroyed && !queuedCommit) {
+		if (!queuedCommit) {
 			let run = queuedCommit = () => {
 				// A synchronous batch invalidates this callback, not any later queued work.
 				if (queuedCommit == run)
@@ -2645,10 +2644,6 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-	function hasPendingData() {
-		return stackDirty.size > 0 || shouldSetScales || FEAT_LEGEND && (shouldRefreshStats || shouldSetLegendColumns);
-	}
-
 	function _commit() {
 	//	log("_commit()", arguments);
 
@@ -2665,8 +2660,7 @@ export default function uPlot(opts, data, then) {
 		if (shouldSetScales) {
 			shouldRefreshStats = showStats;
 			setScales();
-			shouldSetScales = false;
-			viaAutoScaleX = false;
+			shouldSetScales = viaAutoScaleX = false;
 		}
 
 		if (FEAT_LEGEND && shouldSetLegendColumns) {
@@ -2676,39 +2670,30 @@ export default function uPlot(opts, data, then) {
 		if (FEAT_LEGEND && shouldRefreshStats)
 			refreshStats();
 
-		let initialLive = false;
-		if (!ready) {
-			initialLive = showLegend && !showStats;
-			if (FEAT_LEGEND && initialLive) {
+		let initialHidden = false;
+		if (!ready && showLegend) {
+			if (!showStats) {
 				if (shouldSetLegend)
 					updateLegendValues();
 				shouldSetLegend = false;
 				selectLegend();
+				initialHidden = shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
 			}
-			// A synchronous setSize() from legend.mount joins this commit.
-			if (showLegend) {
-				legendView ??= makeLegend();
-				syncLegend();
-			}
-
-			// Process data changes from mount without requeuing layout while waiting for a size.
-			let pending = hasPendingData();
-			if (destroyed || pending || fullWidCss <= 0 || fullHgtCss <= 0) {
-				queuedCommit = false;
-				if (pending)
-					commit();
-				return;
-			}
+			legendView ??= makeLegend();
+			syncLegend();
 		}
 
-		if (shouldLayout) {
-			let changedY = updateLayout();
-			shouldLayout = false;
-			for (let k of changedY)
-				fire("setScale", k);
+		// A synchronous setSize() from legend.mount joins this commit.
+		const hasSize = fullWidCss > 0 && fullHgtCss > 0;
+		if (!ready && !hasSize) {
+			queuedCommit = false;
+			return;
 		}
 
-		let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
+		if (shouldLayout)
+			updateLayout();
+
+		let didDraw = hasSize && (!ctx.isContextLost?.() || replaceLostCanvas());
 		if (didDraw) {
 			ctx.clearRect(0, 0, can.width, can.height);
 
@@ -2726,16 +2711,15 @@ export default function uPlot(opts, data, then) {
 			fire("draw");
 		}
 
-		if (select.show && shouldSetSelect) {
+		if (shouldSetSelect) {
 			setSelect(select);
 			shouldSetSelect = false;
 		}
 
-		// Cursor and legend hooks can request a follow-up after drawing has finished.
+		// A change in cursor focus can require a repaint with different alpha or draw order.
 		queuedCommit = false;
 
-		// Don't clear the values prepared before layout or set explicitly in mount.
-		let initialHidden = FEAT_LEGEND && initialLive && shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
+		// Preserve the initial live values prepared before layout.
 		let update = shouldSetCursor && (showCursor || needsCursorData());
 		if (update && !initialHidden)
 			updateCursor(null, true, false);
@@ -2754,35 +2738,27 @@ export default function uPlot(opts, data, then) {
 				fire("setCursor");
 		}
 
-		if (rect == null)
-			tooltipPosition?.update();
-
-		// Late hooks can request work after its phase has already finished.
-		if (shouldLayout || hasPendingData())
-			commit();
-
 		if (!usePathCache)
 			resetYSeries(false);
 
-		// Keep data needed by a pending render.
-		if (!useDataCache && didDraw && !queuedCommit)
+		if (!didDraw || queuedCommit)
+			return;
+
+		if (!useDataCache)
 			clearDataCache();
 
-		if (!ready && !queuedCommit && didDraw && !destroyed) {
+		if (!ready) {
 			// The tooltip needs the final overlay geometry, unlike the regular legend.
 			ready = true;
 			if (FEAT_LEGEND && FEAT_TOOLTIP && showTooltip) {
 				tooltipPosition = createTooltip(self, plotWin, () => activeTooltip, () => rect);
 				for (let group of liveViews) {
-					if (destroyed) break;
 					group.table = makeLegend(group);
 					group.table.render(group.opts.values, focusedSeries);
 				}
 			}
-			if (!destroyed) {
-				self.status = 1;
-				fire("ready");
-			}
+			self.status = 1;
+			fire("ready");
 		}
 	}
 
@@ -2822,7 +2798,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	self.redraw = (rebuildPaths, recalcAxes) => {
-		shouldLayout = shouldLayout || recalcAxes || false;
+		shouldLayout ||= recalcAxes;
 
 		if (rebuildPaths !== false)
 			reuseX(scaleX._rawY != null);
@@ -2904,6 +2880,7 @@ export default function uPlot(opts, data, then) {
 	const selectParent = select.over ? over : under;
 	select.show = selectParent != null && select.show;
 	const selectDiv = select.show ? placeDiv(SELECT, selectParent) : null;
+	let shouldSetSelect = select.width > 0 || select.height > 0;
 
 	function setSelect(opts, _fire) {
 		if (select.show) {
@@ -2918,25 +2895,18 @@ export default function uPlot(opts, data, then) {
 
 	self.setSelect = setSelect;
 
-	function hideCursorPoint(i) {
-		let s = series[i];
-
-		if (!s.show && showCursor && (!cursorOnePt || i == cursorPtSeries)) {
-			let pt = cursorPts[cursorOnePt ? 0 : i];
-			pt != null && moveCursorEl(pt);
-		}
-	}
-
 	function setSeriesShow(i, show) {
 		let s = series[i];
 		let showChanged = s.show != show;
 		s.show = show;
-		hideCursorPoint(i);
+		if (!show && (!cursorOnePt || i == cursorPtSeries)) {
+			let pt = cursorPts[cursorOnePt ? 0 : i];
+			pt != null && moveCursorEl(pt);
+		}
+
 		if (showChanged) {
-			if (hasLegendView) {
-				shouldRenderLegend = true;
-				shouldRenderStats = showStats;
-			}
+			shouldRenderLegend = hasLegendView;
+			shouldRenderStats = showStats;
 			let reselect = FEAT_LEGEND && hasLegendSelection();
 			if (FEAT_LEGEND && FEAT_TOOLTIP)
 				shouldSetLegend ||= showTooltip;
@@ -3020,13 +2990,6 @@ export default function uPlot(opts, data, then) {
 	self.setBand = hasStack ? noop : setBand;
 	self.delBand = hasStack ? noop : delBand;
 
-	function setAlpha(i, value) {
-		series[i].alpha = value;
-
-		if (showCursor && cursorPts[i] != null)
-			cursorPts[i].el.style.opacity = value;
-
-	}
 
 	let focusedSeries = null;
 	const FOCUS_TRUE  = {focus: true};
@@ -3036,7 +2999,11 @@ export default function uPlot(opts, data, then) {
 			let allFocused = focusedSeries == null;
 			let isFocused = allFocused || i == 0 || s == focusedSeries;
 			s._focus = allFocused ? null : isFocused;
-			focus.alpha != 1 && setAlpha(i, isFocused ? 1 : focus.alpha);
+			if (focus.alpha != 1) {
+				s.alpha = isFocused ? 1 : focus.alpha;
+				if (cursorPts[i] != null)
+					cursorPts[i].el.style.opacity = s.alpha;
+			}
 		}
 	}
 
@@ -3548,9 +3515,6 @@ export default function uPlot(opts, data, then) {
 				pubSync("setSeries", focusIdx, FOCUS_TRUE);
 		}
 
-		// A legend hook or sync peer can invalidate the rect after placement.
-		if (rect == null)
-			tooltipPosition?.update();
 		_fire !== false && fire("setCursor");
 	}
 
@@ -3898,10 +3862,8 @@ export default function uPlot(opts, data, then) {
 	function fire(evName, a1, a2) {
 		if (deferHooks)
 			hooksQueue.push([evName, a1, a2]);
-		else {
-			if (evName in hooks)
-				hooks[evName].forEach(fn => fn.call(null, self, a1, a2));
-		}
+		else
+			hooks[evName]?.forEach(fn => fn.call(null, self, a1, a2));
 	}
 
 	(opts.plugins || []).forEach(p => {
@@ -3949,7 +3911,6 @@ export default function uPlot(opts, data, then) {
 		if (destroyed)
 			return;
 		destroyed = true;
-		queuedCommit = false;
 		sync?.unsub(self);
 		rectInvalidators.delete(invalidateRect);
 		stopGlobalMouseMove();
@@ -3993,9 +3954,6 @@ export default function uPlot(opts, data, then) {
 			setScale(xScaleKey, pendScales[xScaleKey]);
 		else
 			autoScaleX();
-
-		shouldSetSelect = select.show && (select.width > 0 || select.height > 0);
-		shouldSetCursor = shouldSetLegend = true;
 
 		setSize(opts);
 	}

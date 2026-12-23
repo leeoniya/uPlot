@@ -11,6 +11,9 @@ describe('barChartPlugin', () => {
 	const measureHook = Symbol.for('uplot.test.axisMeasure');
 	let plots, originalOffscreenCanvas;
 
+	// The commit rebuilds bar geometry, then the plugin refreshes stationary hits in a microtask.
+	const settleHover = () => new Promise(queueMicrotask);
+
 	beforeEach(() => {
 		plots = new Set();
 
@@ -344,7 +347,7 @@ describe('barChartPlugin', () => {
 			});
 			await Promise.resolve();
 			enter(u);
-			await Promise.resolve();
+			await settleHover();
 			assert.deepEqual(u.cursor.idxs, [null, null]);
 			assert.ok(u.over.querySelector('.u-cursor-pt').classList.contains('u-off'));
 		});
@@ -401,7 +404,7 @@ describe('barChartPlugin', () => {
 						() => u.setPxRatio(pxRatio === 1 ? 2 : 1),
 					]) {
 						change();
-						await Promise.resolve();
+						await settleHover();
 						assertHighlight();
 						hoverRect(u, 1, 1);
 						assertHighlight();
@@ -562,7 +565,7 @@ describe('barChartPlugin', () => {
 			assert.deepEqual(u.cursor.idxs, [0, 0]);
 			for (const width of [.1, .6]) {
 				plugin._controls.setGroupWidth(width);
-				await Promise.resolve();
+				await settleHover();
 				assert.deepEqual(u.cursor.idxs, width === .1 ? [null, null] : [0, 0]);
 				assert.equal(pt.classList.contains('u-off'), width === .1);
 			}
@@ -586,7 +589,7 @@ describe('barChartPlugin', () => {
 				[() => u.setSeries(1, { show: true }), true],
 			]) {
 				change();
-				await Promise.resolve();
+				await settleHover();
 				assert.deepEqual({ left: u.cursor.left, top: u.cursor.top }, cursor);
 				assert.deepEqual(u.cursor.idxs, hit ? [0, 0] : [null, null]);
 				assert.equal(pt.classList.contains('u-off'), !hit);
@@ -607,13 +610,13 @@ describe('barChartPlugin', () => {
 				return setCursor(...args);
 			};
 			u.redraw(false);
-			await Promise.resolve();
+			await settleHover();
 			assert.equal(updates, 0);
 			enter(u);
 			hoverRect(u, 1, 0);
 			updates = 0;
 			plugin._controls.setBarWidth(.5);
-			await Promise.resolve();
+			await settleHover();
 			assert.ok(updates > 0);
 			assert.deepEqual(u.cursor.idxs, [0, 0]);
 		});
@@ -977,14 +980,14 @@ describe('barChartPlugin', () => {
 						}
 					}
 					u.setSeries(1, { show: false });
-					await Promise.resolve();
+					await settleHover();
 					assert.deepEqual(u.cursor.idxs, [1, null, 1, null, null]);
 					u.setSeries(2, { show: false });
-					await Promise.resolve();
+					await settleHover();
 					assertSelection(u, null);
 					assert.ok(u.series[3].show && u.series[4].show, 'visible ignored lines do not keep group hover active');
 					u.setSeries(2, { show: true });
-					await Promise.resolve();
+					await settleHover();
 					assert.deepEqual(u.cursor.idxs, [1, null, 1, null, null]);
 					assertBand(u, horizontal, 1);
 					plugin._controls.setHoverMode('bar');
@@ -1013,7 +1016,7 @@ describe('barChartPlugin', () => {
 					() => u.setData([['A', 'B', 'C', 'D', 'E'], [2, null, 4, 5, 6]]),
 				]) {
 					change();
-					await Promise.resolve();
+					await settleHover();
 					// Core may rescale cursor coordinates during layout; selection and band must refresh without pointer movement.
 					assertSelection(u, 1);
 					assertBand(u, horizontal, 1, distribution, groupWidth);
@@ -1285,7 +1288,7 @@ describe('barChartPlugin', () => {
 					plugin._controls.setHoverMode('group');
 					assertGroup(u, 2);
 					u.setSeries(4, { show: false });
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, 2);
 				});
 
@@ -1303,18 +1306,18 @@ describe('barChartPlugin', () => {
 					assertGroup(u, 1);
 					for (const si of [3, 4, 5, 2]) {
 						u.setSeries(si, { show: false });
-						await Promise.resolve();
+						await settleHover();
 						assertGroup(u, 1);
 					}
 					// The only shown series is a total with a null value at this category.
 					u.redraw(false);
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, 1);
 					u.setSeries(1, { show: false });
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, null);
 					u.setSeries(2, { show: true });
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, 1);
 				});
 
@@ -1332,7 +1335,7 @@ describe('barChartPlugin', () => {
 						const before = [u.series[1]._paths, u.series[2]._paths];
 						const box = { ...u.cursor.points.bbox(u, si) };
 						u.redraw(false);
-						await Promise.resolve();
+						await settleHover();
 						for (const total of [1, 2])
 							assert.notEqual(u.series[total]._paths, before[total - 1], `total ${total} rebuilds cached paths`);
 						assert.deepEqual(u.cursor.idxs, [1, si === 1 ? 1 : null, si === 2 ? 1 : null, null, null, null]);
@@ -1382,28 +1385,28 @@ describe('barChartPlugin', () => {
 					u.over.dispatchEvent(new MouseEvent('mouseenter'));
 					for (const count of [3, 1]) {
 						u.setData(data().map(values => values.slice(0, count)));
-						await Promise.resolve();
+						await settleHover();
 						assertGeometry(u, horizontal);
 						for (let di = 0; di < count; di++) {
 							plugin._controls.setHoverMode('bar');
 							assertHit(u, horizontal, u.valToPos(di, 'x'), 2, 1, di);
 							assertHit(u, horizontal, u.valToPos(di, 'x'), -2, 2, di);
 							u.redraw(false);
-							await Promise.resolve();
+							await settleHover();
 							assert.deepEqual(u.cursor.idxs, [di, null, di, null, null, null]);
 							plugin._controls.setHoverMode('group');
 							assertGroup(u, di);
 						}
 					}
 					u.setSeries(1, { show: false });
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, 0);
 					assertGeometry(u, horizontal);
 					u.setSeries(2, { show: false });
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, null);
 					u.setSeries(1, { show: true });
-					await Promise.resolve();
+					await settleHover();
 					assertGroup(u, 0);
 					plugin._controls.setHoverMode('bar');
 					assertHit(u, horizontal, u.valToPos(0, 'x'), 2, 1, 0);

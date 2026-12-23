@@ -96,7 +96,7 @@ new uPlot({
     ready: [u => {
       u.over.append(label);
       const [xs, ys] = datasets[2];
-      u.setCursor({left: u.valToPos(xs.at(-1), 'x'), top: u.valToPos(ys.at(-1), 'y')});
+      queueMicrotask(() => u.setCursor({left: u.valToPos(xs.at(-1), 'x'), top: u.valToPos(ys.at(-1), 'y')}));
     }],
     setCursor: [showLabel],
   },

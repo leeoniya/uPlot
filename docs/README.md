@@ -328,7 +328,7 @@ Plugin `opts` callbacks run in plugin order on a copy of the constructor options
 Each callback can modify the options or return replacement options for the next callback.
 The provisional `self` object has `uid` and `status`, but no chart DOM, canvas context, or chart methods.
 The constructor uses the final options to initialize that same object and create the DOM.
-Use `hooks.init` for code that needs the chart DOM or methods, including code previously in an `opts` callback.
+Use `hooks.init` to access the chart DOM and [read chart state](#hooks-and-option-callbacks).
 
 For a merged root, `u.root.querySelector(".u-wrap")` returns `null` because the root itself is the wrapper.
 A root-inclusive lookup is `u.root.matches(".u-wrap") ? u.root : u.root.querySelector(".u-wrap")`.
@@ -903,7 +903,7 @@ Data disposal replaces retained columns with empty arrays while preserving the d
 
 Data disposal is for non-interactive charts such as sparklines. Cursor interaction, legend toggling, resize, pixel-ratio updates, and other data-dependent features must be disabled. The implementation does not enforce these restrictions yet.
 
-Manual data disposal must occur after rendering. Automatic disposal normally completes before `ready`, but retains data needed by pending render work. With `cache.data: false`, hooks must not call `setData()`. Plugins and callbacks can retain their own references, which this API cannot release.
+Manual data disposal must occur after rendering. Automatic disposal completes before `ready`. Plugins and callbacks can retain their own references, which this API cannot release.
 
 `destroy()` releases data and path caches regardless of the `cache` configuration.
 This includes raw data, cumulative stack data, stack baselines (`_base`), the internal `opts.data` copy, and series and point paths.

@@ -15,13 +15,9 @@ export function createLegend(self, parent, opts) {
 	let multi = opts.multi;
 
 	let template, rows;
-	let destroyed = false;
 
 	return {
 		setColumns(columns, nextMulti) {
-			if (destroyed)
-				return;
-
 			const nextKeys = columnKeys(columns);
 			if (multi === nextMulti && keys.length === nextKeys.length && keys.every((key, i) => key === nextKeys[i]))
 				return;
@@ -32,9 +28,6 @@ export function createLegend(self, parent, opts) {
 			template?.setColumns(keys, multi);
 		},
 		render(data, focus) {
-			if (destroyed)
-				return;
-
 			const mount = template == null;
 			if (mount) {
 				template = createLegendTemplate(self, opts, keys, markersShow, multi);
@@ -50,13 +43,10 @@ export function createLegend(self, parent, opts) {
 			}
 		},
 		destroy() {
-			if (!destroyed) {
-				destroyed = true;
-				rows?.destroy();
-				template?.destroy();
-				template?.node.remove();
-				rows = template = null;
-			}
+			rows?.destroy();
+			template?.destroy();
+			template?.node.remove();
+			rows = template = null;
 		},
 	};
 }

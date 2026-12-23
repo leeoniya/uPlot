@@ -309,9 +309,6 @@ describe('DOM legend renderer', () => {
 	it('does no template work when destroyed before its first render', () => {
 		const f = fixture();
 		f.renderer.destroy();
-		const lateColumns = new Proxy({}, { ownKeys: () => assert.fail('read columns after destroy') });
-		f.renderer.setColumns(lateColumns, true);
-		f.renderer.render(f.data(), null);
 		assert.equal(f.parent.childNodes.length, 0);
 		assert.deepEqual([f.reads.length, f.markers.length, f.bindings.length, f.mounts.length], [0, 0, 0, 0]);
 	});

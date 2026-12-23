@@ -183,10 +183,10 @@ export function createDemo(root) {
 						};
 					});
 				}],
-				ready: [u => {
-					// Wait for scale and layout initialization before converting coordinates.
-					u.setCursor(saved?.cursor ?? { left: u.valToPos(data[0][initialIdx], 'x'), top: u.valToPos(data[5][initialIdx], 'y') });
-				}],
+				ready: [plot => queueMicrotask(() => {
+					if (plot === plots[0])
+						plot.setCursor(saved?.cursor ?? { left: plot.valToPos(data[0][initialIdx], 'x'), top: plot.valToPos(data[5][initialIdx], 'y') });
+				})],
 				setLegend: [showReadback],
 			},
 		}, data, host);

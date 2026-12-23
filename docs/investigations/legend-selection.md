@@ -164,7 +164,7 @@ The next cursor update, explicit `setLegend({})`, or normal commit consumes this
 A normal commit can follow `setData(data)` or `redraw()`.
 The refresh completes selection and updates the DOM synchronously before the associated `setLegend` hook.
 The `addSeries` and `delSeries` hooks can observe the previous selection.
-Structural changes inside a `setLegend` hook also remain pending until another refresh.
+Make structural changes outside the [hooks and option callbacks](../README.md#hooks-and-option-callbacks).
 
 Before the next refresh, supply data columns that match the changed series array.
 For a legend-only refresh, use this sequence:
@@ -556,13 +556,13 @@ A later demo can add Previous and Next buttons, name search, sort indicators, an
 
 ## Validation
 
-Current validation after removal of legend animation-frame scheduling:
+Historical validation after removal of legend animation-frame scheduling:
 
 - `npm test -- test/legend-selection.mjs --reporter dot`: 72 passing, with no failures.
-- The selection suite covers pending structural changes, explicit refresh, hook-created structural changes, and synchronous DOM updates at the existing commit.
+- The selection suite covered pending structural changes, explicit refresh, and synchronous DOM updates at the existing commit.
 - `npm run build`: all four JavaScript distributions and the minified stylesheet built successfully.
 - `npm test -- --reporter dot`: 3,902 passing, 44 pending, and no failures. The tests completed in 50 seconds.
-- Regression tests cover hook-created focus updates during initialization and later commits, including disabled data and path caches.
+
 - `git diff --check`: no whitespace errors.
 - These checks do not validate browser layout or performance.
 
@@ -616,11 +616,12 @@ The validation checklist covers these contracts:
 - Cursor and explicit updates select once, then update the DOM synchronously before the associated hooks.
 - Cursor focus and value changes share one legend render per operation.
 - Visible and hidden structural edits remain pending without a new frame, selection microtask, or canvas commit.
-- Structural changes inside hooks require another refresh after data alignment.
+
 - `addSeries(); setData(newData, false); setLegend({})` resolves structural work without a canvas commit.
 - Visibility and focus mutations share one selection pass at the existing commit, including with focus alpha equal to one.
 - That commit completes the DOM update without a later legend frame.
 - `legend.mount` sees the selected rows before plot layout, with `u.status === 0`, even at zero size.
+- A synchronous `setSize()` in `legend.mount` supplies the size for that first layout and draw.
 - Explicit `setLegend` index overrides leave physical cursor distances unchanged.
 - Core buffer reuse preserves the readonly contract, and copied snapshots retain their values.
 - Cursor movement at one X index updates a proximity filter without unnecessary formatting.

@@ -70,7 +70,10 @@ Waiting for the commit is part of the current documented behavior.
 A synchronous `batch()` also completes the render before the export reads the canvas.
 Exporting at the source bitmap size avoids an additional resize of the bitmap.
 
-## Fixed in source: setter inside `ready`
+## Historical probe: setter inside `ready`
+
+**Do not call `setPxRatio()` from `ready`.** The [hook contract](../README.md#hooks-and-option-callbacks) excludes setters on the same chart.
+For a high-resolution export, supply `pxRatio: 4` at construction. For an existing chart, call `u.batch(() => u.setPxRatio(4))` outside its hooks.
 
 The initial probe found this defect in the `e75c8b4` build:
 
@@ -92,14 +95,12 @@ This defect reproduced at browser DPR 1 and 2.
 The initial commit called `ready` before clearing `queuedCommit`.
 The setter marked layout and canvas work pending, but `commit()` saw an existing commit and did not enqueue another.
 
-The source fix completes commit cleanup before it calls `ready`.
-Setters in `ready` can now schedule a follow-up commit. Immediate exports still need to wait for that asynchronous render.
-The fix does not change the scheduling behavior of earlier drawing hooks.
+In that revision, the fix moved commit cleanup before `ready`. The setter then scheduled a separate draw.
+The current API does not guarantee that draw.
 
 This is not evidence that the reporter used a `ready` hook. Their final comments contain no reproduction code.
-The reliable constructor path is to supply `pxRatio: 4` before construction, as the main test does.
-`test/ready.mjs` contains nine regressions for the fix, including no-op updates, coalescing, synchronous batches, deferred hooks, and obsolete callbacks.
-Six tests fail against the old source. All nine pass with the cleanup order corrected.
+At the time, six of nine tests failed against the old source. All nine passed after the change.
+The current [readiness tests](../../test/ready.mjs) no longer require setters inside hooks.
 
 ## Validation and artifacts
 

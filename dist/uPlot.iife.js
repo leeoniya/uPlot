@@ -1799,10 +1799,8 @@ var uPlot = (function() {
 		let keys = columnKeys(opts.columns);
 		let multi = opts.multi;
 		let template, rows;
-		let destroyed = false;
 		return {
 			setColumns(columns, nextMulti) {
-				if (destroyed) return;
 				const nextKeys = columnKeys(columns);
 				if (multi === nextMulti && keys.length === nextKeys.length && keys.every((key, i) => key === nextKeys[i])) return;
 				keys = nextKeys;
@@ -1811,7 +1809,6 @@ var uPlot = (function() {
 				template?.setColumns(keys, multi);
 			},
 			render(data, focus) {
-				if (destroyed) return;
 				const mount = template == null;
 				if (mount) {
 					template = createLegendTemplate(self, opts, keys, markersShow, multi);
@@ -1825,13 +1822,10 @@ var uPlot = (function() {
 				}
 			},
 			destroy() {
-				if (!destroyed) {
-					destroyed = true;
-					rows?.destroy();
-					template?.destroy();
-					template?.node.remove();
-					rows = template = null;
-				}
+				rows?.destroy();
+				template?.destroy();
+				template?.node.remove();
+				rows = template = null;
 			}
 		};
 	}
@@ -3402,7 +3396,7 @@ var uPlot = (function() {
 		let legendCandidates = null;
 		let statsCandidates = null;
 		let shouldSelectLegend = true;
-		function hasLegendSelection(stats = false) {
+		function hasLegendSelection(stats) {
 			const view = stats ? legend : liveView?.opts;
 			return (stats || live && view != null) && (view.filter != null || view.sort != null || view.limit != null);
 		}
@@ -3412,7 +3406,7 @@ var uPlot = (function() {
 		function compareStatsSeries(a, b) {
 			return legend.sort(self, a, b) || a - b;
 		}
-		function selectLegend(force = false, stats = false) {
+		function selectLegend(force, stats) {
 			if (!stats && !force && !shouldSelectLegend) return false;
 			const reselect = shouldSelectLegend;
 			if (!stats) {
@@ -3487,6 +3481,10 @@ var uPlot = (function() {
 			legendValuesPrev.length = 0;
 		}
 		if (live) setLegendColumns();
+		function requestLegendUpdate() {
+			shouldRefreshStats = showStats;
+			if (showStats || showTooltip) commit();
+		}
 		function refreshStats() {
 			shouldRefreshStats = false;
 			const hasValues = legend.valueSrc != null;
@@ -3570,9 +3568,8 @@ var uPlot = (function() {
 		let shouldSetScales = false;
 		let shouldSetCanvas = false;
 		let shouldLayout = false;
-		let shouldSetCursor = false;
-		let shouldSetSelect = false;
-		let shouldSetLegend = false;
+		let shouldSetCursor = true;
+		let shouldSetLegend = true;
 		function setSize({ width, height }) {
 			if (width != self.width || height != self.height) {
 				self.width = fullWidCss = width;
@@ -3704,7 +3701,7 @@ var uPlot = (function() {
 			axesChanged = calcAxesRects() || axesChanged;
 			let plotChanged = plotLftCss != prevLeft || plotTopCss != prevTop || plotWidCss != prevWidth || plotHgtCss != prevHeight;
 			let resized = shouldSetCanvas;
-			shouldSetCanvas = false;
+			shouldLayout = shouldSetCanvas = false;
 			if (resized) setCanvasSize();
 			if (plotChanged || pxRatioChanged) resetYSeries(false);
 			else if (changedY.length > 0) {
@@ -3720,7 +3717,7 @@ var uPlot = (function() {
 				applyLayout(plotChanged, axesChanged);
 				fire("setSize");
 			}
-			return changedY;
+			for (let k of changedY) fire("setScale", k);
 		}
 		function calcAxesRects() {
 			let changed = false;
@@ -3851,12 +3848,12 @@ var uPlot = (function() {
 			if (showCursor && (!cursorOnePt || i == 0)) cursorPts.splice(i, 0, i > 0 || cursorOnePt ? initCursorPt(s, i) : null);
 			focusedSeries != null && setSeriesFocus(s, i);
 		}
-		function refreshLegendSeries() {
+		function spliceLegendSeries(...args) {
+			legend.values.splice(...args);
+			if (showTooltip) for (let group of liveViews) group.opts.values.splice(...args);
 			shouldSelectLegend = true;
 			shouldRenderLegend = hasLegendView;
 			shouldSetLegendColumns = live;
-			shouldRefreshStats = showStats;
-			(showStats || showTooltip) && commit();
 		}
 		function addSeries(opts, si) {
 			si ??= series.length;
@@ -3864,14 +3861,13 @@ var uPlot = (function() {
 			clearDispCache();
 			series.splice(si, 0, opts);
 			invalidateBandGroups();
-			legend.values.splice(si, 0, null);
-			if (showTooltip) for (let group of liveViews) group.opts.values.splice(si, 0, null);
+			spliceLegendSeries(si, 0, null);
 			initSeries(series[si], si);
 			if (cursorPtSeries != null && cursorPtSeries >= si) {
 				cursorPtSeries++;
 				shouldSetCursor = true;
 			}
-			refreshLegendSeries();
+			requestLegendUpdate();
 			fire("addSeries", si);
 		}
 		self.addSeries = hasStack ? noop : addSeries;
@@ -3879,9 +3875,8 @@ var uPlot = (function() {
 			clearDispCache();
 			series.splice(i, 1);
 			invalidateBandGroups();
-			legend.values.splice(i, 1);
-			if (showTooltip) for (let group of liveViews) group.opts.values.splice(i, 1);
-			refreshLegendSeries();
+			spliceLegendSeries(i, 1);
+			requestLegendUpdate();
 			activeIdxs.splice(i, 1);
 			cursorDists?.splice(i, 1);
 			if (showCursor) cursorPts.splice(i, 1)[0]?.el.remove();
@@ -4013,8 +4008,7 @@ var uPlot = (function() {
 			let reselect = needsCursorData();
 			shouldSelectLegend ||= reselect;
 			if (reselect || showTooltip) refreshDataCursorAndLegend();
-			shouldRefreshStats = showStats;
-			if (showStats || showTooltip) commit();
+			requestLegendUpdate();
 			fire("setData");
 			if (xScaleDistr == 2) shouldLayout = true;
 			if (_resetScales !== false) {
@@ -4175,10 +4169,8 @@ var uPlot = (function() {
 			}
 			if (anyChanged) {
 				if (xUpdate == null) resetScalePaths(changed);
-				for (let k in changed) {
-					shouldLayout = true;
-					fire("setScale", k);
-				}
+				shouldLayout = true;
+				for (let k in changed) fire("setScale", k);
 				refreshScaleCursorAndLegend();
 			}
 			for (let k in pendScales) pendScales[k] = null;
@@ -4559,7 +4551,7 @@ var uPlot = (function() {
 			});
 		}
 		function syncLegend(position = false) {
-			if (shouldRenderLegend && !destroyed && (!shouldSelectLegend || !ready && shouldRenderStats)) {
+			if (shouldRenderLegend && (!shouldSelectLegend || !ready && shouldRenderStats)) {
 				shouldRenderLegend = false;
 				if (legendView && (!showStats || shouldRenderStats)) {
 					shouldRenderStats = false;
@@ -4575,11 +4567,11 @@ var uPlot = (function() {
 		let hooksQueue = [];
 		function flushHooks() {
 			deferHooks = false;
-			for (let i = 0; i < hooksQueue.length; i++) fire(...hooksQueue[i]);
+			for (let args of hooksQueue) fire(...args);
 			hooksQueue.length = 0;
 		}
 		function commit() {
-			if (!destroyed && !queuedCommit) {
+			if (!queuedCommit) {
 				let run = queuedCommit = () => {
 					if (queuedCommit == run) _commit();
 				};
@@ -4686,9 +4678,6 @@ var uPlot = (function() {
 				setSelV(select.top * pctHgt, select.height * pctHgt);
 			}
 		}
-		function hasPendingData() {
-			return stackDirty.size > 0 || shouldSetScales || shouldRefreshStats || shouldSetLegendColumns;
-		}
 		function _commit() {
 			if (destroyed) return;
 			if (stackDirty.size > 0) {
@@ -4700,39 +4689,31 @@ var uPlot = (function() {
 			if (shouldSetScales) {
 				shouldRefreshStats = showStats;
 				setScales();
-				shouldSetScales = false;
-				viaAutoScaleX = false;
+				shouldSetScales = viaAutoScaleX = false;
 			}
 			if (shouldSetLegendColumns) {
 				setLegendColumns();
 				shouldSetLegend = true;
 			}
 			if (shouldRefreshStats) refreshStats();
-			let initialLive = false;
-			if (!ready) {
-				initialLive = showLegend && !showStats;
-				if (initialLive) {
+			let initialHidden = false;
+			if (!ready && showLegend) {
+				if (!showStats) {
 					if (shouldSetLegend) updateLegendValues();
 					shouldSetLegend = false;
 					selectLegend();
+					initialHidden = shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
 				}
-				if (showLegend) {
-					legendView ??= makeLegend();
-					syncLegend();
-				}
-				let pending = hasPendingData();
-				if (destroyed || pending || fullWidCss <= 0 || fullHgtCss <= 0) {
-					queuedCommit = false;
-					if (pending) commit();
-					return;
-				}
+				legendView ??= makeLegend();
+				syncLegend();
 			}
-			if (shouldLayout) {
-				let changedY = updateLayout();
-				shouldLayout = false;
-				for (let k of changedY) fire("setScale", k);
+			const hasSize = fullWidCss > 0 && fullHgtCss > 0;
+			if (!ready && !hasSize) {
+				queuedCommit = false;
+				return;
 			}
-			let didDraw = fullWidCss > 0 && fullHgtCss > 0 && (!ctx.isContextLost?.() || replaceLostCanvas());
+			if (shouldLayout) updateLayout();
+			let didDraw = hasSize && (!ctx.isContextLost?.() || replaceLostCanvas());
 			if (didDraw) {
 				ctx.clearRect(0, 0, can.width, can.height);
 				for (let i = 1; i < series.length; i++) {
@@ -4746,12 +4727,11 @@ var uPlot = (function() {
 				drawOrder.forEach((fn) => fn());
 				fire("draw");
 			}
-			if (select.show && shouldSetSelect) {
+			if (shouldSetSelect) {
 				setSelect(select);
 				shouldSetSelect = false;
 			}
 			queuedCommit = false;
-			let initialHidden = initialLive && shouldSetCursor && mouseLeft1 < 0 && mouseTop1 < 0;
 			let update = shouldSetCursor && (showCursor || needsCursorData());
 			if (update && !initialHidden) updateCursor(null, true, false);
 			else if (shouldSetLegend && (showLive || hasLegendSelection())) setLegend();
@@ -4765,24 +4745,20 @@ var uPlot = (function() {
 				if (initialHidden || selectionChanged) fire("setLegend");
 				if (update) fire("setCursor");
 			}
-			if (rect == null) tooltipPosition?.update();
-			if (shouldLayout || hasPendingData()) commit();
 			if (!usePathCache) resetYSeries(false);
-			if (!useDataCache && didDraw && !queuedCommit) clearDataCache();
-			if (!ready && !queuedCommit && didDraw && !destroyed) {
+			if (!didDraw || queuedCommit) return;
+			if (!useDataCache) clearDataCache();
+			if (!ready) {
 				ready = true;
 				if (showTooltip) {
 					tooltipPosition = createTooltip(self, plotWin, () => activeTooltip, () => rect);
 					for (let group of liveViews) {
-						if (destroyed) break;
 						group.table = makeLegend(group);
 						group.table.render(group.opts.values, focusedSeries);
 					}
 				}
-				if (!destroyed) {
-					self.status = 1;
-					fire("ready");
-				}
+				self.status = 1;
+				fire("ready");
 			}
 		}
 		function clearDispCache() {
@@ -4813,7 +4789,7 @@ var uPlot = (function() {
 			shouldSetScales = true;
 		}
 		self.redraw = (rebuildPaths, recalcAxes) => {
-			shouldLayout = shouldLayout || recalcAxes || false;
+			shouldLayout ||= recalcAxes;
 			if (rebuildPaths !== false) reuseX(scaleX._rawY != null);
 			commit();
 		};
@@ -4866,6 +4842,7 @@ var uPlot = (function() {
 		const selectParent = select.over ? over : under;
 		select.show = selectParent != null && select.show;
 		const selectDiv = select.show ? placeDiv(SELECT, selectParent) : null;
+		let shouldSetSelect = select.width > 0 || select.height > 0;
 		function setSelect(opts, _fire) {
 			if (select.show) {
 				for (let prop in emptySelect) if (prop in opts) setStylePx(selectDiv, prop, select[prop] = opts[prop]);
@@ -4873,22 +4850,17 @@ var uPlot = (function() {
 			}
 		}
 		self.setSelect = setSelect;
-		function hideCursorPoint(i) {
-			if (!series[i].show && showCursor && (!cursorOnePt || i == cursorPtSeries)) {
-				let pt = cursorPts[cursorOnePt ? 0 : i];
-				pt != null && moveCursorEl(pt);
-			}
-		}
 		function setSeriesShow(i, show) {
 			let s = series[i];
 			let showChanged = s.show != show;
 			s.show = show;
-			hideCursorPoint(i);
+			if (!show && (!cursorOnePt || i == cursorPtSeries)) {
+				let pt = cursorPts[cursorOnePt ? 0 : i];
+				pt != null && moveCursorEl(pt);
+			}
 			if (showChanged) {
-				if (hasLegendView) {
-					shouldRenderLegend = true;
-					shouldRenderStats = showStats;
-				}
+				shouldRenderLegend = hasLegendView;
+				shouldRenderStats = showStats;
 				let reselect = hasLegendSelection();
 				shouldSetLegend ||= showTooltip;
 				shouldSelectLegend ||= reselect;
@@ -4941,10 +4913,6 @@ var uPlot = (function() {
 		self.addBand = hasStack ? noop : addBand;
 		self.setBand = hasStack ? noop : setBand;
 		self.delBand = hasStack ? noop : delBand;
-		function setAlpha(i, value) {
-			series[i].alpha = value;
-			if (showCursor && cursorPts[i] != null) cursorPts[i].el.style.opacity = value;
-		}
 		let focusedSeries = null;
 		const FOCUS_TRUE = { focus: true };
 		function setSeriesFocus(s, i) {
@@ -4952,7 +4920,10 @@ var uPlot = (function() {
 				let allFocused = focusedSeries == null;
 				let isFocused = allFocused || i == 0 || s == focusedSeries;
 				s._focus = allFocused ? null : isFocused;
-				focus.alpha != 1 && setAlpha(i, isFocused ? 1 : focus.alpha);
+				if (focus.alpha != 1) {
+					s.alpha = isFocused ? 1 : focus.alpha;
+					if (cursorPts[i] != null) cursorPts[i].el.style.opacity = s.alpha;
+				}
 			}
 		}
 		function setFocus(i) {
@@ -5289,7 +5260,6 @@ var uPlot = (function() {
 				fire("setSeries", focusIdx, FOCUS_TRUE);
 				if (src == null && _pub && syncOpts.setSeries) pubSync("setSeries", focusIdx, FOCUS_TRUE);
 			}
-			if (rect == null) tooltipPosition?.update();
 			_fire !== false && fire("setCursor");
 		}
 		let rect = null;
@@ -5501,7 +5471,7 @@ var uPlot = (function() {
 				a1,
 				a2
 			]);
-			else if (evName in hooks) hooks[evName].forEach((fn) => fn.call(null, self, a1, a2));
+			else hooks[evName]?.forEach((fn) => fn.call(null, self, a1, a2));
 		}
 		(opts.plugins || []).forEach((p) => {
 			for (let evName in p.hooks) hooks[evName] = (hooks[evName] || []).concat(p.hooks[evName]);
@@ -5536,7 +5506,6 @@ var uPlot = (function() {
 		function destroy() {
 			if (destroyed) return;
 			destroyed = true;
-			queuedCommit = false;
 			sync?.unsub(self);
 			rectInvalidators.delete(invalidateRect);
 			stopGlobalMouseMove();
@@ -5567,8 +5536,6 @@ var uPlot = (function() {
 			setData(data || opts.data, false);
 			if (pendScales[xScaleKey]) setScale(xScaleKey, pendScales[xScaleKey]);
 			else autoScaleX();
-			shouldSetSelect = select.show && (select.width > 0 || select.height > 0);
-			shouldSetCursor = shouldSetLegend = true;
 			setSize(opts);
 		}
 		series.forEach(initSeries);

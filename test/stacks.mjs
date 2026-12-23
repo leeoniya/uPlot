@@ -230,7 +230,6 @@ describe('integrated stacking', () => {
 				const pathValues = [];
 				const linear = uPlot.paths.linear();
 				let rangeInput;
-				let hideFromDraw = false;
 				const u = new uPlot({
 					width: 400, height: 300, pxRatio: 1, axes: [], dom: {uplot: false},
 					stack: {groups: [{series: [1, 2, 3], dir}], percent},
@@ -254,10 +253,6 @@ describe('integrated stacking', () => {
 						const y = u.valToPos(value, 'y', true);
 						u.ctx.fillText(u.data[2][1], u.valToPos(1, 'x', true), y);
 						draws.push({value, y, range: rangeInput, bands: bandState(u)});
-						if (hideFromDraw) {
-							hideFromDraw = false;
-							u.setSeries(1, {show: false});
-						}
 					}]},
 				}, [[0, 1, 2], [dir, dir, dir], [3 * dir, 3 * dir, 3 * dir], [2 * dir, 2 * dir, 2 * dir]], document.body);
 
@@ -279,16 +274,6 @@ describe('integrated stacking', () => {
 						{series: [2, 1], dir: -dir},
 						{series: [3, 2], dir: -dir},
 					]);
-
-					draws.length = pathValues.length = 0;
-					hideFromDraw = true;
-					u.redraw(false);
-					await frame();
-					assert.equal(draws.length, 2, 'a draw-hook visibility change gets a follow-up commit');
-					assert.equal(draws[1].value, dir * (percent ? 3 / 5 : 3));
-					assert.equal(draws[1].y, u.valToPos(draws[1].value, 'y', true));
-					assert.deepEqual(pathValues, [draws[1].value]);
-					assert.deepEqual(draws[1].bands, [{series: [3, 2], dir: -dir}]);
 				}
 				finally {
 					u.destroy();

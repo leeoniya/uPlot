@@ -176,10 +176,10 @@ export function createBarControls(root, { getPlot, getControls, rebuild, regener
 		initialSize() {
 			return { width: plotSlot.clientWidth || 1200, height: plotSlot.clientHeight || 500 };
 		},
-		ready(u) {
+		mountLegend(u, el) {
 			// Rebuilds pass the previous canvas size; preserve the total height.
 			const height = u.height + legendHeight;
-			legendHeight = u.root.querySelector('.u-legend').offsetHeight;
+			legendHeight = el.offsetHeight;
 			u.setSize({ width: u.width, height: Math.max(1, height - legendHeight) });
 		},
 		readout(u) {

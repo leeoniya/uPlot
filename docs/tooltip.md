@@ -130,7 +130,8 @@ At `legend.mount(u, el)`, the regular legend is already in `u.root`:
 The callback runs once, before the [first plot layout](README.md#initial-size-and-legend), even at zero size.
 Stats callbacks can use `u.data` and the X range. They cannot rely on final axis geometry or Y bounds that depend on layout.
 
-This timing applies only to the regular legend. After the first draw, each enabled tooltip calls `mount(u, el)` once with its table.
+Only the regular `legend.mount` can call `u.setSize()` in the [current update](README.md#hooks-and-option-callbacks).
+After the first draw, each enabled tooltip calls `mount(u, el)` once with its table.
 A single table sits directly in `u.over`. Multiple tables share a `.u-tooltips` container inside `u.over`.
 
 ## Live values and stats

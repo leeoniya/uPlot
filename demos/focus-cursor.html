@@ -134,7 +134,7 @@
 
 		<h2>Multi-series focus</h2>
 		<p>Hover a curve or legend entry to focus its related run: raw, smoothed, and both band endpoints.</p>
-		<p>The hook sets the private <code>u.series[i]._focus</code> flags and each series' <code>alpha</code>, then calls <code>u.redraw(false)</code>.
+		<p>The hook sets the private <code>u.series[i]._focus</code> flags and each series' <code>alpha</code> before the redraw that <code>focus.promote</code> requests.
 			The focused run stays fully opaque; other runs use 30% opacity. Band groups retain their internal fill, stroke, and point order.</p>
 		<script>
 			const runX = Array.from({length: 241}, (_, i) => i / 20);
@@ -196,7 +196,6 @@
 									s._focus = i == 0 || run == null ? null : runBySeries[i] == run;
 									s.alpha = s._focus === false ? 0.3 : 1;
 								});
-								u.redraw(false);
 							}
 						}
 					],
@@ -247,7 +246,7 @@
 								u.series.forEach((s, i) => {
 									s.width = i == seriesIdx ? 2 : 1;
 								});
-								u.redraw(false);
+								queueMicrotask(() => u.redraw(false));
 							}
 						}
 					]

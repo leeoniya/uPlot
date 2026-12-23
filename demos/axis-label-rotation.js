@@ -136,14 +136,13 @@ export function createDemo(root) {
 			series,
 			cursor: { focus: { prox: 0 } },
 			focus: { alpha: 1 },
-			legend: { live: false, side: 0 },
+			legend: { live: false, side: 0, mount: controls.mountLegend },
 			tooltip: {
 				show: true,
 				filter: (u, seriesIdx) => u.series[seriesIdx].show && u.tooltip.idxs[seriesIdx] != null,
 			},
 			plugins: [bars],
 			hooks: {
-				ready: [controls.ready],
 				draw: [controls.readout],
 				setSeries: [(plot, i, opts) => {
 					if (plot !== u || !totals || opts.show == null || (i != null && i < 3))
@@ -152,8 +151,13 @@ export function createDemo(root) {
 					if (next.every((show, si) => show == visible[si]))
 						return;
 					visible = next;
-					// setSeries has already queued autoscale; replace totals before it runs.
-					plot.setData(withBarTotals(rawData(plot, totals), visible), false);
+					// A legend click can toggle several series. Apply only the final visibility.
+					queueMicrotask(() => {
+						if (plot === u && visible === next) {
+							plot.setData(withBarTotals(rawData(plot, totals), visible), false);
+							plot.redraw();
+						}
+					});
 				}],
 			},
 		}, data, root.querySelector('#plot'));

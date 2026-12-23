@@ -472,8 +472,8 @@ describe('legend selection demo', () => {
 					const old = u;
 					control.value = value;
 					control.dispatchEvent(new Event('change'));
-					// The rebuilt chart commits in a microtask, not on the next animation frame.
-					await Promise.resolve();
+					// Wait for the initial draw and cursor restoration after ready.
+					await frame();
 					u = demo.plots[0];
 					assert.notEqual(u, old);
 					assert.equal(old.root.isConnected, false);

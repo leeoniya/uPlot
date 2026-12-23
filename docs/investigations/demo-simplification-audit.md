@@ -73,7 +73,7 @@ We removed `scrollingFreeze`, `freezeThreshold`, and both zoom plugins’ `setDa
 
 The [contract](../README.md#hooks-and-option-callbacks) permits two synchronous layout requests on the same chart. Both reach uPlot before layout in the same commit.
 
-- **Keep: legend measurement.** The regular `legend.mount` callback can measure the legend and call `u.setSize()`. The [first layout and draw](../../test/legend-contracts.mjs#L316) use that size. This exception excludes `tooltip.mount`.
+- **Keep: legend measurement.** The regular `legend.mount` callback can measure the legend and call `u.setSize()`. The [first layout and draw](../../test/legend-contracts.mjs#L272) use that size. This exception excludes `tooltip.mount`.
 - **Keep: heatmap axes.** In the `setData` hook, [prepare()](../../demos/lib/heatmapPlugin.js#L218) calls `u.redraw(false, true)` for changes to labels, log spacing, log origin, or the zero bucket. Scale bounds can stay the same. Without this request, the axes can show stale ticks. The [frame tests](../../test/plugins/heatmap-frame-updates.mjs#L609) require one draw per update and no layout for count-only changes.
 
 The [cells](../../demos/heatmap-cells.js#L237) and [aggregation](../../demos/heatmap-aggregation.js#L77) demos keep the [documented update sequence](../../demos/lib/heatmapPlugin.md#L23). A prototype exposed a plugin flag to the caller. It passed all 21 frame tests but made the caller responsible for axis layout.

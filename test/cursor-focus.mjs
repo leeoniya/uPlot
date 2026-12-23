@@ -56,6 +56,28 @@ describe('cursor focus commit', () => {
 		finally { u.destroy(); }
 	});
 
+	it('repaints when replacement data moves focus under a stationary cursor', async t => {
+		const draws = [];
+		const u = new uPlot({
+			width: 200, height: 200, axes: [],
+			cursor: { focus: { prox: Infinity } },
+			focus: { alpha: 0.25 },
+			scales: { x: { time: false, range: [0, 2] }, y: { range: [0, 10] } },
+			series: [{}, { stroke: 'red' }, { stroke: 'blue' }],
+			hooks: { draw: [u => draws.push(u.series.slice(1).map(s => s.alpha))] },
+		}, initial, document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		u.setCursor({ left: u.valToPos(1, 'x'), top: u.valToPos(2, 'y') });
+		await Promise.resolve();
+		assert.deepEqual(draws.at(-1), [1, 0.25]);
+
+		draws.length = 0;
+		u.setData(swapped);
+		await new Promise(requestAnimationFrame);
+		assert.deepEqual(draws.at(-1), [0.25, 1]);
+	});
+
 	// Pre-existing on master (4aa4c1d8); deferred to the scheduler follow-up.
 	it.skip('paints changed cursor-derived focus in the same data commit', async () => {
 		const paints = [];

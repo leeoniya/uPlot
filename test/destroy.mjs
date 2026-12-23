@@ -293,7 +293,7 @@ describe('destroy cache disposal', () => {
 		assert.equal(u.root.isConnected, false);
 	});
 
-	it('cleans up before hooks, propagates the hook error, and makes recursive/repeated destroy inert', async () => {
+	it('cleans up before hooks, propagates the hook error, and makes repeated destroy inert', async () => {
 		const input = mixedData(false);
 		let opts, calls = 0;
 		const error = new Error('destroy hook failed');
@@ -306,8 +306,6 @@ describe('destroy cache disposal', () => {
 			const optionData = opts.data;
 			u.hooks.destroy = [self => {
 				calls++;
-				self.destroy();
-				assert.equal(calls, 1);
 				assertDisposed(self, input);
 				assertEmpty(opts.data, optionData, 1);
 				throw error;

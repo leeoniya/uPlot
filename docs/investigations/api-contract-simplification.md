@@ -65,10 +65,22 @@ The [implementation](../../src/uPlot.js#L728-L737) now uses `??` to merge each e
 
 ## Similar-looking code to keep
 
-- **Scheduling:** the [axis-label demo](../../demos/axis-label-rotation.js#L143-L145) calls a [ready callback](../../demos/lib/barControls.js#L179-L184) that measures the mounted legend and resizes the chart. [Touch zoom](../../demos/zoom-touch.html#L92-L105) batches two scale changes. The [throwing and nested batch tests](../../test/master-scheduler-bugs.mjs#L51-L99) are skipped. They do not establish that there is shipped repair code to remove.
+- **Scheduling:** at the time of this audit, the [axis-label demo](../../demos/axis-label-rotation.js) resized the chart from `ready`. It now measures the legend and calls `setSize()` in [legend.mount](../../demos/lib/barControls.js) before the first layout. [Touch zoom](../../demos/zoom-touch.html#L92-L105) batches two scale changes. The [throwing and nested batch tests](../../test/master-scheduler-bugs.mjs) are skipped.
 - **Extrema on zoom:** the [issue #823 example](../../demos/issues/issue-823-full-domain-scan.html#L65-L84) explicitly keeps the Y range during an X zoom. Eagerly clearing the cached extrema changes what callbacks can read between scans.
 - **Out-of-order X in `join()`:** `a395be33` added a presort for different X columns. The order probe and matching-X repair date to `a25b4fe2` (2023). The [data guide](../README.md#L74) documents best-effort sorting, not full input validation.
-- **Pending renders without a data cache:** the [cache guide](../README.md#cache-retention) promises to keep data for a pending render. The [disposal check](../../src/uPlot.js#L2971-L2980) now uses `queuedCommit` instead of repeating the stack, scale, and layout checks. The [redraw test](../../test/data-cache.mjs#L86-L106) checks that both draws see the full dataset and that disposal follows the second draw.
+- **Pending renders without a data cache:** cursor focus can require a repaint after the data draw. The [disposal check](../../src/uPlot.js) retains the data for that repaint. The [hook contract](../README.md#hooks-and-option-callbacks) excludes the former test case that called `redraw()` from `draw`.
 - **Axis range eligibility:** the [candlestick demo](../../demos/candlestick.js#L166-L173) sets both `volume.axis` and a range callback. Removing the eligibility check can change which range policy runs on a real chart.
 
-This review found no comparable scheduler or rendering subsystem that exists only for contrived calls.
+## Hook review at `84fe0736`
+
+The review found no hook in the updated demos or Grafana that needed a second commit after layout or drawing.
+The [hook contract](../README.md#hooks-and-option-callbacks) permits two synchronous requests: `legend.mount` can call `setSize()`, and `setData` can request `redraw(false, true)`.
+Both requests precede layout.
+
+Grafana’s [TooltipPlugin2](https://github.com/grafana/grafana/blob/d0af4adcee29c8d2022eab47582aa56bebd5ce75/packages/grafana-ui/src/components/uPlot/plugins/TooltipPlugin2.tsx) calls setters on the same chart in two other cases:
+
+- On mouse release, `setSelect` sets the Y bounds and clears the selection without another notification.
+- Before the data draw, `setData` dismisses a pinned tooltip with `setCursor({left: -10, top: -10})`.
+
+Isolated Happy DOM tests reproduced both sequences on `84fe0736` and the revised code. Each action required one draw in both versions.
+These results do not extend the hook contract.

@@ -406,8 +406,8 @@ declare namespace uPlot {
 
 		/** For a visible legend, uPlot calls legend.mount once with the populated legend in self.root.
 		 * For any initial size, this precedes the first plot layout and canvas bitmap resize. self.status is 0.
-		 * The callback can move the legend or call self.setSize() synchronously.
-		 * tooltip.mount has separate timing and receives the tooltip in self.over. */
+		 * The callback can move the legend. Only legend.mount can call self.setSize() before initial layout.
+		 * tooltip.mount runs after drawing and receives the tooltip in self.over. */
 		mount?: (self: uPlot, el: HTMLElement) => void;
 
 		/** current index (readback-only, not for init) */
@@ -593,6 +593,7 @@ declare namespace uPlot {
 
 		focus?: Focus;
 
+		/** Notifications for readback and custom drawing. Do not call mutating APIs on this chart from its hooks. */
 		hooks?: Hooks.Arrays;
 
 		plugins?: Plugin[];
@@ -1594,6 +1595,8 @@ declare namespace uPlot {
 	}
 
 	export namespace Hooks {
+		/** Hooks observe an update, including init and ready. Calling setters, redraw(), batch(), clearCache(),
+		 * or destroy() on the same chart can lose updates or cause a feedback loop. */
 		export interface Defs {
 			/** fires after opts are defaulted & merged but data has not been set and scales have not been ranged */
 			init?:       (self: uPlot, opts: Options, data: DataInput | null | undefined) => void;
@@ -1658,7 +1661,7 @@ declare namespace uPlot {
 	}
 
 	export interface Plugin {
-		/** modifies or replaces copied options before initialization; self is provisional, with DOM and methods available in hooks.init */
+		/** Modifies or replaces copied options before initialization. Use hooks.init for DOM access and chart readback. */
 		opts?: (self: uPlot, opts: Options) => void | Options;
 		hooks: Hooks.ArraysOrFuncs;
 	}

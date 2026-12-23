@@ -7,7 +7,7 @@
 
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
 		<style>
-			.u-annotate {
+			.u-annotate .u-select {
 				background: rgba(255,255,0,0.3);
 			}
 		</style>
@@ -25,67 +25,40 @@
 				xs.map((t, i) => vals[Math.floor(Math.random() * vals.length)]),
 			];
 
-			let annotating = false;
+			const sync = uPlot.sync("cursor-bind");
+			const empty = {left: 0, top: 0, width: 0, height: 0};
+			let annotator = null;
 
 			const opts = {
 				width: 1920,
-				height: 600,
-				title: "Cursor Bind (try Ctrl + drag)",
+				height: 300,
+				title: "Cursor Bind (drag to zoom, Ctrl + drag to annotate, click to clear)",
 				cursor: {
+					sync: {key: sync.key},
 					bind: {
-						mousedown: (u, targ, handler) => {
-							return e => {
-								if (e.button == 0) {
-									handler(e);
+						mousedown: (u, targ, handler) => e => {
+							if (e.button != 0 || e.target != targ)
+								return;
 
-									if (e.ctrlKey) {
-										annotating = true;
+							annotator = e.ctrlKey ? u : null;
 
-										// switch select region to annotation color
-										u.root.querySelector(".u-select").classList.add("u-annotate");
-									}
-								}
+							// Clear before uPlot records the starting selection on each plot.
+							for (const plot of sync.plots) {
+								plot.setSelect(empty, false);
+								plot.cursor.drag.setRange = !e.ctrlKey;
+								plot.root.classList.toggle("u-annotate", e.ctrlKey);
 							}
+
+							handler(e);
 						},
-						mouseup: (self, targ, handler) => {
-							return e => {
-								if (e.button == 0) {
-									if (annotating) {
-										// tmp disable drag.setRange
-										const _setRange = u.cursor.drag.setRange;
-										u.cursor.drag.setRange = false;
-
-										// fire original handler
-										handler(e);
-
-										// revert drag.setRange
-										u.cursor.drag.setRange = _setRange;
-									}
-									else
-										handler(e);
-								}
-							};
-						}
 					},
 				},
 				hooks: {
-					init: [
-						u => {
-							// should only fire when not dragging
-							u.over.addEventListener('click', e => {
-								console.log('click!');
-							});
-						}
-					],
 					setSelect: [
 						u => {
-							if (annotating) {
-								let note = prompt("Annotation Text");
-
-								// revert select region to default color
-							//	u.root.querySelector(".u-select").classList.remove("u-annotate");
-
-								annotating = false;
+							if (u === annotator) {
+								annotator = null;
+								prompt("Annotation Text");
 							}
 						}
 					]
@@ -112,7 +85,8 @@
 				],
 			};
 
-			let u = new uPlot(opts, data, document.body);
+			new uPlot(opts, data, document.body);
+			new uPlot({...opts, title: "Synced cursor"}, [xs, data[2], data[3], data[1]], document.body);
 		</script>
 	</body>
 </html>

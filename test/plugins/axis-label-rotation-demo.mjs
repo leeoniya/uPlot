@@ -919,8 +919,8 @@ describe('random label rotation demo', () => {
 			const visible = Array(count + 1).fill(true);
 			visible[count] = false;
 			u.setSeries(count + 2, { show: false });
-			assertTotals(raw, visible);
 			await Promise.resolve();
+			assertTotals(raw, visible);
 			await toggle('horizontal', !input('horizontal').checked);
 			assertTotals(raw, visible);
 			assert.equal(u.series[count + 2].show, false);
@@ -2041,8 +2041,10 @@ describe('random label rotation demo', () => {
 			setData(data, reset);
 		};
 		u.setSeries(3, { show: false });
+		assert.deepEqual(updates, [], 'the visibility hook does not reenter setData');
+		await Promise.resolve();
 		assertTotals(raw, [true, false, true]);
-		assert.deepEqual(updates, [false], 'totals change synchronously before the pending autoscale');
+		assert.deepEqual(updates, [false]);
 		await Promise.resolve();
 		assert.ok(u.scales.y.max >= 60 && u.scales.y.max < 80);
 		assert.ok(u.scales.y.min <= -20 && u.scales.y.min > -40);
@@ -2058,11 +2060,11 @@ describe('random label rotation demo', () => {
 		assertTotals(raw, [true, false, true]);
 		assert.deepEqual(u.series.slice(1).map(series => series.show), [false, false, false, true]);
 		u.setSeries(null, { show: false });
+		await Promise.resolve();
 		assertTotals(raw, [true, false, false]);
-		await Promise.resolve();
 		u.setSeries(null, { show: true });
-		assertTotals(raw);
 		await Promise.resolve();
+		assertTotals(raw);
 		await toggle('show-totals', false);
 		assert.deepEqual(u.data, raw, 'rebuild extracts raw columns from the current plot, not initial data');
 	});

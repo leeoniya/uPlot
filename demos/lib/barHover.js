@@ -17,11 +17,20 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 	const hovered = { seriesIdx: 0, dataIdx: null, left: 0, top: 0, width: 0, height: 0 };
 	const emptyBox = { left: -10, top: -10, width: 0, height: 0 };
 
+	function refreshCursor() {
+		plot.setCursor(plot.cursor, false, false);
+		updateBand(plot);
+	}
+
+	function refreshHover() {
+		if (pointerInside)
+			refreshCursor();
+	}
+
 	function mouseEnter(e) {
 		if (e.target == over) {
 			pointerInside = true;
-			plot.setCursor(plot.cursor, false, false);
-			updateBand(plot);
+			refreshCursor();
 		}
 	}
 
@@ -122,10 +131,8 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 				throw new RangeError('Hover mode must be bar or group.');
 			if (mode != next) {
 				mode = next;
-				if (plot != null) {
-					plot.setCursor(plot.cursor, false, false);
-					updateBand(plot);
-				}
+				if (plot != null)
+					refreshCursor();
 			}
 		},
 		update: updateBand,
@@ -186,11 +193,10 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 				rects.fill(0, 0, size);
 			hovered.dataIdx = null;
 		},
-		draw(u) {
-			// Geometry can change under a stationary pointer without changing scale bounds.
+		draw() {
+			// Recheck a stationary pointer after the chart finishes drawing the new geometry.
 			if (pointerInside)
-				u.setCursor(u.cursor, false, false);
-			updateBand(u);
+				queueMicrotask(refreshHover);
 		},
 		destroy() {
 			over.removeEventListener('mouseenter', mouseEnter, true);
