@@ -153,7 +153,7 @@ function metricColor(value, stops) {
 
 function prepareTable(rows, verbose, colored) {
 	const keys = [...new Set(rows.flatMap(row => Object.keys(row)))];
-	const metadata = ['variant', 'context', 'sampling', 'lossy'];
+	const metadata = ['variant', 'version', 'context', 'sampling', 'lossy'];
 	const columns = [...metadata.filter(key => keys.includes(key)),
 		...keys.filter(key => !metadata.includes(key) && (verbose || !['main ms', 'gpu ms'].includes(key)))];
 	const split = columns.indexOf('retained MB') + 1;

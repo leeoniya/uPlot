@@ -106,9 +106,9 @@ describe('benchmark display colors', () => {
 		const window = new Window();
 		t.after(() => window.happyDOM.close());
 		const rows = [
-			{variant: 'd3-svg', context: 'svg', sampling: 'none', lossy: false, 'prep ms': 1, 'main ms': 2, 'gpu ms': 3,
+			{variant: 'd3-svg', context: 'svg', version: '7.9.2', sampling: 'none', lossy: false, 'prep ms': 1, 'main ms': 2, 'gpu ms': 3,
 				'init ms': 0, 'update ms': 0.011, 'present ms': 15, 'peak MB': 20, 'retained MB': 10, 'resize ms': 3, 'hover10 ms': ''},
-			{variant: 'uplot', context: '2d', sampling: 'minmax', lossy: true, 'prep ms': 2, 'main ms': 3, 'gpu ms': 4,
+			{variant: 'uplot', version: 'master', context: '2d', sampling: 'minmax', lossy: true, 'prep ms': 2, 'main ms': 3, 'gpu ms': 4,
 				'init ms': 5, 'update ms': 0.013, 'present ms': 10, 'peak MB': 18, 'retained MB': -1, 'resize ms': '-', 'hover10 ms': 5},
 		];
 		for (const verbose of [false, true]) {
@@ -128,6 +128,7 @@ describe('benchmark display colors', () => {
 				return rgb ? `\x1b[38;2;${rgb.join(';')}m${cell.textContent}\x1b[39m` : cell.textContent;
 			}));
 			assert.deepEqual(actual, expected);
+			assert.deepEqual(actual.map(row => row.slice(0, 2)), [['variant', 'version'], ['d3', '7.9.2'], ['uplot', 'master']]);
 			assert.equal(doc.querySelector('th.split').textContent, 'resize ms');
 		}
 	});
@@ -711,6 +712,7 @@ describe('benchmark display', () => {
 
 	it('compacts only the explicit alternative IDs, leaving unknown hyphenated and inherited names alone', () => {
 		const alternatives = [
+			['uplot-release', 'uplot'],
 			['d3-svg', 'd3'], ['d3-minmax', 'd3'], ['d3-svg-minmax', 'd3'], ['plotly-svg', 'plotly'], ['highcharts-svg', 'highcharts'],
 			['bokeh-canvas', 'bokeh'], ['d3fc-canvas', 'd3fc'], ['g2-webgl', 'g2'],
 			['apexcharts-sampled', 'apexcharts'], ['amcharts-sampled', 'amcharts'],
@@ -760,17 +762,17 @@ describe('benchmark display', () => {
 
 	it('orders and left-aligns metadata independently of row key order while keeping metrics right-aligned', () => {
 		const rows = [
-			{ms: 2, lossy: '', variant: 'uplot', sampling: 'minmax', context: '2d'},
-			{variant: 'old', sampling: 'unavailable', context: 'unavailable', lossy: '?', ms: '-'},
-			{variant: 'gpu', sampling: 'none', context: 'webgl2', lossy: '*', ms: 'unavailable'},
+			{ms: 2, lossy: '', variant: 'uplot', sampling: 'minmax', context: '2d', version: 'master'},
+			{variant: 'old', version: '1.2.3', sampling: 'unavailable', context: 'unavailable', lossy: '?', ms: '-'},
+			{variant: 'gpu', version: '1.0.0-beta.10', sampling: 'none', context: 'webgl2', lossy: '*', ms: 'unavailable'},
 		];
 		const original = structuredClone(rows);
 		const lines = formatBenchmarkDisplay({rows}).split('\n').filter(line => line.startsWith('│'));
 		assert.deepEqual(lines, [
-			'│ variant │ context     │ sampling    │ lossy │          ms │',
-			'│ uplot   │ 2d          │ minmax      │       │         2.0 │',
-			'│ old     │ unavailable │ unavailable │ ?     │           - │',
-			'│ gpu     │ webgl2      │             │ *     │ unavailable │',
+			'│ variant │ version       │ context     │ sampling    │ lossy │          ms │',
+			'│ uplot   │ master        │ 2d          │ minmax      │       │         2.0 │',
+			'│ old     │ 1.2.3         │ unavailable │ unavailable │ ?     │           - │',
+			'│ gpu     │ 1.0.0-beta.10 │ webgl2      │             │ *     │ unavailable │',
 		]);
 		assert.deepEqual(rows, original);
 	});

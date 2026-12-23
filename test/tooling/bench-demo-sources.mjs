@@ -200,7 +200,7 @@ describe('benchmark demo asset loader', () => {
 				assert.equal(captures[0].traceName, `trace-chrome-${mode}${suffix}-chartgpu.json`);
 				assert.equal(outputs[0].path, `/test/cache/results-chrome-${mode}${suffix}-chartgpu.json`);
 				assert.equal(outputs[0].report.runner.requestedBackend, flags.vulkan ? 'vulkan' : 'default');
-								assert.deepEqual(outputs[0].report.runner.benchmark, benchmarkMetadata.chartgpu);
+				assert.deepEqual(outputs[0].report.runner.benchmark, {...benchmarkMetadata.chartgpu, version: demoDependencies.chartgpu[0].version});
 				assert.deepEqual(outputs[0].report.runner.browserArgs, Array.from(browserArgs));
 			}
 		}

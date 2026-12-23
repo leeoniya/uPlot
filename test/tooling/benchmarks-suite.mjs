@@ -18,6 +18,7 @@ import { lifecycleOperations } from '../../scripts/benchmarks-phases.mjs';
 import { demoDependencies, benchmarkMetadata, benchmarkVariants, benchmarkLibraryName, benchmarkVariantLabel, demoRestrictions, benchmarkRestrictions } from '../../bench/demo-dependencies.mjs';
 
 const variants = [...benchmarkVariants];
+const metadataColumns = ['variant', 'version', 'context', 'sampling', 'lossy'];
 const skipped = Object.entries({...demoRestrictions, ...benchmarkRestrictions}).map(([variant, reason]) => ({variant, reason}));
 
 const combined = {trace: true, memory: true, raf: false};
@@ -40,7 +41,8 @@ function browser(variant, measurements = combined, dpr = 1, requestedBackend = '
 		hoverProtocol: 'hover-ten-v3', hover: {variants: ['idle', 'uplot', 'chartjs', 'bokeh', 'bokeh-canvas'], count: 10, intervalMs: 50},
 		operations: [...lifecycleOperations], lifecycle: {operations: [...lifecycleOperations], resizeSize: {width: 1200, height: 400}},
 		...(measurements.memory ? {memoryProtocol: 'through-update-v1'} : {}),
-		measurements: {...measurements}, runner: {variant, dpr, requestedBackend, benchmark: {...(benchmarkMetadata[variant] ?? {sampling: 'none', context: '2d', lossy: false})}},
+		measurements: {...measurements}, runner: {variant, dpr, requestedBackend,
+			benchmark: benchmarkMetadata[variant] ? benchmarkVariantMetadata(variant) : {sampling: 'none', context: '2d', lossy: false}},
 		blank: observation('blank', idle ? 10 : 20), loaded: observation('loaded', 9999),
 		samples: rounds.map(round => round < 0 ? sample([9000, 10000], round, true) : sample(values[round % values.length], round)),
 	};
@@ -86,7 +88,7 @@ function capture(fn) {
 				const [headers, ...cells] = args[0].split('\n').filter(line => line.startsWith('│'))
 					.map(line => line.split(/│ │|│/).slice(1, -1).map(value => value.trim()));
 				const rows = cells.map(row => Object.fromEntries(headers.map((key, i) =>
-					[key, ['variant', 'context', 'sampling', 'lossy'].includes(key) || row[i] === 'unavailable' || row[i] === '-' || row[i] === '' ? row[i] : Number(row[i])])));
+					[key, metadataColumns.includes(key) || row[i] === 'unavailable' || row[i] === '-' || row[i] === '' ? row[i] : Number(row[i])])));
 				tables.push(rows);
 				events.push({type: 'table', rows});
 			}
@@ -274,7 +276,7 @@ describe('through-update memory reports', () => {
 		const h = harness();
 		h.dependencies.runWorker = async request => updatedBrowser(request.variant, request.measurements, request.dpr, request.requestedBackend);
 		const report = await runBenchmarkSuite({variant: 'uplot', vulkan: false}, h.dependencies);
-		const columns = ['variant', 'context', 'sampling', 'lossy', 'prep ms', 'init ms', 'main ms', 'gpu ms',
+		const columns = [...metadataColumns, 'prep ms', 'init ms', 'main ms', 'gpu ms',
 			'update ms', 'peak MB', 'retained MB', 'resize ms', 'hover10 ms'];
 		assert.deepEqual(Object.keys(h.frames.at(-1).rows[0]), columns);
 		report.reports.push(updatedBrowser('d3'));
@@ -491,7 +493,7 @@ describe('retained resize reports', () => {
 			assert.deepEqual(h.requests.map(request => request.variant), ['uplot']);
 			const row = h.frames.at(-1).rows[0];
 			const label = measurements.raf ? 'resize rAF ms' : 'resize ms';
-			assert.deepEqual(Object.keys(row), ['variant', 'context', 'sampling', 'lossy', 'prep ms',
+			assert.deepEqual(Object.keys(row), [...metadataColumns, 'prep ms',
 				...(measurements.raf ? ['init rAF ms', 'update ms', 'next rAF ms'] : ['init ms', 'main ms', 'gpu ms', 'update ms']),
 				...(measurements.memory ? ['peak MB', 'retained MB'] : []), label, 'hover10 ms']);
 			assert.equal(row[label], measurements.raf ? 50 : 60);
@@ -644,7 +646,7 @@ describe('lifecycle timing columns', () => {
 				return raw;
 			};
 			const report = await runBenchmarkSuite({...measurements, variant: 'uplot', vulkan: false}, h.dependencies);
-			const columns = ['variant', 'context', 'sampling', 'lossy', 'prep ms', 'init ms', 'main ms', 'gpu ms', 'update ms',
+			const columns = [...metadataColumns, 'prep ms', 'init ms', 'main ms', 'gpu ms', 'update ms',
 				...(measurements.memory ? ['peak MB', 'retained MB'] : []), 'resize ms', 'hover10 ms'];
 			assert.deepEqual(Object.keys(h.frames.at(-1).rows[0]), columns);
 			assert.deepEqual(h.frames.at(-1).warnings, []);
@@ -672,7 +674,7 @@ describe('lifecycle timing columns', () => {
 		assert.equal(row['update ms'], raf ? 3 : 5);
 		assert.equal(row[raf ? 'next rAF ms' : 'main ms'], raf ? 16 : 3);
 		assert.ok(!Object.hasOwn(row, raf ? 'init ms' : 'init rAF ms'));
-		assert.equal(Object.keys(row)[5], raf ? 'init rAF ms' : 'init ms');
+		assert.equal(Object.keys(row)[metadataColumns.length + 1], raf ? 'init rAF ms' : 'init ms');
 		if (raf) {
 			for (const sample of raw.samples) delete sample.phases[0].raf1Ms;
 		}
@@ -780,18 +782,21 @@ describe('benchmark execution order', () => {
 
 describe('benchmark library grouping', () => {
 	for (const measurements of [combined, {trace: false, memory: true, raf: false}, {trace: false, memory: false, raf: true}]) {
-		it(`groups both uPlot builds with distinct labels in the ${benchmarkMode(measurements)} table`, () => {
+		it(`groups both uPlot builds under one name with distinct versions in the ${benchmarkMode(measurements)} table`, () => {
 			const reports = ['uplot', 'chartjs', 'uplot-release'].map((id, i) => {
 				const raw = browser(id, measurements);
 				setSpeed(raw, 3 - i);
 				return raw;
 			});
-			assert.deepEqual(reports[0].runner.benchmark, reports[2].runner.benchmark);
+			const release = demoDependencies['uplot-release'][0].version;
+			assert.equal(reports[0].runner.benchmark.version, 'master');
+			assert.equal(reports[2].runner.benchmark.version, release);
 			const input = savedReport(reports, measurements);
 			const original = structuredClone(input);
 			const summary = offline(input);
-			assert.deepEqual(summary.tables[0].map(row => row.variant), measurements.trace || measurements.raf
-				? ['uplot-release', 'uplot', 'chartjs'] : ['uplot', 'uplot-release', 'chartjs']);
+			assert.deepEqual(summary.tables[0].map(row => row.variant), ['uplot', 'uplot', 'chartjs']);
+			assert.deepEqual(summary.tables[0].slice(0, 2).map(row => row.version), measurements.trace || measurements.raf
+				? [release, 'master'] : ['master', release]);
 			assert.deepEqual(summary.result.reports, original.reports);
 			assert.deepEqual(input, original);
 		});
@@ -970,9 +975,9 @@ describe('benchmark metadata snapshots', () => {
 				const expected = row.variant === 'uplot' ? '*' : row.variant === 'chartgpu' ? '?'
 					: benchmarkMetadata[row.variant].lossy === true ? '*' : benchmarkMetadata[row.variant].lossy === false ? '' : '?';
 				assert.equal(row.lossy, expected, row.variant);
-				assert.deepEqual(Object.keys(row).slice(0, 4), ['variant', 'context', 'sampling', 'lossy']);
+				assert.deepEqual(Object.keys(row).slice(0, metadataColumns.length), metadataColumns);
 				if ([...failed, ...timedOut].includes(row.variant))
-					assert.ok(Object.entries(row).slice(4).every(([key, value]) => value === (key === 'hover10 ms' && !report.reports[0].hover.variants.includes(row.variant) ? '' : '-')));
+					assert.ok(Object.entries(row).slice(metadataColumns.length).every(([key, value]) => value === (key === 'hover10 ms' && !report.reports[0].hover.variants.includes(row.variant) ? '' : '-')));
 			}
 			const summary = offline(report);
 			assert.deepEqual(summary.tables[0], rows.map(renderedRow));
@@ -981,6 +986,44 @@ describe('benchmark metadata snapshots', () => {
 			assert.deepEqual(saved(benchmarkMode(measurements)), original);
 		});
 	}
+
+	it('uses the chart package rather than shared dependencies for every renderer', () => {
+		for (const variant of Object.keys(demoDependencies)) {
+			if (variant === 'idle') continue;
+			const {version} = benchmarkVariantMetadata(variant);
+			assert.ok(version, variant);
+			if (variant !== 'uplot-release')
+				assert.equal(version, benchmarkVariantMetadata(benchmarkLibraryName(variant)).version, variant);
+		}
+		for (const [variant, name] of [['flot', 'flot'], ['d3fc', 'd3fc'], ['syncfusion', '@syncfusion/ej2-charts'],
+			['muicharts', '@mui/x-charts'], ['deckgl-webgpu', '@deck.gl/core'], ['echarts-gl', 'echarts']])
+			assert.equal(benchmarkVariantMetadata(variant).version, demoDependencies[variant].find(dep => dep.name === name).version, variant);
+		assert.ok(demoDependencies.vertexa.some(dep => dep.path === `vendor/vertexa-${benchmarkVariantMetadata('vertexa').version}.min.js`));
+	});
+
+	it('shows master for older local uPlot snapshots without changing the saved version', () => {
+		const raw = browser('uplot');
+		raw.runner.benchmark.version = 'local';
+		const summary = offline(savedReport([raw]));
+		assert.equal(summary.tables[0][0].version, 'master');
+		assert.equal(summary.result.reports[0].runner.benchmark.version, 'local');
+	});
+
+	it('recovers older versions from captured assets without substituting current pins', () => {
+		const reports = ['plotly-svg', 'vertexa', 'flot', 'chartjs'].map(id => browser(id));
+		for (const {runner} of reports) delete runner.benchmark.version;
+		reports[0].runner.dependencies = [{name: 'virtual-webgl', version: '1.0.7'}, {name: 'plotly.js-dist-min', version: '3.1.2'}];
+		reports[1].runner.sourceSha256 = {'/bench/vendor/vertexa-0.1.0.min.js': 'hash'};
+		reports[2].runner.dependencies = [{name: 'jquery', version: '3.7.1'}];
+		const input = savedReport(reports);
+		input.variantMetadata.chartjs.version = 'not the captured version';
+		input.failures = [{variant: 'scichart', error: 'failed'}];
+		const summary = offline(input);
+		assert.deepEqual(Object.fromEntries(summary.tables[0].map(row => [row.variant, row.version])), {
+			plotly: '3.1.2', vertexa: '0.1.0', flot: 'unavailable', chartjs: 'unavailable', scichart: 'unavailable',
+		});
+		assert.deepEqual(summary.result.reports, reports);
+	});
 
 	it('copies and persists metadata through the actual CLI runner and raw JSON write blocks', async () => {
 		const source = readFileSync(new URL('../../scripts/benchmarks.mjs', import.meta.url), 'utf8');
@@ -998,7 +1041,7 @@ describe('benchmark metadata snapshots', () => {
 			});
 			assert.notEqual(report.runner.benchmark, benchmarkMetadata[variant]);
 			const output = join(directory, variantReportName('raf', variant));
-			assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')).runner.benchmark, benchmarkMetadata[variant]);
+			assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')).runner.benchmark, benchmarkVariantMetadata(variant));
 		}
 	});
 
@@ -1008,7 +1051,7 @@ describe('benchmark metadata snapshots', () => {
 		h.dependencies.runWorker = request => {
 			const partial = saved('raf');
 			assert.deepEqual(Object.keys(partial.variantMetadata), ['scichart']);
-			assert.deepEqual(partial.variantMetadata.scichart, benchmarkMetadata.scichart);
+			assert.deepEqual(partial.variantMetadata.scichart, {...benchmarkMetadata.scichart, version: demoDependencies.scichart[0].version});
 			if (request.variant === 'scichart')
 				throw new Error('synthetic failure');
 			return worker(request);
@@ -1017,7 +1060,7 @@ describe('benchmark metadata snapshots', () => {
 		assert.notEqual(report.variantMetadata.scichart, benchmarkMetadata.scichart);
 		assert.deepEqual(saved('raf').variantMetadata, report.variantMetadata);
 		assert.deepEqual(h.frames.at(-1).rows[0], {
-			variant: 'scichart', context: 'webgl2', sampling: benchmarkMetadata.scichart.sampling, lossy: '',
+			variant: 'scichart', version: demoDependencies.scichart[0].version, context: 'webgl2', sampling: benchmarkMetadata.scichart.sampling, lossy: '',
 			'prep ms': '-', 'init rAF ms': '-', 'update ms': '-', 'next rAF ms': '-',
 		});
 		assert.deepEqual(offline(report).tables[0], h.frames.at(-1).rows);
@@ -1025,12 +1068,12 @@ describe('benchmark metadata snapshots', () => {
 
 	it('uses raw snapshots for successful rows and suite snapshots only for failed or timed-out rows', () => {
 		const raw = browser('uplot');
-		raw.runner.benchmark = {sampling: 'raw reducer', context: 'svg', lossy: true};
+		raw.runner.benchmark = {version: 'captured', sampling: 'raw reducer', context: 'svg', lossy: true};
 		const input = {...savedReport([raw]),
 			variantMetadata: {
-				uplot: {sampling: 'not the raw snapshot', context: '2d', lossy: false},
-				chartjs: {sampling: 'failed reducer', context: 'svg', lossy: true},
-				chartgpu: {sampling: 'timeout reducer', context: 'webgpu', lossy: null},
+				uplot: {version: 'other', sampling: 'not the raw snapshot', context: '2d', lossy: false},
+				chartjs: {version: '4.0.0', sampling: 'failed reducer', context: 'svg', lossy: true},
+				chartgpu: {version: '0.3.0', sampling: 'timeout reducer', context: 'webgpu', lossy: null},
 			},
 			failures: [{variant: 'chartjs', error: 'failed'}],
 			timeouts: [{variant: 'chartgpu', error: 'timed out'}],
@@ -1042,6 +1085,7 @@ describe('benchmark metadata snapshots', () => {
 			chartjs: {sampling: 'failed reducer', context: 'svg'},
 			chartgpu: {sampling: 'timeout reducer', context: 'webgpu'},
 		});
+		assert.deepEqual(result.tables[0].map(row => row.version), ['captured', '0.3.0', '4.0.0']);
 		assert.deepEqual(result.tables[0].map(row => row.lossy), ['*', '?', '*']);
 		assert.deepEqual(result.result.reports[0].runner.benchmark, raw.runner.benchmark);
 		assert.deepEqual(result.result.variantMetadata, input.variantMetadata);
@@ -1236,7 +1280,7 @@ describe('benchmark suite modes and workers', () => {
 					assert.equal(h.frames.at(-1).status, `Starting ${nextVariant} (${variants.indexOf(nextVariant) + 1}/${variants.length})...`);
 					const row = h.frames.at(-1).rows.find(row => row.variant === timedOut);
 					assert.ok(row);
-					assert.ok(Object.entries(row).every(([key, value]) => ['variant', 'context', 'sampling', 'lossy'].includes(key) || value === (key === 'hover10 ms' && !partial.reports[0].hover.variants.includes(row.variant) ? '' : '-')));
+					assert.ok(Object.entries(row).every(([key, value]) => metadataColumns.includes(key) || value === (key === 'hover10 ms' && !partial.reports[0].hover.variants.includes(row.variant) ? '' : '-')));
 				}
 				if (timedOutVariants.includes(request.variant)) {
 					h.requests.push(request);
@@ -1261,7 +1305,7 @@ describe('benchmark suite modes and workers', () => {
 				: mode === 'trace' ? ['prep ms', 'init ms', 'main ms', 'gpu ms', 'update ms', 'resize ms', 'hover10 ms']
 				: mode === 'memory' ? ['peak MB', 'retained MB'] : ['prep ms', 'init rAF ms', 'update ms', 'next rAF ms', 'resize rAF ms', 'hover10 ms'];
 			for (const id of timedOutVariants) {
-				assert.deepEqual(rows.find(row => row.variant === id), {variant: id, ...benchmarkMetadata[id],
+				assert.deepEqual(rows.find(row => row.variant === id), {variant: id, ...benchmarkVariantMetadata(id),
 									sampling: benchmarkMetadata[id].sampling === 'none' ? '' : benchmarkMetadata[id].sampling,
 									lossy: benchmarkMetadata[id].lossy ? '*' : '',
 									...Object.fromEntries(labels.map(label => [label, label === 'hover10 ms' && !report.reports[0].hover.variants.includes(id) ? '' : '-']))});
@@ -1290,7 +1334,7 @@ describe('benchmark suite modes and workers', () => {
 		assert.deepEqual(report.reports, []);
 		assert.equal(report.timeouts.length, 1);
 		assert.equal(h.frames.at(-1).rows[0].lossy, '');
-				assert.ok(Object.entries(h.frames.at(-1).rows[0]).slice(4).every(([key, value]) => value === (key === 'hover10 ms' ? '' : '-')));
+				assert.ok(Object.entries(h.frames.at(-1).rows[0]).slice(metadataColumns.length).every(([key, value]) => value === (key === 'hover10 ms' ? '' : '-')));
 	});
 
 	for (let mask = 0; mask < 8; mask++) {
@@ -1452,7 +1496,7 @@ describe('benchmark suite modes and workers', () => {
 		assert.equal('idleFirst' in result.protocol, false);
 		assert.equal('sameRunControlsOnly' in result.protocol, false);
 		assert.match(result.protocol.perBrowserBaseline, /same browser report's blank checkpoint/);
-		assert.deepEqual(result.variantMetadata, Object.fromEntries(variants.map(id => [id, benchmarkMetadata[id]])));
+		assert.deepEqual(result.variantMetadata, Object.fromEntries(variants.map(id => [id, benchmarkVariantMetadata(id)])));
 		assert.deepEqual(saved().variantMetadata, result.variantMetadata);
 				assert.equal(h.requests.filter(request => request.variant === 'chartgpu').length, 1);
 		assert.ok(h.requests.every(request => !Object.hasOwn(benchmarkRestrictions, request.variant)));
@@ -1657,7 +1701,7 @@ describe('benchmark suite modes and workers', () => {
 			assert.equal(frame.status, `Failed ${variants.at(-1)} (${variants.length}/${variants.length}).`);
 			for (const id of failedVariants) {
 				assert.ok(frame.warnings.includes(`${id}: synthetic worker failure`));
-				assert.ok(Object.entries(frame.rows.find(row => row.variant === id)).every(([key, value]) => ['variant', 'context', 'sampling', 'lossy'].includes(key) || value === (key === 'hover10 ms' && !result.reports[0].hover.variants.includes(id) ? '' : '-')));
+				assert.ok(Object.entries(frame.rows.find(row => row.variant === id)).every(([key, value]) => metadataColumns.includes(key) || value === (key === 'hover10 ms' && !result.reports[0].hover.variants.includes(id) ? '' : '-')));
 			}
 			assert.deepEqual(offline(result).tables[0], frame.rows.map(renderedRow));
 		});
@@ -2206,7 +2250,7 @@ describe('benchmark table and offline summary', () => {
 		const result = offline(input);
 		const row = result.tables[0][0];
 		assert.deepEqual(Object.keys(row),
-			['variant', 'context', 'sampling', 'lossy', 'prep ms', 'init ms', 'main ms', 'gpu ms', 'update ms', 'peak MB', 'retained MB', 'resize ms', 'hover10 ms']);
+			[...metadataColumns, 'prep ms', 'init ms', 'main ms', 'gpu ms', 'update ms', 'peak MB', 'retained MB', 'resize ms', 'hover10 ms']);
 		for (const [key, value] of Object.entries({'prep ms': 1.1, 'init ms': 5, 'main ms': 3, 'gpu ms': 4,
 			'update ms': 5, 'peak MB': 60, 'retained MB': 15, 'resize ms': 5, 'hover10 ms': 5}))
 			assert.equal(row[key], value);
@@ -2288,7 +2332,7 @@ describe('benchmark table and offline summary', () => {
 			return raw;
 		};
 		const report = await runBenchmarkSuite({...measurements, variant: 'uplot'}, h.dependencies);
-		assert.deepEqual(h.tables[0], [{variant: 'uplot', ...benchmarkMetadata.uplot, lossy: '', 'prep ms': 46, 'init rAF ms': 16, 'update ms': 55, 'next rAF ms': 62, 'resize rAF ms': 16, 'hover10 ms': 16}]);
+		assert.deepEqual(h.tables[0], [{variant: 'uplot', version: 'master', ...benchmarkMetadata.uplot, lossy: '', 'prep ms': 46, 'init rAF ms': 16, 'update ms': 55, 'next rAF ms': 62, 'resize rAF ms': 16, 'hover10 ms': 16}]);
 		// Older rAF summaries lack means; rebuild all groups from the saved sessions.
 		report.reports[0].rafAnalysis = {groups: [], phaseGroups: [], statistic: 'min'};
 		const result = offline(report);
@@ -2297,7 +2341,7 @@ describe('benchmark table and offline summary', () => {
 		const analysis = result.result.reports[0].rafAnalysis;
 		assert.equal(analysis.statistic, 'mean');
 		assert.deepEqual(analysis.groups[0].metrics.dataPrepMs, {min: 2, max: 90, mean: 46, count: 2, missing: 1});
-		assert.deepEqual(Object.keys(row), ['variant', 'context', 'sampling', 'lossy', 'prep ms', 'init rAF ms', 'update ms', 'next rAF ms', 'resize rAF ms', 'hover10 ms']);
+		assert.deepEqual(Object.keys(row), [...metadataColumns, 'prep ms', 'init rAF ms', 'update ms', 'next rAF ms', 'resize rAF ms', 'hover10 ms']);
 		assert.equal(result.events[0].type, 'table');
 		assert.deepEqual(result.logs, [['Warning: uplot (DPR 1): prep ms (2/3 valid, 1 missing).'], ['Updated summary from saved samples. No browser was started.']]);
 	});
@@ -2349,7 +2393,7 @@ describe('benchmark table and offline summary', () => {
 		const row = result.tables[0][0];
 		assert.equal(row['retained MB'], -3);
 		assert.equal(row['peak MB'], 60);
-		assert.deepEqual(Object.keys(row), ['variant', 'context', 'sampling', 'lossy', 'peak MB', 'retained MB']);
+		assert.deepEqual(Object.keys(row), [...metadataColumns, 'peak MB', 'retained MB']);
 		assert.equal(result.events[0].type, 'table');
 		assert.deepEqual(result.logs, [['Updated summary from saved samples. No browser was started.']]);
 	});

@@ -155,7 +155,9 @@ Progress, partial results, and a cumulative table update after each library fini
 Table names omit renderer/sampling suffixes. Library groups stay together, fastest implementation first.
 Trace and combined tables rank each group by the lowest update ms among its implementations. rAF groups rank by best next rAF ms. Memory groups keep execution order.
 CLI selection, filenames, progress, warnings, and JSON retain full variant IDs.
-Columns start with variant, context, sampling, lossy. '*' flags potentially lossy reduction; '?' means unverified or missing classification.
+Columns start with variant, version, context, sampling, lossy. Both uPlot builds appear as uplot.
+The version column shows the pinned chart package version or master for the local uPlot build.
+'*' flags potentially lossy reduction; '?' means unverified or missing classification.
 A blank lossy cell means no configured reduction or verified bucket-extrema preservation, not pixel-identical output.
 
 Default combined measurement columns: prep ms, init ms, update ms, peak MB, retained MB, resize ms, hover10 ms.

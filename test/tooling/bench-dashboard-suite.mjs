@@ -158,7 +158,7 @@ describe('dashboard benchmark suite', () => {
 			const h = harness(request => {
 				const partial = JSON.parse(readFileSync(join(directory, suiteReportName(mode, options)), 'utf8'));
 				assert.deepEqual(partial.workload, dashboardWorkload);
-				assert.deepEqual(partial.variantMetadata.highcharts, {context: 'svg', sampling: 'none', lossy: false});
+				assert.deepEqual(partial.variantMetadata.highcharts, {version: demoDependencies.highcharts[0].version, context: 'svg', sampling: 'none', lossy: false});
 				assert.equal(existsSync(request.output), false, 'stale dashboard raw reports must be removed');
 				const raw = browser(request);
 				writeFileSync(request.output, JSON.stringify(raw));
@@ -181,6 +181,7 @@ describe('dashboard benchmark suite', () => {
 			assert.equal(report.complete, true);
 			assert.notEqual(report.workload, dashboardWorkload);
 			const row = h.frames.at(-1).rows[0];
+			assert.equal(row.version, demoDependencies.highcharts[0].version);
 			assert.equal(row.context, 'svg');
 			assert.equal(row.sampling, '');
 			assert.equal(row.lossy, '');
@@ -216,6 +217,7 @@ describe('dashboard benchmark suite', () => {
 			assert.equal(report.variantMetadata.scichart.context, 'webgl2');
 			assert.deepEqual(report.variantMetadata.scichart, benchmarkVariantMetadata('scichart'));
 			const row = h.frames.at(-1).rows[0];
+			assert.equal(row.version, demoDependencies.scichart[0].version);
 			assert.equal(row.context, 'webgl2');
 			assert.equal(row.sampling, 'minmax');
 			if (outcome !== 'success') assert.equal(row['update ms'] ?? row['peak MB'], '-');
@@ -228,11 +230,12 @@ describe('dashboard benchmark suite', () => {
 	it('adds independent virtualWebGL metadata only to dashboard plotly', () => {
 		const expected = {version: '1.0.7', path: 'src/virtual-webgl.js', context: 'webgl'};
 		const metadata = benchmarkVariantMetadata('plotly', {dashboard: true});
-		assert.deepEqual(metadata, {...benchmarkMetadata.plotly, virtualWebGL: expected});
+		const version = demoDependencies.plotly[0].version;
+		assert.deepEqual(metadata, {...benchmarkMetadata.plotly, version, virtualWebGL: expected});
 		metadata.virtualWebGL.version = 'changed';
 		assert.deepEqual(benchmarkVariantMetadata('plotly', {dashboard: true}).virtualWebGL, expected);
-		assert.deepEqual(benchmarkVariantMetadata('plotly'), benchmarkMetadata.plotly);
-		assert.deepEqual(benchmarkVariantMetadata('plotly-svg', {dashboard: true}), benchmarkMetadata['plotly-svg']);
+		assert.deepEqual(benchmarkVariantMetadata('plotly'), {...benchmarkMetadata.plotly, version});
+		assert.deepEqual(benchmarkVariantMetadata('plotly-svg', {dashboard: true}), {...benchmarkMetadata['plotly-svg'], version});
 		assert.equal(dashboardWorkload.protocol, 'dashboard-v1');
 	});
 
@@ -303,8 +306,9 @@ describe('dashboard benchmark suite', () => {
 			const report = await runBenchmarkSuite(options, harness().dependencies);
 			assert.deepEqual(report.failures, []);
 			const summary = quiet(() => summarizeSavedBenchmarks(options, undefined, {outputDirectory: directory})).result;
-			assert.deepEqual(summary.variantMetadata[variant], benchmarkMetadata[variant]);
-			assert.deepEqual(summary.reports[0].runner.benchmark, benchmarkMetadata[variant]);
+			const expected = {...benchmarkMetadata[variant], version: demoDependencies.plotly[0].version};
+			assert.deepEqual(summary.variantMetadata[variant], expected);
+			assert.deepEqual(summary.reports[0].runner.benchmark, expected);
 		}
 	});
 
@@ -409,7 +413,7 @@ describe('dashboard benchmark suite', () => {
 		const report = await runBenchmarkSuite({raf: true, variant: 'highcharts', vulkan: false}, h.dependencies);
 		assert.ok(h.requests.every(request => !request.args.includes('--dashboard')));
 		assert.equal(report.workload, undefined);
-		assert.deepEqual(report.variantMetadata.highcharts, benchmarkMetadata.highcharts);
+		assert.deepEqual(report.variantMetadata.highcharts, {...benchmarkMetadata.highcharts, version: demoDependencies.highcharts[0].version});
 		assert.equal(suiteReportName('raf'), 'results-chrome-raf.json');
 		assert.equal(variantReportName('raf', 'highcharts'), 'results-chrome-raf-highcharts.json');
 		assert.equal(traceReportName('raf', 'highcharts'), 'trace-chrome-raf-highcharts.json');

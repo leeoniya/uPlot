@@ -263,9 +263,7 @@ export function benchmarkLibraryName(variant) {
 	return Object.hasOwn(benchmarkLibraries, variant) ? benchmarkLibraries[variant] : variant;
 }
 
-export function benchmarkVariantLabel(variant) {
-	return variant === 'uplot-release' ? variant : benchmarkLibraryName(variant);
-}
+export { benchmarkLibraryName as benchmarkVariantLabel };
 
 export const demoRestrictions = {
 	lightningchart: 'Requires a vendor-issued runtime license key (LIGHTNINGCHART_LICENSE).',

@@ -57,10 +57,36 @@ export function traceReportName(mode, variant, {vulkan = false, dashboard = fals
 
 const dashboardPlotlyVirtualWebGL = Object.freeze({version: '1.0.7', path: 'src/virtual-webgl.js', context: 'webgl'});
 
+// Select the chart package by name, not load order. Helpers such as React, D3,
+// jQuery and dashboard Plotly's virtual-webgl can load before the library.
+const libraryPackages = new Map([
+	['chartjs', 'chart.js'], ['lightweight', 'lightweight-charts'], ['plotly', 'plotly.js-dist-min'],
+	['canvasjs', '@canvasjs/charts'], ['amcharts', 'amcharts5-dist'], ['bokeh', '@bokeh/bokehjs'],
+	['deckgl', 'deck.gl'], ['deckgl-webgpu', '@deck.gl/core'], ['agcharts', 'ag-charts-community'],
+	['lightningchart', '@lightningchart/lcjs'], ['billboard', 'billboard.js'], ['g2', '@antv/g2'],
+	['syncfusion', '@syncfusion/ej2-charts'], ['kendo', '@progress/kendo-ui'], ['fusiontime', 'fusioncharts'],
+	['elastic', '@elastic/charts'], ['nivo', '@nivo/line'], ['muicharts', '@mui/x-charts'],
+	['financialcharts', 'react-financial-charts'], ['visx', '@visx/shape'], ['observable-plot', '@observablehq/plot'],
+	['unovis', '@unovis/ts'], ['vchart', '@visactor/vchart'], ['graph2d', 'vis-timeline'],
+]);
+
+function libraryVersion(variant, dependencies = [], sourceSha256 = {}) {
+	if (variant === 'uplot') return 'master';
+	if (variant === 'vertexa') {
+		// Older reports record the vendored bundle only in the source hash keys.
+		const path = dependencies.find(dep => !dep.name)?.path ?? Object.keys(sourceSha256).find(path => path.startsWith('/bench/vendor/vertexa-'));
+		return path?.match(/vertexa-(.+)\.min\.js$/)?.[1];
+	}
+	const library = benchmarkLibraryName(variant);
+	const name = libraryPackages.get(variant) ?? libraryPackages.get(library) ?? library;
+	return dependencies.find(dep => dep.name === name)?.version;
+}
+
 export function benchmarkVariantMetadata(variant, {dashboard = false} = {}) {
+	const version = libraryVersion(variant, demoDependencies[variant]);
 	// Pinned Boost defaults: 5,000 points per series or 50 series per chart.
 	// The dashboard leaves those thresholds unchanged (300 points, five series).
-	return {...benchmarkMetadata[variant], ...(dashboard && variant === 'highcharts'
+	return {...benchmarkMetadata[variant], ...(version ? {version} : {}), ...(dashboard && variant === 'highcharts'
 		? {context: 'svg', sampling: 'none', lossy: false} : {}),
 		...(dashboard && variant === 'plotly' ? {virtualWebGL: {...dashboardPlotlyVirtualWebGL}} : {})};
 }
@@ -76,7 +102,7 @@ function assertVariantMetadata(snapshot) {
 		throw new Error('Benchmark metadata requires sampling, context, and lossy snapshots.');
 }
 
-function metadataFor(variant, snapshot, samples = []) {
+function metadataFor(variant, snapshot, {samples = [], runner} = {}) {
 	assertVariantMetadata(snapshot);
 	let context = snapshot.context;
 	if (context === null && webglSeries.has(variant)) {
@@ -86,7 +112,9 @@ function metadataFor(variant, snapshot, samples = []) {
 		if (types.size === 1 && ['webgl', 'webgl2'].includes([...types][0]))
 			context = [...types][0];
 	}
+	const version = snapshot.version ?? libraryVersion(variant, runner?.dependencies, runner?.sourceSha256) ?? 'unavailable';
 	return {
+		version: variant === 'uplot' && version === 'local' ? 'master' : version,
 		context: context ?? 'unavailable',
 		sampling: snapshot.sampling === 'none' ? '' : snapshot.sampling,
 		lossy: snapshot.lossy === true ? '*' : snapshot.lossy === false ? '' : '?',
@@ -144,7 +172,7 @@ function benchmarkView(report) {
 		const {variant, dpr} = raw.runner;
 		const group = analysis => analysis?.groups?.find(group => group.variant === variant && group.dpr === dpr);
 		const measured = raw.samples.filter(sample => !sample.warmup).length;
-		const row = {variant, ...metadataFor(variant, raw.runner.benchmark, raw.samples)};
+		const row = {variant, ...metadataFor(variant, raw.runner.benchmark, raw)};
 
 		const issues = [];
 		const metric = (label, stats, statistic = 'mean') => {
@@ -244,7 +272,7 @@ function benchmarkView(report) {
 	}
 
 	return {rows: ordered.flatMap(group => group.rows).map(row => ({
-		variant: row.variant, context: row.context, sampling: row.sampling, lossy: row.lossy,
+		variant: row.variant, version: row.version, context: row.context, sampling: row.sampling, lossy: row.lossy,
 		...Object.fromEntries(columns.map(column => [column, row[column]])),
 	})), warnings};
 }

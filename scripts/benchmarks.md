@@ -1117,17 +1117,20 @@ The separate commands provide measurements without the other instrumentation.
 
 ## Output table
 
-All measurement modes start with `variant`, `context`, `sampling`, and `lossy`, followed by the measurements.
+All measurement modes start with `variant`, `version`, `context`, `sampling`, and `lossy`, followed by the measurements.
 These columns describe the configuration, primary-series backend, and potential sampling loss. They are not performance measurements.
 The `variant` column repeats the compact library name instead of renderer or sampling suffixes.
 For example, `bokeh` and `bokeh-canvas` both display as `bokeh`, with separate context values.
-The local `uplot` build and the pinned `uplot-release` share one group but keep their labels because their context and sampling are identical.
+The `version` column shows the chart package version, not the version of a helper or renderer plug-in.
+Both uPlot builds show `uplot` in the `variant` column. The `version` column shows `master` for the local build and the pinned release number for `uplot-release`.
 `benchmarkLibraryName()` defines the known library groups. Unknown variant names remain unchanged.
 CLI selection, filenames, progress, warnings, and JSON retain full variant IDs.
 
 `benchmarkMetadata` in `bench/demo-dependencies.mjs` defines the metadata.
 Per-variant reports save a snapshot in `runner.benchmark`. Suite reports save snapshots in `variantMetadata`.
 Saved summaries require the recorded `sampling`, `context`, and `lossy` snapshots. They do not substitute values from the manifest.
+For older reports without a version snapshot, the table uses the recorded dependencies or the Vertexa bundle filename.
+If the report lacks version information, the table shows `unavailable`.
 
 A blank sampling cell means no configured reduction. Reports retain `sampling: 'none'` to distinguish this from missing metadata.
 A blank cell does not guarantee visual fidelity or the absence of internal processing.
@@ -1192,7 +1195,7 @@ With `--verbose`, current trace and combined tables also show these columns betw
 - `gpu ms`: GPU-process main-thread work in the update window.
 
 The flag does not remove metrics from full rows or JSON. It does not change sorting, aggregation, warnings, or capture.
-Trace-only tables omit the memory columns. Memory-only tables show `peak MB` and `retained MB` after the four metadata columns.
+Trace-only tables omit the memory columns. Memory-only tables show `peak MB` and `retained MB` after the five metadata columns.
 
 A one-space gap between separate borders follows `retained MB` only before `resize ms`, `resize rAF ms`, or `hover10 ms`.
 This gap separates memory through the data update from the panel for later timing-only operations.
@@ -1276,7 +1279,7 @@ For presentation and thread-work measurements without memory polling or forced G
 ### Table display
 
 The table omits the index, sample-count, and DPR columns. Sample counts and DPR remain in JSON.
-Variant names and the `context`, `sampling`, and `lossy` columns align left without quotes. Numeric columns align right and show one decimal place.
+The five metadata columns align left without quotes. Numeric columns align right and show one decimal place.
 The JSON retains full measurement precision.
 
 The HTML table and interactive terminals use a separate color scale for each of these columns:
