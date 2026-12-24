@@ -1467,7 +1467,7 @@ const rangeYAuto = Object.freeze({
 	min: EMPTY_OBJ,
 	max: EMPTY_OBJ
 });
-function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
+function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space, binary = false) {
 	if (dataMin == null && dataMax == null) return {
 		min: null,
 		max: null,
@@ -1504,14 +1504,15 @@ function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
 	if (compact) count = clamp(floor(capacity * 1.25), count, 4);
 	let searchCount = compact && capacity >= 2 ? 4 : count;
 	let target = requiredSpan / searchCount;
-	let i = closestIdx(target, numIncrs);
-	if (!compact && i > 0 && numIncrs[i] >= target) i--;
-	let end = numIncrs.length;
+	let incrs = binary ? binIncrs : numIncrs;
+	let i = closestIdx(target, incrs);
+	if (!compact && i > 0 && incrs[i] >= target) i--;
+	let end = incrs.length;
 	let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 	let best = null;
 	for (; i < end; i++) {
-		let slot = i % 4;
-		let incr = numIncrs[i];
+		let slot = binary ? -1 : i % 4;
+		let incr = incrs[i];
 		let dec = isInt(incr) ? 0 : fixedDec.get(incr);
 		let tickSpan = count * incr;
 		let magnitude = requiredMagnitude + tickSpan;
@@ -1565,7 +1566,7 @@ function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
 				count: foundCount
 			};
 			if (compact || foundCount <= count) {
-				if (!auto || best.count > count || slot >= 2) break;
+				if (binary || !auto || best.count > count || slot >= 2) break;
 				if (slot == 0) i++;
 				end = i + 2;
 			}
@@ -3721,7 +3722,7 @@ function uPlot(opts, data, then) {
 			let axis = axes[sc.axis];
 			let [rawMin, rawMax] = sc._rawY;
 			let space = ori == 0 && isFullyExplicit(rawMin, rawMax) ? axis.space(self, sc.axis, rawMin, rawMax, dim) : void 0;
-			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space);
+			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space, axis.tickBase == 2);
 			let min = result?.min ?? null;
 			let max = result?.max ?? null;
 			if (sc.min != min || sc.max != max) {
@@ -4000,7 +4001,7 @@ function uPlot(opts, data, then) {
 			axis.space = fnOrSelf(axis.space);
 			axis.rotate = fnOrSelf(axis.rotate);
 			let logExp = axis._log = distr == 3 && axis.logExp && (log == 2 ? log2 : log10);
-			axis.incrs = fnOrSelf(axis.incrs || (logExp ? log == 2 ? binIncrs : log10ExpIncrs : distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : numIncrs));
+			axis.incrs = fnOrSelf(axis.incrs || (logExp ? log == 2 ? binIncrs : log10ExpIncrs : distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : distr == 1 && axis.tickBase == 2 ? binIncrs : numIncrs));
 			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ? _timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) : distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
 			initAxisStroke(axis);
 			initAxisStroke(axis.grid);

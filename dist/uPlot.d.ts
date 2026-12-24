@@ -1556,6 +1556,11 @@ declare namespace uPlot {
 		 */
 		logExp?: boolean; // false
 
+		/** On a numeric linear axis, 2 selects evenly spaced ticks with power-of-two steps.
+		 * On a scale eligible for tick-aware ranging (see Scale.axis), the automatic bounds use the same grid.
+		 * Custom increments take precedence. Does not change the scale transform. */
+		tickBase?: 2 | 10;
+
 		/** available divisors for axis ticks, values, grid */
 		incrs?: Axis.Incrs;
 
