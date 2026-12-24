@@ -2511,10 +2511,25 @@ export default function uPlot(opts, data, then) {
 
 	// manual batching (aka immediate mode), skips microtask queue
 	function batch(fn, _deferHooks = false) {
+		let prevCommit = queuedCommit;
+		let prevDeferHooks = deferHooks;
 		queuedCommit = true;
 		deferHooks = _deferHooks;
 
-		fn(self);
+		try {
+			fn(self);
+		}
+		catch (error) {
+			// Restore any enclosing batch or scheduled commit. Setters may have
+			// already changed the chart before the callback failed.
+			queuedCommit = prevCommit;
+			deferHooks = prevDeferHooks;
+			commit();
+			if (hooksQueue.length > 0)
+				queueMicrotask(flushHooks);
+			throw error;
+		}
+
 		_commit();
 
 		if (_deferHooks && hooksQueue.length > 0)
