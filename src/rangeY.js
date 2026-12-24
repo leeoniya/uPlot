@@ -1,5 +1,5 @@
 import { abs, ceil, clamp, closestIdx, floor, max, min, round, roundDec, pow10, incrRoundDn, incrRoundUp, fixedDec, inf, isInt, isFinite, rangeZeroIf, rangeAnchors, EMPTY_OBJ } from './utils.js';
-import { numIncrs, yAxisSpace } from './opts.js';
+import { binIncrs, numIncrs, yAxisSpace } from './opts.js';
 
 // The vertical count curve targets 60% of the ordinary tick density.
 export function rangeYCount(dim, ramp = 1, space = yAxisSpace / 0.6) {
@@ -17,7 +17,7 @@ export function rangeYCount(dim, ramp = 1, space = yAxisSpace / 0.6) {
 export const rangeYAuto = Object.freeze({ zeroIf: rangeZeroIf, min: EMPTY_OBJ, max: EMPTY_OBJ });
 
 // Returns null when the built-in increments cannot support the requested range/count/policy.
-export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
+export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space, binary = false) {
 	if (dataMin == null && dataMax == null)
 		return { min: null, max: null, incr: 0, count: 0 };
 
@@ -68,17 +68,19 @@ export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space
 	// Once three ticks fit, also consider five ticks with every other tick removed.
 	let searchCount = compact && capacity >= 2 ? 4 : count;
 	let target = requiredSpan / searchCount;
-	let i = closestIdx(target, numIncrs);
+	let incrs = binary ? binIncrs : numIncrs;
+	let i = closestIdx(target, incrs);
 	// The count-based search also considers a denser neighbor.
-	if (!compact && i > 0 && numIncrs[i] >= target)
+	if (!compact && i > 0 && incrs[i] >= target)
 		i--;
-	let end = numIncrs.length;
+	let end = incrs.length;
 	let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 	let best = null;
 
 	for (; i < end; i++) {
-		let slot = i % 4;
-		let incr = numIncrs[i];
+		// The slot-specific rules below apply only to the decimal 1, 2, 2.5, 5 cycle.
+		let slot = binary ? -1 : i % 4;
+		let incr = incrs[i];
 		let dec = isInt(incr) ? 0 : fixedDec.get(incr);
 		let tickSpan = count * incr;
 		let magnitude = requiredMagnitude + tickSpan;
@@ -170,7 +172,7 @@ export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space
 
 			if (compact || foundCount <= count) {
 				// Multiples cannot tighten a fit. Only 2.5 can beat a 1 or 2 step.
-				if (!auto || best.count > count || slot >= 2)
+				if (binary || !auto || best.count > count || slot >= 2)
 					break;
 				if (slot == 0)
 					i++;
