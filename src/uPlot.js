@@ -1078,7 +1078,7 @@ export default function uPlot(opts, data, then) {
 			let [rawMin, rawMax] = sc._rawY;
 			let space = ori == 0 && isFullyExplicit(rawMin, rawMax) ? axis.space(self, sc.axis, rawMin, rawMax, dim) : undefined;
 			// Stores the layout-derived bounds, tick increment, and interval count, or null when no range exists.
-			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space);
+			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space, axis.tickBase == 2);
 			// Unsupported numeric inputs have no display range or ticks, not a fallback count.
 			let min = result?.min ?? null;
 			let max = result?.max ?? null;
@@ -1462,7 +1462,7 @@ export default function uPlot(opts, data, then) {
 			let logExp = axis._log = distr == 3 && axis.logExp && (log == 2 ? log2 : log10);
 
 			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (log == 2 ? binIncrs : log10ExpIncrs) :
-				distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
+				distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : distr == 1 && axis.tickBase == 2 ? binIncrs : numIncrs));
 			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ?
 				(_timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate)) :
 				distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
