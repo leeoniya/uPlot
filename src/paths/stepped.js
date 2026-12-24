@@ -1,15 +1,16 @@
 import { EMPTY_OBJ } from '../utils.js';
 import { lineBuilder, resolveGaps } from './utils.js';
 
-// BUG: align: -1 behaves like align: 1 when scale.dir: -1
 export function stepped(opts = EMPTY_OBJ) {
-	const align = opts.align ?? 1;
+	const _align = opts.align ?? 1;
 	// whether to draw ascenders/descenders at null/gap boundaries
 	const ascDesc = opts.ascDesc ?? false;
 	const extend = opts.extend ?? false;
 
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
 		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff } = line;
+		// The path is drawn in ascending pixel order, which can run against the data.
+		const align = _align * dir;
 
 		const { pxRatio } = u;
 		const stroke = paths.stroke = new Path2D();
