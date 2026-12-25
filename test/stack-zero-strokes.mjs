@@ -123,6 +123,8 @@ describe('stack zero stroke paths', () => {
 	for (const dir of [-1, 1]) {
 		for (const align of [-1, 1]) {
 			it(`rotated stepped extension uses the independent-axis bounds, dir=${dir}, align=${align}`, async () => {
+				// Expectations below use screen order. On a vertical axis, dir: 1 runs against it.
+				const dataAlign = -dir * align;
 				const screenValues = align == 1 ? [5, 5, 0] : [0, 5, 5];
 				const raw = dir == -1 ? screenValues : screenValues.slice().reverse();
 				// Padding distinguishes top from left; unequal dimensions distinguish height from width.
@@ -131,7 +133,7 @@ describe('stack zero stroke paths', () => {
 						xs: [1, 2, 3], xRange: [0, 4], ori: 1, dir,
 						width: padded ? 115 : 100, height: padded ? 450 : 400,
 						padding: padded ? [30, 10, 20, 5] : [0, 0, 0, 0],
-						paths: uPlot.paths.stepped({ align, extend: true }),
+						paths: uPlot.paths.stepped({ align: dataAlign, extend: true }),
 					}, u => {
 						const p = u.series[2]._paths;
 						const vertices = commands(p.stroke, 'lineTo');
@@ -147,7 +149,7 @@ describe('stack zero stroke paths', () => {
 							[pixel(u, 0, 'y'), align == 1 ? edge : last],
 							[pixel(u, 0, 'y'), align == -1 ? edge : first],
 						], 'fill closure uses the same oriented extension bounds');
-						const unextended = uPlot.paths.stepped({ align, extend: false })(u, 2, 0, 2);
+						const unextended = uPlot.paths.stepped({ align: dataAlign, extend: false })(u, 2, 0, 2);
 						const unextendedVertices = commands(unextended.stroke, 'lineTo');
 						assert.equal(unextendedVertices[0][1], first);
 						assert.equal(unextendedVertices.at(-1)[1], last);
