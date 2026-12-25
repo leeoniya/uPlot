@@ -228,6 +228,13 @@ describe('numeric axis label precision', () => {
 			}, [[0, 1], [-.2, .2]], document.body);
 			try {
 				await Promise.resolve();
+				assert.equal(u.axes[1]._found[0], .4);
+				assert.deepEqual(u.axes[1]._splits, [-.2, .2]);
+				assert.deepEqual(u.axes[1]._values, localized([-.2, .2], 1));
+
+				// Fractional endpoints still need a decimal place when the increment is an integer.
+				u.setData([[0, 1], [-.2, .3]]);
+				await Promise.resolve();
 				assert.equal(u.axes[1]._found[0], 1);
 				assert.deepEqual(u.axes[1]._splits, [-.5, .5]);
 				assert.deepEqual(u.axes[1]._values, localized([-.5, .5], 1));

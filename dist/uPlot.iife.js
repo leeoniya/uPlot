@@ -1459,7 +1459,7 @@ var uPlot = (function() {
 		let hardMin = cmin.hard ?? -1e400;
 		let hardMax = cmax.hard ?? 1e400;
 		let count = rangeYCount(dim, ramp, space);
-		if (!Number.isSafeInteger(count) || count < 1 || !isFinite$1(dataMin) || !isFinite$1(dataMax) || max(dataMin, hardMin) > min(dataMax, hardMax)) return null;
+		if (!Number.isSafeInteger(count) || !count || !isFinite$1(dataMin) || !isFinite$1(dataMax) || max(dataMin, hardMin) > min(dataMax, hardMax)) return null;
 		let rawSpan = dataMax - dataMin;
 		let [minAnchor, maxAnchor] = rangeAnchors(dataMin, dataMax, cmin.soft, cmax.soft, range.zeroIf ?? .1);
 		if (dataMin == dataMax) {
@@ -1479,16 +1479,17 @@ var uPlot = (function() {
 		let approximate = !exactCount && count > 1;
 		let auto = approximate && space == null && hardMin == -1e400 && hardMax == 1e400 && !minAnchor && !maxAnchor;
 		let compact = auto && count <= 4;
+		let tight = compact || count == 1;
 		let capacity = dim * ramp / 30;
 		if (compact) count = clamp(floor(capacity * 1.25), count, 4);
-		let searchCount = compact && capacity >= 2 ? 4 : count;
+		let searchCount = compact && capacity >= 2 ? 4 : max(2, count);
 		let target = requiredSpan / searchCount;
 		let i = closestIdx(target, numIncrs);
 		if (!compact && i > 0 && numIncrs[i] >= target) i--;
-		let end = numIncrs.length;
+		let end;
 		let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 		let best = null;
-		for (; i < end; i++) {
+		for (; i < (end ?? numIncrs.length); i++) {
 			let slot = i % 4;
 			let incr = numIncrs[i];
 			let dec = isInt(incr) ? 0 : fixedDec.get(incr);
@@ -1520,11 +1521,11 @@ var uPlot = (function() {
 						used /= 2;
 						incr *= 2;
 					}
-					if (used < 1) continue;
 					if (compact && used > count && (used > capacity || used != 5 || slot != 3 || round(lo / incr) % used != 0)) continue;
 					foundCount = used;
-				} else if (!(count == 1 && lo < 0 && hi > 0 && incr >= span)) {
-					if (used > count) continue;
+				} else if (used > count) {
+					if (count > 1 || used > searchCount && incr < span) continue;
+				} else {
 					let minLo = roundDec(hi - tickSpan, dec);
 					let maxLo = lo;
 					if (isFinite$1(hardMin)) minLo = max(minLo, incrRoundUp(hardMin, incr));
@@ -1537,14 +1538,14 @@ var uPlot = (function() {
 				}
 			}
 			if (max(-lo, hi) * scale < limit && lo >= hardMin && hi <= hardMax && lo <= requiredMin && hi >= requiredMax && hi > lo) {
-				if (best == null || (best.count <= count ? hi - lo < best.max - best.min : abs(foundCount - count) <= best.count - count)) best = {
+				if (!best || !end && abs(foundCount - count) <= best.count - count || (tight ? hi - lo < best.max - best.min : auto && incr < 2 * best.incr && foundCount * 1.25 <= best.count - 1)) best = {
 					min: lo || 0,
 					max: hi || 0,
 					incr: !auto && foundCount == 1 ? hi - lo : incr,
 					count: foundCount
 				};
 				if (compact || foundCount <= count) {
-					if (!auto || best.count > count || slot >= 2) break;
+					if (tight ? slot >= 2 : !auto || slot != 1) break;
 					if (slot == 0) i++;
 					end = i + 2;
 				}

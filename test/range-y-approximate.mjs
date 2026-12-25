@@ -166,6 +166,30 @@ describe('approximate Y interval counts', () => {
 		}
 	});
 
+	it('lets two endpoint ticks straddle a grid line without expanding to the next aligned interval', () => {
+		for (const [data, expected] of [
+			[[99.9, 100.1], [99.9, 100.1]],
+			[[1.998, 2.002], [1.998, 2.002]],
+			[[-2.002, -1.998], [-2.002, -1.998]],
+			// One step of 25 is tighter than two steps of 20.
+			[[-250, -229], [-250, -225]],
+		]) {
+			for (const exact of [false, true]) {
+				const { min, max, incr, count } = rangeY(...data, 35, undefined, 1, exact);
+				assert.equal(count, 1);
+				assert.equal(incr, max - min);
+				assert.deepEqual(numAxisSplits(null, 0, min, max, incr, 0, true), expected);
+			}
+		}
+	});
+
+	it('respects padding when only the endpoints are visible', () => {
+		const policy = { min: { pad: .005 }, max: { pad: .005 } };
+		assert.deepEqual(bounds(checked([1.998, 2.002], 35, policy)), [1.9975, 2.0025]);
+		// Padding pushes the upper endpoint past 1, requiring three steps instead of two.
+		assert.deepEqual(checked([-.001, .999], 400, policy, 0), { min: -1, max: 2, incr: 3, count: 1 });
+	});
+
 	it('keeps the middle tick once the ramp allows 30px per interval', () => {
 		const edges = { min: 40, max: 60, incr: 20, count: 1 };
 		const full = { min: 40, max: 60, incr: 10, count: 2 };
@@ -278,10 +302,48 @@ describe('approximate Y interval counts', () => {
 		});
 	}
 
-	it('considers a coarser step on taller plots without discarding useful dense grids', () => {
-		for (const height of [160, 250, 300, 400])
+	it('keeps the tighter padded grid until it would more than double the tick spacing', () => {
+		for (const height of [160, 250])
 			assert.deepEqual(checked([48, 52], height, pad3), { min: 47.5, max: 52.5, incr: 2.5, count: 2 });
+		for (const height of [300, 400])
+			assert.deepEqual(checked([48, 52], height, pad3), { min: 47, max: 53, incr: 1, count: 6 });
 		assert.deepEqual(checked([998, 1013], 300, pad3), { min: 997.5, max: 1015, incr: 2.5, count: 7 });
+	});
+
+	it('prefers density on tall axes when a coarser grid saves less than one interval', () => {
+		assert.deepEqual(checked([3, 15], 400), { min: 2, max: 16, incr: 2, count: 7 });
+		assert.deepEqual(checked([13, 27], 400), { min: 12, max: 28, incr: 2, count: 8 });
+		assert.deepEqual(checked([27, 98], 400), { min: 20, max: 100, incr: 10, count: 8 });
+		assert.deepEqual(checked([-48, 23], 400), { min: -50, max: 30, incr: 10, count: 8 });
+		assert.deepEqual(checked([-50, 75], 600), { min: -50, max: 80, incr: 10, count: 13 });
+	});
+
+	it('keeps a full interval of savings across decimal scales', () => {
+		assert.deepEqual(checked([950, 1150], 500), { min: 950, max: 1150, incr: 25, count: 8 });
+		assert.deepEqual(checked([36.4, 37.2], 400, pad3), { min: 36.25, max: 37.25, incr: .25, count: 4 });
+		assert.deepEqual(checked([364, 372], 400, pad3), { min: 362.5, max: 372.5, incr: 2.5, count: 4 });
+	});
+
+	for (const [data, policy] of [
+		[[27, 98]],
+		[[-48, 23]],
+		[[950, 1150]],
+		[[980, 1040], pad3],
+	]) {
+		it(`only widens the range for more ticks and never loses ticks as the plot grows for ${data}`, () => {
+			let prev = checked(data, 75, policy);
+			for (let height = 76; height <= 600; height++) {
+				const next = checked(data, height, policy);
+				assert.ok(next.count >= prev.count, `fewer ticks at ${height}px`);
+				if (next.count == prev.count)
+					assert.ok(next.max - next.min <= prev.max - prev.min, `wider range without more ticks at ${height}px`);
+				prev = next;
+			}
+		});
+	}
+
+	it('does not trade a tighter grid for a count-error tie during the extra 2.5 step check', () => {
+		assert.deepEqual(checked([23, 77], 250), { min: 20, max: 80, incr: 10, count: 6 });
 	});
 
 	it('retains ramp control, exact counts and horizontal spacing on short axes', () => {

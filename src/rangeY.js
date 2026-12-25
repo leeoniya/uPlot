@@ -27,7 +27,7 @@ export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space
 	let hardMin = cmin.hard ?? -inf;
 	let hardMax = cmax.hard ?? inf;
 	let count = rangeYCount(dim, ramp, space);
-	if (!Number.isSafeInteger(count) || count < 1 || !isFinite(dataMin) || !isFinite(dataMax) ||
+	if (!Number.isSafeInteger(count) || !count || !isFinite(dataMin) || !isFinite(dataMax) ||
 		max(dataMin, hardMin) > min(dataMax, hardMax))
 		return null;
 
@@ -61,22 +61,23 @@ export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space
 	let auto = approximate && space == null && hardMin == -inf && hardMax == inf && !minAnchor && !maxAnchor;
 	// Allow 25% more intervals on short axes when a tighter grid needs them.
 	let compact = auto && count <= 4;
+	let tight = compact || count == 1;
 	let capacity = dim * ramp / yAxisSpace;
 	if (compact)
 		count = clamp(floor(capacity * 1.25), count, 4);
 
-	// Once three ticks fit, also consider five ticks with every other tick removed.
-	let searchCount = compact && capacity >= 2 ? 4 : count;
+	// Two endpoints can skip a midpoint. Three ticks can use alternating lines of a five-tick grid.
+	let searchCount = compact && capacity >= 2 ? 4 : max(2, count);
 	let target = requiredSpan / searchCount;
 	let i = closestIdx(target, numIncrs);
 	// The count-based search also considers a denser neighbor.
 	if (!compact && i > 0 && numIncrs[i] >= target)
 		i--;
-	let end = numIncrs.length;
+	let end;
 	let requiredMagnitude = max(abs(requiredMin), abs(requiredMax));
 	let best = null;
 
-	for (; i < end; i++) {
+	for (; i < (end ?? numIncrs.length); i++) {
 		let slot = i % 4;
 		let incr = numIncrs[i];
 		let dec = isInt(incr) ? 0 : fixedDec.get(incr);
@@ -127,19 +128,19 @@ export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space
 					used /= 2;
 					incr *= 2;
 				}
-				if (used < 1)
-					continue;
 				// Five steps of 0.5 can replace one step of 2.5 at the same bounds.
 				if (compact && used > count &&
 					(used > capacity || used != 5 || slot != 3 || round(lo / incr) % used != 0))
 					continue;
 				foundCount = used;
 			}
-			// A one-interval mixed-sign range uses its rounded endpoints directly.
-			else if (!(count == 1 && lo < 0 && hi > 0 && incr >= span)) {
-				if (used > count)
+			else if (used > count) {
+				// Only endpoints are drawn for one interval. Padding can add more steps
+				// even when a single step already spans the unpadded data.
+				if (count > 1 || used > searchCount && incr < span)
 					continue;
-
+			}
+			else {
 				let minLo = roundDec(hi - tickSpan, dec);
 				let maxLo = lo;
 
@@ -162,15 +163,16 @@ export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space
 		if (max(-lo, hi) * scale < limit &&
 			lo >= hardMin && hi <= hardMax &&
 			lo <= requiredMin && hi >= requiredMax && hi > lo) {
-			// Once a grid fits the budget, only accept a narrower enclosure.
-			if (best == null || (best.count <= count
-				? hi - lo < best.max - best.min
-				: abs(foundCount - count) <= best.count - count))
+			// On taller axes, only 2 → 2.5 tightens without doubling the increment.
+			// Compare in units of the finer step to require a full step of savings.
+			if (!best || !end && abs(foundCount - count) <= best.count - count ||
+				(tight ? hi - lo < best.max - best.min :
+					auto && incr < 2 * best.incr && foundCount * 1.25 <= best.count - 1))
 				best = { min: lo || 0, max: hi || 0, incr: !auto && foundCount == 1 ? hi - lo : incr, count: foundCount };
 
 			if (compact || foundCount <= count) {
-				// Multiples cannot tighten a fit. Only 2.5 can beat a 1 or 2 step.
-				if (!auto || best.count > count || slot >= 2)
+				// Try 2.5 after 1 or 2 on tight grids, but only after 2 on taller automatic axes.
+				if (tight ? slot >= 2 : !auto || slot != 1)
 					break;
 				if (slot == 0)
 					i++;
