@@ -16,6 +16,7 @@ export async function makeChart(input, host, wait) {
 				id, width: WIDTH, height: HEIGHT, output: 'canvas',
 				data: {
 					type: 'line',
+					plotarea: {margin: 'dynamic'},
 					legend: {layout: '1x5', align: 'center', 'vertical-align': 'top'},
 					plot: {
 						mode: 'fast', 'sampling-step': 1, 'smart-sampling': false,

@@ -268,7 +268,8 @@ describe('deck.gl benchmark adapter (no browser)', () => {
 		assert.ok(pct.niced && mb.niced);
 		assert.deepEqual(pct.range(), [500, 0]);
 		assert.deepEqual(mb.range(), [500, 0]);
-		assert.deepEqual(state.axes.map(axis => [axis.side, axis.ticksValue]), [['left', 10], ['bottom', 12], ['left', 10], ['right', 10]]);
+		assert.deepEqual(state.axes.map(axis => axis.side), ['left', 'bottom', 'left', 'right']);
+		assert.ok(state.axes.every(axis => axis.ticksValue === undefined), 'D3 chooses tick counts');
 		assert.deepEqual(state.axes.map(axis => axis.scale), [pct, x, pct, mb]);
 		assert.equal(state.axes[0].tickSizeValue, -1770);
 		assert.equal(state.axes[0].tickFormatValue, '');

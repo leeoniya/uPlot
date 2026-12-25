@@ -1,11 +1,11 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import '../scripts/instrument.mjs';
-import { createDemo } from '../demos/axis-ticks.js';
-import { rangeYCount } from '../src/rangeY.js';
+import '../../scripts/instrument.mjs';
+import { createDemo } from '../../demos/axis-ticks.js';
+import { rangeYCount } from '../../src/rangeY.js';
 
-const html = await readFile(new URL('../demos/axis-ticks.html', import.meta.url), 'utf8');
+const html = await readFile(new URL('../../demos/axis-ticks.html', import.meta.url), 'utf8');
 
 describe('Y-axis tick comparison demo', () => {
 	let root, demo;

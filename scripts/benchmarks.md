@@ -59,8 +59,16 @@ Dependency cache filenames include the package path so source and distribution f
 Each runnable chart receives 55,550 rows and three data series: 166,650 input points, at 1920 × 600 CSS pixels.
 CPU and RAM share the left percentage axis. TCP Out uses the right MB axis where the library supports independent scales.
 Nivo, Observable Plot, and TimeChart use one numeric axis and label the third series `TCP Out (MB × 0.48)`.
-The multiplier applies only to its plotted values. No fixed y-axis bounds force the percentage series to use 0–100.
+The multiplier applies only to its plotted values.
+Each library selects its own ticks and scale bounds. If a renderer requires explicit bounds, the adapter uses the data extent for each axis.
+The two Y axes use independent ticks where possible. The adapters request automatic axis sizes where the library supports them.
+Fixed-width axes can clip labels. Unovis needs identical margins for its two overlaid plots.
+Adapters can specify that each series has unique timestamps in ascending order. They do not declare uniform spacing or the absence of gaps or NaNs.
 DPR defaults to 1.
+
+The separate sine-stream demos use a fixed Y range of `[-6, 6]`. Each library generates its own ticks.
+uPlot and Chart.js use 300-pixel X spacing hints. D3 and ECharts derive a tick count hint from the plot width and that spacing.
+SwiftPlot 0.20.0 has no equivalent hint for time axes, so it selects its own time intervals.
 
 ## Pinned dependencies and chart configuration
 
@@ -105,7 +113,7 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | `googlecharts` | Frozen `52`, `corechart`, mutable `https://www.gstatic.com/charts/loader.js` |
 | `elastic` | `@elastic/charts` 74.3.0 and its light theme, `moment` 2.31.0, `moment-timezone` 0.5.48, `d3-array` 2.12.1 |
 | `victory`, `victory-canvas` | `victory` 38.2.1 |
-| `recharts` | `recharts` 3.11.3, `d3-scale` 4.0.3 |
+| `recharts` | `recharts` 3.11.3 |
 | `muicharts` | `@mui/x-charts` 9.20.0, `LineChart` entry |
 | `financialcharts` | `react-financial-charts` 2.0.1, `d3-scale` 4.0.3 |
 | `visx` | `@visx/shape`, `@visx/axis`, `@visx/scale`, and `@visx/grid` 4.0.0 |
@@ -184,8 +192,8 @@ The modules use these performance choices:
 | `googlecharts` | Classic `LineChart`, datetime column, native `targetAxisIndex`, and no startup animation or markers. |
 | `elastic` | Canvas lines with `point.visible: 'never'` and `animateData: false`. Native M4 reduction keeps the first, minimum, maximum, and last values in each pixel column. |
 | `timechart` | Native WebGL line strips, one device pixel wide, instead of triangle strips for thick lines. |
-| `c3` | SVG lines with `xSort: false` for chronological input. `tick.fit: false` lets the time scale select the ticks. |
-| `recharts` | SVG lines, public calendar ticks from `d3-scale`, continuous time scale, independent `yAxisId` values, and no animation or markers. |
+| `c3` | SVG lines with `xSort: false` for chronological input. `tick.fit: false` lets the time scale choose ticks instead of creating an SVG tick for each row. |
+| `recharts` | SVG lines, continuous time scale, independent `yAxisId` values, and no animation or markers. |
 | `muicharts` | Community SVG `LineChart` with stable axis and series definitions. Updates replace the dataset. No animation or markers. |
 | `financialcharts` | Canvas lines, continuous `scaleTime()`, `plotFull: true`, and two native Chart contexts at the same origin. |
 | `visx` | Custom SVG composition with native lines, axes, grid, and independent scales. Domain scans and component construction remain inside initialization. |
@@ -247,16 +255,14 @@ The WebGL adapter requires three native GPU line paths and exposes the renderer-
 If neither WebGL2 nor WebGL1 is available, the adapter reports a context creation error instead of waiting for `render()`.
 Trace and memory runs check GPU completion, including WebGL2 fences. The rAF pass does not add a fence.
 
-Recharts generates `scaleTime().domain([data[0].time, data[data.length - 1].time]).ticks(12).map(Number)` inside `makeChart()` and supplies public `XAxis.ticks`.
-Recharts 3.11.3 otherwise selects data timestamps for this time axis.
-The adapter supplies calendar ticks through the public API and retains all input rows and data-derived bounds.
-A fixed legend width prevents a second redraw of all three paths on resize.
+Recharts selects its own ticks on a continuous time axis. The labels can show sample times instead of calendar boundaries.
+Recharts and MUI Charts measure the axes. Recharts also sizes the legend.
 
 The FusionTime base sets `minute: [1]` and empty arrays for `year`, `month`, `day`, `hour`, `second`, and `millisecond` in `xAxis.binning`.
 Average aggregation remains enabled. The current minute-aligned fixture has one observation per bin, so the average does not combine observations.
 Multiple observations within a minute can merge and hide peaks. This configuration does not preserve arbitrary sub-minute data.
 
-Both FusionTime variants use `timeSpread` to show the full initial interval. `connectNullData` joins the two endpoints across empty bins.
+Both FusionTime variants select their own time range. Calendar bins can extend that range before the first sample.
 The sampled variant passes numeric timestamps without `format: '%Q'`.
 With `%Q`, FusionTime can reuse the initial timestamp gap as the minimum calendar bin after a data update.
 
@@ -465,7 +471,7 @@ uPlot keeps its default point visibility, so the two endpoints can appear during
 Adapters use native legends where available and small custom legends where necessary.
 
 Every mode uses three warmup sessions and seven measured sessions per variant.
-`small-init` creates all charts with the first and last source rows, so the two-row input retains the full time range.
+`small-init` creates each chart with the two middle rows of its source data.
 `data-update` updates those same charts to 300 rows. There is no resize or hover operation.
 
 Tile operations start as one asynchronous batch, not a sequence of per-chart readiness waits.
@@ -802,13 +808,13 @@ The sample limit includes preparation, GPU completion, and cleanup. The test doe
 
 The benchmark measures three operations, plus hover for supported variants. Observable Plot rebuilds its figure during update and resize. Other variants retain the chart.
 
-1. `small-init`: Create the chart-specific host and the chart with two points per series, from the first and last fixture rows.
+1. `small-init`: Create the host and chart with the two middle rows of the fixture.
 2. `data-update`: Replace that input with the full dataset: 55,550 rows and 166,650 total series points.
 3. `resize`: Resize the same chart from 1920×600 to 1200×400, without replacing its data.
 4. `hover-10`: Move the mouse over ten distinct datapoints, with CPU, RAM, and TCP Out as alternating targets.
 
 Each session starts with a new small chart. It never shrinks a full chart before measurement.
-The small fixture preserves the full timestamp range. Y-axis ranges remain automatic and can change during the update.
+The update expands both ends of the time range. Y-axis ranges remain automatic and can change during the update.
 
 Initialization and data update call the shared `prepData` function separately. The small and full inputs have different references, lengths, and contents.
 Resize and hover retain the full input and record zero data-preparation time.

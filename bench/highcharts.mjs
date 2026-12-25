@@ -52,6 +52,7 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {boost = {}} = {
 					width: 1920,
 					height: 600,
 					animation: false,
+					alignTicks: false,
 					zooming: {type: 'x'},
 					events: {
 						load() {

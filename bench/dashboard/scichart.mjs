@@ -67,8 +67,7 @@ export async function makeChart(input, host, wait) {
 		surface.xAxes.add(new DateTimeNumericAxis(wasmContext, {...axis, id: 'time'}));
 		surface.yAxes.add(new NumericAxis(wasmContext, {...axis, id: 'value', axisAlignment: EAxisAlignment.Left}));
 		SERIES.forEach(({label, color}, i) => {
-			const dataSeries = new XyDataSeries(wasmContext, {dataSeriesName: label, capacity: input.x.length,
-				isSorted: true, dataEvenlySpacedInX: true, containsNaN: false});
+			const dataSeries = new XyDataSeries(wasmContext, {dataSeriesName: label, capacity: input.x.length, isSorted: true});
 			let line;
 			try {
 				line = new FastLineRenderableSeries(wasmContext, {dataSeries, xAxisId: 'time', yAxisId: 'value',

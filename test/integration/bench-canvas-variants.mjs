@@ -334,9 +334,9 @@ describe('Canvas benchmark variants', function() {
 				const svg = host.querySelector('svg');
 				const axes = svg.children[2];
 				const labels = group => [...group.querySelectorAll('.tick text')].map(node => node.textContent);
-				assert.deepEqual(labels(axes.children[1]), Array.from(x.ticks(12), x.tickFormat(12)));
-				assert.deepEqual(labels(axes.children[2]), Array.from(pct.ticks(10), value => `${value}%`));
-				assert.deepEqual(labels(axes.children[3]), Array.from(mb.ticks(10), value => `${value} MB`));
+				assert.deepEqual(labels(axes.children[1]), Array.from(x.ticks(), x.tickFormat()));
+				assert.deepEqual(labels(axes.children[2]), Array.from(pct.ticks(), value => `${value}%`));
+				assert.deepEqual(labels(axes.children[3]), Array.from(mb.ticks(), value => `${value} MB`));
 				const cursor = axes.lastElementChild, j = 12345;
 				// happy-dom does not implement SVG coordinate transforms. D3 still
 				// performs the conversion for this translated, 2x-scaled SVG.

@@ -106,6 +106,63 @@ describe('integrated stacking', () => {
 		}
 	});
 
+	it('ranges a shared Y axis from visible mirrored stacks on zoom, reset, restack, and resize', async () => {
+		const data = [
+			[0, 1, 2, 3, 4],
+			[5, 2, 2, 3, 5],
+			[10, 3, 2, 2, 10],
+			[-5, -2, -2, -3, -5],
+			[-10, -3, -2, -2, -10],
+		];
+		const u = new uPlot({
+			width: 400, height: 440, pxRatio: 1,
+			stack: {groups: [{series: [1, 2], dir: 1}, {series: [3, 4], dir: -1}]},
+			scales: {
+				x: {time: false},
+				y: {axis: 1, range: {min: {pad: 0}, max: {pad: 0}}},
+			},
+			series: [{}, {stroke: 'red'}, {stroke: 'orange'}, {stroke: 'blue'}, {stroke: 'green'}],
+		}, data, document.body);
+
+		function checkY(min, max) {
+			const ticks = u.axes[1]._splits;
+			assert.deepEqual([u.scales.y.min, u.scales.y.max], [min, max]);
+			assert.deepEqual([ticks[0], ticks.at(-1)], [min, max]);
+			assert.ok(ticks.includes(0));
+		}
+
+		try {
+			await frame();
+			checkY(-15, 15);
+
+			u.setScale('x', {min: 1, max: 3});
+			await frame();
+			checkY(-5, 5);
+
+			u.over.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, button: 0}));
+			await frame();
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 4]);
+			checkY(-15, 15);
+
+			u.setSeries(3, {show: false});
+			await frame();
+			assert.deepEqual(u._data[2], [15, 5, 4, 5, 15]);
+			assert.deepEqual(u._data[4], data[4]);
+			checkY(-10, 15);
+
+			u.setSeries(3, {show: true});
+			await frame();
+			checkY(-15, 15);
+
+			u.setSize({width: 400, height: 240});
+			await frame();
+			checkY(-20, 20);
+		}
+		finally {
+			u.destroy();
+		}
+	});
+
 	it('leaves series unchanged after each unsupported addition and deletion', async () => {
 		const {u} = makePlot();
 

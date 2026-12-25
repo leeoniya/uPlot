@@ -210,7 +210,7 @@ describe('enterprise benchmark adapters', () => {
 		assert.equal(o.width, '1920');
 		assert.equal(o.height, '600');
 		assert.equal(o.primaryXAxis.valueType, 'DateTime');
-		assert.equal(o.primaryXAxis.rangePadding, 'None');
+		assert.equal(o.primaryXAxis.rangePadding, undefined);
 		assert.equal(o.primaryYAxis.labelFormat, '{value}%');
 		assert.equal(o.axes[0].labelFormat, '{value} MB');
 		assert.equal(o.axes[0].opposedPosition, true);

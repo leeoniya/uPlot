@@ -11,14 +11,14 @@ export async function makeChart(input, host, wait) {
 		chart.options({
 			type: 'view', data: input, animate: false,
 			scale: {
-				x: {type: 'time', nice: false},
+				x: {type: 'time'},
 				color: {type: 'ordinal', domain: SERIES.map(s => s.label), range: SERIES.map(s => s.color)},
 			},
 			legend: {color: {position: 'top', navAnimate: {duration: 0}}},
 			children: SERIES.map(({id, label}) => ({
 				type: 'line',
 				encode: {x: 'time', y: id, color: {type: 'constant', value: label}},
-				scale: {y: {type: 'linear', key: 'y', nice: true, zero: false}},
+				scale: {y: {type: 'linear', key: 'y'}},
 				axis: {x: {title: false}, y: {title: false, position: 'left'}},
 				style: {lineWidth: 1 / (globalThis.devicePixelRatio || 1), fill: 'none'}, animate: false,
 			})),

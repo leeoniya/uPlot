@@ -25,8 +25,8 @@ export function domains(chart, input) {
 		max = Math.max(max, hi);
 	}
 	chart.y.domain([min, max]).nice();
-	chart.xAxis.call(d3.axisBottom(chart.x).ticks(4));
-	chart.yAxis.call(d3.axisLeft(chart.y).ticks(4));
+	chart.xAxis.call(d3.axisBottom(chart.x));
+	chart.yAxis.call(d3.axisLeft(chart.y));
 }
 
 export function canvas(chart) {

@@ -39,7 +39,7 @@ async function makeChart(data, host, wait) {
 				label: {enabled: false},
 			})),
 			axes: {
-				x: {type: 'time', position: 'bottom', nice: false},
+				x: {type: 'time', position: 'bottom'},
 				percent: {type: 'number', position: 'left', label: {formatter: ({value}) => `${value}%`}},
 				tcp: {type: 'number', position: 'right', label: {formatter: ({value}) => `${value} MB`}},
 			},

@@ -48,13 +48,6 @@ function makeChart(data, host, wait) {
 			transitionDuration: 0,
 		},
 		legend: {},
-		grid: {
-			containLabel: true,
-			left: 0,
-			top: 50,
-			right: 0,
-			bottom: 30
-		},
 		xAxis: {
 			type: "time"
 		},

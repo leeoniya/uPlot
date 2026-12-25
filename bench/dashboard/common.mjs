@@ -8,8 +8,9 @@ export const SERIES = ['#e15759', '#4e79a7', '#59a14f', '#f28e2b', '#b07aa1']
 // A repeatable five-hour signal, independent for each tile. Timestamps are milliseconds.
 export function dashboardData(rows = ROWS) {
 	if (rows !== ROWS && rows !== 2) throw new Error('Dashboard input requires two or 300 rows.');
+	const start = Math.floor((ROWS - rows) / 2);
+	const indices = Array.from({length: rows}, (_, i) => start + i);
 	return Array.from({length: CHARTS}, (_, chart) => {
-		const indices = rows === 2 ? [0, ROWS - 1] : Array.from({length: ROWS}, (_, i) => i);
 		return {
 			x: indices.map(i => 1704067200000 + i * 60000),
 			ys: SERIES.map((_, series) => indices.map(i => {

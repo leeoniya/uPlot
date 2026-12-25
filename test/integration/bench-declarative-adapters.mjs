@@ -205,6 +205,7 @@ describe('declarative benchmark adapters', () => {
 		assert.deepEqual(spec.scales[1].domain, {data: 'table', fields: ['cpu', 'ram']});
 		assert.deepEqual(spec.scales[2].domain, {data: 'table', field: 'tcp'});
 		spec.scales.forEach(autoDomain);
+		assert.ok(spec.axes.every(a => a.tickCount === undefined));
 		assert.deepEqual(spec.axes.map(a => [a.scale, a.orient]), [['x', 'bottom'], ['percent', 'left'], ['tcp', 'right']]);
 		assert.deepEqual(spec.marks.map(m => m.encode.update.y), [
 			{scale: 'percent', field: 'cpu'}, {scale: 'percent', field: 'ram'}, {scale: 'tcp', field: 'tcp'},

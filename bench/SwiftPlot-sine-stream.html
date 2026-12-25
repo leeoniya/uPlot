@@ -64,14 +64,26 @@
 					// line({fill}) shades to the plot bottom. area({y}) shades to zero.
 					marks.push(area({x, y, group: label, color: fill}), line({x, y, group: label, label, color, width: 1}));
 				}
-				return {x: time({label: '', domain: [x[0], x[last]], utc: false, unit: 'hour', every: 12}), marks};
+				return {marks};
+			}
+
+			function nearestX(x) {
+				let lo = 0, hi = last;
+				while (lo < hi) {
+					const mid = (lo + hi) >>> 1;
+					if (xs[mid] < x) lo = mid + 1;
+					else hi = mid;
+				}
+				return lo > 0 && x - xs[lo - 1] < xs[lo] - x ? xs[lo - 1] : xs[lo];
 			}
 
 			const chart = plot(document.getElementById('chart'), {
 				width: 1920, height: 600,
+				// SwiftPlot 0.20 time axes have no pixel spacing or tick count hint.
+				x: time({label: '', utc: false}),
 				y: {label: '', domain: [-6, 6]},
 				use: [legend(), hover({mode: 'x', title: x => new Date(x).toLocaleString(), value: y => y.toFixed(2),
-					snap: x => xs[Math.max(0, Math.min(last, Math.round((x - xs[0]) / interval)))],
+					snap: nearestX,
 				})],
 				...frame(),
 			});

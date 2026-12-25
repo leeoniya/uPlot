@@ -202,7 +202,7 @@ describe('grammar benchmark adapters', () => {
 		assert.deepEqual(o.data.names, {cpu: 'CPU', ram: 'RAM', tcp: 'TCP Out'});
 		assert.deepEqual(o.data.colors, {cpu: 'red', ram: 'blue', tcp: 'green'});
 		assert.equal(o.axis.x.type, 'timeseries');
-		assert.equal(o.axis.x.tick.fit, false);
+		assert.equal(o.axis.x.tick, undefined);
 		assert.equal(o.axis.y2.show, true);
 		assert.equal(o.axis.y.tick.format(42), '42%');
 		assert.equal(o.axis.y2.tick.format(7), '7 MB');
@@ -223,7 +223,7 @@ describe('grammar benchmark adapters', () => {
 		assert.equal(o.type, 'view');
 		assert.equal(o.animate, false);
 		assert.equal(o.transform, undefined);
-		assert.deepEqual(o.scale.x, {type: 'time', nice: false});
+		assert.deepEqual(o.scale.x, {type: 'time'});
 		autoDomain(o.scale.x);
 		assert.deepEqual(o.scale.color, {type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']});
 		assert.deepEqual(o.legend, {color: {position: 'bottom', navAnimate: {duration: 0}}});
@@ -240,7 +240,8 @@ describe('grammar benchmark adapters', () => {
 			assert.equal(mark.type, 'line');
 			assert.equal(mark.encode.x, 'time');
 			assert.equal(mark.scale.y.type, 'linear');
-			assert.equal(mark.scale.y.zero, false);
+			assert.equal(mark.scale.y.zero, undefined);
+			assert.equal(mark.scale.y.nice, undefined);
 			assert.equal(mark.animate, false);
 			assert.equal(mark.style.lineWidth, 0.5);
 			assert.equal(mark.style.fill, 'none');

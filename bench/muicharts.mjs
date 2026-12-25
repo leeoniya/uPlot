@@ -8,11 +8,10 @@ const ready = (chart, data, dimensions, previousPaths) => data.length ? waitForL
 function makeChart(initialData, host, wait) {
 	const options = {
 		skipAnimation: true,
-		margin: {top: 30, right: 20, bottom: 20, left: 20},
-		xAxis: [{id: 'time', dataKey: 'time', scaleType: 'time', valueFormatter: calendarLabel, tickNumber: 12}],
+		xAxis: [{id: 'time', dataKey: 'time', scaleType: 'time', height: 'auto', valueFormatter: calendarLabel}],
 		yAxis: [
-			{id: 'percent', position: 'left', scaleType: 'linear', width: 65, valueFormatter: value => `${value}%`},
-			{id: 'mb', position: 'right', scaleType: 'linear', width: 75, valueFormatter: value => `${value} MB`},
+			{id: 'percent', position: 'left', scaleType: 'linear', width: 'auto', valueFormatter: value => `${value}%`},
+			{id: 'mb', position: 'right', scaleType: 'linear', width: 'auto', valueFormatter: value => `${value} MB`},
 		],
 		series: ['cpu', 'ram', 'tcp'].map((key, i) => ({
 			id: key, dataKey: key, label: ['CPU', 'RAM', 'TCP Out'][i], color: ['red', 'blue', 'green'][i],

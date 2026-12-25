@@ -9,7 +9,7 @@ import {smallLifecycleData} from '../../bench/lifecycle-data.mjs';
 const html = readFileSync(new URL('../../bench/bench-test.html', import.meta.url), 'utf8');
 const source = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import .*;$/gm, '');
 const packed = [7, 'epoch', 'idl', 'recv', 'send', 'writ', 'used', 'free',
-	10, 50, 2, 3, 4, 25, 75, 11, 40, 2, 4, 4, 30, 70, 12, 30, 2, 5, 4, 35, 65];
+	10, 50, 2, 3, 4, 25, 75, 11, 40, 2, 4, 4, 30, 70, 12, 30, 2, 5, 4, 35, 65, 13, 20, 2, 6, 4, 40, 60];
 
 function fixture(response, bundle = function() {}) {
 	const window = new Window();
@@ -64,9 +64,10 @@ describe('automatic uPlot benchmark phases', () => {
 			await f.ready;
 			assert.equal(f.window.document.querySelectorAll('button').length, 0);
 			assert.equal(f.prepared.length, 2);
-			assert.deepEqual(f.prepared[0][0], [600, 720]);
+			assert.deepEqual(f.prepared[0][0], [660, 720]);
 			assert.ok(f.prepared[0].every(column => column.length === 2));
-			assert.ok(f.prepared[1].every(column => column.length === 3));
+			assert.deepEqual(f.prepared[1][0], [600, 660, 720, 780]);
+						assert.ok(f.prepared[1].every(column => column.length === 4));
 			assert.equal(f.hosts.length, 0);
 			assert.equal(f.timers.size, 0);
 			await f.advance(500);

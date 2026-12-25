@@ -26,6 +26,11 @@ async function loadD3() {
 }
 
 function scales(d3, [xs, cpu, ram, tcp]) {
+	if (!xs.length) return [
+		d3.scaleTime().range([55, 1850]),
+		d3.scaleLinear().range([570, 10]),
+		d3.scaleLinear().range([570, 10]),
+	];
 	return [
 		d3.scaleTime().domain([xs[0], xs.at(-1)]).range([55, 1850]),
 		d3.scaleLinear().domain([Math.min(d3.min(cpu), d3.min(ram)), Math.max(d3.max(cpu), d3.max(ram))])
@@ -54,15 +59,15 @@ function checkAxes(host, d3, data) {
 		['mb', mb, tick => `${+tick.toFixed(2)} MB`, 1858],
 	]) {
 		const labels = [...host.querySelectorAll(`.axis-${name} text`)];
-		assert.deepEqual(labels.map(node => node.textContent), Array.from(scale.ticks(10), format));
-		assert.deepEqual(labels.map(node => +node.getAttribute('y')), Array.from(scale.ticks(10), scale));
+		assert.deepEqual(labels.map(node => node.textContent), Array.from(scale.ticks(), format));
+		assert.deepEqual(labels.map(node => +node.getAttribute('y')), Array.from(scale.ticks(), scale));
 		assert.ok(labels.every(node => +node.getAttribute('x') === position));
 	}
 	const labels = [...host.querySelectorAll('.axis-x text')];
-	assert.deepEqual(labels.map(node => node.textContent), Array.from(x.ticks(12), x.tickFormat(12)));
-	assert.deepEqual(labels.map(node => +node.getAttribute('x')), Array.from(x.ticks(12), tick => round(x(tick))));
+	assert.deepEqual(labels.map(node => node.textContent), Array.from(x.ticks(), x.tickFormat()));
+	assert.deepEqual(labels.map(node => +node.getAttribute('x')), Array.from(x.ticks(), tick => round(x(tick))));
 	const grid = [...host.querySelectorAll('.grid line')];
-	assert.deepEqual(grid.map(node => +node.getAttribute('y1')), Array.from(pct.ticks(10), tick => round(pct(tick))));
+	assert.deepEqual(grid.map(node => +node.getAttribute('y1')), Array.from(pct.ticks(), tick => round(pct(tick))));
 	assert.ok(grid.every(node => node.getAttribute('x1') === '55' && node.getAttribute('x2') === '1850' &&
 		node.getAttribute('y1') === node.getAttribute('y2')));
 }
@@ -276,7 +281,7 @@ describe('D3 SVG and Canvas benchmarks (real D3, offline)', {
 			const paths = [...host.querySelectorAll('.series path')];
 			assert.deepEqual(paths.map(path => path.getAttribute('stroke')), ['red', 'blue', 'green']);
 			assert.deepEqual(paths.map(path => path.getAttribute('d')), canvasPaths(input));
-			if (input[0].length) checkAxes(host, d3, input);
+			checkAxes(host, d3, input);
 			return paths;
 		}
 		chart = svgMinmax.makeChart(data, host, wait, Object.freeze({renderer: 'canvas'}));

@@ -33,7 +33,7 @@ function makeChart(data, host, wait) {
 			data: {
 				type: 'line',
 				title: {text: 'Server Events'},
-				plotarea: {margin: '60 80 60 70'},
+				plotarea: {margin: 'dynamic'},
 				legend: {layout: '1x3'},
 				plot: {
 					mode: 'fast',

@@ -293,13 +293,13 @@ function configuration(id, s) {
 		const source = s.config.dataSource;
 		assert.equal(source.chart.animation, 0); assert.equal(source.yAxis.length, 1);
 		assert.equal(source.xAxis.binning === undefined, sampled);
-		assert.deepEqual(source.chart.timeSpread, {unit: 'minute', multiplier: 300});
+		assert.equal(source.chart.timeSpread, undefined);
 		assert.equal(source.legend.enabled, true);
 		assert.equal(source.legend.position, 'top');
 		assert.notEqual(source.tooltip?.enabled, false);
 		assert.equal(s.store.schema.length, 6);
 		assert.equal(s.store.schema[0].format, sampled ? undefined : '%Q');
-		assert.equal(source.plotConfig.line.connectNullData, true);
+		assert.equal(source.plotConfig.line.connectNullData, undefined);
 		assert.equal(source.plotConfig.line.style.line['stroke-width'], 1);
 		assert.deepEqual(source.yAxis[0].plot.map(p => p.value), SERIES.map(s => s.label));
 		assert.ok(source.yAxis[0].plot.every(p => p.type === 'line'));
@@ -324,6 +324,8 @@ function configuration(id, s) {
 		assert.equal(s.config.marks.length, 5);
 		assert.ok(s.config.marks.every(mark => mark.type === 'line' && mark.encode.update.y.scale === 'y'));
 		assert.equal(s.config.axes.filter(axis => axis.orient === 'left').length, 1);
+		assert.ok(s.config.axes.every(axis => axis.tickCount === undefined));
+		assert.ok(s.config.scales.every(scale => scale.zero === undefined && scale.nice === undefined));
 		assert.equal(s.config.legends.length, 1);
 		assert.equal(s.config.legends[0].orient, 'top');
 		SERIES.forEach(({id, label}, i) => {
@@ -337,6 +339,8 @@ function configuration(id, s) {
 		assert.equal(s.chart.spec.animate, false);
 		assert.equal(s.chart.spec.children.length, 5);
 		assert.ok(s.chart.spec.children.every(mark => mark.type === 'line' && mark.scale.y.key === 'y' && mark.animate === false));
+		assert.deepEqual(s.chart.spec.scale.x, {type: 'time'});
+		for (const mark of s.chart.spec.children) assert.deepEqual(mark.scale.y, {type: 'linear', key: 'y'});
 		assert.equal(s.chart.spec.scale.color.domain.length, 5);
 		assert.equal(s.chart.spec.legend.color.position, 'top');
 		assert.equal(s.chart.spec.legend.color.navAnimate.duration, 0);
@@ -369,6 +373,7 @@ function configuration(id, s) {
 	}
 	else {
 		assert.equal(s.config.output, 'canvas');
+		assert.equal(s.config.data.plotarea.margin, 'dynamic');
 		assert.equal(s.config.data.plot['sampling-step'], 1);
 		assert.equal(s.config.data.plot['smart-sampling'], false);
 		assert.equal(s.config.data.plot['line-width'], 1);
@@ -509,7 +514,7 @@ describe('dashboard stock/native adapters', () => {
 			if (id.startsWith('fusiontime')) {
 				const wider = input.map(([time, ...values], i) => [time + i * 60000, ...values]);
 				const replacing = adapter.updateChart(handle, wider, element); env.states[0].complete(); await replacing;
-				assert.deepEqual(handle.chart.getJSONData().chart.timespread, {unit: 'minute', multiplier: 599});
+				assert.equal(handle.chart.getJSONData().chart.timespread, undefined);
 				adapter.validateChart(handle, wider, {rows: 300});
 			}
 			adapter.destroyChart(handle);

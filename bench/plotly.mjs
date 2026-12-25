@@ -32,20 +32,17 @@ function chartTraces(data, type) {
 	}));
 }
 
-function chartLayout(data) {
+function chartLayout() {
 	return {
 		title: {text: 'Server Events'},
 		width: 1920,
 		height: 600,
-		margin: {l: 70, r: 80, b: 60, t: 60},
 		transition: {duration: 0},
 		// Show all series at x; near-zero CPU/TCP lines can share a mouse pixel.
 		hovermode: 'x',
-		xaxis: data[0].length
-			? {type: 'date', range: [data[0][0], data[0][data[0].length - 1]]}
-			: {type: 'date', autorange: true},
-		yaxis: {side: 'left', ticksuffix: '%', autorange: true},
-		yaxis2: {side: 'right', overlaying: 'y', ticksuffix: ' MB', autorange: true, showgrid: false, zeroline: false},
+		xaxis: {type: 'date', autorange: true, automargin: true},
+		yaxis: {side: 'left', ticksuffix: '%', autorange: true, automargin: true},
+		yaxis2: {side: 'right', overlaying: 'y', ticksuffix: ' MB', autorange: true, automargin: true, showgrid: false, zeroline: false},
 		legend: {orientation: 'h', y: 1.1},
 	};
 }
@@ -54,7 +51,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {type = 's
 	const traces = chartTraces(data, type);
 	try {
 		// Await the library's initial draw, not a timer or a browser paint heuristic.
-		const chart = await Plotly.newPlot(host, traces, chartLayout(data), {
+		const chart = await Plotly.newPlot(host, traces, chartLayout(), {
 			responsive: false,
 			plotGlPixelRatio: devicePixelRatio,
 		});
@@ -70,7 +67,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {type = 's
 
 async function updateChart(chart, input, host, wait) {
 	// Keep the original renderer (scattergl or scatter) and replace every column.
-	await Plotly.react(chart, chartTraces(input, chart.data[0].type), chartLayout(input));
+	await Plotly.react(chart, chartTraces(input, chart.data[0].type), chartLayout());
 	if (wait) wait.textContent = 'Done!';
 }
 

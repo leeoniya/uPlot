@@ -336,20 +336,18 @@ describe('small lifecycle input', () => {
 	for (let i = 0; i < 8; i++) packed.push(28000000 + i, 50 + i, 1, 3 + i, 2, 25, 75);
 	Object.freeze(packed);
 
-	it('selects exactly the first and last rows without changing the fixture', () => {
+	it('selects two complete middle rows and leaves both time bounds for the update', () => {
 		const small = smallLifecycleData(packed);
-		assert.deepEqual(small, [...packed.slice(0, 15), ...packed.slice(-7)]);
-		assert.equal(small.length, 22);
-		assert.equal(small[8], packed[8]);
-		assert.equal(small[15], packed.at(-7));
+		assert.deepEqual(small, [...packed.slice(0, 8), ...packed.slice(8 + 3 * 7, 8 + 5 * 7)]);
+		assert.ok(packed[8] < small[8] && small[8] < small[15] && small[15] < packed.at(-7));
 		small[8] = 0;
-		assert.equal(packed[8], 28000000);
-		assert.deepEqual(smallLifecycleData(packed), smallLifecycleData(packed));
+		assert.equal(smallLifecycleData(packed)[8], 28000003);
+		assert.deepEqual(smallLifecycleData([1, 'x', 1, 3, 9, 11]), [1, 'x', 3, 9]);
 	});
 
-	it('rejects incomplete headers or fewer than two complete rows', () => {
-		for (const input of [[], [0], [1.5], packed.slice(0, 8), packed.slice(0, 15), packed.slice(0, -1)])
-			assert.throws(() => smallLifecycleData(input), /at least two complete rows/);
+	it('rejects incomplete headers or too few rows for two interior points', () => {
+		for (const input of [[], [0], [1.5], packed.slice(0, 8), packed.slice(0, 15), packed.slice(0, 29), packed.slice(0, -1)])
+			assert.throws(() => smallLifecycleData(input), /at least four complete rows/);
 	});
 
 	for (const id of benchmarkVariants) it(`${id}: prepares small and full inputs without changing the fixture`, async () => {

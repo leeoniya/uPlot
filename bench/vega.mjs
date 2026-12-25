@@ -29,12 +29,12 @@ async function makeChart(data, host, wait) {
 			data: [{name: 'table', values: data.map(row => ({...row}))}],
 			scales: [
 				{name: 'x', type: 'time', domain: {data: 'table', field: 'time'}, range: 'width'},
-				{name: 'percent', type: 'linear', domain: {data: 'table', fields: ['cpu', 'ram']}, range: 'height', zero: false, nice: true},
-				{name: 'tcp', type: 'linear', domain: {data: 'table', field: 'tcp'}, range: 'height', zero: false, nice: true},
+				{name: 'percent', type: 'linear', domain: {data: 'table', fields: ['cpu', 'ram']}, range: 'height'},
+				{name: 'tcp', type: 'linear', domain: {data: 'table', field: 'tcp'}, range: 'height'},
 				{name: 'color', type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']},
 			],
 			axes: [
-				{scale: 'x', orient: 'bottom', tickCount: 10},
+				{scale: 'x', orient: 'bottom'},
 				{scale: 'percent', orient: 'left', grid: true, encode: {labels: {update: {text: {signal: "datum.label + '%'"}}}}},
 				{scale: 'tcp', orient: 'right', encode: {labels: {update: {text: {signal: "datum.label + ' MB'"}}}}},
 			],

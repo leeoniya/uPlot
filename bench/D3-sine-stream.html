@@ -157,15 +157,14 @@
 				.style("color", s => s.stroke)
 				.text(s => s.label);
 
-			const xTickInterval = d3.timeHour.every(12);
-			const xFormat = xScale.tickFormat();
-			const yFormat = yScale.tickFormat(6);
-			// The Y domain and plot dimensions stay fixed throughout the stream.
-			const yTicks = yScale.ticks(6).map(value => ({y: yScale(value), label: yFormat(value)}));
+			const xTickHint = Math.max(1, Math.floor((plotRight - plotLeft) / 300));
+			const xFormat = xScale.tickFormat(xTickHint);
+			const yFormat = yScale.tickFormat();
 
 			// D3's axes are SVG-only; use its scales, ticks, and formatters on Canvas.
 			function drawAxes() {
-				const xTicks = xScale.ticks(xTickInterval);
+				const xTicks = xScale.ticks(xTickHint);
+				const yTicks = yScale.ticks();
 
 				ctx.lineWidth = 1;
 				ctx.strokeStyle = "rgba(0,0,0,0.1)";
@@ -176,8 +175,9 @@
 					ctx.lineTo(x, plotBottom);
 				}
 				for (const tick of yTicks) {
-					ctx.moveTo(plotLeft, tick.y);
-					ctx.lineTo(plotRight, tick.y);
+					const y = yScale(tick);
+					ctx.moveTo(plotLeft, y);
+					ctx.lineTo(plotRight, y);
 				}
 				ctx.stroke();
 
@@ -191,7 +191,7 @@
 				ctx.textAlign = "right";
 				ctx.textBaseline = "middle";
 				for (const tick of yTicks)
-					ctx.fillText(tick.label, plotLeft - 10, tick.y);
+					ctx.fillText(yFormat(tick), plotLeft - 10, yScale(tick));
 			}
 
 			let pointer = null;

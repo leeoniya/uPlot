@@ -320,7 +320,7 @@ describe('stacked-series comparison data and adapters', () => {
 		assert.ok(root.querySelector('.u-cursor-x'));
 		assert.ok(root.querySelector('.u-cursor-y'));
 		assert.deepEqual([plot.scales.x.min, plot.scales.x.max, plot.scales.y.min, plot.scales.y.max], [0, 20, -15, 15]);
-				assert.deepEqual(plot.axes[1]._splits, [-15, -10, -5, 0, 5, 10, 15]);
+		assert.deepEqual(plot.axes[1]._splits, [-15, -10, -5, 0, 5, 10, 15]);
 		const checkAxes = () => {
 			for (const axis of plot.axes) {
 				assert.ok(axis._splits.length > 2, `${axis.scale} has ticks`);
@@ -338,7 +338,7 @@ describe('stacked-series comparison data and adapters', () => {
 		plot.setScale('x', {min: 14, max: 16});
 		await Promise.resolve();
 		assert.deepEqual([plot.scales.x.min, plot.scales.x.max], [14, 16]);
-		assert.deepEqual([plot.scales.y.min, plot.scales.y.max], [-6, 6], 'Y autoscales to the zoomed data');
+		assert.deepEqual([plot.scales.y.min, plot.scales.y.max], [-5, 5], 'Y autoscales to the zoomed data');
 		checkAxes();
 		plot.over.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, button: 0}));
 		await Promise.resolve();

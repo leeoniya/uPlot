@@ -727,7 +727,7 @@ function reportMetadata(raf = false) {
 			unsupported: 'Adapters without hover support omit this phase and leave hover10 ms blank.'},
 		lifecycle: {operations: OPERATIONS, initialRows: 2, updateRows: ROWS,
 			resizeSize: {width: RESIZE_WIDTH, height: RESIZE_HEIGHT},
-			data: 'Initialize with the first and last fixture rows, then update once with the original full dataset. Resize the retained chart, then hover ten points when supported. Resize and hover retain the full input.'},
+			data: 'Initialize with the two middle rows, then update once with the full dataset to expand both ends of the time axis. Resize the retained chart, then hover ten points when supported. Resize and hover retain the full input.'},
 		dpr,
 		dprs: [dpr],
 		variants: VARIANTS,

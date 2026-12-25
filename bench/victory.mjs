@@ -27,12 +27,22 @@ function FreshCanvasCurve(props) {
 function build(data, React, chart, {width, height}, canvas = false) {
 	const h = React.createElement, {VictoryAxis, VictoryLine, VictoryLegend} = benchmarkVictory;
 	const common = {width, height: height - 40, padding: {top: 32, right: 72, bottom: 42, left: 62}, standalone: false, scale: {x: 'time', y: 'linear'}};
-	const max = series => series.reduce((v, p) => Math.max(v, p.y), 0);
 	const x = [data[0][0].x, data[0].at(-1).x];
-	const percent = {x, y: [0, Math.max(max(data[0]), max(data[1])) || 1]}, mb = {x, y: [0, max(data[2]) || 1]};
+	// Standalone axes and lines must share the same domain for each unit.
+	function domain(...series) {
+		let min = Infinity, max = -Infinity;
+		for (const points of series) {
+			for (const {y} of points) {
+				min = Math.min(min, y);
+				max = Math.max(max, y);
+			}
+		}
+		return {x, y: benchmarkVictory.Domain.getDomainFromMinMax(min, max)};
+	}
+	const percent = domain(data[0], data[1]), mb = domain(data[2]);
 	return h(React.Fragment, null, title(React), h('svg', {width, height: common.height},
 		h(VictoryLegend, {...common, x: 65, orientation: 'horizontal', data: labels.map((name, i) => ({name, symbol: {fill: colors[i]}}))}),
-		h(VictoryAxis, {...common, domain: percent, tickCount: 10}),
+		h(VictoryAxis, {...common, domain: percent}),
 		h(VictoryAxis, {...common, dependentAxis: true, domain: percent, tickFormat: v => `${v}%`, style: {grid: {stroke: '#ddd'}}}),
 		h(VictoryAxis, {...common, dependentAxis: true, orientation: 'right', domain: mb, tickFormat: v => `${v} MB`}),
 		// The fixture is already in chronological order.

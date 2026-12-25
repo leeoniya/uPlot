@@ -19,7 +19,7 @@ export function makeChart(input, host, wait) {
 			}))},
 			options: {
 				responsive: false, maintainAspectRatio: false, animation: false,
-				parsing: false, normalized: true, spanGaps: true,
+				parsing: false, normalized: true,
 				interaction: {intersect: false},
 				scales: {
 					x: {type: 'time'},

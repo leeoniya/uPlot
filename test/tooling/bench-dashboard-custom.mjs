@@ -66,7 +66,7 @@ function line() {
 	for (const [key, setter] of Object.entries({x: v => { x = v; }, y: v => { y = v; }, defined: v => { defined = v; }, context: v => { ctx = v; }})) draw[key] = v => { setter(v); return draw; };
 	return draw;
 }
-function axis(s) { const a = selection => { selection.node().scale = s; }; a.ticks = () => a; return a; }
+function axis(s) { return selection => { selection.node().scale = s; }; }
 const d3 = {select: n => new Selection([n]), scaleTime: scale, scaleLinear: scale, path, line, axisLeft: axis, axisBottom: axis,
 	extent: xs => [Math.min(...xs), Math.max(...xs)], min: xs => Math.min(...xs), max: xs => Math.max(...xs), color: () => ({r: 50, g: 100, b: 150})};
 function fcMock() {
@@ -412,7 +412,12 @@ describe('dashboard custom adapters (native API mocks; no browser)', () => {
 		const chart = await adapters.scichart.makeChart(adapters.scichart.prepData(small), host);
 		assert.equal(sci.community, 1); assert.deepEqual(sci.configs, [{wasmUrl: '/scichart.wasm', wasmNoSimdUrl: '/scichart-nosimd.wasm'}]);
 		assert.deepEqual(sci.api.SciChartDefaults, {useWasm64: 0, useWasmSimd: 1, useNativeText: true});
-		assert.equal(chart.instance.renderableSeries.items[0].dataSeries.x[0], small.x[0] / 1000);
+		for (const {dataSeries} of chart.instance.renderableSeries.items) {
+			assert.equal(dataSeries.x[0], small.x[0] / 1000);
+			assert.equal(dataSeries.options.isSorted, true);
+			assert.equal(dataSeries.options.dataEvenlySpacedInX, undefined);
+			assert.equal(dataSeries.options.containsNaN, undefined);
+		}
 		adapters.scichart.destroyChart(chart);
 	});
 

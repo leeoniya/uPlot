@@ -30,7 +30,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer,
 			data,
 			animate: false,
 			scale: {
-				x: {type: 'time', nice: false},
+				x: {type: 'time'},
 				color: {type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']},
 			},
 			// The legend navigator animates independently of the view and marks.
@@ -39,7 +39,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer,
 				type: 'line',
 				encode: {x: 'time', y: key, color: {type: 'constant', value: ['CPU', 'RAM', 'TCP Out'][i]}},
 				// Explicit keys merge CPU/RAM domains without merging TCP into them.
-				scale: {y: {type: 'linear', key: i === 2 ? 'tcp' : 'percent', nice: true, zero: false}},
+				scale: {y: {type: 'linear', key: i === 2 ? 'tcp' : 'percent'}},
 				axis: {
 					x: {title: false},
 					y: {title: false, position: i === 2 ? 'right' : 'left', labelFormatter: value => i === 2 ? `${value} MB` : `${value}%`},

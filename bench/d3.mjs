@@ -42,11 +42,11 @@ function setupCanvas(canvas, {width, height}) {
 }
 
 function axisTicks(xScale, pctScale, mbScale) {
-	const xFormat = xScale.tickFormat(12);
+	const xFormat = xScale.tickFormat();
 	return {
-		pct: pctScale.ticks(10).map(tick => [pctScale(tick), `${+tick.toFixed(1)}%`]),
-		mb: mbScale.ticks(10).map(tick => [mbScale(tick), `${+tick.toFixed(2)} MB`]),
-		x: xScale.ticks(12).map(tick => [pxRound(xScale(tick)), xFormat(tick)]),
+		pct: pctScale.ticks().map(tick => [pctScale(tick), `${+tick.toFixed(1)}%`]),
+		mb: mbScale.ticks().map(tick => [mbScale(tick), `${+tick.toFixed(2)} MB`]),
+		x: xScale.ticks().map(tick => [pxRound(xScale(tick)), xFormat(tick)]),
 	};
 }
 
@@ -323,11 +323,11 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer = "can
 	let xs, cpu, ram, tcp, series;
 	function setData(input) {
 		[xs, cpu, ram, tcp] = input;
-		xScale.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
+		xScale.domain(xs.length ? [xs[0], xs[xs.length - 1]] : d3.scaleTime().domain());
 		const [cpuMin, cpuMax] = d3.extent(cpu);
 		const [ramMin, ramMax] = d3.extent(ram);
-		pctScale.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : [0, 1]).nice();
-		mbScale.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
+		pctScale.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : d3.scaleLinear().domain()).nice();
+		mbScale.domain(xs.length ? d3.extent(tcp) : d3.scaleLinear().domain()).nice();
 		series = [[cpu, pctScale, "red"], [ram, pctScale, "blue"], [tcp, mbScale, "green"]];
 	}
 	setData(data);

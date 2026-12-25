@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {cachedChromeBinary} from '../../scripts/chrome-headless-shell.mjs';
 import * as bokeh from '../../bench/bokeh.mjs';
 import * as d3fc from '../../bench/d3fc.mjs';
+import * as webglPlot from '../../bench/webgl-plot.mjs';
 
 const packed = Object.freeze(JSON.parse(readFileSync(new URL('../../bench/data.json', import.meta.url))));
 const adapters = {bokeh, d3fc};
@@ -239,6 +240,30 @@ describe('benchmark WebGL adapters', () => {
 		});
 	}
 
+	it('WebGL-Plot maps live D3 bounds to clip space and centers a flat series', () => {
+		const {d3, gl, host, state} = d3fcMock();
+		globalThis.d3 = d3;
+		const svg = d3.select(host);
+		const chart = {
+			svg, gl, canvas: {style: {}}, width: 1920, height: 600,
+			bottom: svg.append('g'), left: svg.append('g'), right: svg.append('g'),
+			x: d3.scaleTime(), percent: d3.scaleLinear(), mb: d3.scaleLinear(),
+			plot: {initLines(lines) { this.lines = lines; }, draw() {}},
+		};
+		function update(cpu, ram, tcp) {
+			const lines = [cpu, ram, tcp].map(([a, b]) => Float32Array.of(0, a, 60, b));
+			webglPlot.updateChart(chart, {base: 1000, lines});
+			return chart.plot.lines.map(({points, scale, offset}) => [points[1], points[3]].map(y => y * scale[1] + offset[1]));
+		}
+		assert.deepEqual(update([22, 24], [26, 30], [-12, -4]), [[-1, -.5], [0, 1], [-1, 1]]);
+		assert.deepEqual(chart.percent.domain(), [22, 30]);
+		assert.deepEqual(chart.mb.domain(), [-12, -4]);
+		assert.deepEqual(update([-8, 4], [8, 0], [42, 42]), [[-1, .5], [1, 0], [0, 0]]);
+		assert.deepEqual(chart.percent.domain(), [-8, 8]);
+		assert.deepEqual(chart.mb.domain(), [42, 42]);
+		assert.ok(state.axes.every(axis => axis.ticksValue === undefined));
+	});
+
 	it('d3fc: submits all columns, projects precise coordinates, generates axes, and cleans up', async () => {
 		const mock = d3fcMock();
 		Object.assign(globalThis, {d3: mock.d3, fc: mock.fc});
@@ -254,7 +279,7 @@ describe('benchmark WebGL adapters', () => {
 		assert.equal(chart.element.style.height, '600px');
 		const xAxis = state.axes.find(axis => axis.side === 'bottom');
 		assert.equal(xAxis.scale.type, 'time');
-		assert.equal(xAxis.ticksValue, 12);
+		assert.ok(state.axes.every(axis => axis.ticksValue === undefined), 'D3 chooses tick counts');
 		assert.equal(xAxis.tickFormatValue, undefined, 'D3 chooses calendar labels');
 		assert.equal(state.axes.find(axis => axis.side === 'right').tickFormatValue(3), '3 MB');
 		for (let i = 0; i < 3; i++) {

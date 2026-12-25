@@ -14,13 +14,13 @@ function traces(input, type) {
 	}));
 }
 
-function layout(input) {
+function layout() {
 	return {
 		width: WIDTH, height: HEIGHT, autosize: false,
-		// Default margins leave almost no plot area in a 216px-high tile.
-		margin: {l: 40, r: 10, b: 40, t: 40}, transition: {duration: 0},
-		xaxis: input.x.length ? {type: 'date', range: [input.x[0], input.x.at(-1)]} : {type: 'date', autorange: true},
-		yaxis: {autorange: true},
+		// Let the axes and legend grow the margins from zero on small tiles.
+		margin: {l: 0, r: 0, b: 0, t: 0}, transition: {duration: 0},
+		xaxis: {type: 'date', autorange: true, automargin: true},
+		yaxis: {autorange: true, automargin: true},
 		showlegend: true, legend: {orientation: 'h', y: 1.02, yanchor: 'bottom'},
 	};
 }
@@ -33,7 +33,7 @@ export async function makeChartWithOptions(input, host, wait, {type = 'scattergl
 	const webgl = type === 'scattergl';
 	if (webgl) register(host);
 	try {
-		const create = () => Plotly.newPlot(host, traces(input, type), layout(input), {
+		const create = () => Plotly.newPlot(host, traces(input, type), layout(), {
 			responsive: false, plotGlPixelRatio: devicePixelRatio,
 		});
 		const chart = await (webgl ? render(host, create) : create());
@@ -48,7 +48,7 @@ export async function makeChartWithOptions(input, host, wait, {type = 'scattergl
 
 export async function updateChart(chart, input, host, wait) {
 	const type = chart.data[0].type;
-	const update = () => Plotly.react(chart, traces(input, type), layout(input));
+	const update = () => Plotly.react(chart, traces(input, type), layout());
 	if (type === 'scattergl') {
 		collect(chart);
 		await render(chart, update);

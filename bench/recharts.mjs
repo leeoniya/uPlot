@@ -19,19 +19,14 @@ function HoverScales({React, C, chart, data, width, height}) {
 
 function buildChart(data, React, chart, {width, height}) {
 	const C = requireFramework('benchmarkRecharts');
-	const {scaleTime} = requireFramework('benchmarkD3Scale');
 	const h = React.createElement;
-	// Recharts selects data timestamps before scale.ticks() for this
-	// time axis. Supply calendar ticks through the public numeric-axis API.
-	const ticks = scaleTime().domain(data.length ? [data[0].time, data[data.length - 1].time] : [0, 1]).ticks(12).map(Number);
 	return h(React.Fragment, null, title(React),
-		h(C.LineChart, {width, height: height - 40, data, margin: {top: 10, right: 25, bottom: 20, left: 20}},
+		h(C.LineChart, {width, height: height - 40, data},
 			h(C.CartesianGrid, {stroke: 'rgba(0,0,0,0.1)', vertical: false}),
-			h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], tickFormatter: calendarLabel, tickCount: 12, ticks}),
-			h(C.YAxis, {yAxisId: 'percent', orientation: 'left', domain: ['auto', 'auto'], tickFormatter: value => `${value}%`, width: 65}),
-			h(C.YAxis, {yAxisId: 'mb', orientation: 'right', domain: ['auto', 'auto'], tickFormatter: value => `${value} MB`, width: 75}),
-			// A changing legend width triggers a second layout and redraw of all three paths.
-			h(C.Legend, {verticalAlign: 'top', width: 320, height: 30, wrapperStyle: {left: '50%', transform: 'translateX(-50%)'}}),
+			h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], height: 'auto', tickFormatter: calendarLabel}),
+			h(C.YAxis, {yAxisId: 'percent', orientation: 'left', domain: ['auto', 'auto'], width: 'auto', tickFormatter: value => `${value}%`}),
+			h(C.YAxis, {yAxisId: 'mb', orientation: 'right', domain: ['auto', 'auto'], width: 'auto', tickFormatter: value => `${value} MB`}),
+			h(C.Legend, {verticalAlign: 'top'}),
 			h(C.Tooltip, {labelFormatter: calendarLabel, isAnimationActive: false}),
 			C.useXAxisScale && C.useYAxisScale && C.usePlotArea && h(HoverScales, {React, C, chart, data, width, height: height - 40}),
 			...['cpu', 'ram', 'tcp'].map((key, i) => h(C.Line, {

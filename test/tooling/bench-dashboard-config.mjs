@@ -165,6 +165,8 @@ function checkConfig(id, r) {
 		assert.equal(o.options.responsive, false); assert.equal(o.options.animation, false);
 		assert.deepEqual(Object.keys(o.options.scales), ['x', 'y']);
 		assert.equal(o.options.scales.x.type, 'time');
+		assert.equal(o.options.normalized, true);
+		assert.equal(o.options.spanGaps, undefined);
 		assert.equal(o.options.plugins.legend, undefined, 'use the native top legend');
 		assert.equal(o.options.plugins.tooltip, undefined, 'keep native tooltips enabled');
 		assert.equal(o.options.events, undefined, 'keep native pointer events');
@@ -200,6 +202,8 @@ function checkConfig(id, r) {
 		assert.equal(r.chart, r.host, 'the native Plotly handle is its host');
 		if (id === 'plotly') assert.deepEqual(r.chart.getWebGLContexts(), r.regls.map(regl => regl._gl));
 		assert.equal(o.layout.width, WIDTH); assert.equal(o.layout.height, HEIGHT);
+		assert.deepEqual(o.layout.xaxis, {type: 'date', autorange: true, automargin: true});
+				assert.equal(o.layout.yaxis.automargin, true);
 		assert.equal(o.layout.yaxis2, undefined); assert.equal(o.layout.showlegend, true);
 		assert.equal(o.layout.transition.duration, 0); assert.equal(o.config.responsive, false);
 		assert.equal(o.layout.hovermode, undefined, 'keep native hover mode');
@@ -215,6 +219,7 @@ function checkConfig(id, r) {
 		assert.equal(o.boost.useWorker, false); assert.equal(o.transition.duration, 0);
 		assert.equal(o.axis.y2, undefined); assert.equal(o.legend, undefined); assert.equal(o.point.show, false);
 		assert.equal(o.axis.x.type, 'timeseries');
+		assert.equal(o.axis.x.tick, undefined);
 		assert.equal(o.tooltip, undefined, 'keep native tooltips enabled');
 		assert.equal(o.interaction, undefined, 'keep native pointer interactions');
 		assert.deepEqual(o.data.names, Object.fromEntries(SERIES.map(s => [s.id, s.label])));

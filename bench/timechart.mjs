@@ -31,7 +31,8 @@ export async function makeChart({baseTime, series}, host, wait) {
 	if (wait) wait.textContent = 'Done!';
 	return {element, chart};
 }
-export async function updateChart({chart}, {series}, host, wait) {
+export async function updateChart({chart}, {baseTime, series}, host, wait) {
+	chart.options.baseTime = baseTime;
 	for (const [i, s] of series.entries()) {
 		const data = chart.options.series[i].data;
 		data.splice(0, data.length);

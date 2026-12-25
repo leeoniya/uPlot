@@ -27,7 +27,7 @@ async function makeChart(data, host, wait) {
 			title: 'Server Events',
 			enableCanvas: true,
 			dataSource: data,
-			primaryXAxis: {valueType: 'DateTime', rangePadding: 'None'},
+			primaryXAxis: {valueType: 'DateTime'},
 			primaryYAxis: {labelFormat: '{value}%'},
 			axes: [{name: 'tcp', opposedPosition: true, labelFormat: '{value} MB'}],
 			series: ['cpu', 'ram', 'tcp'].map((yName, i) => ({

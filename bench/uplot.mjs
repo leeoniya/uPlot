@@ -60,6 +60,7 @@ function makeChart(data, host, wait, UPlot = uPlot) {
 		title: "Server Events",
 		width: 1920,
 		height: 600,
+
 	//	ms:     1,
 	//	cursor: {
 	//		x: false,
@@ -98,7 +99,6 @@ function makeChart(data, host, wait, UPlot = uPlot) {
 			{
 				side: 1,
 				scale: "mb",
-				size: 60,
 				values: (u, vals, space) => vals.map(v => +v.toFixed(2) + " MB"),
 				grid: {show: false},
 			},

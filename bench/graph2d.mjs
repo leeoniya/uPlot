@@ -21,12 +21,17 @@ export function makeChart(items, host, wait) {
 	const groups = keys.map((id, i) => ({id, content: labels[i], style: `stroke:${colors[i]};stroke-width:1px`,
 		options: {yAxisOrientation: i === 2 ? 'right' : 'left'}}));
 	const chart = new vis.Graph2d(element, items, groups, {width: '1920px', height: '576px', autoResize: false,
-		start: items[0].x, end: items.at(-1).x, showCurrentTime: false,
+		showCurrentTime: false,
 		sort: false, sampling: true, drawPoints: false, interpolation: false,
 		dataAxis: {left: {format: v => `${+v.toFixed(1)}%`}, right: {format: v => `${+v.toFixed(2)} MB`}}});
 	if (wait) wait.textContent = 'Done!'; return chart;
 }
-export function updateChart(chart, items, host, wait) { chart.setItems(items); if (wait) wait.textContent = 'Done!'; }
+export function updateChart(chart, items, host, wait) {
+	chart.setItems(items);
+	// Unlike initial construction, setItems retains the previous time window.
+	chart.fit({animation: false});
+	if (wait) wait.textContent = 'Done!';
+}
 export function resizeChart(chart, {width, height}, host, wait) {
 	chart.setOptions({width: `${width}px`, height: `${height - 24}px`}); chart.redraw();
 	if (wait) wait.textContent = 'Done!';

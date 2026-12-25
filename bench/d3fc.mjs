@@ -68,9 +68,9 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 		function setDomains({x: xs, cpu, ram, tcp}) {
 			const [cpuMin, cpuMax] = d3.extent(cpu);
 			const [ramMin, ramMax] = d3.extent(ram);
-			x.domain(xs.length ? [xs[0], xs[xs.length - 1]] : [0, 1]);
-			pct.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : [0, 1]).nice();
-			mb.domain(xs.length ? d3.extent(tcp) : [0, 1]).nice();
+			x.domain(xs.length ? [xs[0], xs[xs.length - 1]] : d3.scaleTime().domain());
+			pct.domain(xs.length ? [Math.min(cpuMin, ramMin), Math.max(cpuMax, ramMax)] : d3.scaleLinear().domain()).nice();
+			mb.domain(xs.length ? d3.extent(tcp) : d3.scaleLinear().domain()).nice();
 		}
 		setDomains(data);
 		const colors = ['red', 'blue', 'green'];
@@ -109,13 +109,11 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 			.attr('x', (_, i) => margin.left + i * 230).attr('y', 43)
 			.attr('fill', (_, i) => colors[i]).text(name => name);
 		const axes = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
-		const grid = axes.append('g').call(d3.axisLeft(pct).ticks(10).tickSize(-plotWidth).tickFormat(''))
-			.call(group => group.select('.domain').remove())
-			.call(group => group.selectAll('line').attr('stroke', 'rgba(0,0,0,0.1)'));
-		const xAxis = axes.append('g').attr('transform', `translate(0,${plotHeight})`).call(d3.axisBottom(x).ticks(12));
-		const pctAxis = axes.append('g').call(d3.axisLeft(pct).ticks(10).tickFormat(value => `${value}%`));
-		const mbAxis = axes.append('g').attr('transform', `translate(${plotWidth},0)`)
-			.call(d3.axisRight(mb).ticks(10).tickFormat(value => `${value} MB`));
+		const grid = axes.append('g');
+		const xAxis = axes.append('g').attr('transform', `translate(0,${plotHeight})`);
+		const pctAxis = axes.append('g');
+		const mbAxis = axes.append('g').attr('transform', `translate(${plotWidth},0)`);
+		drawAxes();
 
 		// The default time mapper subtracts Date.now(), still too far from this
 		// historical data for Float32. Project through D3 in double precision,
@@ -204,14 +202,18 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {renderer 
 			redraw();
 		});
 
-		function redraw() {
-			displayedIndex = null;
-			grid.call(d3.axisLeft(pct).ticks(10).tickSize(-plotWidth).tickFormat(''))
+		function drawAxes() {
+			grid.call(d3.axisLeft(pct).tickSize(-plotWidth).tickFormat(''))
 				.call(group => group.select('.domain').remove())
 				.call(group => group.selectAll('line').attr('stroke', 'rgba(0,0,0,0.1)'));
-			xAxis.call(d3.axisBottom(x).ticks(12));
-			pctAxis.call(d3.axisLeft(pct).ticks(10).tickFormat(value => `${value}%`));
-			mbAxis.call(d3.axisRight(mb).ticks(10).tickFormat(value => `${value} MB`));
+			xAxis.call(d3.axisBottom(x));
+			pctAxis.call(d3.axisLeft(pct).tickFormat(value => `${value}%`));
+			mbAxis.call(d3.axisRight(mb).tickFormat(value => `${value} MB`));
+		}
+
+		function redraw() {
+			displayedIndex = null;
+			drawAxes();
 			cursor.attr('display', 'none');
 			dots.data(values);
 			legend.text(name => name);

@@ -241,6 +241,9 @@ describe('benchmark demo sources', () => {
 			let axes;
 			if (id === 'chartjs') {
 				assert.deepEqual(Object.keys(config.options.scales), ['x', 'y', 'y2']);
+				assert.equal(config.options.scales.x.ticks, undefined);
+				assert.equal(config.options.normalized, true);
+				assert.equal(config.options.spanGaps, undefined);
 				assert.deepEqual(Array.from(config.data.datasets, s => [s.label, s.yAxisID]),
 					[['CPU', 'y'], ['RAM', 'y'], ['TCP Out', 'y2']]);
 				axes = [config.options.scales.y, config.options.scales.y2];
@@ -251,6 +254,7 @@ describe('benchmark demo sources', () => {
 			else {
 				assert.deepEqual(Array.from(config.series, s => [s.name, s.yAxisIndex]),
 					[['CPU', 0], ['RAM', 0], ['TCP Out', 1]]);
+				assert.equal(config.grid, undefined);
 				axes = Array.from(config.yAxis);
 				for (const series of config.series)
 					assert.equal(Object.hasOwn(series, 'silent'), false);
@@ -385,6 +389,7 @@ describe('benchmark demo sources', () => {
 			assert.equal(options.title, 'Server Events');
 			assert.equal(options.width, 1920);
 			assert.equal(options.height, 600);
+
 			assert.deepEqual(Array.from(options.series.slice(1), s => [s.label, s.scale, s.stroke, s.width]),
 				[['CPU', '%', 'red', 1 / dpr], ['RAM', '%', 'blue', 1 / dpr], ['TCP Out', 'mb', 'green', 1 / dpr]]);
 			for (const series of options.series.slice(1)) {
@@ -393,7 +398,10 @@ describe('benchmark demo sources', () => {
 			}
 			assert.deepEqual(Array.from(options.axes, axis => axis.scale), [undefined, '%', 'mb']);
 			assert.equal(options.axes[2].side, 1);
-			assert.equal(options.axes[2].size, 60);
+			for (const axis of options.axes) {
+				assert.equal(axis.size, undefined);
+				assert.equal(axis.space, undefined);
+			}
 			assert.equal(options.axes[2].grid.show, false);
 			assert.deepEqual(options.axes[1].values(null, [12.345]), ['12.3%']);
 			assert.deepEqual(options.axes[2].values(null, [12.345]), ['12.35 MB']);

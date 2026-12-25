@@ -15,12 +15,13 @@ function buildChart(data, React, chart, {width, height}) {
 		h(C.ChartCanvas, {
 			ref: instance => { chart.instance = instance; }, width, height: height - legendHeight,
 			ratio: chart.ratio, margin: {left: 40, right: 12, top: 4, bottom: 30},
-			data, seriesName: 'dashboard', xScale: scaleTime(), xAccessor,
-			xExtents: [xAccessor(data[0]), xAccessor(data[data.length - 1])], plotFull: true,
+			data, xScale: scaleTime(), xAccessor, plotFull: true,
+			// A new series resets the native viewport instead of scrolling the previous time span.
+			seriesName: `dashboard:${data[0]?.time}:${data.at(-1)?.time}`,
 		},
 			h(C.Chart, {id: 1, yExtents: row => SERIES.map(({id}) => row[id])},
-				h(C.XAxis, {axisAt: 'bottom', orient: 'bottom', ticks: 4, tickFormat: calendarLabel}),
-				h(C.YAxis, {axisAt: 'left', orient: 'left', ticks: 4}),
+				h(C.XAxis, {axisAt: 'bottom', orient: 'bottom', tickFormat: calendarLabel}),
+				h(C.YAxis, {axisAt: 'left', orient: 'left'}),
 				...SERIES.map(({id, color}) => h(C.LineSeries, {
 					key: id, yAccessor: row => row[id], strokeStyle: color, strokeWidth: 1,
 				})),

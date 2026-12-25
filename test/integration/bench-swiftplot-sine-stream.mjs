@@ -39,6 +39,7 @@ it('streams the same timestamps and six rolling series as the uPlot sine demo', 
 				const fill = marks[i], stroke = marks[i + 1];
 				assert.equal(fill.type, 'area');
 				assert.equal(stroke.type, 'line');
+				assert.equal(stroke.join, undefined);
 				assert.equal(fill.x, x);
 				assert.equal(stroke.x, x);
 				assert.equal(fill.y, stroke.y);
@@ -47,11 +48,22 @@ it('streams the same timestamps and six rolling series as the uPlot sine demo', 
 			result.push(cols);
 		};
 		return {area: o => ({...o, type: 'area'}), line: o => ({...o, type: 'line'}),
-			time: o => o, legend() {}, hover() {}, plot(host, options) {
+			time: o => ({...o, type: 'time'}), legend() {}, hover: o => o, plot(host, options) {
 				assert.equal(result.length, 0, 'update the existing plot');
-				assert.deepEqual([options.width, options.height, ...options.y.domain], [1920, 600, -6, 6]);
+				assert.deepEqual([options.width, options.height], [1920, 600]);
+				assert.deepEqual(options.x, {type: 'time', label: '', utc: false});
+				assert.deepEqual(structuredClone(options.y), {label: '', domain: [-6, 6]});
 				capture(options);
-				return {update: capture};
+				const {snap} = options.use[1], {x} = options.marks[0];
+				const second = x[1];
+				x[1] = x[0] + 1000;
+				assert.equal(snap(x[0] + 900), x[1], 'snap to the nearest timestamp even with uneven spacing');
+				x[1] = second;
+				return {update(frame) {
+					assert.equal(frame.x, undefined);
+					assert.equal(frame.y, undefined);
+					capture(frame);
+				}};
 			}};
 	});
 	assert.deepEqual(actual, expected);

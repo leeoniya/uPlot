@@ -5,9 +5,11 @@ import {mountLifecycleReact, updateReact as updateChart, resizeReact as resizeCh
 function buildChart(data, React, chart, {width, height}) {
 	chart.ratio ??= globalThis.devicePixelRatio || 1;
 	const C = requireFramework('benchmarkFinancialCharts');
-	const {scaleTime} = requireFramework('benchmarkD3Scale');
+	const {scaleTime, scaleLinear} = requireFramework('benchmarkD3Scale');
 	const h = React.createElement;
 	const xAccessor = row => row?.time;
+
+	const empty = data.length ? null : {yExtentsCalculator: () => scaleLinear().domain()};
 	return h(React.Fragment, null,
 		h('div', {style: {height: 50, textAlign: 'center'}},
 			h('div', {style: {height: 25, fontWeight: 'bold'}}, 'Server Events'),
@@ -16,22 +18,21 @@ function buildChart(data, React, chart, {width, height}) {
 		h(C.ChartCanvas, {
 			ref: instance => { chart.instance = instance; }, width, height: height - 50,
 			ratio: chart.ratio, margin: {left: 75, right: 85, top: 10, bottom: 40},
-			data, seriesName: 'Server Events', xScale: scaleTime(), xAccessor,
-			xExtents: data.length ? [xAccessor(data[0]), xAccessor(data[data.length - 1])] : [0, 1],
+			data, xScale: scaleTime(), xAccessor,
+			// A new series resets the native viewport instead of scrolling the previous time span.
+			seriesName: `Server Events:${data[0]?.time}:${data.at(-1)?.time}`,
 			// Without plotFull the default 2 points/pixel threshold trims history.
 			// No discontinuousTimeScaleProvider: calendar gaps keep their real width.
 			plotFull: true, maintainPointsPerPixelOnResize: false,
 		},
-			h(C.Chart, {id: 1, yExtents: row => [row.cpu, row.ram],
-				...(data.length ? {} : {yExtentsCalculator: () => [0, 1]})},
-				h(C.XAxis, {axisAt: 'bottom', orient: 'bottom', ticks: 12, tickFormat: calendarLabel}),
-				h(C.YAxis, {axisAt: 'left', orient: 'left', ticks: 10, tickFormat: value => `${value}%`, showGridLines: true}),
+			h(C.Chart, {id: 1, yExtents: row => [row.cpu, row.ram], ...empty},
+				h(C.XAxis, {axisAt: 'bottom', orient: 'bottom', tickFormat: calendarLabel}),
+				h(C.YAxis, {axisAt: 'left', orient: 'left', tickFormat: value => `${value}%`, showGridLines: true}),
 				h(C.LineSeries, {yAccessor: row => row.cpu, strokeStyle: 'red', strokeWidth: 1, highlightOnHover: false}),
 				h(C.LineSeries, {yAccessor: row => row.ram, strokeStyle: 'blue', strokeWidth: 1, highlightOnHover: false})),
 			// Two native Chart contexts share the same origin and continuous x scale.
-			h(C.Chart, {id: 2, yExtents: row => row.tcp,
-				...(data.length ? {} : {yExtentsCalculator: () => [0, 1]})},
-				h(C.YAxis, {axisAt: 'right', orient: 'right', ticks: 10, tickFormat: value => `${value} MB`}),
+			h(C.Chart, {id: 2, yExtents: row => row.tcp, ...empty},
+				h(C.YAxis, {axisAt: 'right', orient: 'right', tickFormat: value => `${value} MB`}),
 				h(C.LineSeries, {yAccessor: row => row.tcp, strokeStyle: 'green', strokeWidth: 1, highlightOnHover: false})),
 		));
 }

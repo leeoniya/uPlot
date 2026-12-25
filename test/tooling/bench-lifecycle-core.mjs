@@ -192,7 +192,10 @@ describe('benchmark lifecycle core exports', () => {
 			const identity = chart.instance ?? chart.deck ?? chart;
 			const series = chart.series ?? chart.data?.datasets ?? chart.renderableSeries?.asArray();
 			if (id.startsWith('plotly')) assert.equal(chart.data[0].type, id === 'plotly-svg' ? 'scatter' : 'scattergl');
-			if (id.startsWith('highcharts')) assert.equal(chart.options.boost.enabled, id === 'highcharts-svg' ? false : undefined);
+			if (id.startsWith('highcharts')) {
+				assert.equal(chart.options.boost.enabled, id === 'highcharts-svg' ? false : undefined);
+				assert.equal(chart.options.chart.alignTicks, false);
+			}
 			if (id === 'scichart') assert.deepEqual([chart.xAxes.items.length, chart.yAxes.items.length], [1, 2]);
 			for (const offset of [10, 30]) {
 				const input = nextInput(id, offset);
@@ -217,7 +220,7 @@ describe('benchmark lifecycle core exports', () => {
 					assert.equal(chart.options.yAxis[1].splitLine.show, false);
 				}
 				if (id.startsWith('plotly')) {
-					assert.deepEqual(chart.layout.xaxis.range, [input[0][0], input[0].at(-1)]);
+					assert.deepEqual(chart.layout.xaxis, {type: 'date', autorange: true, automargin: true});
 					assert.equal(chart.layout.yaxis.autorange, true);
 					assert.equal(chart.layout.yaxis2.autorange, true);
 					assert.equal(chart.layout.yaxis2.showgrid, false);

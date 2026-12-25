@@ -228,7 +228,7 @@ describe('managed benchmark adapters', () => {
 				]);
 				source.yAxis.forEach(autoDomain);
 				assert.equal(source.navigator.enabled, false);
-				assert.equal(source.plotConfig.line.connectNullData, true);
+				assert.equal(source.plotConfig.line.connectNullData, undefined);
 				assert.equal(source.plotConfig.line.style.line['stroke-width'], 0.5);
 				for (const name of ['anchor', 'anchor:hover', 'anchor:highlight'])
 					assert.equal(source.plotConfig.line.style[name].opacity, 0);

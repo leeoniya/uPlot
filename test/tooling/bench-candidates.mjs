@@ -2,9 +2,10 @@ import {it} from 'node:test';
 import assert from 'node:assert/strict';
 import {benchmarkMetadata, benchmarkVariants, dashboardVariants, optInRenderers, benchmarkLibraryName, assertBenchmarkAvailable} from '../../bench/demo-dependencies.mjs';
 import {prepData as nivo} from '../../bench/nivo.mjs';
-import {prepData as timechart} from '../../bench/timechart.mjs';
+import {prepData as timechart, updateChart as updateTimeChart} from '../../bench/timechart.mjs';
 import * as plot from '../../bench/observable-plot.mjs';
 import * as echartsGL from '../../bench/echarts-gl.mjs';
+import * as graph2d from '../../bench/graph2d.mjs';
 import * as c3 from '../../bench/c3.mjs';
 import {prepData as vertexa} from '../../bench/vertexa.mjs';
 import {sharedLabels} from '../../bench/server-events.mjs';
@@ -24,7 +25,18 @@ it('scales only TCP on the single-axis adapters, without changing time spacing o
 		['nivo', 'nivo-canvas', 'observable-plot', 'timechart']);
 });
 
-it('uses the sorted C3 input directly and lets the time scale choose ticks', t => {
+it('updates the TimeChart origin when the replacement starts earlier', async t => {
+	const full = timechart(packed);
+	const chart = {options: {baseTime: full.baseTime + 60000, series: full.series.map(() => ({data: []}))}, update() {}};
+	const previous = globalThis.requestAnimationFrame;
+	t.after(() => { if (previous) globalThis.requestAnimationFrame = previous; else delete globalThis.requestAnimationFrame; });
+	globalThis.requestAnimationFrame = queueMicrotask;
+	await updateTimeChart({chart}, full);
+	for (const series of chart.options.series)
+		assert.deepEqual(series.data.map(p => chart.options.baseTime + p.x), [10000 * 60000, 10003 * 60000]);
+});
+
+it('uses the sorted C3 input directly and lets C3 choose time ticks', t => {
 	const previous = globalThis.c3;
 	t.after(() => { if (previous) globalThis.c3 = previous; else delete globalThis.c3; });
 	globalThis.c3 = {generate: options => options};
@@ -32,7 +44,7 @@ it('uses the sorted C3 input directly and lets the time scale choose ticks', t =
 	const options = c3.makeChart(columns, {});
 	assert.equal(options.data.columns, columns);
 	assert.equal(options.data.xSort, false);
-	assert.deepEqual(options.axis.x.tick, {fit: false, format: '%b %d'});
+	assert.deepEqual(options.axis.x.tick, {fit: false});
 	assert.equal(options.transition.duration, 0);
 	assert.equal(options.point.show, false);
 	assert.equal(options.interaction.enabled, false);
@@ -74,6 +86,16 @@ it('includes only ECharts GL by default among the four single-chart renderer com
 	}
 });
 
+it('asks Graph2d to fit the new time window after replacing the items', () => {
+	const items = graph2d.prepData(packed);
+	const calls = [];
+	graph2d.updateChart({
+		setItems(data) { calls.push(data); },
+		fit(options) { calls.push(options); },
+	}, items);
+	assert.deepEqual(calls, [items, {animation: false}]);
+});
+
 it('calculates separate ECharts GL ranges from each replacement without scaling MB or sampling the polylines', () => {
 	let spec;
 	const calls = [];
@@ -81,10 +103,10 @@ it('calculates separate ECharts GL ranges from each replacement without scaling 
 		resize(size) { calls.push(size); }}};
 	const initial = echartsGL.prepData([...packed, 10004, 96, 0, 3, 0, 25, 75]);
 	// Same point count, shifted time range, larger percent maximum and smaller MB maximum.
-	const next = [[4, 97, 2], [7, 61, 5], [1, 14, 0]].map(ys => ys.map((y, i) => [600060000 + i * 120000, y]));
-	for (const [paths, domain, maxima] of [
-		[initial, [600000000, 600240000], [50, 87.95]],
-		[next, [600060000, 600300000], [97, 14]],
+	const next = [[4, 97, 2], [7, 61, -5], [-1, -14, -3]].map(ys => ys.map((y, i) => [600060000 + i * 120000, y]));
+	for (const [paths, domain, bounds] of [
+		[initial, [600000000, 600240000], [[1, 50], [0, 87.95]]],
+		[next, [600060000, 600300000], [[-5, 97], [-14, -1]]],
 	]) {
 		let yReads = 0;
 		for (const path of paths) {
@@ -94,8 +116,9 @@ it('calculates separate ECharts GL ranges from each replacement without scaling 
 			}
 		}
 		function checkOptions() {
+			assert.equal(spec.grid, undefined);
 			assert.deepEqual([spec.xAxis.min, spec.xAxis.max], domain);
-			assert.deepEqual(spec.yAxis.map(a => [a.min, a.max]), maxima.map(max => [0, max]));
+			assert.deepEqual(spec.yAxis.map(a => [a.min, a.max]), bounds);
 			assert.deepEqual(spec.yAxis.map(a => a.splitLine.show), [true, false]);
 			assert.deepEqual(spec.series.map(s => s.yAxisIndex), [0, 0, 1]);
 			for (const [i, s] of spec.series.entries()) {

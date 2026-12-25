@@ -23,8 +23,8 @@ function makeChart(data, host, wait) {
 		animationEnabled: false,
 		zoomEnabled: true,
 
-		axisY: {includeZero: false, suffix: '%'},
-		axisY2: {includeZero: false, suffix: ' MB', gridThickness: 0},
+		axisY: {suffix: '%'},
+		axisY2: {suffix: ' MB', gridThickness: 0},
 		data: ['CPU', 'RAM', 'TCP Out'].map((name, i) => ({
 			name,
 			showInLegend: true,

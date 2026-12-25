@@ -1,10 +1,10 @@
-// Preserve the full time range without copying the full fixture. Preparation
-// creates separate library inputs for the two-point chart and its full update.
+// Start with two middle rows so the update expands both ends of the time axis.
 export function smallLifecycleData(packed) {
 	const fields = packed[0];
 	const start = fields + 1;
-	if (!Number.isSafeInteger(fields) || fields < 1 ||
-		packed.length < start + fields * 2 || (packed.length - start) % fields !== 0)
-		throw new Error('Expected a packed header and at least two complete rows.');
-	return [...packed.slice(0, start + fields), ...packed.slice(-fields)];
+	const rows = (packed.length - start) / fields;
+	if (!Number.isSafeInteger(fields) || fields < 1 || !Number.isInteger(rows) || rows < 4)
+		throw new Error('Expected a packed header and at least four complete rows.');
+	const first = start + Math.floor((rows - 2) / 2) * fields;
+	return [...packed.slice(0, start), ...packed.slice(first, first + 2 * fields)];
 }

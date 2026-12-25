@@ -30,6 +30,15 @@ for (const [id, rowsOf] of Object.entries(formats)) {
 	});
 }
 
+it('initializes each dashboard tile with its two middle rows', () => {
+	const full = dashboardData();
+	for (const [i, frame] of dashboardData(2).entries()) {
+		const middle = column => column.slice(column.length / 2 - 1, column.length / 2 + 1);
+		assert.deepEqual(frame.x, middle(full[i].x));
+		assert.deepEqual(frame.ys, full[i].ys.map(middle));
+	}
+});
+
 it('dashboard row, column and pair inputs preserve every timestamp and series value', () => {
 	for (const count of [2, 300]) {
 		const frame = dashboardData(count)[7];

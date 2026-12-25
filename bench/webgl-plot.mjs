@@ -16,10 +16,18 @@ export function validateInput({base, lines}, count) {
 	if (!Number.isFinite(base) || lines.length !== 3 || !lines.every(a => a.length === 2 * count && a.every(Number.isFinite)))
 		throw new Error('webgl-plot requires three interleaved XY buffers.');
 }
-function maxY(points) {
-	let max = 0;
-	for (let i = 1; i < points.length; i += 2) max = Math.max(max, points[i]);
-	return max;
+function fitY(axis, ...lines) {
+	let min = Infinity, max = -Infinity;
+	for (const points of lines) {
+		for (let i = 1; i < points.length; i += 2) {
+			min = Math.min(min, points[i]);
+			max = Math.max(max, points[i]);
+		}
+	}
+	const [lo, hi] = axis.domain([min, max]).nice().domain();
+	// Map the D3 domain to clip space. D3 centers a constant series.
+	const scale = hi === lo ? 0 : 2 / (hi - lo);
+	return {scale, offset: hi === lo ? 0 : -1 - lo * scale};
 }
 function layout(c, width, height) {
 	const w = width - 140, h = height - 70;
@@ -39,11 +47,14 @@ function layout(c, width, height) {
 export function updateChart(c, {base, lines}, host, wait) {
 	const seconds = lines[0].at(-2);
 	c.x.domain([base, base + seconds * 1000]);
-	c.percent.domain([0, Math.max(maxY(lines[0]), maxY(lines[1])) || 1]).nice();
-	c.mb.domain([0, maxY(lines[2]) || 1]).nice();
+	const percent = fitY(c.percent, lines[0], lines[1]);
+	const mb = fitY(c.mb, lines[2]);
 	const colors = [[1, 0, 0, 1], [0, 0, 1, 1], [0, 0.5, 0, 1]];
-	c.plot.initLines(lines.map((points, i) => ({points, color: colors[i], thickness: 1,
-		scale: [2 / seconds, 2 / (i === 2 ? c.mb : c.percent).domain()[1]], offset: [-1, -1], enabled: true})));
+	c.plot.initLines(lines.map((points, i) => {
+		const y = i === 2 ? mb : percent;
+		return {points, color: colors[i], thickness: 1, enabled: true,
+			scale: [seconds ? 2 / seconds : 0, y.scale], offset: [seconds ? -1 : 0, y.offset]};
+	}));
 	layout(c, c.width, c.height);
 	if (wait) wait.textContent = 'Done!';
 }

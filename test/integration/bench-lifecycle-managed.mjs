@@ -115,7 +115,8 @@ const root = new URL('../../', import.meta.url);
 						const table = id.startsWith('fusiontime') ? chart.store.getDataTable() : null;
 						const checkFusionLines = input => {
 							const {start, end} = native.getTimeSelection();
-							check(+start === input[0][0] && +end === input.at(-1)[0], 'FusionTime must show the full time range');
+							// FusionTime can pad a short interval to fit its native calendar bins.
+							check(+start <= input[0][0] && +end >= input.at(-1)[0], 'FusionTime must show both time endpoints');
 							// The DataTable can hold every row while the chart still shows only two bins.
 							const sampled = id === 'fusiontime-sampled' && input.length > 2;
 							for (const color of ['#ff0000', '#0000ff', '#008000']) {

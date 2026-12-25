@@ -70,8 +70,7 @@ const d3JS = demo('bench/D3-sine-stream.html', [assets.d3.url]);
 const chartJS = demo('bench/Chart.js4-sine-stream.html', chartFiles.map(name => assets[name].url));
 const echartsJS = demo('bench/ECharts5-sine-stream.html', [assets.echarts.url]);
 const uplotJS = demo('demos/sine-stream.html', ['../dist/uPlot.iife.js']);
-assert.match(echartsJS, /containLabel:\s*false/);
-assert.match(echartsJS, /outerBoundsMode:\s*"none"/);
+assert.doesNotMatch(echartsJS, /outerBoundsMode:\s*"none"/);
 for (const [name, {path}] of Object.entries(assets))
 	results.distributions[name] = {path, ...sizes(read(path))};
 results.distributions.chartjsTotal = Object.fromEntries(['bytes', 'gzip9', 'brotli11'].map(key => [key,
@@ -82,10 +81,9 @@ results.inputs['dist/uPlot.esm.js'] = {sha256: hash(read('dist/uPlot.esm.js'))};
 const d3Exports = `export {select, pointer} from 'd3-selection';
 export {scaleTime, scaleLinear} from 'd3-scale';
 export {line, area} from 'd3-shape';
-export {timeHour} from 'd3-time';
 export {bisectCenter} from 'd3-array';\n`;
 const d3Names = [...new Set([...d3JS.matchAll(/\bd3\.(\w+)/g)].map(m => m[1]))];
-assert.deepEqual(d3Names.toSorted(), ['select', 'pointer', 'scaleTime', 'scaleLinear', 'line', 'area', 'timeHour', 'bisectCenter'].toSorted());
+assert.deepEqual(d3Names.toSorted(), ['select', 'pointer', 'scaleTime', 'scaleLinear', 'line', 'area', 'bisectCenter'].toSorted());
 const chartComponents = ['LineController', 'LineElement', 'PointElement', 'TimeScale', 'LinearScale', 'Filler', 'Legend', 'Tooltip'];
 const chartImports = `import {Chart, ${chartComponents.join(', ')}} from 'chart.js';
 import 'chartjs-adapter-date-fns';

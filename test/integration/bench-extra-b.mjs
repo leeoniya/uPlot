@@ -80,11 +80,13 @@ describe('additional benchmark adapters B', () => {
 					assert.equal(target, host);
 					assert.equal(layout.width, 1920);
 					assert.equal(layout.height, 600);
-					assert.deepEqual(layout.xaxis.range, [data[0][0], data[0].at(-1)]);
+					assert.equal(layout.xaxis.type, 'date');
+					assert.equal(layout.margin, undefined);
 					assert.deepEqual(traces.map(t => t.yaxis), ['y', 'y', 'y2']);
 					assert.equal(layout.yaxis2.overlaying, 'y');
-					for (const axis of [layout.yaxis, layout.yaxis2]) {
+					for (const axis of [layout.xaxis, layout.yaxis, layout.yaxis2]) {
 						assert.equal(axis.autorange, true);
+						assert.equal(axis.automargin, true);
 						assert.equal(axis.range, undefined);
 					}
 					for (const [i, trace] of traces.entries()) {
@@ -161,6 +163,7 @@ describe('additional benchmark adapters B', () => {
 				for (const axis of [options.axisX ?? {}, options.axisY, options.axisY2]) {
 					assert.equal(axis.minimum, undefined);
 					assert.equal(axis.maximum, undefined);
+					assert.equal(axis.includeZero, undefined);
 				}
 				for (const [i, series] of options.data.entries()) {
 					assert.equal(series.markerSize, 0);
@@ -202,6 +205,7 @@ describe('additional benchmark adapters B', () => {
 					assert.equal(options.width, 1920);
 					assert.equal(options.height, 600);
 					const config = options.data;
+					assert.equal(config.plotarea.margin, 'dynamic');
 					assert.equal(config.plot.mode, 'fast');
 					assert.equal(config.plot['sampling-step'], 1);
 					assert.equal(config.plot['smart-sampling'], false);

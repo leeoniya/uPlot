@@ -67,7 +67,10 @@ function reactFixture() {
 			record.native.getCanvasContexts ??= () => ({axes: {}});
 			props.ref(record.native);
 		}
-		[props.children].flat(Infinity).forEach((child, i) => reconcile(child, location + '/' + (child?.props?.key ?? i)));
+		[props.children].flat(Infinity).forEach((child, i) => {
+			const key = child?.props?.key;
+			reconcile(child, location + '/' + (key == null ? i : `key:${key}`));
+		});
 	}
 	function geometry() {
 		const surface = [...records.values()].find(r => r.type === 'LineChart' || r.type === 'svg' || r.type === 'ChartCanvas');
@@ -107,12 +110,13 @@ function reactFixture() {
 	globalThis.benchmarkMuiCharts = components('LineChart');
 	globalThis.benchmarkNivo = {Line: 'LineChart'};
 	globalThis.benchmarkFinancialCharts = components('ChartCanvas Chart XAxis YAxis LineSeries');
-	globalThis.benchmarkD3Scale = {scaleTime: scale};
+	globalThis.benchmarkD3Scale = {scaleTime: scale, scaleLinear: () => ({domain: () => [0, 1]})};
 	globalThis.benchmarkVisxScale = {scaleTime: scale, scaleLinear: scale};
 	globalThis.benchmarkVisxShape = components('LinePath');
 	globalThis.benchmarkVisxAxis = components('AxisBottom AxisLeft AxisRight');
 	globalThis.benchmarkVisxGrid = components('GridRows');
 	globalThis.benchmarkVictory = components('VictoryAxis VictoryLine VictoryLegend CanvasGroup');
+	globalThis.benchmarkVictory.Domain = {getDomainFromMinMax: (min, max) => [min, max]};
 	return {
 		host, element, records, paths, observers,
 		defer() { deferGeometry = true; },
@@ -141,10 +145,17 @@ describe('retained framework resize hooks', () => {
 		for (const factory of ['makeChart', 'makeLifecycleChart']) {
 			it(`${id}/${factory}: retains root, boundary, components, data and keys while changing dimensions`, async () => {
 				const fixture = reactFixture(), wait = {textContent: ''};
-				const chart = await adapter[factory](data, fixture.host, wait);
-				if (factory === 'makeLifecycleChart') await adapter.updateChart(chart, data, fixture.host, wait);
+				const lifecycle = factory === 'makeLifecycleChart';
+				const interior = [{...data[0], time: 1250}, {...data[1], time: 1750}];
+				const chart = await adapter[factory](lifecycle ? interior : data, fixture.host, wait);
 				const root = chart.root, instance = chart.instance, counts = fixture.counts();
 				const records = [...fixture.records.values()];
+				if (lifecycle) {
+					const initialSeries = instance?.props.seriesName;
+					await adapter.updateChart(chart, data, fixture.host, wait);
+					if (id === 'financialcharts') assert.notEqual(instance.props.seriesName, initialSeries);
+				}
+				const seriesName = instance?.props.seriesName;
 				const oldPaths = fixture.paths.map(p => p.d);
 				globalThis.devicePixelRatio = 3; // Resizing must preserve ChartCanvas's original ratio.
 				fixture.host.style.width = '1200px'; fixture.host.style.height = '400px';
@@ -174,7 +185,12 @@ describe('retained framework resize hooks', () => {
 					assert.equal(props.width, 1200);
 					assert.equal(props.height, id === 'financialcharts' ? 350 : 360);
 					assert.equal(props.data ?? props.dataset, data);
-					if (id === 'financialcharts') assert.equal(props.ratio, 2);
+					if (id === 'financialcharts') {
+						assert.equal(props.ratio, 2);
+						assert.equal(props.seriesName, seriesName);
+						assert.equal(props.xExtents, undefined);
+						assert.equal(props.maintainPointsPerPixelOnResize, false);
+					}
 				}
 				// A data update after resize must not restore the initial dimensions.
 				await adapter.updateChart(chart, data, fixture.host, wait);
@@ -187,6 +203,29 @@ describe('retained framework resize hooks', () => {
 	}
 
 	const victoryData = ['cpu', 'ram', 'tcp'].map(key => data.map(row => ({x: new Date(row.time), y: row[key]})));
+	it('Victory shares live domains by unit and leaves constant bounds and ticks to the library', async () => {
+		const fixture = reactFixture();
+		const flat = [-26.01, -25.99];
+		globalThis.benchmarkVictory.Domain.getDomainFromMinMax = (min, max) => min === max ? flat : [min, max];
+		const chart = await victory.makeChart(victoryData, fixture.host);
+		function check(percent, mb) {
+			const axes = fixture.props('VictoryAxis'), lines = fixture.props('VictoryLine');
+			assert.deepEqual(axes.map(a => a.domain.y), [percent, percent, mb]);
+			for (const axis of axes) assert.equal(axis.tickCount, undefined);
+			lines.forEach((line, i) => assert.equal(line.domain, axes[i].domain));
+		}
+		try {
+			check([20, 60], [100, 200]);
+			for (const [cpu, percent] of [[[4, 7], [-9, 7]], [[-4, -7], [-9, -3]]]) {
+				const next = [cpu, [-9, -3], [-26, -26]].map(ys => ys.map((y, i) => ({x: victoryData[0][i].x, y})));
+				await victory.updateChart(chart, next);
+				check(percent, flat);
+			}
+			await victory.resizeChart(chart, dimensions);
+			check([-9, -3], flat);
+		}
+		finally { victory.destroyChart(chart); }
+	});
 	for (const [id, adapter, input, selector] of [
 		['recharts', recharts, data, '.recharts-line-curve'], ['muicharts', muicharts, data, '.benchmark-line'],
 		['visx', visx, data, '.benchmark-line'], ['victory', victory, victoryData, 'g.benchmark-line path'],
@@ -219,7 +258,7 @@ describe('retained framework resize hooks', () => {
 	it('React: non-geometry readiness and empty row inputs do not snapshot SVG paths', async () => {
 		for (const [adapter, input] of [
 			[nivo, victoryData.map((points, i) => ({id: i, data: points}))], [financialcharts, data], [victoryCanvas, victoryData],
-			[recharts, []], [muicharts, []], [visx, []],
+			[recharts, []], [muicharts, []], [financialcharts, []], [visx, []],
 		]) {
 			const fixture = reactFixture(), wait = {textContent: 'waiting'};
 			fixture.element.querySelector = () => fixture.paths[0]; // Nivo checks for presence, not changed geometry.
@@ -231,6 +270,11 @@ describe('retained framework resize hooks', () => {
 			const chart = await adapter.makeChart(input, fixture.host);
 			await adapter.resizeChart(chart, dimensions, fixture.host, wait);
 			assert.equal(wait.textContent, 'Done!');
+			if (adapter === financialcharts && !input.length) {
+				assert.equal(chart.instance.props.xExtents, undefined);
+				assert.equal(chart.instance.props.xAccessor(undefined), undefined);
+				for (const panel of fixture.props('Chart')) assert.deepEqual(panel.yExtentsCalculator(), [0, 1]);
+			}
 			adapter.destroyChart(chart);
 		}
 	});

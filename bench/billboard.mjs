@@ -49,7 +49,7 @@ async function makeChart(data, host, wait) {
 				labels: false,
 			},
 			axis: {
-				x: {type: 'timeseries', tick: {fit: false}},
+				x: {type: 'timeseries'},
 				y: {tick: {format: value => `${value}%`}},
 				y2: {show: true, tick: {format: value => `${value} MB`}},
 			},

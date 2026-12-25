@@ -21,9 +21,9 @@ function buildChart(data, React, chart, {width, height}) {
 			key: id, x: 12 + i * 94, y: 18, fill: color,
 		}, label)),
 		h('g', {transform: `translate(${margin.left},${margin.top})`},
-			h(GridRows, {scale: y, width: w, numTicks: 4}),
-			h(AxisBottom, {scale: x, top: hgt, numTicks: 4, tickFormat: calendarLabel}),
-			h(AxisLeft, {scale: y, numTicks: 4}),
+			h(GridRows, {scale: y, width: w}),
+			h(AxisBottom, {scale: x, top: hgt, tickFormat: calendarLabel}),
+			h(AxisLeft, {scale: y}),
 			...SERIES.map(({id, color}) => h(LinePath, {
 				key: id, className: 'dashboard-line', data, x: row => x(row.time), y: row => y(row[id]),
 				stroke: color, strokeWidth: 1, fill: 'none',

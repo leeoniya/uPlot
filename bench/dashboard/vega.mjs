@@ -12,10 +12,10 @@ export async function makeChart(input, host, wait) {
 			data: [{name: 'table', values: input.map(row => ({...row}))}],
 			scales: [
 				{name: 'x', type: 'time', domain: {data: 'table', field: 'time'}, range: 'width'},
-				{name: 'y', type: 'linear', domain: {data: 'table', fields: SERIES.map(s => s.id)}, range: 'height', zero: false, nice: true},
+				{name: 'y', type: 'linear', domain: {data: 'table', fields: SERIES.map(s => s.id)}, range: 'height'},
 				{name: 'color', type: 'ordinal', domain: SERIES.map(s => s.label), range: SERIES.map(s => s.color)},
 			],
-			axes: [{scale: 'x', orient: 'bottom', tickCount: 4}, {scale: 'y', orient: 'left', tickCount: 4}],
+			axes: [{scale: 'x', orient: 'bottom'}, {scale: 'y', orient: 'left'}],
 			legends: [{stroke: 'color', orient: 'top', direction: 'horizontal', symbolType: 'stroke'}],
 			marks: SERIES.map(({id, label}) => ({
 				name: id, type: 'line', from: {data: 'table'},

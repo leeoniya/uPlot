@@ -22,10 +22,11 @@ function walk(node, type) {
 	return [...(node.type === type ? [node] : []), ...(node.props?.children || []).flatMap(child => walk(child, type))];
 }
 function mockRuntime() {
-	const state = {unmounted: 0, removed: 0, roots: 0, scales: [], tickDomains: [], tickCounts: [],
-			calendarTicks: [new Date(900000), new Date(1800000)]};
+	const state = {unmounted: 0, removed: 0, roots: 0, scales: []};
 	let useState;
-	const paths = Array.from({length: 3}, () => ({getAttribute: () => 'M0,0L1,1'}));
+	const paths = Array.from({length: 3}, () => ({
+		getAttribute: () => `M0,0L${parseFloat(state.element.style.width)},${parseFloat(state.element.style.height)}`,
+	}));
 	state.element = {style: {}, querySelectorAll: () => paths, remove() { state.removed++; }};
 	state.host = {ownerDocument: {createElement: () => state.element}, append(element) { assert.equal(element, state.element); }};
 	const scale = config => {
@@ -66,12 +67,7 @@ function mockRuntime() {
 		benchmarkRecharts: Object.fromEntries(['LineChart', 'Line', 'XAxis', 'YAxis', 'CartesianGrid', 'Legend', 'Tooltip'].map(name => [name, name])),
 		benchmarkMuiCharts: {LineChart: 'MuiLineChart'},
 		benchmarkFinancialCharts: Object.fromEntries(['ChartCanvas', 'Chart', 'XAxis', 'YAxis', 'LineSeries'].map(name => [name, name])),
-		benchmarkD3Scale: {scaleTime() {
-					const time = scale();
-					time.domain = domain => { state.tickDomains.push(domain); return time; };
-					time.ticks = count => { state.tickCounts.push(count); return state.calendarTicks; };
-					return time;
-				}},
+		benchmarkD3Scale: {scaleTime: scale},
 		benchmarkVisxShape: {LinePath: 'LinePath'},
 		benchmarkVisxAxis: {AxisBottom: 'AxisBottom', AxisLeft: 'AxisLeft', AxisRight: 'AxisRight'},
 		benchmarkVisxScale: {scaleTime: scale, scaleLinear: scale},
@@ -166,44 +162,57 @@ describe('framework benchmark adapters', () => {
 	it('Recharts uses continuous time, native independent auto axes, and unanimated unmarked lines', async () => {
 		await recharts.makeChart(recharts.prepData(small), state.host);
 		assert.equal(walk(state.tree, 'LineChart')[0].props.width, 1920);
-		assert.equal(walk(state.tree, 'Legend')[0].props.width, 320);
+		assert.equal(walk(state.tree, 'LineChart')[0].props.margin, undefined);
+		const legend = walk(state.tree, 'Legend')[0].props;
+		assert.equal(legend.verticalAlign, 'top');
+		for (const key of ['width', 'height', 'wrapperStyle']) assert.equal(legend[key], undefined, key);
 		const x = walk(state.tree, 'XAxis')[0].props;
 		assert.equal(x.type, 'number'); assert.equal(x.scale, 'time');
 		assert.deepEqual(x.domain, ['dataMin', 'dataMax']);
-		assert.deepEqual(x.ticks, state.calendarTicks.map(Number));
-		assert.deepEqual(state.tickDomains, [[600000, 1860000]]);
-		assert.deepEqual(state.tickCounts, [12]);
+		assert.equal(x.height, 'auto');
+		assert.equal(x.ticks, undefined);
+		assert.equal(x.tickCount, undefined);
 		assert.equal(walk(state.tree, 'CartesianGrid')[0].props.verticalCoordinatesGenerator, undefined);
-		assert.deepEqual(walk(state.tree, 'YAxis').map(n => [n.props.yAxisId, n.props.orientation, n.props.domain]),
-			[['percent', 'left', ['auto', 'auto']], ['mb', 'right', ['auto', 'auto']]]);
+		assert.deepEqual(walk(state.tree, 'YAxis').map(n => [n.props.yAxisId, n.props.orientation, n.props.domain, n.props.width]),
+			[['percent', 'left', ['auto', 'auto'], 'auto'], ['mb', 'right', ['auto', 'auto'], 'auto']]);
 		const lines = walk(state.tree, 'Line').map(n => n.props);
 		assert.deepEqual(lines.map(n => n.yAxisId), ['percent', 'percent', 'mb']);
 		for (const line of lines) { assert.equal(line.dot, false); assert.equal(line.activeDot, false); assert.equal(line.isAnimationActive, false); assert.equal(line.type, 'linear'); }
 	});
 
-	it('Recharts creates calendar ticks during init from actual full-data endpoints without filtering rows', async () => {
-		const data = Object.freeze(recharts.prepData(packed).map(Object.freeze));
-		assert.deepEqual(state.tickDomains, []);
-		assert.deepEqual(state.tickCounts, []);
-		const chart = await recharts.makeChart(data, state.host);
-		assert.deepEqual(state.tickDomains, [[data[0].time, data[data.length - 1].time]]);
-		assert.deepEqual(state.tickCounts, [12]);
-		assert.equal(walk(state.tree, 'LineChart')[0].props.data, data);
-		assert.equal(data.length, 55550);
-		const x = walk(state.tree, 'XAxis')[0].props;
-		assert.deepEqual(x.ticks, state.calendarTicks.map(Number));
-		assert.notEqual(x.ticks, state.calendarTicks);
-		assert.ok(state.calendarTicks.every(tick => tick instanceof Date));
-		recharts.destroyChart(chart);
+	it('leaves tick selection to each framework on mount, data replacement and resize', async () => {
+		for (const [id, adapter] of Object.entries(adapters)) {
+			const data = Object.freeze(adapter.prepData(packed).map(Object.freeze));
+			const chart = await adapter.makeChart(adapter.prepData(small), state.host);
+			function check() {
+				const props = walk(state.tree, 'MuiLineChart')[0]?.props;
+				const axes = props ? [...props.xAxis, ...props.yAxis] :
+					['XAxis', 'YAxis', 'AxisBottom', 'AxisLeft', 'AxisRight', 'GridRows'].flatMap(type => walk(state.tree, type).map(n => n.props));
+				assert.ok(axes.length >= 3, id);
+				for (const axis of axes)
+					for (const key of ['ticks', 'tickCount', 'tickNumber', 'numTicks']) assert.equal(axis[key], undefined, `${id}: ${key}`);
+			}
+			try {
+				check();
+				await adapter.updateChart(chart, data);
+				check();
+				await adapter.resizeChart(chart, {width: 1200, height: 400});
+				check();
+				if (id === 'recharts') assert.equal(walk(state.tree, 'LineChart')[0].props.data, data);
+			}
+			finally { adapter.destroyChart(chart); }
+		}
 	});
 
 	it('MUI uses native dual axes and disables marks, highlights, and animation', async () => {
 		const chart = await muicharts.makeChart(muicharts.prepData(small), state.host);
 		const props = walk(state.tree, 'MuiLineChart')[0].props;
 		assert.equal(props.width, 1920); assert.equal(props.height + 40, 600);
+		assert.equal(props.margin, undefined);
 		assert.equal(props.xAxis[0].scaleType, 'time');
-		assert.deepEqual(props.yAxis.map(axis => [axis.id, axis.position, axis.min, axis.max]),
-			[['percent', 'left', undefined, undefined], ['mb', 'right', undefined, undefined]]);
+		assert.equal(props.xAxis[0].height, 'auto');
+		assert.deepEqual(props.yAxis.map(axis => [axis.id, axis.position, axis.min, axis.max, axis.width]),
+			[['percent', 'left', undefined, undefined, 'auto'], ['mb', 'right', undefined, undefined, 'auto']]);
 		assert.deepEqual(props.series.map(series => series.yAxisId), ['percent', 'percent', 'mb']);
 		assert.equal(props.skipAnimation, true);
 		for (const series of props.series) { assert.equal(series.showMark, false); assert.equal(series.disableHighlight, true); assert.equal(series.curve, 'linear'); }
@@ -212,7 +221,7 @@ describe('framework benchmark adapters', () => {
 
 	it('MUI constructs options per sample and retains them when replacing data', async () => {
 		const smallData = muicharts.prepData(small), fullData = muicharts.prepData(packed);
-		const keys = ['xAxis', 'yAxis', 'series', 'margin', 'grid', 'slotProps'];
+		const keys = ['xAxis', 'yAxis', 'series', 'grid', 'slotProps'];
 		const props = () => walk(state.tree, 'MuiLineChart')[0].props;
 		let previous;
 		for (let sample = 0; sample < 2; sample++) {
@@ -236,10 +245,10 @@ describe('framework benchmark adapters', () => {
 		await financialcharts.makeChart(data, state.host);
 		const props = walk(state.tree, 'ChartCanvas')[0].props;
 		assert.equal(props.plotFull, true);
-				assert.equal(props.maintainPointsPerPixelOnResize, false);
+		assert.equal(props.maintainPointsPerPixelOnResize, false);
 		assert.equal(props.data, data);
 		assert.equal(props.width, 1920); assert.equal(props.height + 50, 600);
-		assert.deepEqual(props.xExtents.map(Number), [data[0].time, data[2].time]);
+		assert.equal(props.xExtents, undefined);
 		assert.equal(props.xAccessor(data[1]), data[1].time);
 		assert.equal(state.scales.length, 1);
 		const charts = walk(state.tree, 'Chart').map(n => n.props);
@@ -308,7 +317,8 @@ describe('framework benchmark adapters', () => {
 			const version = id === 'elastic' || id === 'financialcharts' ? '18.3.1' : '19.3.1';
 			assert.equal(deps.find(d => d.name === 'react').version, version);
 			assert.equal(deps.find(d => d.name === 'react-dom').version, version);
-			if (id === 'recharts' || id === 'financialcharts') {
+			if (id === 'recharts') assert.ok(!deps.some(d => d.name === 'd3-scale'));
+			if (id === 'financialcharts') {
 				const scale = deps.find(d => d.name === 'd3-scale');
 				assert.equal(scale.version, '4.0.3');
 				assert.equal(scale.global, 'benchmarkD3Scale');
@@ -356,6 +366,12 @@ describe('framework benchmark adapters', () => {
 			['/bench/data.json', JSON.stringify(packed)],
 			...['framework-runtime', 'lifecycle-frameworks', 'hover', id].map(name => [`/bench/${name}.mjs`, readFileSync(new URL(`../../bench/${name}.mjs`, import.meta.url), 'utf8')]),
 		]);
+		if (id === 'financialcharts') {
+			for (const name of ['common', 'financialcharts']) {
+				const path = `/bench/dashboard/${name}.mjs`;
+				files.set(path, readFileSync(new URL(`../..${path}`, import.meta.url), 'utf8'));
+			}
+		}
 		files.set('/test.mjs', `
 			import * as namespaces from '/vendor.mjs';
 			Object.assign(globalThis, namespaces);
@@ -367,13 +383,8 @@ describe('framework benchmark adapters', () => {
 				const before = JSON.stringify(data);
 				const host = document.createElement('div'); document.body.append(host);
 				const rounds = [];
-				function calendarInfo(rows) {
-					const ticks = benchmarkD3Scale.scaleTime().domain([rows[0].time, rows[rows.length - 1].time]).ticks(12);
-					return {
-						ticks: ticks.map(Number), expectedLabels: ticks.map(calendarLabel),
-						actualLabels: [...host.querySelectorAll('svg text')].map(text => text.textContent).filter(text => text.includes('/')),
-						boundaries: ticks.map(tick => [tick.getHours(), tick.getMinutes(), tick.getSeconds(), tick.getMilliseconds()]),
-					};
+				function timeLabels() {
+					return [...host.querySelectorAll('.recharts-xAxis-tick-labels text')].map(text => text.textContent);
 				}
 				const original = CanvasRenderingContext2D.prototype.lineTo;
 				let counts;
@@ -393,7 +404,7 @@ describe('framework benchmark adapters', () => {
 						const info = {dimensions, points: paths.map(d => (d.match(/[ML]/g) || []).length),
 							invalid: paths.some(d => /NaN|Infinity/.test(d)), canvas: {...counts},
 							networkDuringInit: performance.getEntriesByType('resource').length - requests};
-						if (${JSON.stringify(id)} === 'recharts') info.calendar = calendarInfo(data);
+						if (${JSON.stringify(id)} === 'recharts') info.labels = timeLabels();
 						if (chart.instance) {
 							info.rows = chart.instance.state.plotData.length;
 							info.domain = chart.instance.state.xScale.domain().map(Number);
@@ -404,10 +415,33 @@ describe('framework benchmark adapters', () => {
 						rounds.push(info);
 					}
 				} finally { CanvasRenderingContext2D.prototype.lineTo = original; }
+				if (${JSON.stringify(id)} === 'financialcharts') {
+					const dashboard = await import('/bench/dashboard/financialcharts.mjs');
+					const {dashboardData} = await import('/bench/dashboard/common.mjs');
+					for (const [api, full] of [[adapter, data], [dashboard, dashboard.prepData(dashboardData()[0])]]) {
+						const interior = [full[Math.floor(full.length / 3)], full[Math.floor(2 * full.length / 3)]];
+						const chart = await api.makeChart(interior, host);
+						const {root, instance} = chart;
+						function check(rows) {
+							const [min, max] = instance.state.xScale.domain();
+							if (chart.root !== root || chart.instance !== instance || instance.state.plotData.length !== rows.length ||
+								+min !== rows[0].time || +max !== rows.at(-1).time)
+								throw new Error('Financial Charts did not retain the canvas and fit all ' + rows.length + ' rows.');
+						}
+						try {
+							check(interior);
+							await api.updateChart(chart, full);
+							check(full);
+							if (api.resizeChart) {
+								await api.resizeChart(chart, {width: 1200, height: 400});
+								check(full);
+							}
+						} finally { api.destroyChart(chart); }
+					}
+				}
 				let irregular;
 				if (${JSON.stringify(id)} === 'recharts') {
-					// Off-boundary endpoints and irregular gaps expose data-index ticks
-					// and distinguish a calendar scale from evenly spaced categories.
+					// Irregular gaps distinguish a continuous scale from evenly spaced categories.
 					const rows = Object.freeze([[3, 7], [3, 18], [4, 41], [7, 59]].map(([hour, minute], i) => Object.freeze({
 						time: +new Date(2024, 0, 2, hour, minute), cpu: 20 + i, ram: 40 - i, tcp: 100 + i * 7,
 					})));
@@ -417,7 +451,7 @@ describe('framework benchmark adapters', () => {
 						await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 						const paths = [...host.querySelectorAll('.recharts-line-curve')];
 						const x = [...paths[0].getAttribute('d').matchAll(/[ML](-?[0-9.]+),/g)].map(match => Number(match[1]));
-						irregular = {...calendarInfo(rows), times: rows.map(row => row.time),
+						irregular = {labels: timeLabels(), sampleLabels: rows.map(row => calendarLabel(row.time)), times: rows.map(row => row.time),
 							points: paths.map(path => (path.getAttribute('d').match(/[ML]/g) || []).length),
 							xFractions: x.map(value => (value - x[0]) / (x[x.length - 1] - x[0])),
 							unchanged: JSON.stringify(rows) === unchanged};
@@ -487,21 +521,14 @@ describe('framework benchmark adapters', () => {
 				}
 				else assert.deepEqual(round.points, [55550, 55550, 55550]);
 				if (id === 'recharts') {
-					// Recharts may hide colliding labels (e.g. Aug 31 / Sep 1 for
-					// D3's day.every(2)); every displayed label must still be a calendar tick.
-					assert.deepEqual(round.calendar.actualLabels,
-						round.calendar.expectedLabels.filter(label => round.calendar.actualLabels.includes(label)));
-					assert.ok(round.calendar.actualLabels.length >= 6);
-					assert.ok(round.calendar.ticks.length > 5 && round.calendar.ticks.length < 30);
-					assert.ok(round.calendar.boundaries.every(([, minute, second, ms]) => minute === 0 && second === 0 && ms === 0));
+					assert.ok(round.labels.length > 1);
+					assert.ok(round.labels.every(label => /^\d+\/\d+ \d\d:\d\d$/.test(label)));
 				}
 			}
 			if (id === 'recharts') {
 				const info = result.irregular;
-				assert.deepEqual(info.actualLabels, info.expectedLabels);
-				assert.equal(info.ticks.length, 9);
-				assert.ok(info.boundaries.every(([, minute, second, ms]) => minute % 30 === 0 && second === 0 && ms === 0));
-				assert.ok(info.ticks.every(tick => !info.times.includes(tick)));
+				assert.ok(info.labels.length > 1);
+				assert.deepEqual(info.labels, info.sampleLabels.filter(label => info.labels.includes(label)));
 				assert.deepEqual(info.points, [4, 4, 4]);
 				assert.equal(info.xFractions.length, info.times.length);
 				for (let i = 0; i < info.times.length; i++) {

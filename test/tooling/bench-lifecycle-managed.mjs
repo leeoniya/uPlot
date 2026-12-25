@@ -179,7 +179,7 @@ describe('bench-lifecycle-managed: native API contracts', () => {
 			assert.equal(wait.textContent, 'Done!');
 			assert.deepEqual(state.data(), small);
 			if (id.startsWith('fusiontime'))
-				assert.deepEqual(state.options.dataSource.chart.timeSpread, {unit: 'minute', multiplier: 55550});
+				assert.equal(state.options.dataSource.chart.timeSpread, undefined);
 			assert.equal(state.constructed, 1);
 			const store = handle.store, table = handle.table;
 			for (let revision = 0; revision < 2; revision++) {

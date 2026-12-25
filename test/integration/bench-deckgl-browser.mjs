@@ -153,11 +153,11 @@ async function chartSample(rows, ratio) {
 		check(axes && axes.children.length >= 4, 'Missing SVG axes');
 		report.tickProjectionMaxError = 0;
 		const specifications = [
-			[pct, 10, () => '', false], [x, 12, x.tickFormat(12), true],
-			[pct, 10, value => `${value}%`, false], [mb, 10, value => `${value} MB`, false],
+			[pct, () => '', false], [x, x.tickFormat(), true],
+			[pct, value => `${value}%`, false], [mb, value => `${value} MB`, false],
 		];
-		report.ticks = specifications.map(([scale, count, format, horizontal], i) => {
-			const ticks = [...axes.children[i].querySelectorAll('.tick')], expected = scale.ticks(count);
+		report.ticks = specifications.map(([scale, format, horizontal], i) => {
+			const ticks = [...axes.children[i].querySelectorAll('.tick')], expected = scale.ticks();
 			check(ticks.length === expected.length && ticks.length > 1, 'SVG automatic tick count mismatch');
 			ticks.forEach((tick, j) => {
 				check(+tick.__data__ === +expected[j] && tick.querySelector('text').textContent === String(format(expected[j])), 'SVG automatic tick value/label mismatch');

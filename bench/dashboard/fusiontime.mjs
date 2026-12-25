@@ -25,16 +25,13 @@ export async function makeChartWithOptions(input, host, wait, {sampled = false} 
 			dataSource: {
 				chart: {
 					animation: 0, multiCanvas: false, enableUTC: true, paletteColors: SERIES.map(s => s.color).join(','),
-					...(input.length === 2 ? {
-						timeSpread: {unit: 'minute', multiplier: (input[1][0] - input[0][0]) / 60000 + 1},
-					} : {}),
 				},
 				data: table,
 				xAxis: {plot: 'Time', ...(sampled ? {} : {
 					binning: {year: [], month: [], day: [], hour: [], minute: [1], second: [], millisecond: []},
 				})},
 				yAxis: [{plot: SERIES.map(({label}) => ({value: label, type: 'line', aggregation: 'average'})), orientation: 'left'}],
-				plotConfig: {line: {connectNullData: true, style: {
+				plotConfig: {line: {style: {
 					line: {'stroke-width': 1},
 					anchor: {opacity: 0}, 'anchor:hover': {opacity: 0}, 'anchor:highlight': {opacity: 0},
 				}}},

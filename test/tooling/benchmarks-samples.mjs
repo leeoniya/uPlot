@@ -210,7 +210,7 @@ function browserFixture(options = {}) {
 		benchmarkRounds, expectedInstances,
 		WARMUPS: 2, ROUNDS: 7, dpr: 2, WIDTH: 1920, HEIGHT: 600, RESIZE_WIDTH: 1200, RESIZE_HEIGHT: 400, VIEWPORT_HEIGHT: 900, IDLE_MS: 200, ROWS: 55550,
 		packed: [7, 'epoch', 'idl', 'recv', 'send', 'writ', 'used', 'free', 10, 50, 2, 3, 4, 25, 75,
-			11, 40, 2, 4, 4, 30, 70, 12, 30, 2, 5, 4, 35, 65],
+			11, 40, 2, 4, 4, 30, 70, 12, 30, 2, 5, 4, 35, 65, 13, 20, 2, 6, 4, 40, 60],
 		crypto: {randomUUID: () => 'browser-capture'},
 		performance: {
 			now: () => clock,

@@ -22,7 +22,7 @@ function fixture(Plot, config) {
 		padding: [5.3, 7.2, 4.1, 11.4],
 		legend: { show: !!config.legend },
 		cursor: { focus: { prox: -1 } },
-		scales: { x: { time: false, range: [0, count - 1] }, y: { range: [0, 100] } },
+		scales: { x: { time: false } },
 		axes: [{ size: 30 }, { size: 60 }],
 		series,
 	}, data, document.body);

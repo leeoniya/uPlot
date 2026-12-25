@@ -4,13 +4,11 @@ import {mountLifecycleReact, updateReact as updateChart} from '../lifecycle-fram
 
 function buildChart(data, React, chart, {width, height}) {
 	const C = requireFramework('benchmarkRecharts');
-	const {scaleTime} = requireFramework('benchmarkD3Scale');
 	const h = React.createElement;
-	const ticks = scaleTime().domain([data[0].time, data[data.length - 1].time]).ticks(4).map(Number);
 	return h(C.LineChart, {width, height, data},
 		h(C.CartesianGrid),
-		h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], ticks, tickFormatter: calendarLabel}),
-		h(C.YAxis, {yAxisId: 'value', domain: ['auto', 'auto']}),
+		h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], height: 'auto', tickFormatter: calendarLabel}),
+		h(C.YAxis, {yAxisId: 'value', domain: ['auto', 'auto'], width: 'auto'}),
 		h(C.Legend, {verticalAlign: 'top'}),
 		h(C.Tooltip, {isAnimationActive: false, labelFormatter: calendarLabel}),
 		...SERIES.map(({id, label, color}) => h(C.Line, {

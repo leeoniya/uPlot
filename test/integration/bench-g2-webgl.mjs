@@ -79,7 +79,7 @@ function checkConfig(state, host) {
 	assert.equal(o.type, 'view');
 	assert.equal(o.animate, false);
 	assert.equal(o.transform, undefined);
-	assert.deepEqual(o.scale.x, {type: 'time', nice: false});
+	assert.deepEqual(o.scale.x, {type: 'time'});
 	autoDomain(o.scale.x);
 	assert.deepEqual(o.scale.color, {type: 'ordinal', domain: ['CPU', 'RAM', 'TCP Out'], range: ['red', 'blue', 'green']});
 	assert.deepEqual(o.legend, {color: {position: 'bottom', navAnimate: {duration: 0}}});
@@ -92,8 +92,8 @@ function checkConfig(state, host) {
 		assert.equal(mark.type, 'line');
 		assert.equal(mark.encode.x, 'time');
 		assert.equal(mark.scale.y.type, 'linear');
-		assert.equal(mark.scale.y.zero, false);
-		assert.equal(mark.scale.y.nice, true);
+		assert.equal(mark.scale.y.zero, undefined);
+		assert.equal(mark.scale.y.nice, undefined);
 		assert.equal(mark.axis.x.title, false);
 		assert.equal(mark.axis.y.title, false);
 		assert.equal(mark.style.lineWidth, 0.5);

@@ -7,8 +7,8 @@ const ready = chart => waitForLines(chart, '.dashboard-line', undefined, SERIES.
 export function makeChart(initialData, host, wait) {
 	const options = {
 		skipAnimation: true,
-		xAxis: [{id: 'time', dataKey: 'time', scaleType: 'time', valueFormatter: calendarLabel, tickNumber: 4, height: 35}],
-		yAxis: [{id: 'value', position: 'left', scaleType: 'linear'}],
+		xAxis: [{id: 'time', dataKey: 'time', scaleType: 'time', height: 'auto', valueFormatter: calendarLabel}],
+		yAxis: [{id: 'value', position: 'left', scaleType: 'linear', width: 'auto'}],
 		series: SERIES.map(({id, label, color}) => ({
 			id, dataKey: id, label, color, yAxisId: 'value', curve: 'linear', showMark: false,
 		})),

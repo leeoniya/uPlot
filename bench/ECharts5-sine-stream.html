@@ -127,25 +127,8 @@
 					trigger: "axis"
 				},
 				legend: {},
-				grid: {
-					containLabel: false,
-					// Keep plot bounds fixed instead of resizing for axis labels.
-					outerBoundsMode: "none",
-					left: 50,
-					top: 50,
-					right: 40,
-					bottom: 50
-				},
-				xAxis: {
-					type: "time"
-				},
-				yAxis: [
-					{
-						type: "value",
-						min: -6,
-						max: 6,
-					},
-				],
+				xAxis: {type: "time"},
+				yAxis: {type: "value", min: -6, max: 6},
 				series: [
 					{
 						name: "sin",
@@ -256,6 +239,12 @@
 				notMerge: true
 			});
 
+			// Measure the native grid once and apply the hint with the first data update.
+			const xPixel = date => myChart.convertToPixel({xAxisIndex: 0}, date);
+			const plotWidth = xPixel(source.date[length - 1]) - xPixel(source.date[0]);
+			myChart.setOption({
+				xAxis: {splitNumber: Math.max(1, Math.floor(plotWidth / 300))},
+			}, {lazyUpdate: true});
 
 			function update() {
 				shift += 1;

@@ -70,7 +70,6 @@ function makeChart(data, host, wait) {
 			animation: false,
 			maintainAspectRatio: false,
 			parsing: false,
-			spanGaps: true,
 			normalized: true,
 			interaction: {
 				mode: 'nearest',
@@ -81,13 +80,6 @@ function makeChart(data, host, wait) {
 				x: {
 					type: 'time',
 					stacked: false,
-					ticks: {
-						source: 'auto',
-						maxRotation: 0,
-						autoSkip: true,
-						autoSkipPadding: 75,
-						sampleSize: 1
-					}
 				},
 				y: {
 					type: 'linear',

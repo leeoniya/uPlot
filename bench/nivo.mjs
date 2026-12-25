@@ -30,7 +30,7 @@ export function makeLineChart(component, data, host, wait) {
 			xScale: {type: 'time', format: 'native', precision: 'minute'},
 			yScale: {type: 'linear', min: 'auto', max: 'auto', stacked: false},
 			xFormat: skipPointFormat, yFormat: skipPointFormat,
-			axisBottom: {format: '%b %d', tickValues: 10}, enableGridX: false,
+			axisBottom: {format: '%b %d'}, enableGridX: false,
 			colors, curve: 'linear', lineWidth: 1, enablePoints: false, animate: false,
 			isInteractive: false, legends: [{anchor: 'top-left', direction: 'row', translateY: -25,
 				itemWidth: 145, itemHeight: 18, symbolSize: 10}],

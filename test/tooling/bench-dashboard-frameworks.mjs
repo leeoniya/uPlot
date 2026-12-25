@@ -205,6 +205,13 @@ describe('dashboard React adapters', () => {
 				SERIES.forEach(({id}, s) => assert.equal(small[i][1][id], dashboardData(2)[i].ys[s][1]));
 			}
 			await Promise.all(handles.map((chart, i) => adapter.updateChart(chart, full[i], hosts[i], waits[i])));
+			const axes = [...f.roots[0].records.values()].flatMap(({type, fiber: {memoizedProps: props}}) => {
+				if (type === 'mui:LineChart') return [...props.xAxis, ...props.yAxis];
+				return /:(XAxis|YAxis|AxisBottom|AxisLeft|GridRows)$/.test(type) ? [props] : [];
+			});
+			assert.ok(axes.length >= 2);
+			for (const axis of axes)
+				for (const key of ['ticks', 'tickCount', 'tickNumber', 'numTicks']) assert.equal(axis[key], undefined, key);
 			for (let i = 0; i < CHARTS; i++) {
 				assert.equal(adapter.validateChart(handles[i], full[i], {rows: ROWS}), true);
 				assert.equal(nativeData(id, handles[i]), full[i]);
@@ -273,21 +280,28 @@ describe('dashboard React adapters', () => {
 		});
 	}
 
-	for (const id of ['recharts', 'muicharts', 'financialcharts']) it(`${id}: retains native hover configuration through data replacement`, async () => {
+	for (const id of ['recharts', 'muicharts', 'financialcharts']) it(`${id}: retains native axes and hover configuration through data replacement`, async () => {
 		const f = fixture(), adapter = adapters[id], host = f.host();
-		const inputs = [dashboardData(2)[0], dashboardData()[0]].map(adapter.prepData);
+		const full = adapter.prepData(dashboardData()[0]);
+		const inputs = [[full[1], full.at(-2)], full];
 		const chart = await adapter.makeChart(inputs[0], host);
+		const initialSeries = chart.instance?.props.seriesName;
 		try {
 			for (const [i, input] of inputs.entries()) {
 				if (i) await adapter.updateChart(chart, input, host);
 				if (id === 'recharts') {
 					const C = globalThis.benchmarkRecharts;
+					assert.equal(committedReactProps(chart, C.LineChart)[0].margin, undefined);
+					assert.equal(committedReactProps(chart, C.XAxis)[0].height, 'auto');
+					assert.equal(committedReactProps(chart, C.YAxis)[0].width, 'auto');
 					const tooltips = committedReactProps(chart, C.Tooltip);
 					assert.equal(tooltips.length, 1);
 					assert.equal(tooltips[0].isAnimationActive, false);
 					assert.notEqual(tooltips[0].cursor, false);
 					assert.equal(tooltips[0].labelFormatter(input[0].time), calendarLabel(input[0].time));
-					assert.equal(committedReactProps(chart, C.Legend)[0].verticalAlign, 'top');
+					const legend = committedReactProps(chart, C.Legend)[0];
+					assert.equal(legend.verticalAlign, 'top');
+					for (const key of ['width', 'height', 'wrapperStyle']) assert.equal(legend[key], undefined, key);
 					for (const line of committedReactProps(chart, C.Line)) {
 						assert.equal(line.dot, false);
 						assert.equal(line.isAnimationActive, false);
@@ -300,13 +314,19 @@ describe('dashboard React adapters', () => {
 					assert.notEqual(props.slotProps.tooltip?.trigger, 'none');
 					assert.equal(props.slots?.tooltip, undefined, 'use the native tooltip');
 					assert.equal(props.slotProps.legend.position.vertical, 'top');
-					assert.equal(props.xAxis[0].height, 35);
+					assert.equal(props.margin, undefined);
+					assert.equal(props.xAxis[0].height, 'auto');
+					assert.equal(props.yAxis[0].width, 'auto');
 					for (const series of props.series) {
 						assert.equal(series.showMark, false);
 						assert.notEqual(series.disableHighlight, true);
 					}
 				}
 				else {
+					const props = chart.instance.props;
+					assert.equal(props.plotFull, true);
+					assert.equal(props.xExtents, undefined);
+					if (i) assert.notEqual(props.seriesName, initialSeries);
 					const tooltips = committedReactProps(chart, globalThis.benchmarkFinancialCharts.HoverTooltip);
 					assert.equal(tooltips.length, 1);
 					const size = {width: 125, height: 124};

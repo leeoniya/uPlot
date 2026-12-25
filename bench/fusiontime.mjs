@@ -15,11 +15,6 @@ function prepData(packed) {
 	return rows;
 }
 
-// FusionTime counts both endpoint minutes in the displayed interval.
-function minuteSpread(rows) {
-	return {unit: 'minute', multiplier: (rows.at(-1)[0] - rows[0][0]) / 60000 + 1};
-}
-
 function makeChart(data, host, wait, runtimeOptions) {
 	return makeChartWithOptions(data, host, wait, runtimeOptions);
 }
@@ -52,8 +47,6 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 					animation: 0,
 					multiCanvas: false,
 					enableUTC: true,
-					// Otherwise a two-row chart can omit the first endpoint.
-					...(data.length === 2 ? {timeSpread: minuteSpread(data)} : {}),
 					paletteColors: '#ff0000,#0000ff,#008000',
 				},
 				caption: {text: 'Server Events'},
@@ -68,8 +61,7 @@ async function makeChartWithOptions(data, host, wait, runtimeOptions, {sampled =
 					{plot: [line('CPU'), line('RAM')], orientation: 'left', format: {suffix: '%'}},
 					{plot: [line('TCP Out')], orientation: 'right', format: {suffix: ' MB'}},
 				],
-				// The two initial rows have empty calendar bins between them.
-				plotConfig: {line: {connectNullData: true, style: {
+				plotConfig: {line: {style: {
 					line: {'stroke-width': 1 / devicePixelRatio},
 					anchor: {opacity: 0},
 					'anchor:hover': {opacity: 0},
@@ -128,11 +120,7 @@ async function updateChart(handle, input, host, wait) {
 			// An empty query selects all rows. Keep the DataStore and its original table.
 			store.deleteRows([]);
 			store.appendRows(input.map(row => row.slice()));
-			const source = {...chart.getJSONData(), data: store.getDataTable()};
-			// getJSONData lowercases keys. A stale timeSpread can discard older rows.
-			if (source.chart.timespread && input.length >= 2)
-				source.chart = {...source.chart, timespread: minuteSpread(input)};
-			chart.setJSONData(source);
+			chart.setJSONData({...chart.getJSONData(), data: store.getDataTable()});
 		});
 		if (wait) wait.textContent = 'Done!';
 	}

@@ -186,16 +186,9 @@
 					]
 				},
 				options: {
-					layout: {
-						padding: {
-							left: 20,
-							right: 40,
-						}
-					},
 					animation: false,
 					maintainAspectRatio: false,
 					parsing: false,
-					spanGaps: true,
 					normalized: true,
 					interaction: {
 						mode: 'nearest',
@@ -205,32 +198,14 @@
 					scales: {
 						x: {
 							type: 'time',
-							min: xs[0] * 1e3,
-							max: xs[length - 1] * 1e3,
-							time: {
-								unit: 'hour',
-							},
-							// Keep local midnight/noon ticks before Chart.js formats labels.
-							afterBuildTicks: scale => {
-								scale.ticks = scale.ticks.filter(tick => new Date(tick.value).getHours() % 12 === 0);
-							},
+							ticks: {autoSkipPadding: 300},
 							stacked: false,
-							ticks: {
-								source: 'auto',
-								maxRotation: 0,
-								autoSkip: true,
-								autoSkipPadding: 75,
-								sampleSize: 1
-							}
 						},
 						y: {
 							type: 'linear',
-							stacked: false,
 							min: -6,
 							max: 6,
-							scaleLabel: {
-								display: true,
-							}
+							stacked: false,
 						},
 					},
 				}
@@ -244,8 +219,7 @@
 				chart.data.datasets.forEach((dataset, i) => {
 					dataset.data = toObjs(data[0], data[i+1]);
 				});
-				chart.options.scales.x.min = xs[0] * 1e3;
-				chart.options.scales.x.max = xs[length - 1] * 1e3;
+
 				chart.update('none');
 				requestAnimationFrame(update);
 			}

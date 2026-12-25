@@ -194,8 +194,8 @@ describe('scientific benchmark adapters', () => {
 			assert.equal(series.y, [data.cpu, data.ram, data.tcp][i]);
 			assert.equal(series.options.capacity, 55550);
 			assert.equal(series.options.isSorted, true);
-			assert.equal(series.options.dataEvenlySpacedInX, true);
-			assert.equal(series.options.containsNaN, false);
+			assert.equal(series.options.dataEvenlySpacedInX, undefined);
+			assert.equal(series.options.containsNaN, undefined);
 			assert.equal(lines[i].resamplingMode, 'Auto');
 			assert.equal(lines[i].animation, undefined);
 		}

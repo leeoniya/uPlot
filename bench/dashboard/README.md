@@ -122,10 +122,10 @@ Local uPlot uses a native top legend. The pinned release lacks `legend.side` and
 
 Each session has only two operations:
 
-1. `small-init` creates all 20 hosts and charts with two rows per series: the first and last source rows.
+1. `small-init` creates all 20 hosts and charts with the two middle rows of each series.
 2. `data-update` updates the same chart instances to all 300 rows per series.
 
-The two-row input retains the full time range. No resize or hover operation occurs.
+The update expands both ends of the time range. No resize or hover operation occurs.
 The explicit idle diagnostic creates the same 20 empty hosts and uses the same operation schedule, without charts or data preparation.
 
 ## Timing and watchdog

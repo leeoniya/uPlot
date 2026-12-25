@@ -27,9 +27,9 @@ function validateFrames(frames, rows) {
 			arrays.add(values);
 		}
 		for (let i = 0; i < rows; i++) {
-			const index = rows === 2 ? i * (ROWS - 1) : i;
+			const index = Math.floor((ROWS - rows) / 2) + i;
 			if (frame.x[i] !== 1704067200000 + index * 60000)
-				throw new Error('Dashboard timestamps must retain the source millisecond time range.');
+				throw new Error('Dashboard timestamps must match the selected source rows.');
 		}
 	}
 }
@@ -151,7 +151,7 @@ export function createDashboardLifecycle({variant, source = null, realm = global
 				windowMs: 'Whole-dashboard readiness, two animation frames, 200ms settling, and graphics completion in trace/memory mode.',
 				settling: {animationFrames: 2, idleMs: IDLE_MS, beforeStart: true, afterJsEnd: true}},
 			limitations: [
-				'Each session initializes 20 charts with two rows, then updates the retained charts to 300 rows and five series.',
+				'Each session initializes 20 charts with the two middle rows, then updates the retained charts to 300 rows and five series.',
 				'All tiles start before the batch waits. Timings cover the whole dashboard, not an average tile.',
 				'Input preparation is outside chart markers. Host creation is inside small-init. Canonical frames are validated and frozen at fixture load, before baseline.',
 				'Deep frame and adapter validation runs only through explicit benchmarkLifecycle.validate() calls in separate diagnostic fixtures, never during capture or preflight.',

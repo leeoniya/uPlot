@@ -159,8 +159,7 @@ export async function makeChart(data, host, wait) {
 		]) {
 			const series = new XyDataSeries(wasmContext, {
 				dataSeriesName: name, capacity: data.x.length,
-				// This fixture has sorted, evenly spaced one-minute samples, no NaNs.
-				isSorted: true, dataEvenlySpacedInX: true, containsNaN: false,
+				isSorted: true,
 			});
 			let line;
 			try {
