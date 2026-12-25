@@ -2493,8 +2493,7 @@ var uPlot = (function() {
 			return p._paths;
 		};
 	}
-	const GAP = 1;
-	const PRESENT = 2;
+	const GAP = 1, PRESENT = 2;
 	function scanBucket(dataY, i, end, dir, bucket) {
 		let inY;
 		let flags = 0;
