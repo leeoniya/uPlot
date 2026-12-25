@@ -10,7 +10,7 @@ export async function makeChart(input, host, wait) {
 		chart.instance = LightweightCharts.createChart(chart.plot, {
 			width: WIDTH, height: HEIGHT - 24,
 			leftPriceScale: {visible: true, autoScale: true}, rightPriceScale: {visible: false},
-			timeScale: {timeVisible: true, secondsVisible: false, minBarSpacing: 0.0001, enableConflation: true},
+			timeScale: {timeVisible: true, enableConflation: true},
 		});
 		chart.series = SERIES.map(({color}) => chart.instance.addSeries(LightweightCharts.LineSeries, {
 			color, lineWidth: 1, priceScaleId: 'left', pointMarkersVisible: false,

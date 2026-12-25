@@ -68,7 +68,8 @@ async function makeChart(data, host, wait, runtimeOptions) {
 			animation: false,
 			renderMode: 'external',
 			performance: {lod: 'strict'},
-			grid: {left: 70, right: 80, top: 40, bottom: 40},
+			// ChartGPU only reserves space for right-axis labels on candlestick charts.
+			grid: {right: 80},
 			xAxis: {type: 'time'},
 			axes: {y: [
 				{id: 'percent', type: 'value', position: 'left', tickFormatter: value => `${value}%`},
@@ -136,7 +137,7 @@ async function updateChart(chart, input, host, wait) {
 }
 
 async function resizeChart(chart, {width, height}, host, wait) {
-	if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 150 || height <= 104)
+	if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 140 || height <= 104)
 		throw new Error('ChartGPU resize dimensions must leave a positive plot area.');
 	await renderChange(chart, () => {
 		Object.assign(chart.element.style, {width: `${width}px`, height: `${height}px`});

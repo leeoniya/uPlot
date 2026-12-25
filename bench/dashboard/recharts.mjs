@@ -7,7 +7,7 @@ function buildChart(data, React, chart, {width, height}) {
 	const h = React.createElement;
 	return h(C.LineChart, {width, height, data},
 		h(C.CartesianGrid),
-		h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], height: 'auto', tickFormatter: calendarLabel}),
+		h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], height: 'auto', interval: 'equidistantPreserveStart', tickFormatter: calendarLabel}),
 		h(C.YAxis, {yAxisId: 'value', domain: ['auto', 'auto'], width: 'auto'}),
 		h(C.Legend, {verticalAlign: 'top'}),
 		h(C.Tooltip, {isAnimationActive: false, labelFormatter: calendarLabel}),

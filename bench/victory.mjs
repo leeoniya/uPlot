@@ -1,4 +1,4 @@
-import {colors, eachRow, labels, rowCount} from './server-events.mjs';
+import {colors, eachRow, rowCount, unitLabels} from './server-events.mjs';
 import {destroyReact, title, waitForLines} from './framework-runtime.mjs';
 import {mountLifecycleReact, updateReact, resizeReact} from './lifecycle-frameworks.mjs';
 
@@ -25,36 +25,30 @@ function FreshCanvasCurve(props) {
 }
 
 function build(data, React, chart, {width, height}, canvas = false) {
-	const h = React.createElement, {VictoryAxis, VictoryLine, VictoryLegend} = benchmarkVictory;
-	const common = {width, height: height - 40, padding: {top: 32, right: 72, bottom: 42, left: 62}, standalone: false, scale: {x: 'time', y: 'linear'}};
-	const x = [data[0][0].x, data[0].at(-1).x];
-	// Standalone axes and lines must share the same domain for each unit.
-	function domain(...series) {
-		let min = Infinity, max = -Infinity;
-		for (const points of series) {
-			for (const {y} of points) {
-				min = Math.min(min, y);
-				max = Math.max(max, y);
-			}
-		}
-		return {x, y: benchmarkVictory.Domain.getDomainFromMinMax(min, max)};
-	}
-	const percent = domain(data[0], data[1]), mb = domain(data[2]);
+	const h = React.createElement, {VictoryAxis, VictoryLine, VictoryLegend, Wrapper} = benchmarkVictory;
+	const common = {width, height: height - 40, standalone: false, scale: {x: 'time', y: 'linear'}};
+	// Use VictoryChart's domain discovery on the unbound lines, grouped by unit.
+	const lines = data.map((points, i) => h(VictoryLine, {key: i, data: points, sortKey: null, scale: common.scale}));
+	const x = Wrapper.getDomain({children: lines}, 'x');
+	const percent = {x, y: Wrapper.getDomain({children: lines.slice(0, 2)}, 'y')};
+	const mb = {x, y: Wrapper.getDomain({children: lines.slice(2)}, 'y')};
+	// Keep units in the legend so small values in scientific notation fit the default padding.
+	const tickLabels = {fontSize: 11};
+
 	return h(React.Fragment, null, title(React), h('svg', {width, height: common.height},
-		h(VictoryLegend, {...common, x: 65, orientation: 'horizontal', data: labels.map((name, i) => ({name, symbol: {fill: colors[i]}}))}),
+		h(VictoryLegend, {...common, x: 65, orientation: 'horizontal', data: unitLabels.map((name, i) => ({name, symbol: {fill: colors[i]}}))}),
 		h(VictoryAxis, {...common, domain: percent}),
-		h(VictoryAxis, {...common, dependentAxis: true, domain: percent, tickFormat: v => `${v}%`, style: {grid: {stroke: '#ddd'}}}),
-		h(VictoryAxis, {...common, dependentAxis: true, orientation: 'right', domain: mb, tickFormat: v => `${v} MB`}),
-		// The fixture is already in chronological order.
-		...data.map((points, i) => h(VictoryLine, {...common, key: i, data: points, sortKey: null,
-					...(canvas ? {groupComponent: h(benchmarkVictory.CanvasGroup, {width, height: common.height}), dataComponent: h(FreshCanvasCurve)}
-						: {groupComponent: h('g', {className: 'benchmark-line'})}),
+		h(VictoryAxis, {...common, dependentAxis: true, domain: percent, tickFormat: String, style: {tickLabels, grid: {stroke: '#ddd'}}}),
+		h(VictoryAxis, {...common, dependentAxis: true, orientation: 'right', domain: mb, tickFormat: String, style: {tickLabels}}),
+		...lines.map((line, i) => React.cloneElement(line, {...common,
+			...(canvas ? {groupComponent: h(benchmarkVictory.CanvasGroup, {width, height: common.height}), dataComponent: h(FreshCanvasCurve)}
+				: {groupComponent: h('g', {className: 'benchmark-line'})}),
 			domain: i === 2 ? mb : percent, style: {data: {stroke: colors[i], strokeWidth: 1}}})),
 	));
 }
 export function makeCanvasChart(data, host, wait) {
-
 	return mountLifecycleReact(data, host, (...args) => build(...args, true), (chart, data, {width, height}) => {
+		if (!data[0]?.length) return;
 		const canvases = chart.element.querySelectorAll('foreignObject canvas');
 		if (canvases.length !== 3 || [...canvases].some(c => c.width !== width || c.height !== height - 40))
 			throw new Error('Expected three sized Victory CanvasGroup line canvases.');
@@ -62,6 +56,9 @@ export function makeCanvasChart(data, host, wait) {
 }
 export function makeChart(data, host, wait) {
 	const lineSelector = 'g.benchmark-line path';
-	return mountLifecycleReact(data, host, build, (chart, data, size, previous) => waitForLines(chart, lineSelector, previous), wait, {lineSelector});
+	// VictoryLine emits no line segment for fewer than two points.
+	return mountLifecycleReact(data, host, build, (chart, data, size, previous) => {
+		if (data[0]?.length > 1) return waitForLines(chart, lineSelector, previous);
+	}, wait, {lineSelector});
 }
 export {destroyReact as destroyChart, updateReact as updateChart, resizeReact as resizeChart};

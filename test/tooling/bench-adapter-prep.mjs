@@ -9,23 +9,24 @@ const packed = Object.freeze([7, 'epoch', 'idl', 'recv', 'send', 'writ', 'used',
 	10000, 83.12345, 2, 87.95, 1, 25, 74, 10001, 99, 0, 0, 1, 50, 50, 10009, 80, 0, 3.4, 1, 25, 50]);
 const [seconds, cpu, ram, tcp] = uplot(packed);
 const expected = seconds.map((t, i) => [t * 1000, cpu[i], ram[i], tcp[i]]);
+const sharedAxis = expected.map(([t, c, r, v]) => [t, c, r, v * 0.48]);
 const fromPoints = series => series[0].map((p, i) => [+p.x, ...series.map(points => points[i].y)]);
-const sharedAxis = rows => rows.map(([t, c, r, v]) => [t, c, r, v * 0.48]);
 const formats = {
 	c3: columns => columns[0].slice(1).map((_, i) => columns.map(column => column[i + 1])),
 	chartist: ({series}) => fromPoints(series.map(s => s.data)),
 	'echarts-gl': series => series[0].map(([x], i) => [x, ...series.map(points => points[i][1])]),
 	graph2d: items => items.filter((_, i) => i % 3 === 0).map(({x}, i) => [x, ...items.slice(i * 3, i * 3 + 3).map(p => p.y)]),
 	nivo: series => fromPoints(series.map(s => s.data)),
+	'observable-plot': rows => rows.map(({time, cpu, ram, scaledTcp}) => [time, cpu, ram, scaledTcp]),
 	timechart: ({baseTime, series}) => fromPoints(series.map(s => s.data)).map(([t, ...ys]) => [baseTime + t, ...ys]),
 	vertexa: traces => traces[0].x.map((x, i) => [x, ...traces.map(trace => trace.y[i])]),
 	victory: fromPoints,
 };
 for (const [id, rowsOf] of Object.entries(formats)) {
-	it(`${id}: prepares all rows with the uPlot values and original time spacing`, async () => {
+	it(`${id}: prepares all plotted values with the original time spacing`, async () => {
 		const {prepData} = await import(`../../bench/${id}.mjs`);
 		const data = prepData(packed);
-		assert.deepEqual(rowsOf(data), id === 'nivo' || id === 'timechart' ? sharedAxis(expected) : expected);
+		assert.deepEqual(rowsOf(data), ['nivo', 'observable-plot', 'timechart'].includes(id) ? sharedAxis : expected);
 		if (id === 'graph2d') assert.ok(data.every((item, i) => item.id === i));
 	});
 }

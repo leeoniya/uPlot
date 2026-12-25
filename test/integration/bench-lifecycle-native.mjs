@@ -80,7 +80,11 @@ async function exercise(id) {
 				check(actual[s][j][0] === point[0] && actual[s][j][1] === point[1], `incorrect native series ${s} row ${j}`);
 			}
 		}
-		if (id === 'flot') check(jQuery(host.firstElementChild).data('plot') === chart, 'wrong native handle');
+		if (id === 'flot') {
+			check(jQuery(host.firstElementChild).data('plot') === chart, 'wrong native handle');
+			const {min, max} = chart.getAxes().xaxis;
+			check(min <= input[0][0][0] && max >= input[0].at(-1)[0], 'stale Flot time range');
+		}
 		if (id === 'dygraphs') check(chart instanceof Dygraph, 'wrong native handle');
 		if (id === 'zingchart') check(chart === host, 'wrong host handle');
 	};

@@ -242,7 +242,8 @@ describe('benchmark demo sources', () => {
 			if (id === 'chartjs') {
 				assert.deepEqual(Object.keys(config.options.scales), ['x', 'y', 'y2']);
 				assert.equal(config.options.scales.x.ticks, undefined);
-				assert.equal(config.options.normalized, true);
+				assert.equal(config.options.parsing, false);
+				assert.equal(config.options.normalized, undefined);
 				assert.equal(config.options.spanGaps, undefined);
 				assert.deepEqual(Array.from(config.data.datasets, s => [s.label, s.yAxisID]),
 					[['CPU', 'y'], ['RAM', 'y'], ['TCP Out', 'y2']]);
@@ -310,7 +311,7 @@ describe('benchmark demo sources', () => {
 		const dom = {}, wait = {};
 		let options, destroyed = false;
 		const instance = {destroy() { destroyed = true; }};
-		const dateTicker = () => {};
+		const dateTicker = () => {}, dateAxisLabelFormatter = () => {};
 		const {exports} = evaluate(files, 'dygraphs', {
 			fmtDate: formatter.fmtDate,
 
@@ -319,7 +320,7 @@ describe('benchmark demo sources', () => {
 				assert.equal(data, prepared);
 				options = config;
 				return instance;
-			}, {dateTicker}),
+			}, {dateTicker, dateAxisLabelFormatter}),
 		});
 		const prepared = exports.prepData(packed);
 		assert.equal(typeof prepared[0][0], 'number');
@@ -338,7 +339,7 @@ describe('benchmark demo sources', () => {
 		assert.deepEqual(Array.from(options.labels), ['Time', 'CPU', 'RAM', 'TCP Out']);
 		assert.deepEqual(Array.from(options.colors), ['rgba(255,0,0,1)', 'rgba(0,0,255,1)', '#297f00']);
 		const date = new Date(2026, 9, 22, 13, 5);
-		assert.equal(options.axes.x.axisLabelFormatter(date), '10/22/26\n1:05pm');
+		assert.equal(options.axes.x.axisLabelFormatter, dateAxisLabelFormatter);
 		assert.equal(options.axes.x.valueFormatter(+date), '10/22/26\n1:05pm');
 		assert.equal(options.axes.y.axisLabelFormatter(25), '25%');
 		assert.equal(options.axes.y.valueFormatter(25.125), '25.13%');

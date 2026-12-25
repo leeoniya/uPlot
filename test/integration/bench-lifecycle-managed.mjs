@@ -166,8 +166,14 @@ const root = new URL('../../', import.meta.url);
 								return;
 							}
 							if (id.startsWith('amcharts')) {
-								for (const series of chart.container.children.getIndex(0).series.values)
+								const xy = chart.container.children.getIndex(0), axis = xy.xAxes.getIndex(0);
+								check(axis.getPrivate('min') <= input[0].date && axis.getPrivate('max') >= input.at(-1).date, 'stale amCharts domain');
+								for (const series of xy.series.values) {
 									check(JSON.stringify(series.data.values) === JSON.stringify(input), 'stale amCharts source');
+									const count = series.dataItems.length;
+									check(id === 'amcharts-sampled' ? count > 1 && count < input.length : count === input.length,
+										'unexpected amCharts grouping after replacement: ' + count);
+								}
 								return;
 							}
 							if (id.startsWith('anychart')) {

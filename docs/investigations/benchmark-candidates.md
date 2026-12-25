@@ -4,7 +4,7 @@ This inventory covers the 12 libraries proposed for the [single-chart benchmark]
 
 Each adapter receives all 55,550 timestamps and three lines. CPU and RAM share the left percentage scale. TCP Out uses a second MB scale where the library supports one. No existing adapter changed its axes.
 
-**Single-scale exception:** Nivo, Observable Plot, and TimeChart draw `TCP Out (MB × 0.48)` against plain numeric ticks. CPU peaks at 42.15%, RAM at 30.77%, and TCP at 87.95 MB. The factor puts the TCP peak at 42.216. It applies to both input sizes, not to the source fixture. Reports identify these variants with `yAxis: 'shared'`.
+**Shared scale:** Nivo, Observable Plot, and TimeChart use one numeric axis. Their adapters multiply TCP Out by `0.48` in `prepData()` to approximate the stroke heights on dual-axis charts. The TCP peak of 87.95 MB plots at 42.216, close to the CPU peak of 42.15%. The factor stays the same for both input sizes. The adapters do not change the source data or set axis bounds. Reports identify these variants with `yAxis: 'shared'`.
 
 ## Decisions
 
@@ -17,7 +17,7 @@ Each adapter receives all 55,550 timestamps and three lines. CPU and RAM share t
 | [Observable Plot](https://github.com/observablehq/plot) 0.6.19 | `observable-plot` | One y scale. Plot has no retained data or size API. Both operations remove the previous figure and draw a new one. |
 | [webgl-plot](https://github.com/danchitnis/webgl-plot) 1.1.2 | `webgl-plot` | D3 draws both y axes. `UnifiedLinePlot.initLines()` replaces the GPU buffers on the existing plotter. Relative seconds preserve timestamp precision in Float32 buffers. |
 | [Chartist](https://chartist.dev/) 2.4.0 | `chartist` | Two line layers bind to named y axes. The x axis uses numeric timestamps, not category indices. `update()` replaces the data. |
-| [Victory](https://github.com/FormidableLabs/victory) 38.2.1 | `victory` | Three SVG lines share a time domain. CPU and RAM share one calculated y domain. TCP has its own domain. React updates the mounted chart. |
+| [Victory](https://github.com/FormidableLabs/victory) 38.2.1 | `victory` | Victory’s `Wrapper.getDomain()` calculates one time domain and separate Y domains for percentages and MB. React updates the mounted chart. |
 | [Elastic Charts](https://github.com/elastic/elastic-charts) 74.3.0 | `elastic` | React 18 and two axis groups. The adapter waits for the native render callback. The production bundle pins `d3-array` 2.12.1 for `quantileSorted`. |
 | [VisActor VChart](https://github.com/VisActor/VChart) 2.2.2 | `vchart` | Three lines share a named dataset. Series IDs select the y axes. `updateDataSync()` replaces the data. Native LTTB sampling can omit extrema. |
 | [vis-timeline Graph2d](https://visjs.github.io/vis-timeline/docs/graph2d/) 8.7.0 | `graph2d` | Groups select the left or right axis. `setItems()` replaces the items. Native sampling remains on. |

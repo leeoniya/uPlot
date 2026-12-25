@@ -104,7 +104,7 @@ describe('additional benchmark adapters C', () => {
 	});
 
 	for (const [name, source, sampling] of [['base', amcharts, false], ['sampled', amchartsSampled, true]]) {
-		it(`amCharts ${name}: exact sampling options, full input, automatic axes, render-loop completion, and root cleanup`, async () => {
+		it(`amCharts ${name}: native date intervals, sampling budget, full input, automatic axes, render-loop completion, and root cleanup`, async () => {
 			const saved = {am5: globalThis.am5, am5xy: globalThis.am5xy};
 			const mock = amchartsMock();
 			Object.assign(globalThis, {am5: mock.am5, am5xy: mock.am5xy});
@@ -128,16 +128,8 @@ describe('additional benchmark adapters C', () => {
 				assert.deepEqual(element, {id: 'benchmark-amcharts', style: {width: '1920px', height: '600px'}});
 				const dateAxis = mock.created.find(value => value.type === 'DateAxis');
 				assert.deepEqual(dateAxis.settings, {
-					baseInterval: {timeUnit: 'minute', count: 1},
 					groupData: sampling,
-					...(sampling ? {
-						groupCount: 1920,
-						groupIntervals: [
-							{timeUnit: 'minute', count: 1},
-							{timeUnit: 'minute', count: 10},
-							{timeUnit: 'hour', count: 1},
-						],
-					} : {}),
+					...(sampling ? {groupCount: 1920} : {}),
 					interpolationDuration: 0,
 					renderer: mock.created.find(value => value.type === 'AxisRendererX'),
 				});
@@ -247,6 +239,7 @@ describe('additional benchmark adapters C', () => {
 			assert.equal(config.timeScale.conflationThresholdFactor, undefined);
 			assert.equal(config.timeScale.precomputeConflationOnInit, undefined);
 			assert.ok(config.timeScale.minBarSpacing * 55550 < config.width);
+			assert.equal(config.timeScale.secondsVisible, undefined);
 			assert.equal(config.layout.attributionLogo, true);
 			for (const axis of [config.leftPriceScale, config.rightPriceScale]) {
 				assert.equal(axis.visible, true);
@@ -255,6 +248,7 @@ describe('additional benchmark adapters C', () => {
 			assert.deepEqual(lines.map(line => line.priceScaleId), ['left', 'left', 'right']);
 			for (const line of lines) {
 				assert.equal(line.autoscaleInfoProvider, undefined);
+				assert.equal(line.priceFormat.minMove, undefined);
 				assert.equal(line.pointMarkersVisible, false);
 				assert.equal(line.lastPriceAnimation, 0);
 			}

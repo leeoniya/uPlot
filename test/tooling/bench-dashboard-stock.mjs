@@ -124,14 +124,20 @@ function vendor(id) {
 		};
 	}
 	else if (base === 'amcharts') {
-		const entity = {new(root, options) { return {options, get(key) { return options[key]; }, set(key, value) { options[key] = value; return value; }}; }};
+		const entity = {new(root, options) { return {
+			options, get(key) { return options[key]; }, set(key, value) { options[key] = value; return value; },
+			markDirtyValues() {},
+		}; }};
 		globalThis.am5 = {
 			color: value => value,
 			Root: {new(host) {
 				const s = state(host, {width: Number.parseInt(host.style.width), height: Number.parseInt(host.style.height)});
 				const root = s.chart = {_state: s, container: {children: list()}, dispose: s.dispose,
 					get _logo() { assert.fail('The adapter must leave amCharts branding untouched'); },
-					events: {on(name, fn) { s.on(name, fn); return {dispose() { s.off(name, fn); }}; }}};
+					events: {
+						on(name, fn) { s.on(name, fn); return {dispose() { s.off(name, fn); }}; },
+						once(name, fn) { s.on(name, function run() { s.off(name, run); fn(); }); },
+					}};
 				s.corruptSeries = () => root.container.children.getIndex(0).series.values.pop();
 				s.corruptRows = () => { s.series[0].data.values = s.series[0].data.values.slice(1); };
 				return root;
@@ -308,7 +314,11 @@ function configuration(id, s) {
 	else if (id.startsWith('amcharts')) {
 		const chart = s.chart.container.children.getIndex(0);
 		assert.equal(chart.yAxes.length, 1);
-		assert.equal(chart.xAxes.getIndex(0).get('groupData'), sampled);
+		const xAxis = chart.xAxes.getIndex(0);
+		assert.equal(xAxis.get('groupData'), sampled);
+		assert.equal(xAxis.get('groupCount'), sampled ? WIDTH : undefined);
+		for (const key of ['baseInterval', 'groupInterval', 'groupIntervals', 'gridIntervals'])
+			assert.equal(Object.hasOwn(xAxis.options, key), false);
 		assert.equal(s.chart.autoResize, false);
 		assert.deepEqual(chart.children.getIndex(0).data.values, chart.series.values);
 		assert.ok(chart.get('cursor'));
@@ -381,7 +391,8 @@ function configuration(id, s) {
 		assert.equal(s.config.data.plot.marker.visible, false);
 		assert.equal(s.config.data.plot.animation.speed, 0);
 		assert.equal(s.config.data['scale-y-2'], undefined);
-		assert.equal(s.config.data.legend.layout, '1x5');
+		assert.deepEqual(s.config.data['scale-x'].transform, {type: 'date'});
+		assert.equal(s.config.data.legend.layout, 'float');
 		assert.equal(s.config.data.legend['vertical-align'], 'top');
 		assert.notEqual(s.config.data.tooltip?.visible, false);
 		assert.notEqual(s.config.data.plot.tooltip?.visible, false);

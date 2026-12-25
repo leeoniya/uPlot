@@ -52,16 +52,8 @@ export async function makeChartWithOptions(data, host, wait, runtimeOptions, {sa
 			layout: root.verticalLayout,
 		}));
 		const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
-			baseInterval: {timeUnit: 'minute', count: 1},
 			groupData: sampling,
-			...(sampling ? {
-				groupCount: 1920,
-				groupIntervals: [
-					{timeUnit: 'minute', count: 1},
-					{timeUnit: 'minute', count: 10},
-					{timeUnit: 'hour', count: 1},
-				],
-			} : {}),
+			...(sampling ? {groupCount: 1920} : {}),
 			interpolationDuration: 0,
 			renderer: am5xy.AxisRendererX.new(root, {}),
 		}));
@@ -118,7 +110,13 @@ export async function makeChartWithOptions(data, host, wait, runtimeOptions, {sa
 
 export async function updateChart(root, input, host, wait) {
 	const chart = root.container.children.getIndex(0);
-	await waitForRender(root, () => chart.series.each(series => series.data.setAll(input)));
+	await waitForRender(root, () => {
+		const axis = chart.xAxes.getIndex(0);
+		const regroup = axis.get('groupData') && chart.series.getIndex(0).data.values.length > 0;
+		chart.series.each(series => series.data.setAll(input));
+		// 5.25.4 picks the interval before it updates the visible range. Recheck it before reporting readiness.
+		if (regroup) root.events.once('frameended', () => axis.markDirtyValues());
+	});
 	if (wait) wait.textContent = 'Done!';
 }
 

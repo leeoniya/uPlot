@@ -192,7 +192,7 @@ describe('scientific benchmark adapters', () => {
 			const series = mock.data[i];
 			assert.equal(series.x, data.x);
 			assert.equal(series.y, [data.cpu, data.ram, data.tcp][i]);
-			assert.equal(series.options.capacity, 55550);
+			assert.equal(series.options.capacity, undefined);
 			assert.equal(series.options.isSorted, true);
 			assert.equal(series.options.dataEvenlySpacedInX, undefined);
 			assert.equal(series.options.containsNaN, undefined);

@@ -170,6 +170,7 @@ describe('framework benchmark adapters', () => {
 		assert.equal(x.type, 'number'); assert.equal(x.scale, 'time');
 		assert.deepEqual(x.domain, ['dataMin', 'dataMax']);
 		assert.equal(x.height, 'auto');
+		assert.equal(x.interval, 'equidistantPreserveStart');
 		assert.equal(x.ticks, undefined);
 		assert.equal(x.tickCount, undefined);
 		assert.equal(walk(state.tree, 'CartesianGrid')[0].props.verticalCoordinatesGenerator, undefined);

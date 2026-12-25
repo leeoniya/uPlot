@@ -110,7 +110,9 @@ Each chart has five same-unit signals on one Y axis, with time on the X axis.
 The source timestamps use milliseconds at one-minute intervals. Adapters convert timestamps to their native input formats.
 This workload does not use the original packed data in `bench/data.json`.
 
-Charts use native defaults except for the shared data, dimensions, colors, and necessary layout adjustments.
+Charts use the same [axis and data rules](../../scripts/benchmarks.md) as the single-chart benchmark.
+Adapters can indicate ascending timestamps. The libraries choose scale bounds, axis sizes, and ticks where their APIs support this.
+Recharts selects a non-overlapping tick interval with `equidistantPreserveStart`. This does not change the positions of the data points.
 Adapters disable animation and persistent point markers where needed. uPlot retains its default point visibility.
 Adapters use native legends where the library supplies them.
 Custom drawing adapters and some framework adapters supply a small legend where necessary.

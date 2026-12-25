@@ -257,6 +257,8 @@ describe('dashboard custom adapters (native API mocks; no browser)', () => {
 				const native = chart.instance;
 				if (name === 'lightweight') {
 					assert.equal(native.options.crosshair, undefined, 'retain the native crosshair defaults');
+					assert.equal(native.options.timeScale.minBarSpacing, undefined);
+					assert.equal(native.options.timeScale.secondsVisible, undefined);
 					assert.deepEqual(Array.from(chart.element.querySelectorAll('span'), node => node.textContent), SERIES.map(s => s.label));
 					for (const series of chart.series) {
 						assert.notEqual(series.options.crosshairMarkerVisible, false);
@@ -414,6 +416,7 @@ describe('dashboard custom adapters (native API mocks; no browser)', () => {
 		assert.deepEqual(sci.api.SciChartDefaults, {useWasm64: 0, useWasmSimd: 1, useNativeText: true});
 		for (const {dataSeries} of chart.instance.renderableSeries.items) {
 			assert.equal(dataSeries.x[0], small.x[0] / 1000);
+			assert.equal(dataSeries.options.capacity, undefined);
 			assert.equal(dataSeries.options.isSorted, true);
 			assert.equal(dataSeries.options.dataEvenlySpacedInX, undefined);
 			assert.equal(dataSeries.options.containsNaN, undefined);

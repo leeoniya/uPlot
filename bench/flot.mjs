@@ -84,7 +84,8 @@ function updateChart(chart, input, host, wait) {
 		chart.setData(chart.getData().map(({label, color, yaxis}, i) => ({
 			label, color, yaxis: yaxis?.n ?? yaxis, data: input[i],
 		})));
-		chart.setupGrid();
+		// Flot 4.2.6 keeps the previous axis ranges unless autoscaling is requested.
+		chart.setupGrid(true);
 		chart.draw();
 		chart.triggerRedrawOverlay();
 	}, wait);

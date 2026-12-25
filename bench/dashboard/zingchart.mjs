@@ -17,13 +17,13 @@ export async function makeChart(input, host, wait) {
 				data: {
 					type: 'line',
 					plotarea: {margin: 'dynamic'},
-					legend: {layout: '1x5', align: 'center', 'vertical-align': 'top'},
+					legend: {layout: 'float', align: 'center', 'vertical-align': 'top'},
 					plot: {
 						mode: 'fast', 'sampling-step': 1, 'smart-sampling': false,
 						'line-width': 1, shadow: false,
 						marker: {visible: false}, animation: {effect: 0, speed: 0},
 					},
-					'scale-x': {transform: {type: 'date', all: '%H:%i'}},
+					'scale-x': {transform: {type: 'date'}},
 					'scale-y': {placement: 'default'},
 					series: SERIES.map(({label, color}, i) => ({
 						text: label, scales: 'scale-x,scale-y', 'line-color': color, values: input[i],

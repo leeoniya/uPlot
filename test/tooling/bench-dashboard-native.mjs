@@ -92,6 +92,7 @@ function install(id) {
 	}});
 	if (type === 'dygraphs') globalThis.Dygraph = class {
 		static dateTicker() {}
+		static dateAxisLabelFormatter() {}
 		constructor(container, input, options) {
 			record(this, container, options); this.data = input; this.labels = [...options.labels];
 			this.layout_ = {setNames: options.labels.slice(1)};
@@ -216,14 +217,17 @@ function checkOptions(id, r) {
 			assert.ok(o.series.every(s => s.sampling === 'minmax' && s.lineStyle.width === 1 && s.showSymbol === false &&
 				s.silent === undefined && s.emphasis === undefined)); break;
 		case 'flot':
-			assert.equal(o.yaxes.length, 1); assert.equal(o.legend.noColumns, 5);
+			assert.equal(o.yaxes.length, 1);
+			assert.equal(o.legend.show, true); assert.equal(o.legend.noColumns, undefined);
 			assert.equal(o.interaction.redrawOverlayInterval, 0);
 			assert.equal(o.grid.hoverable, true); assert.equal(o.grid.autoHighlight, undefined);
 			assert.equal(o.xaxis.mode, 'time'); assert.equal(o.series.points.show, false); break;
 		case 'dygraphs':
 			assert.equal(o.legend, 'always'); assert.equal(o.drawPoints, false);
 			assert.equal(o.interactionModel, undefined, 'keep native mouse interactions and live legend');
-			assert.equal(o.axes.x.ticker, Dygraph.dateTicker); assert.equal(o.animatedZooms, false); break;
+			assert.equal(o.axes.x.ticker, Dygraph.dateTicker);
+			assert.equal(o.axes.x.axisLabelFormatter, Dygraph.dateAxisLabelFormatter);
+			assert.equal(o.animatedZooms, false); break;
 		case 'agcharts':
 			assert.deepEqual(Object.keys(o.axes), ['x', 'y']); assert.deepEqual(o.legend, {position: 'top'});
 			assert.equal(o.axes.x.type, 'time');

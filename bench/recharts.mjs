@@ -23,7 +23,8 @@ function buildChart(data, React, chart, {width, height}) {
 	return h(React.Fragment, null, title(React),
 		h(C.LineChart, {width, height: height - 40, data},
 			h(C.CartesianGrid, {stroke: 'rgba(0,0,0,0.1)', vertical: false}),
-			h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], height: 'auto', tickFormatter: calendarLabel}),
+			// Recharts considers every timestamp. Let it find a non-overlapping stride instead of measuring each candidate.
+			h(C.XAxis, {dataKey: 'time', type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], height: 'auto', interval: 'equidistantPreserveStart', tickFormatter: calendarLabel}),
 			h(C.YAxis, {yAxisId: 'percent', orientation: 'left', domain: ['auto', 'auto'], width: 'auto', tickFormatter: value => `${value}%`}),
 			h(C.YAxis, {yAxisId: 'mb', orientation: 'right', domain: ['auto', 'auto'], width: 'auto', tickFormatter: value => `${value} MB`}),
 			h(C.Legend, {verticalAlign: 'top'}),

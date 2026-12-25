@@ -218,6 +218,8 @@ describe('additional benchmark adapters B', () => {
 						assert.equal(series.values.length, 55550);
 					}
 					assert.equal(config['scale-x'].values, undefined);
+					assert.deepEqual(config['scale-x'].transform, {type: 'date'});
+					assert.equal(config.legend.layout, 'float');
 					assert.deepEqual(config.series.map(s => s.scales),
 						['scale-x,scale-y', 'scale-x,scale-y', 'scale-x,scale-y-2']);
 					for (const axis of [config['scale-x'], config['scale-y'], config['scale-y-2']]) {

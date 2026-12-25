@@ -9,8 +9,8 @@ export function makeChart(input, host, wait) {
 		labels: ['Time', ...SERIES.map(s => s.label)], colors: SERIES.map(s => s.color),
 		drawPoints: false, highlightCircleSize: 0,
 		animatedZooms: false,
-		legend: 'always', labelsDivWidth: WIDTH,
-		axes: {x: {ticker: Dygraph.dateTicker, axisLabelFormatter: value => new Date(value).toISOString().slice(11, 16)}},
+		legend: 'always',
+		axes: {x: {ticker: Dygraph.dateTicker, axisLabelFormatter: Dygraph.dateAxisLabelFormatter}},
 	});
 	if (wait) wait.textContent = 'Done!';
 	return chart;

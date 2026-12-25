@@ -66,8 +66,6 @@ function makeChartWithOptions(data, host, wait, runtimeOptions, {boost = {}} = {
 				boost: {
 					// Float32 GPU translations lose small increments in epoch milliseconds.
 					useGPUTranslations: false,
-					// Process the full series in one pass instead of spreading hover setup across frames.
-					chunkSize: 65536,
 					...boost,
 				},
 				title: {text: 'Server Events'},

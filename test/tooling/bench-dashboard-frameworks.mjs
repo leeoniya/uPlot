@@ -292,7 +292,10 @@ describe('dashboard React adapters', () => {
 				if (id === 'recharts') {
 					const C = globalThis.benchmarkRecharts;
 					assert.equal(committedReactProps(chart, C.LineChart)[0].margin, undefined);
-					assert.equal(committedReactProps(chart, C.XAxis)[0].height, 'auto');
+					const x = committedReactProps(chart, C.XAxis)[0];
+					assert.equal(x.height, 'auto');
+					assert.deepEqual(x.domain, ['dataMin', 'dataMax']);
+					assert.equal(x.interval, 'equidistantPreserveStart');
 					assert.equal(committedReactProps(chart, C.YAxis)[0].width, 'auto');
 					const tooltips = committedReactProps(chart, C.Tooltip);
 					assert.equal(tooltips.length, 1);

@@ -1,7 +1,12 @@
-import {prepRows} from './framework-runtime.mjs';
-import {colors, keys, sharedLabels, tcpFactor} from './server-events.mjs';
+import {colors, eachRow, keys, rowCount, sharedLabels, tcpFactor} from './server-events.mjs';
 
-export {prepRows as prepData};
+export function prepData(packed) {
+	const rows = new Array(rowCount(packed));
+	eachRow(packed, (time, cpu, ram, tcp, i) => {
+		rows[i] = {time, cpu, ram, tcp, scaledTcp: tcp * tcpFactor};
+	});
+	return rows;
+}
 
 function draw(chart, data, width, height, wait) {
 	// Plot has no retained data or size API. Remove its old figure before constructing the replacement.
@@ -10,7 +15,7 @@ function draw(chart, data, width, height, wait) {
 		width, height: height - 60, title: 'Server Events',
 		x: {type: 'utc', label: null}, y: {grid: true, label: null},
 		color: {domain: sharedLabels, range: colors, legend: true},
-		marks: keys.map((key, i) => Plot.lineY(data, {x: 'time', y: i === 2 ? d => d.tcp * tcpFactor : key,
+		marks: keys.map((key, i) => Plot.lineY(data, {x: 'time', y: key === 'tcp' ? 'scaledTcp' : key,
 			stroke: colors[i], strokeWidth: 1, tip: true,
 			channels: {value: key}, format: {stroke: false, y: false, value: v => i === 2 ? `${v} MB` : `${v}%`}})),
 	});

@@ -157,10 +157,7 @@ export async function makeChart(data, host, wait) {
 			['RAM', data.ram, 'percent', '#0000ff'],
 			['TCP Out', data.tcp, 'tcp', '#008000'],
 		]) {
-			const series = new XyDataSeries(wasmContext, {
-				dataSeriesName: name, capacity: data.x.length,
-				isSorted: true,
-			});
+			const series = new XyDataSeries(wasmContext, {dataSeriesName: name, isSorted: true});
 			let line;
 			try {
 				line = new FastLineRenderableSeries(wasmContext, {

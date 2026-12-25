@@ -34,7 +34,7 @@ function makeChart(data, host, wait) {
 				type: 'line',
 				title: {text: 'Server Events'},
 				plotarea: {margin: 'dynamic'},
-				legend: {layout: '1x3'},
+				legend: {layout: 'float'},
 				plot: {
 					mode: 'fast',
 					// Do not let the renderer skip samples when points outnumber pixels.
@@ -47,11 +47,7 @@ function makeChart(data, host, wait) {
 					animation: {effect: 0, speed: 0},
 				},
 				tooltip: {visible: false},
-				'scale-x': {
-
-					zooming: true,
-					transform: {type: 'date', all: '%m/%d/%y %H:%i'},
-				},
+				'scale-x': {zooming: true, transform: {type: 'date'}},
 				'scale-y': {placement: 'default', format: '%v%'},
 				'scale-y-2': {placement: 'opposite', format: '%v MB', guide: {visible: false}},
 				series: ['CPU', 'RAM', 'TCP Out'].map((text, i) => ({

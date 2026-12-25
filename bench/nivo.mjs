@@ -27,7 +27,7 @@ export function makeLineChart(component, data, host, wait) {
 	return mountLifecycleReact(data, host, (data, React, chart, {width, height}) =>
 		React.createElement(React.Fragment, null, title(React), React.createElement(Line, {
 			width, height: height - 40, data, margin: {top: 30, right: 32, bottom: 36, left: 60},
-			xScale: {type: 'time', format: 'native', precision: 'minute'},
+			xScale: {type: 'time', format: 'native'},
 			yScale: {type: 'linear', min: 'auto', max: 'auto', stacked: false},
 			xFormat: skipPointFormat, yFormat: skipPointFormat,
 			axisBottom: {format: '%b %d'}, enableGridX: false,

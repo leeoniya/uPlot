@@ -58,13 +58,23 @@ The local Dygraphs date formatter remains demo code, not a third-party library b
 Dependency cache filenames include the package path so source and distribution files cannot share a cache entry.
 Each runnable chart receives 55,550 rows and three data series: 166,650 input points, at 1920 × 600 CSS pixels.
 CPU and RAM share the left percentage axis. TCP Out uses the right MB axis where the library supports independent scales.
-Nivo, Observable Plot, and TimeChart use one numeric axis and label the third series `TCP Out (MB × 0.48)`.
-The multiplier applies only to its plotted values.
-Each library selects its own ticks and scale bounds. If a renderer requires explicit bounds, the adapter uses the data extent for each axis.
-The two Y axes use independent ticks where possible. The adapters request automatic axis sizes where the library supports them.
-Fixed-width axes can clip labels. Unovis needs identical margins for its two overlaid plots.
-Adapters can specify that each series has unique timestamps in ascending order. They do not declare uniform spacing or the absence of gaps or NaNs.
+Nivo, Observable Plot, and TimeChart use one numeric axis. Their adapters multiply TCP Out by `0.48` in `prepData()` for both input sizes.
+This keeps the stroke heights close to those on dual-axis charts. Each library still calculates its own range.
+The legends show `TCP Out (MB × 0.48)`. Observable Plot keeps the original MB values for its tooltip.
 DPR defaults to 1.
+
+The single-chart and dashboard adapters can specify that each series has unique timestamps in ascending order, as uPlot requires.
+They do not declare uniform spacing, identical timestamps across series, or the absence of gaps or NaNs.
+Each library selects its own scale bounds, tick positions, and axis sizes where the API supports this.
+The adapters do not supply tick lists, tick counts, or bounds from the fixture. The two Y axes use independent ticks where possible.
+
+Some renderers require explicit inputs:
+
+- D3-based renderers and visx construct scales from the current data. ECharts `linesGL` cannot infer bounds from polyline coordinates.
+  These adapters compute the required extents inside the timed chart operation.
+- Low-level renderers and libraries without automatic axis sizing need space for labels. Unovis requires identical margins for its two overlaid plots.
+  ChartGPU needs extra space on the right for the second Y axis. Fixed-width axes can clip labels.
+- Lightweight Charts needs a lower minimum bar spacing for `fitContent()` to show all 55,550 rows. Dashboard charts use the native minimum.
 
 The separate sine-stream demos use a fixed Y range of `[-6, 6]`. Each library generates its own ticks.
 uPlot and Chart.js use 300-pixel X spacing hints. D3 and ECharts derive a tick count hint from the plot width and that spacing.
@@ -153,13 +163,13 @@ The modules use these performance choices:
 | `d3-minmax` | The same canvas renderer, with streaming min/max reduction at roughly four samples per device pixel. No intermediate sampled arrays. |
 | `d3-svg` | The same aligned columns, scales, ticks, and pixel rounding. Three full-data SVG paths, SVG axes/grid, and an SVG cursor. No sampling or Canvas layer. |
 | `d3-svg-minmax` | The same SVG renderer, with the shared min/max reducer and density threshold. `d3.path()` receives reduced commands and builds SVG path strings. |
-| `chartjs` | Numeric points, `parsing: false`, `normalized: true`, native min/max sampling, and no animation or point markers. |
+| `chartjs` | Numeric points, `parsing: false`, native min/max sampling, and no animation or point markers. The adapter does not assume identical indices across datasets. |
 | `echarts` | One interleaved typed buffer, explicit dimensions, native min/max sampling, and no animation or point markers. |
-| `flot` | Native XY pairs and canvas lines, with automatic ranges on two y axes. `redrawOverlayInterval: 0` removes the fixed delay before the overlay callback. |
+| `flot` | Native XY pairs and canvas lines. `setupGrid(true)` recalculates the axis ranges after `setData()`. `redrawOverlayInterval: 0` removes the fixed delay before the overlay callback. |
 | `dygraphs` | Numeric timestamp rows and `Dygraph.dateTicker`, without per-row Date objects or CSV parsing. |
 | `apexcharts` | Native Canvas addon with `dataReducer.enabled: false`. The pinned scalar-line reducer only supports LTTB. |
 | `apexcharts-sampled` | The same Canvas addon with native LTTB enabled, `targetPoints: 1920`, and `threshold: 3840`. |
-| `highcharts` | Boost with typed data columns. `useGPUTranslations: false` avoids Float32 precision loss for epoch-millisecond timestamps. `chunkSize: 65536` lets Boost prepare hover data in one pass per series. |
+| `highcharts` | Boost with typed data columns. `useGPUTranslations: false` avoids Float32 precision loss for epoch-millisecond timestamps. |
 | `lightweight` | Native line conflation (`enableConflation: true`), two automatic axes, and a custom legend with visibility controls and attribution. |
 | `plotly` | WebGL `scattergl` line traces with typed arrays. |
 | `plotly-svg` | SVG `scatter` line traces with the same typed arrays. Native line simplification keeps its default. |
@@ -167,7 +177,7 @@ The modules use these performance choices:
 | `canvasjs` | Native canvas line chart, without animation or point markers. |
 | `zingchart` | Canvas output in fast mode, without trackers, point markers, or tooltips. Both `sampling-step: 1` and `smart-sampling: false` are necessary to draw every segment. |
 | `amcharts` | `groupData: false` disables date grouping. `minDistance: 0` disables distance-based line simplification. `exactLocationX: true` uses original timestamps. |
-| `amcharts-sampled` | Native date grouping with `groupCount: 1920`, average values, and one-minute, ten-minute, and one-hour intervals. `minDistance: 1`. No `exactLocationX` override. |
+| `amcharts-sampled` | Native date grouping with `groupCount: 1920`, average values, and `minDistance: 1`. amCharts detects the base interval and chooses the grouping interval. |
 | `bokeh` | WebGL lines, Float64 columns, separate automatic y ranges, and no level-of-detail sampling. Canvas fallback causes an error. |
 | `bokeh-canvas` | The same full Float64 columns and automatic axes, with `output_backend: 'canvas'`. No WebGL contexts. |
 | `d3fc` | WebGL lines and SVG axes. Public `scaleMapper` projects timestamps in double precision before upload. No sampling. |
@@ -255,7 +265,10 @@ The WebGL adapter requires three native GPU line paths and exposes the renderer-
 If neither WebGL2 nor WebGL1 is available, the adapter reports a context creation error instead of waiting for `render()`.
 Trace and memory runs check GPU completion, including WebGL2 fences. The rAF pass does not add a fence.
 
-Recharts selects its own ticks on a continuous time axis. The labels can show sample times instead of calendar boundaries.
+Recharts 3.11.3 considers every timestamp a tick candidate on the continuous time axis.
+The default collision check measures thousands of labels on each layout pass.
+Both adapters use `interval: 'equidistantPreserveStart'`. Recharts selects the smallest stride that avoids label collisions and keeps the first tick.
+This affects only the labels and ticks. The lines retain every point and the original time spacing.
 Recharts and MUI Charts measure the axes. Recharts also sizes the legend.
 
 The FusionTime base sets `minute: [1]` and empty arrays for `year`, `month`, `day`, `hour`, `second`, and `millisecond` in `xAxis.binning`.
@@ -289,10 +302,13 @@ Both variants receive all 55,550 rows across three series. No custom reduction o
 | Sampled variant | Native configuration | Sampling label |
 | --- | --- | --- |
 | `apexcharts-sampled` | `dataReducer: {enabled: true, targetPoints: 1920, threshold: 3840}` selects the pinned scalar-line LTTB path. | `LTTB (1920)` |
-| `amcharts-sampled` | `groupData: true`, `groupCount: 1920`, and intervals of one minute, ten minutes, and one hour. Series use `valueYGrouped: 'average'` and `minDistance: 1`. The configuration omits `exactLocationX`. | `avg+distance` |
+| `amcharts-sampled` | `groupData: true`, `groupCount: 1920`, and native grouping intervals. Series use `valueYGrouped: 'average'` and `minDistance: 1`. The configuration omits `exactLocationX`. | `avg+distance` |
 | `devextreme-sampled` | `aggregation: {enabled: true, method: 'avg'}` and `argumentAxis.aggregationGroupWidth: 1`. | `avg (1px)` |
 | `anychart-sampled` | Native main and scroller grouping defaults, without the base grouping-disable calls. Average mappings and `xScale('scatter')` remain unchanged. The visible scroller stays disabled. | `avg (calendar)` |
 | `fusiontime-sampled` | Omission of `xAxis.binning` selects default calendar bins. Average aggregation remains enabled. The base restricts bins to one minute. | `avg (calendar)` |
+
+After data replacement, amCharts 5.25.4 can keep the old grouping interval until resize.
+The sampled adapter calls `DateAxis.markDirtyValues()` after the first frame. This lets amCharts select the interval for the new range during the update.
 
 LTTB can lose one of two opposite extrema within a bucket. Average aggregation can attenuate or remove peaks.
 Grouping and distance-based simplification can also change timestamps and visible detail.
@@ -339,7 +355,7 @@ Highcharts copies columns internally. Plotly converts date-axis data and allocat
 Library-owned copies remain part of the measured initialization and memory costs.
 
 The adapters retain automatic y ranges and original timestamp values.
-Dygraphs uses the public date ticker to preserve calendar ticks with numeric timestamps.
+Dygraphs uses its date ticker and date axis formatter with numeric timestamps.
 
 Normal chart and legend construction still creates DOM elements inside initialization.
 

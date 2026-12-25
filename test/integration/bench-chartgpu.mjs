@@ -164,6 +164,7 @@ describe('ChartGPU benchmark adapter (no browser)', () => {
 		assert.equal(o.devicePixelRatio, undefined);
 		assert.equal(o.title, undefined);
 		assert.equal(o.theme, 'light');
+		assert.deepEqual(Object.keys(o.grid), ['right']);
 		assert.deepEqual(o.xAxis, {type: 'time'});
 		assert.equal(o.yAxis, undefined);
 		assert.deepEqual(o.axes.y.map(({tickFormatter, ...axis}) => axis), [

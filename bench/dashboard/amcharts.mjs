@@ -18,10 +18,8 @@ export async function makeChartWithOptions(input, host, wait, {sampling = false}
 		const chart = root.container.children.push(am5xy.XYChart.new(root, {layout: root.verticalLayout}));
 		chart.set('cursor', am5xy.XYCursor.new(root, {}));
 		const xAxis = chart.xAxes.push(am5xy.DateAxis.new(root, {
-			baseInterval: {timeUnit: 'minute', count: 1}, groupData: sampling,
-			...(sampling ? {groupCount: WIDTH, groupIntervals: [
-				{timeUnit: 'minute', count: 1}, {timeUnit: 'minute', count: 10}, {timeUnit: 'hour', count: 1},
-			]} : {}),
+			groupData: sampling,
+			...(sampling ? {groupCount: WIDTH} : {}),
 			interpolationDuration: 0, renderer: am5xy.AxisRendererX.new(root, {}),
 		}));
 		const yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {

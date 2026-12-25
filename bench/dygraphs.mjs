@@ -56,9 +56,7 @@ function makeChart(data, host, wait) {
 		axes: {
 			x: {
 				ticker: Dygraph.dateTicker,
-				axisLabelFormatter: function (d, gran) {
-					return dateFormat(d);
-				},
+				axisLabelFormatter: Dygraph.dateAxisLabelFormatter,
 				valueFormatter: function (d) {
 					return dateFormat(new Date(d));
 				}

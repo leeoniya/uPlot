@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as recharts from '../../bench/recharts.mjs';
 import * as muicharts from '../../bench/muicharts.mjs';
 import * as nivo from '../../bench/nivo.mjs';
+import * as nivoCanvas from '../../bench/nivo-canvas.mjs';
 import * as financialcharts from '../../bench/financialcharts.mjs';
 import * as visx from '../../bench/visx.mjs';
 import * as victory from '../../bench/victory.mjs';
@@ -80,6 +81,7 @@ function reactFixture() {
 	globalThis.benchmarkReact = {
 		Component: class {}, Fragment: 'Fragment',
 		createElement(type, props, ...children) { return {type, props: {...props, children: children.length === 1 ? children[0] : children}}; },
+		cloneElement({type, props}, overrides) { return {type, props: {...props, ...overrides}}; },
 		useState(initial) {
 			const record = active;
 			if (!('state' in record)) record.state = initial;
@@ -108,15 +110,17 @@ function reactFixture() {
 	const components = names => Object.fromEntries(names.split(' ').map(name => [name, name]));
 	globalThis.benchmarkRecharts = components('LineChart CartesianGrid XAxis YAxis Legend Tooltip Line');
 	globalThis.benchmarkMuiCharts = components('LineChart');
-	globalThis.benchmarkNivo = {Line: 'LineChart'};
+	globalThis.benchmarkNivo = {Line: 'LineChart', LineCanvas: 'LineChart'};
 	globalThis.benchmarkFinancialCharts = components('ChartCanvas Chart XAxis YAxis LineSeries');
 	globalThis.benchmarkD3Scale = {scaleTime: scale, scaleLinear: () => ({domain: () => [0, 1]})};
 	globalThis.benchmarkVisxScale = {scaleTime: scale, scaleLinear: scale};
 	globalThis.benchmarkVisxShape = components('LinePath');
 	globalThis.benchmarkVisxAxis = components('AxisBottom AxisLeft AxisRight');
 	globalThis.benchmarkVisxGrid = components('GridRows');
-	globalThis.benchmarkVictory = components('VictoryAxis VictoryLine VictoryLegend CanvasGroup');
-	globalThis.benchmarkVictory.Domain = {getDomainFromMinMax: (min, max) => [min, max]};
+	globalThis.benchmarkVictory = {
+		...components('VictoryAxis VictoryLine VictoryLegend CanvasGroup'),
+		Wrapper: {getDomain: () => [0, 1]},
+	};
 	return {
 		host, element, records, paths, observers,
 		defer() { deferGeometry = true; },
@@ -203,29 +207,74 @@ describe('retained framework resize hooks', () => {
 	}
 
 	const victoryData = ['cpu', 'ram', 'tcp'].map(key => data.map(row => ({x: new Date(row.time), y: row[key]})));
-	it('Victory shares live domains by unit and leaves constant bounds and ticks to the library', async () => {
-		const fixture = reactFixture();
-		const flat = [-26.01, -25.99];
-		globalThis.benchmarkVictory.Domain.getDomainFromMinMax = (min, max) => min === max ? flat : [min, max];
-		const chart = await victory.makeChart(victoryData, fixture.host);
-		function check(percent, mb) {
-			const axes = fixture.props('VictoryAxis'), lines = fixture.props('VictoryLine');
-			assert.deepEqual(axes.map(a => a.domain.y), [percent, percent, mb]);
-			for (const axis of axes) assert.equal(axis.tickCount, undefined);
-			lines.forEach((line, i) => assert.equal(line.domain, axes[i].domain));
-		}
-		try {
-			check([20, 60], [100, 200]);
-			for (const [cpu, percent] of [[[4, 7], [-9, 7]], [[-4, -7], [-9, -3]]]) {
-				const next = [cpu, [-9, -3], [-26, -26]].map(ys => ys.map((y, i) => ({x: victoryData[0][i].x, y})));
-				await victory.updateChart(chart, next);
-				check(percent, flat);
+	for (const [id, adapter] of Object.entries({victory, victoryCanvas})) {
+		it(`${id}: discovers time and separate unit domains from the live lines on each render`, async () => {
+			const fixture = reactFixture(), calls = [];
+			const {VictoryAxis, Wrapper} = globalThis.benchmarkVictory;
+			if (adapter === victoryCanvas) fixture.element.querySelectorAll = () => Array(3).fill(fixture.props('svg')[0]);
+			Wrapper.getDomain = ({children}, axis) => {
+				const inputs = children.map(({type, props}) => {
+					assert.equal(type, 'VictoryLine');
+					assert.equal(props.sortKey, null);
+					assert.equal(props.domain, undefined);
+					return props.data;
+				});
+				calls.push([axis, inputs]);
+				const values = inputs.flatMap(points => points.map(p => p[axis]));
+				const min = Math.min(...values), max = Math.max(...values);
+				if (axis === 'x') return [new Date(min - 1), new Date(max + 1)];
+				return min === max ? [min - 0.01, max + 0.01] : [min, max];
+			};
+			function check(input, percent, mb) {
+				assert.deepEqual(calls.splice(0), [['x', input], ['y', input.slice(0, 2)], ['y', input.slice(2)]]);
+				const axes = fixture.props(VictoryAxis), lines = fixture.props('VictoryLine');
+				assert.deepEqual(axes.map(a => a.domain.y), [percent, percent, mb]);
+				assert.deepEqual(axes[0].domain.x, [new Date(+input[0][0].x - 1), new Date(+input[0].at(-1).x + 1)]);
+				for (const axis of axes) {
+					assert.equal(axis.domain.x, axes[0].domain.x);
+					assert.equal(axis.tickCount, undefined);
+					assert.equal(axis.tickValues, undefined);
+					assert.equal(axis.padding, undefined);
+				}
+				assert.equal(lines.length, 3);
+				lines.forEach((line, i) => {
+					assert.equal(line.data, input[i]);
+					assert.equal(line.domain, axes[i].domain);
+					assert.equal(line.groupComponent.type, adapter === victoryCanvas ? 'CanvasGroup' : 'g');
+				});
 			}
-			await victory.resizeChart(chart, dimensions);
-			check([-9, -3], flat);
-		}
-		finally { victory.destroyChart(chart); }
-	});
+			const chart = await adapter.makeChart(victoryData, fixture.host);
+			try {
+				check(victoryData, [20, 60], [100, 200]);
+				const times = [500, 1000, 5000], flat = [-26.01, -25.99];
+				let next;
+				for (const [cpu, percent] of [[[-4, 7, -2], [-9, 7]], [[-4, -7, -5], [-9, -3]]]) {
+					next = [cpu, [-9, -3, -6], [-26, -26, -26]].map(ys => ys.map((y, i) => ({x: new Date(times[i]), y})));
+					await adapter.updateChart(chart, next);
+					check(next, percent, flat);
+				}
+				await adapter.resizeChart(chart, dimensions);
+				check(next, [-9, -3], flat);
+			}
+			finally { adapter.destroyChart(chart); }
+		});
+	}
+
+	for (const [id, adapter] of Object.entries({nivo, nivoCanvas})) {
+		it(`${id}: leaves sub-minute time precision and tick selection to Nivo`, async () => {
+			const fixture = reactFixture();
+			fixture.element.querySelector = () => fixture.paths[0];
+			const input = victoryData.map((points, i) => ({id: i, data: points}));
+			const chart = await adapter.makeChart(input, fixture.host);
+			try {
+				const [props] = fixture.props('LineChart');
+				assert.deepEqual(props.xScale, {type: 'time', format: 'native'});
+				assert.equal(props.axisBottom.tickValues, undefined);
+				assert.deepEqual(props.data[0].data.map(p => +p.x), [1000, 2000]);
+			}
+			finally { adapter.destroyChart(chart); }
+		});
+	}
 	for (const [id, adapter, input, selector] of [
 		['recharts', recharts, data, '.recharts-line-curve'], ['muicharts', muicharts, data, '.benchmark-line'],
 		['visx', visx, data, '.benchmark-line'], ['victory', victory, victoryData, 'g.benchmark-line path'],
@@ -258,7 +307,7 @@ describe('retained framework resize hooks', () => {
 	it('React: non-geometry readiness and empty row inputs do not snapshot SVG paths', async () => {
 		for (const [adapter, input] of [
 			[nivo, victoryData.map((points, i) => ({id: i, data: points}))], [financialcharts, data], [victoryCanvas, victoryData],
-			[recharts, []], [muicharts, []], [financialcharts, []], [visx, []],
+			[recharts, []], [muicharts, []], [financialcharts, []], [visx, []], [victory, []], [victoryCanvas, []],
 		]) {
 			const fixture = reactFixture(), wait = {textContent: 'waiting'};
 			fixture.element.querySelector = () => fixture.paths[0]; // Nivo checks for presence, not changed geometry.

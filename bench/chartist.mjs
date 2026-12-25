@@ -17,8 +17,8 @@ export function makeChart(data, host, wait) {
 	const C = benchmarkChartist;
 	chartHeading(host);
 	const element = document.createElement('div'); host.append(element);
-	const axis = (id, side, labelInterpolationFnc, offset) => ({id, side, type: C.autoScaleAxis(), labelInterpolationFnc, offset});
-	const axes = C.cartesianAxes([axis('time', 'bottom', calendarLabel, 35), axis('pct', 'left', v => `${v}%`, 60), axis('mb', 'right', v => `${v} MB`, 72)], {normalize: {multi: true}});
+	const axis = (id, side, labelInterpolationFnc) => ({id, side, type: C.autoScaleAxis(), labelInterpolationFnc});
+	const axes = C.cartesianAxes([axis('time', 'bottom', calendarLabel), axis('pct', 'left', v => `${v}%`), axis('mb', 'right', v => `${v} MB`)], {normalize: {multi: true}});
 	const line = (series, y) => C.line({series, y, lineSmooth: false, showPoint: false});
 	const chart = C.chart(element, {width: 1920, height: 576, data, axes, labels: 'svg',
 		layers: [C.axisGrid({axes: ['pct']}), line(['cpu', 'ram'], 'pct'), line(['tcp'], 'mb'), C.axisLabels()]});

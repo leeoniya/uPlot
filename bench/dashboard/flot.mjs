@@ -12,7 +12,7 @@ export async function makeChart(input, host, wait) {
 		yaxes: [{position: 'left'}],
 		series: {lines: {show: true}, points: {show: false}},
 		grid: {hoverable: true},
-		legend: {noColumns: 5, position: 'nw'},
+		legend: {show: true, position: 'nw'},
 		hooks: {drawOverlay: [complete]},
 	});
 	try {

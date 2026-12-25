@@ -90,8 +90,14 @@ function vendor(id) {
 		const list = () => ({values: [], push(value) { this.values.push(value); return value; },
 			getIndex(i) { return this.values[i]; }, each(fn) { this.values.forEach(fn); }});
 		chart.container = {children: list()};
-		chart.events = {on(name, callback) { on(name, callback); return {dispose() { off(name, callback); }}; }};
-		const entity = {new(root, options) { return {options}; }};
+		chart.events = {
+			on(name, callback) { on(name, callback); return {dispose() { off(name, callback); }}; },
+			once(name, callback) { on(name, function run() { off(name, run); callback(); }); },
+		};
+		const entity = {new(root, options) { return {
+			options, get(key) { return options[key]; },
+			markDirtyValues() { chart.animationTime = 1; },
+		}; }};
 		const xy = {xAxes: list(), yAxes: list(), series: list(), children: list()};
 		globalThis.am5 = {
 			Root: {new() { constructed({}); return chart; }}, color: value => value,
@@ -194,6 +200,11 @@ describe('bench-lifecycle-managed: native API contracts', () => {
 				await turn();
 				assert.equal(settled, false, 'must wait for native readiness');
 				assert.equal(wait.textContent, 'Updating...');
+				if (id === 'amcharts-sampled') {
+					state.complete();
+					await turn();
+					assert.equal(settled, false, 'wait for grouping against the new range');
+				}
 				assert.equal(await finish(state, updating), undefined, 'updates return no replacement handle');
 				assert.deepEqual(state.data(), input);
 				assert.equal(handle.store, store);

@@ -165,7 +165,8 @@ function checkConfig(id, r) {
 		assert.equal(o.options.responsive, false); assert.equal(o.options.animation, false);
 		assert.deepEqual(Object.keys(o.options.scales), ['x', 'y']);
 		assert.equal(o.options.scales.x.type, 'time');
-		assert.equal(o.options.normalized, true);
+		assert.equal(o.options.parsing, false);
+		assert.equal(o.options.normalized, undefined);
 		assert.equal(o.options.spanGaps, undefined);
 		assert.equal(o.options.plugins.legend, undefined, 'use the native top legend');
 		assert.equal(o.options.plugins.tooltip, undefined, 'keep native tooltips enabled');

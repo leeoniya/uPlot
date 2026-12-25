@@ -8,13 +8,16 @@ import * as echartsGL from '../../bench/echarts-gl.mjs';
 import * as graph2d from '../../bench/graph2d.mjs';
 import * as c3 from '../../bench/c3.mjs';
 import {prepData as vertexa} from '../../bench/vertexa.mjs';
-import {sharedLabels} from '../../bench/server-events.mjs';
+import {sharedLabels, unitLabels} from '../../bench/server-events.mjs';
 
 const packed = Object.freeze([7, 'epoch', 'idl', 'recv', 'send', 'writ', 'used', 'free',
 	10000, 83, 2, 87.95, 1, 25, 75, 10003, 99, 0, 0, 1, 50, 50]);
 
 it('scales only TCP on the single-axis adapters, without changing time spacing or the source fixture', () => {
+	assert.deepEqual(unitLabels, ['CPU (%)', 'RAM (%)', 'TCP Out (MB)']);
+	assert.deepEqual(sharedLabels, ['CPU (%)', 'RAM (%)', 'TCP Out (MB × 0.48)']);
 	for (const series of [nivo(packed), timechart(packed).series]) {
+		assert.deepEqual(series.map(s => s.id ?? s.name), sharedLabels);
 		assert.deepEqual(series.map(s => s.data.map(p => p.y)), [[17, 1], [25, 50], [87.95 * 0.48, 0]]);
 		for (const s of series) assert.equal(+s.data[1].x - +s.data[0].x, 180000);
 	}
@@ -67,9 +70,12 @@ it('charges Observable Plot replacement to update and resize, and keeps raw MB f
 	assert.equal(specs[1].marks[0].data, full);
 	assert.equal(specs[2].width, 1200);
 	assert.deepEqual(specs[2].color.domain, sharedLabels);
-	const tcp = specs[2].marks[2];
-	assert.equal(tcp.options.y(full[0]), 87.95 * 0.48);
-	assert.equal(tcp.options.format.value(full[0][tcp.options.channels.value]), '87.95 MB');
+	for (const spec of specs) {
+		const {data, options} = spec.marks[2];
+		assert.equal(options.y, 'scaledTcp');
+		assert.equal(data[0][options.y], 87.95 * 0.48);
+		assert.equal(options.format.value(data[0][options.channels.value]), '87.95 MB');
+	}
 	assert.equal(benchmarkMetadata['observable-plot'].update, 'rebuild');
 });
 

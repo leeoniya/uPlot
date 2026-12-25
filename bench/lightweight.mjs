@@ -29,7 +29,6 @@ function makeChart(data, host, wait) {
 		rightPriceScale: {visible: true, autoScale: true},
 		timeScale: {
 			timeVisible: true,
-			secondsVisible: false,
 			// The default 0.5px minimum prevents fitContent() from showing all 55,550 rows.
 			minBarSpacing: 0.0001,
 			// Native, zoom-dependent rendering; setData() still receives every sample.
@@ -64,7 +63,7 @@ function makeChart(data, host, wait) {
 				color: colors[i],
 				lineWidth: 1,
 				priceScaleId: i === 2 ? 'right' : 'left',
-				priceFormat: {type: 'custom', minMove: 0.01, formatter: value => format(value, i)},
+				priceFormat: {type: 'custom', formatter: value => format(value, i)},
 				pointMarkersVisible: false,
 				lastPriceAnimation: LightweightCharts.LastPriceAnimationMode.Disabled,
 				priceLineVisible: false,

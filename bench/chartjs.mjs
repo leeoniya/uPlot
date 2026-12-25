@@ -70,7 +70,6 @@ function makeChart(data, host, wait) {
 			animation: false,
 			maintainAspectRatio: false,
 			parsing: false,
-			normalized: true,
 			interaction: {
 				mode: 'nearest',
 				axis: 'x',

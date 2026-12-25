@@ -1,8 +1,10 @@
 export const keys = ['cpu', 'ram', 'tcp'];
 export const labels = ['CPU', 'RAM', 'TCP Out'];
 export const colors = ['red', 'blue', 'green'];
+export const unitLabels = ['CPU (%)', 'RAM (%)', 'TCP Out (MB)'];
+// Approximate the dual-axis stroke heights on charts with one Y scale.
 export const tcpFactor = 0.48;
-export const sharedLabels = ['CPU (%)', 'RAM (%)', 'TCP Out (MB × 0.48)'];
+export const sharedLabels = [unitLabels[0], unitLabels[1], `TCP Out (MB × ${tcpFactor})`];
 
 export function chartHeading(host, names = labels) {
 	const heading = document.createElement('div');

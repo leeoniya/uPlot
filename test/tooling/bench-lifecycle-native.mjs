@@ -57,7 +57,8 @@ describe('bench-lifecycle-native contracts', () => {
 		let created = 0;
 		const chart = {hooks: {drawOverlay: []}, getData() { return this.data; },
 			setData(data) { log.push('data'); this.data = data; },
-			setupGrid() { log.push('grid'); }, draw() { log.push('draw'); }, triggerRedrawOverlay() { log.push('overlay'); }};
+			setupGrid(autoScale) { log.push(['grid', autoScale]); },
+			draw() { log.push('draw'); }, triggerRedrawOverlay() { log.push('overlay'); }};
 		globalThis.$ = Object.assign(value => value, {plot(host, data, options) {
 			created++;
 			chart.data = data;
@@ -80,7 +81,7 @@ describe('bench-lifecycle-native contracts', () => {
 			wait.textContent = 'waiting'; log.length = 0;
 			const update = flot.updateChart(chart, input, {}, wait);
 			await pending(update, wait);
-			assert.deepEqual(log, ['data', 'grid', 'draw', 'overlay']);
+			assert.deepEqual(log, ['data', ['grid', true], 'draw', 'overlay']);
 			chart.hooks.drawOverlay.forEach(fn => fn(chart));
 			assert.equal(await update, chart);
 			assert.deepEqual(chart.data.map(s => [s.label, s.yaxis]), [['CPU', 1], ['RAM', 1], ['TCP Out', 2]]);
