@@ -4590,9 +4590,19 @@ var uPlot = (function() {
 			}
 		}
 		function batch(fn, _deferHooks = false) {
+			let prevCommit = queuedCommit;
+			let prevDeferHooks = deferHooks;
 			queuedCommit = true;
 			deferHooks = _deferHooks;
-			fn(self);
+			try {
+				fn(self);
+			} catch (error) {
+				queuedCommit = prevCommit;
+				deferHooks = prevDeferHooks;
+				commit();
+				if (hooksQueue.length > 0) queueMicrotask(flushHooks);
+				throw error;
+			}
 			_commit();
 			if (_deferHooks && hooksQueue.length > 0) queueMicrotask(flushHooks);
 		}
