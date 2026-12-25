@@ -405,6 +405,28 @@ describe('standalone issue demos', () => {
 		assertRamGap(f.u, 1, f.u.data[0].indexOf(91));
 	});
 
+	it('#1177 draws each step along the matching bar in all eight plots', async t => {
+		const f = await loadDemo('issue-1177-stepped-align.html');
+		t.after(() => f.destroy());
+		const row = [[0, 1], [0, -1], [1, -1], [1, 1]];
+		assert.deepEqual(f.plots.map(({ scales: { x } }) => [x.ori, x.dir]), [...row, ...row]);
+
+		for (const [i, u] of f.plots.entries()) {
+			const { ori } = u.scales.x;
+			const bars = u.series[1]._paths.fill.log.find(([op]) => op == 'rect').slice(1);
+			const line = u.series[2]._paths.stroke.log.flatMap(([, ...pts]) => pts);
+			for (let j = 0; j < 4; j++) {
+				const mid = u.valToPos(j + 0.5, 'x', true);
+				const y = u.valToPos(u.data[1][i < 4 ? j : j + 1], 'y', true);
+				const bar = bars.find(r => r[ori] < mid && mid < r[ori] + r[ori + 2]);
+				const end = line.findIndex(p => p[ori] > mid);
+				assert.ok(Math.abs((ori ? bar[0] + bar[2] : bar[1]) - y) <= u.pxRatio);
+				assert.equal(line[end - 1][1 - ori], Math.round(y));
+				assert.equal(line[end][1 - ori], Math.round(y));
+			}
+		}
+	});
+
 	it('#823 keeps full-domain bounds and live status through drag and legend toggles', async () => {
 		const f = await loadDemo('issue-823-full-domain-scan.html');
 		try {

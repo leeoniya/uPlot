@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uPlot #1177: stepped alignment on reversed axes</title>
+<style>
+  #plots { display: grid; grid-template-columns: repeat(4, 300px); gap: 6px; }
+  @media (max-width: 1233px) { #plots { grid-template-columns: repeat(2, 300px); } }
+  @media (max-width: 621px) { #plots { grid-template-columns: 300px; } }
+</style>
+<script src="issue-build.js"></script>
+
+<body>
+<p><a href="https://github.com/leeoniya/uPlot/pull/1177">#1177</a>:
+The blue steps should follow the orange bars. In 1.6.32, they disagree when X runs right to left or bottom to top.
+On master, all eight plots match.</p>
+<div id="plots"></div>
+<script type="module">
+const uPlot = await loadIssueBuild('1.6.32');
+const plots = document.querySelector('#plots');
+const xs = [0, 1, 2, 3, 4];
+const ys = [2, 8, 4, 6, 3];
+
+for (const align of [1, -1]) {
+  for (const [ori, dir] of [[0, 1], [0, -1], [1, -1], [1, 1]]) {
+    new uPlot({
+      title: `align ${align}, ori ${ori}, dir ${dir}`,
+      width: 300, height: 260,
+      padding: [17, 25, 0, 0],
+      legend: { show: false }, cursor: { show: false },
+      scales: {
+        x: { time: false, ori, dir },
+        y: { ori: 1 - ori, range: [0, 10] },
+      },
+      axes: ori ? [{ side: 3, size: 35 }, { side: 2 }] : [{}, { size: 41 }],
+      series: [
+        {},
+        { paths: uPlot.paths.bars({ align, size: [1] }), stroke: 'darkorange', fill: 'rgba(255,140,0,0.25)', points: { show: false } },
+        { paths: uPlot.paths.stepped({ align }), stroke: 'blue', width: 3, points: { show: true, size: 8 } },
+      ],
+    }, [xs, ys, ys], plots);
+  }
+}
+</script>
