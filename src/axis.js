@@ -28,20 +28,20 @@ function textWidth(ctx, text) {
 
 function measureAxisLabels(axis, pxRatio) {
 	let values = axis._values;
-	let font = axis.font[0];
-	// Rotation and tuple padding can request the same measurements in one layout.
-	if (axis._labelValues === values && axis._widthFont === font)
+	// Both fonts are fixed. Layout clears _labelValues and a DPR change also clears _labelTexts.
+	if (axis._labelValues === values)
 		return;
 
 	let texts = axis._labelTexts ??= [];
 	let widths = axis._labelWidths ??= [];
-	if (axis._widthFont !== font)
-		texts.length = 0;
-
-	let byText, ctx;
+	let alt = axis._emphFont;
+	let byText, ctx, emphCtx;
 	for (let i = 0; i < values.length; i++) {
 		let text = values[i] == null ? null : '' + values[i];
-		if (text === texts[i])
+		let emph = alt && axis._emph?.[i];
+		// Leave normal labels untouched unless they start with the reserved prefix.
+		let key = alt && text != null && (emph || text[0] == '\0') ? (emph ? '\0e' : '\0n') + text : text;
+		if (key === texts[i])
 			continue;
 
 		// Index the previous view once, before overwriting its first changed slot.
@@ -50,16 +50,16 @@ function measureAxisLabels(axis, pxRatio) {
 			for (let j = 0; j < texts.length; j++)
 				byText.set(texts[j], widths[j]);
 		}
-		let width = byText.get(text);
+		let width = byText.get(key);
 		if (width == null) {
-			width = text == null ? 0 : textWidth(ctx ??= measureContext(font), text) / pxRatio;
-			byText.set(text, width);
+			width = text == null ? 0 : textWidth(emph ?
+				(emphCtx ??= measureContext(alt[0])) : (ctx ??= measureContext(axis.font[0])), text) / pxRatio;
+			byText.set(key, width);
 		}
-		texts[i] = text;
+		texts[i] = key;
 		widths[i] = width;
 	}
 	texts.length = widths.length = values.length;
-	axis._widthFont = font;
 	axis._labelValues = values;
 }
 

@@ -117,7 +117,7 @@ function textCorners(text, height, align, baseline) {
 }
 
 // Interpret the drawing log without changing the shared canvas mock or its methods.
-function textDraws(u) {
+function textDraws(u, font = testFont) {
 	let state = { font: '', textAlign: 'left', textBaseline: 'top', matrix: [1, 0, 0, 1, 0, 0] };
 	const stack = [];
 	const draws = [];
@@ -138,7 +138,7 @@ function textDraws(u) {
 				const cos = Math.cos(args[0]), sin = Math.sin(args[0]);
 				state.matrix = [a * cos + c * sin, b * cos + d * sin, c * cos - a * sin, d * cos - b * sin, e, f];
 			}
-			else if (name === 'fillText' && state.font === testFont) {
+			else if (name === 'fillText' && state.font === font) {
 				const [text, x, y] = args;
 				const [a, b, c, d, e, f] = state.matrix;
 				const point = (dx, dy) => [a * (x + dx) + c * (y + dy) + e, b * (x + dx) + d * (y + dy) + f];
@@ -621,6 +621,107 @@ describe('automatic axis size and overflow padding', () => {
 		assert.deepEqual(u.axes[1]._labelWidths, [5, 0, 10]);
 		assert.equal(u.axes[1]._size, 20);
 		assert.deepEqual(measured(testFont), ['0', '10']);
+	});
+
+	it('selects zero on numeric axes without adding a split', async () => {
+		const font = testFont.replace('10px', '20px');
+		const emph = { show: true, font };
+		const u = await chart([
+			tickAxis(2, ['1', '2', '3'], { splits: [1, 2, 3], emph }),
+			tickAxis(3, ['0', '50', '100'], { emph }),
+		]);
+		assert.deepEqual(u.axes[0]._splits, [1, 2, 3]);
+		assert.deepEqual(textDraws(u, font).map(d => d.text), ['0']);
+	});
+
+	it('measures and draws the same label in both fonts, reusing widths when emphasis moves', async () => {
+		let major = 50;
+		const font = testFont.replace('10px', '20px');
+		const labels = ['same', 'same', 'same'];
+		const u = await chart([{ show: false }, tickAxis(3, () => labels, {
+			emph: { font, show: (self, s, date) => date == null && s === major },
+		})]);
+		const axis = u.axes[1];
+		assert.deepEqual(axis._labelWidths, [20, 40, 20]);
+		assert.equal(axis._size, 50);
+		assert.equal(textDraws(u, font).length, 1);
+		assert.equal(textDraws(u).length, 2);
+		major = 0;
+		u.redraw(false, true);
+		await Promise.resolve();
+		assert.deepEqual(axis._labelWidths, [40, 20, 20]);
+		assert.deepEqual(measured(testFont), ['same']);
+		assert.deepEqual(measured(font), ['same']);
+		major = null;
+		u.redraw(false, true);
+		await Promise.resolve();
+		assert.equal(axis._size, 30);
+		major = 100;
+		u.setPxRatio(1.25);
+		await Promise.resolve();
+		assert.deepEqual(axis._labelWidths, [20, 20, 40]);
+		assert.equal(textDraws(u, font.replace('20px', '25px')).length, 1);
+	});
+
+	it('reuses splits and emphasis flags without mixing widths when matches appear and disappear', async () => {
+		const font = testFont.replace('10px', '20px');
+		let splits = [0, 50];
+		const u = await chart([{ show: false }, tickAxis(3, (self, values) => {
+			assert.equal(values, self.axes[1]._splits);
+			return values.map(s => s === 50 ? '\0eA' : 'A');
+		}, {
+			splits: () => splits,
+			emph: { font, show: (self, s) => s === 100 },
+		})]);
+		const axis = u.axes[1];
+		assert.equal(axis._emph, null);
+		assert.equal(axis._labelTexts[0], 'A');
+		assert.deepEqual(axis._labelWidths, [5, 15]);
+
+		splits = [0, 50, 100];
+		u.redraw(false, true);
+		await Promise.resolve();
+		const flags = axis._emph;
+		assert.deepEqual(axis._labelWidths, [5, 15, 10]);
+		splits = [0, 50];
+		u.redraw(false, true);
+		await Promise.resolve();
+		assert.equal(axis._emph, null, 'discard the match beyond the shorter split list');
+		assert.deepEqual(measured(testFont), ['A', '\0eA']);
+
+		splits = [0, 100];
+		u.redraw(false, true);
+		await Promise.resolve();
+		assert.equal(axis._emph, flags);
+		assert.deepEqual(axis._labelWidths, [5, 10]);
+	});
+
+	it('classifies ordinal values once and keeps the label, tick and grid filters independent', async () => {
+		const seen = [];
+		const u = await chart([tickAxis(2, (self, splits) => splits, {
+			splits: [0, 1, 2],
+			filter: (self, splits) => splits.map(s => s === 50 ? null : s),
+			ticks: { stroke: 'green', filter: (self, splits) => splits.map(s => s === 0 ? null : s) },
+			grid: { stroke: 'red', filter: (self, splits) => splits.map(s => s === 100 ? null : s) },
+			emph: { show: (self, s) => { seen.push(s); return s === 50; }, stroke: 'blue', width: 3, dash: [5, 2] },
+		}), { show: false }], { scales: { x: { time: false, distr: 2 } } });
+		assert.deepEqual(seen, [0, 50, 100]);
+		assert.deepEqual(u.axes[0]._values, [0, null, 100]);
+		const lines = [];
+		let stroke, width, dash;
+		for (const [op, arg] of u.ctx.log) {
+			if (op === 'strokeStyle') stroke = arg;
+			if (op === 'lineWidth') width = arg;
+			if (op === 'setLineDash') dash = arg[0];
+			if (op === 'moveTo') lines.push([arg[0], stroke, width, dash]);
+		}
+		assert.deepEqual(lines, [
+			[400, 'green', 2, []], [200, 'blue', 3, [5, 2]],
+			[0, 'red', 2, []], [200, 'blue', 3, [5, 2]],
+		]);
+		u.redraw(false);
+		await Promise.resolve();
+		assert.deepEqual(seen, [0, 50, 100]);
 	});
 
 	it('reuses unchanged label measurements and truncates the cache for replacement arrays', async () => {

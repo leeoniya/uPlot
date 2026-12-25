@@ -276,9 +276,9 @@ export function timeAxisStamps(stampCfg, fmtDate) {
 // TODO: will need to accept spaces[] and pull incr into the loop when grid will be non-uniform, eg for log scales.
 // currently we ignore this for months since they're *nearly* uniform and the added complexity is not worth it
 export function timeAxisVals(tzDate, stamps) {
-	return (self, splits, axisIdx, foundSpace, foundIncr) => {
-		let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] =
-			stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
+	return (self, splits, axisIdx, foundSpace, foundIncr, filtered, mark) => {
+		let row = stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
+		let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] = row;
 
 		// NaN keeps comparisons numeric and makes every field roll over on the first tick.
 		let prevYear = NaN;
@@ -288,43 +288,48 @@ export function timeAxisVals(tzDate, stamps) {
 		let prevMins = NaN;
 		let prevSecs = NaN;
 
-		return splits.map(split => {
+		return splits.map((split, i) => {
 			let date = tzDate(split);
+			let rollover;
 
-			// Keep the calls direct: a loop over the six readers slows down native Dates.
-			let newYear = getFullYear(date);
-			let newMnth = getMonth(date);
-			let newDate = getDate(date);
-			let newHour = getHours(date);
-			let newMins = getMinutes(date);
-			let newSecs = getSeconds(date);
+			// A single template has no rollovers and needs no calendar fields.
+			if (row.length > 2) {
+				// Keep the calls direct: a loop over the six readers slows down native Dates.
+				let newYear = getFullYear(date);
+				let newMnth = getMonth(date);
+				let newDate = getDate(date);
+				let newHour = getHours(date);
+				let newMins = getMinutes(date);
+				let newSecs = getSeconds(date);
 
-			let stamp = (
-				newYear != prevYear && fmtYear ||
-				newMnth != prevMnth && fmtMonth ||
-				newDate != prevDate && fmtDay ||
-				newHour != prevHour && fmtHour ||
-				newMins != prevMins && fmtMinute ||
-				newSecs != prevSecs && fmtSecond ||
-				                       fmt
-			);
+				rollover = (
+					newYear != prevYear && fmtYear ||
+					newMnth != prevMnth && fmtMonth ||
+					newDate != prevDate && fmtDay ||
+					newHour != prevHour && fmtHour ||
+					newMins != prevMins && fmtMinute ||
+					newSecs != prevSecs && fmtSecond
+				);
 
-			prevYear = newYear;
-			prevMnth = newMnth;
-			prevDate = newDate;
-			prevHour = newHour;
-			prevMins = newMins;
-			prevSecs = newSecs;
+				prevYear = newYear;
+				prevMnth = newMnth;
+				prevDate = newDate;
+				prevHour = newHour;
+				prevMins = newMins;
+				prevSecs = newSecs;
+			}
 
-			return stamp(date);
+			if (mark) {
+				mark(split, i, date, rollover);
+				if (filtered[i] == null)
+					return null;
+			}
+
+			return (rollover || fmt)(date);
 		});
 	}
 }
 
-// for when axis.values is defined as a static fmtDate template string
-export function timeAxisVal(tzDate, stamp) {
-	return (self, splits) => splits.map(split => stamp(tzDate(split)));
-}
 
 export const _timeSeriesStamp = '{YYYY}-{MM}-{DD} {h}:{mm}{aa}';
 

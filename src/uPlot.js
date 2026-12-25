@@ -150,7 +150,6 @@ import {
 	numIncrs,
 	binIncrs,
 	log10ExpIncrs,
-	timeAxisVal,
 	timeAxisVals,
 	makeNumAxisVals,
 	numAxisVals,
@@ -298,19 +297,18 @@ function snapAsinh(self, dataMin, dataMax, key) {
 const snapNumX = makeSnapX();
 const snapNumY = makeSnapNum(rangeYAuto);
 
-function pxRatioFont(font, pxRatio) {
-	let fontSize, fontSizeCss;
-	font = font.replace(/(\d*\.?\d+)px\b/, (m, p1) => (fontSize = round((fontSizeCss = +p1) * pxRatio)) + 'px');
-	return [font, fontSize, fontSizeCss];
-}
-
 function syncFontSize(axis, pxRatio) {
-	if (axis.show) {
-		[axis.font, axis.labelFont].forEach(f => {
-			let size = roundDec(f[2] * pxRatio, 1);
-			f[0] = f[0].replace(/[0-9.]+px/, size + 'px');
-			f[1] = size;
-		});
+	for (let key of ['font', 'labelFont', '_emphFont']) {
+		let f = axis[key];
+		if (f) {
+			let init = isStr(f);
+			if (init)
+				f = axis[key] = [f];
+			// Always scale the original CSS size, not the previous rounded size.
+			f[0] = f[0].replace(/(\d*\.?\d+)px\b/, (_, n) => {
+				return (f[1] = roundDec((f[2] ??= +n) * pxRatio, init ? 0 : 1)) + 'px';
+			});
+		}
 	}
 }
 
@@ -1099,7 +1097,8 @@ export default function uPlot(opts, data, then) {
 		if (pxRatioChanged) {
 			pxRatio = self.pxRatio;
 			axes.forEach(axis => {
-				syncFontSize(axis, pxRatio);
+				if (axis.show)
+					syncFontSize(axis, pxRatio);
 				axis._labelTexts = null;
 			});
 		}
@@ -1118,7 +1117,7 @@ export default function uPlot(opts, data, then) {
 			let show = axis.show && (sc._rawY != null ? sc._rawY[0] : sc.min) != null;
 			axesChanged = axesChanged || axis._show != show;
 			axis._show = show;
-			axis._splits = axis._values = axis._labelValues = null;
+			axis._splits = axis._values = axis._emph = axis._labelValues = null;
 			early ||= show && axis._early;
 
 			if (show && (axis._sizeHint > 0 || axis.label != null && axis.labelSize > 0))
@@ -1474,27 +1473,37 @@ export default function uPlot(opts, data, then) {
 			initAxisStroke(axis.border);
 
 			let av = axis.values;
+			let emph = axis.emph;
+			let timed = isTime && (isArr(av) ? isArr(av[0]) : !isFn(av));
 
-			axis.values = (
-				// static array of tick values
-				isArr(av) && !isArr(av[0]) ? fnOrSelf(av) :
-				// temporal
-				isTime ? (
-					// config array of fmtDate string tpls
-					isArr(av) ?
-						timeAxisVals(_tzDate, timeAxisStamps(av, _fmtDate)) :
-					// fmtDate string tpl
-					isStr(av) ?
-						timeAxisVal(_tzDate, _fmtDate(av)) :
-					av || (_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate)))
-				) : av || _numAxisVals
-			);
+			axis.values = !timed ? fnOrSelf(av || _numAxisVals) : av != null ?
+				timeAxisVals(_tzDate, timeAxisStamps(isStr(av) ? [[0, av]] : av, _fmtDate)) :
+				(_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate)));
+
+			if (emph?.show) {
+				// Reuse one array, leaving _emph null when nothing matches. Only the built-in
+				// time formatter passes a date; forEach passes the splits array instead.
+				let flags = [];
+				axis._timed = timed;
+				axis._mark = (split, i, date, rollover) => {
+					flags[i] = emph.show === true ? (isTime ? !!rollover : split === 0) :
+						emph.show(self, split, timed ? date : isTime ? _tzDate(split) : undefined);
+					if (flags[i])
+						axis._emph = flags;
+				};
+
+				axis._emphFont = emph.font;
+
+				if (emph.stroke != null)
+					initAxisStroke(emph);
+				if (emph.stroke || emph.width != null || emph.dash)
+					axis.ticks._emph = axis.grid._emph = emph;
+			}
 
 			let filterBase = !logExp && (distr == 3 || distr == 4) ? log : null;
 			axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
 
-			axis.font      = pxRatioFont(axis.font, pxRatio);
-			axis.labelFont = pxRatioFont(axis.labelFont, pxRatio);
+			syncFontSize(axis, pxRatio);
 			axis.labelGap  ??= isVt ? 8 : 0;
 			axis.labelSize ??= isVt ? (axis.labelFont[2] ?? 12) + axis.labelGap : 30;
 
@@ -2252,32 +2261,34 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function drawOrthoLines(lines, axisIdx, offs, filts, ori, pos0, len) {
-		let width = roundDec(lines.width * pxRatio, 3);
-		let stroke = lines.stroke(self, axisIdx);
-		let offset = pxAlign == 1 ? (width % 2) / 2 : 0;
-
-		translateOffset(offset);
-		setCtxStroke(stroke, width, lines.dash, lines.cap);
-		ctx.beginPath();
-
+		let stroke;
 		let pos1 = pos0 + len;
-		for (let i = 0; i < offs.length; i++) {
-			if (filts[i] != null) {
-				let off = offs[i];
-				if (ori == 0) {
-					ctx.moveTo(off, pos0);
-					ctx.lineTo(off, pos1);
-				}
-				else {
-					ctx.moveTo(pos0, off);
-					ctx.lineTo(pos1, off);
+		let emph = lines._emph;
+		let flags = emph && axes[axisIdx]._emph;
+
+		// Separate paths keep translucent emphasized lines from painting over normal ones.
+		for (let pass = 0; pass < (flags ? 2 : 1); pass++) {
+			let style = pass ? emph : lines;
+			if (style.stroke)
+				stroke = style.stroke(self, axisIdx);
+			let width = roundDec((style.width ?? lines.width) * pxRatio, 3);
+			let offset = pxAlign == 1 ? (width % 2) / 2 : 0;
+
+			translateOffset(offset);
+			setCtxStroke(stroke, width, style.dash ?? lines.dash, lines.cap);
+			ctx.beginPath();
+
+			for (let i = 0; i < offs.length; i++) {
+				if (filts[i] != null && (!flags || flags[i] == pass)) {
+					let off = offs[i];
+					ctx.moveTo(ori ? pos0 : off, ori ? off : pos0);
+					ctx.lineTo(ori ? pos1 : off, ori ? off : pos1);
 				}
 			}
+
+			ctx.stroke();
+			translateOffset(-offset);
 		}
-
-		ctx.stroke();
-
-		translateOffset(-offset);
 	}
 
 	function drawAxesGrid() {
@@ -2354,23 +2365,19 @@ export default function uPlot(opts, data, then) {
 			let angle = axis._rotate * -PI/180;
 
 			let basePos  = pxRound(axis._pos * pxRatio);
-			let shiftAmt = (tickSize + axisGap) * shiftDir;
-			let finalPos = basePos + shiftAmt;
-			    y        = ori == 0 ? finalPos : 0;
-			    x        = ori == 1 ? finalPos : 0;
+			x = y = basePos + (tickSize + axisGap) * shiftDir;
 
-			let font         = axis.font[0];
-			let textAlign    = axis.align == 1 ? LEFT :
-			                   axis.align == 2 ? RIGHT :
-			                   angle > 0 ? LEFT :
-			                   angle < 0 ? RIGHT :
-			                   ori == 0 ? "center" : side == 3 ? RIGHT : LEFT;
+			let font         = axis.font;
+			let emph         = axis._emph && axis._emphFont;
+			let align        = axis.align || (angle > 0 || side == 1 ? 1 : angle < 0 || side == 3 ? 2 : 0);
+			let textAlign    = align == 1 ? LEFT : align == 2 ? RIGHT : "center";
 			let textBaseline = angle ||
 			                   ori == 1 ? "middle" : side == 2 ? TOP   : BOTTOM;
 
-			setFontStyle(font, fillStyle, textAlign, textBaseline);
+			if (!emph)
+				setFontStyle(font[0], fillStyle, textAlign, textBaseline);
 
-			let lineHeight = axis.font[1] * axis.lineGap;
+			let lineHeight = font[1] * axis.lineGap;
 
 			let canOffs = _splits.map(val => pxRound(getPos(val, scale, plotDim, plotOff)));
 
@@ -2380,6 +2387,9 @@ export default function uPlot(opts, data, then) {
 				let val = _values[i];
 
 				if (val != null) {
+					if (emph)
+						setFontStyle((axis._emph[i] ? emph : font)[0], fillStyle, textAlign, textBaseline);
+
 					if (ori == 0)
 						x = canOffs[i];
 					else
@@ -2387,7 +2397,7 @@ export default function uPlot(opts, data, then) {
 
 					val = "" + val;
 
-					let _parts = val.indexOf("\n") == -1 ? [val] : val.split(/\n/gm);
+					let _parts = val.indexOf("\n") == -1 ? [val] : val.split("\n");
 
 					for (let j = 0; j < _parts.length; j++) {
 						let text = _parts[j];

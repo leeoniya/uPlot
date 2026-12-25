@@ -125,6 +125,68 @@ it('applies custom time stamps at year boundaries and passes the chosen interval
 	assert.ok(labels.includes('x in 60s intervals'));
 });
 
+it('shares the formatter date with emphasis and distinguishes rollovers from exact midnight', async t => {
+	const midnight = Date.UTC(2024, 0, 1) / 1000;
+	const xs = [midnight - 3600, midnight, midnight + 3600];
+	for (const values of [undefined, '{HH}:{mm}', [[3600, '{HH}', '{YYYY}']], () => ['a', 'b', 'c']]) {
+		const seen = [];
+		let calls = 0;
+		const u = new uPlot({
+			width: 500, height: 300, dom: { uplot: false }, legend: { show: false },
+			tzDate: ts => { calls++; return uPlot.tzDate(ts * 1000, 'UTC'); },
+			axes: [{
+				incrs: [3600], splits: xs, values,
+				emph: { font: 'bold 12px serif', show(self, split, date) {
+					seen.push([split, date.getHours()]);
+					return date.getHours() === 0;
+				} },
+			}, { show: false }],
+			series: [{}, {}],
+		}, [xs, [1, 2, 3]], document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.equal(calls, 3);
+		assert.deepEqual(seen, [[xs[0], 23], [xs[1], 0], [xs[2], 1]]);
+		assert.deepEqual(u.axes[0]._emph, [false, true, false]);
+	}
+});
+
+it('keeps the original split and date when a label filter edits its input', async t => {
+	const xs = [3600, 7200, 10800];
+	const seen = [];
+	const u = new uPlot({
+		width: 500, height: 300, dom: { uplot: false },
+		tzDate: ts => uPlot.tzDate(ts * 1000, 'UTC'),
+		axes: [{
+			splits: () => xs.slice(), values: '{HH}',
+			filter(self, splits) { splits[1] = null; return splits; },
+			emph: { stroke: 'blue', show(self, s, d) { seen.push([s, d.getHours()]); return s === 7200; } },
+		}],
+		series: [{}, {}],
+	}, [xs, [1, 2, 3]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	assert.deepEqual(seen, [[3600, 1], [7200, 2], [10800, 3]]);
+	assert.deepEqual(u.axes[0]._values, ['01', null, '03']);
+	assert.deepEqual(u.axes[0]._splits, xs);
+	assert.deepEqual(u.axes[0]._emph, [false, true, false]);
+});
+
+it('emphasizes the first context label and subsequent rollover stamps with show: true', async t => {
+	const midnight = Date.UTC(2024, 0, 1);
+	const xs = [midnight - 3600000, midnight, midnight + 3600000];
+	const date = new Date();
+	const u = new uPlot({
+		width: 500, height: 300, ms: 1, dom: { uplot: false },
+		tzDate: ts => { date.setTime(ts); return uPlot.tzDate(date, 'UTC'); },
+		axes: [{ incrs: [3600000], splits: xs, emph: { show: true, font: 'bold 12px serif' } }],
+		series: [{}, {}],
+	}, [xs, [1, 2, 3]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	assert.deepEqual(u.axes[0]._emph, [true, true, false]);
+});
+
 it('compiles a static time-axis template once with the chart formatter', async () => {
 	let axisCompiles = 0;
 	const u = new uPlot({

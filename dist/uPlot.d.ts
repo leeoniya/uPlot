@@ -1481,6 +1481,19 @@ declare namespace uPlot {
 
 		export interface Border extends OrthoLines {}
 
+		export interface Emphasis {
+			/** Select unfiltered splits. Time scales supply the date in the chart time zone.
+			 * With a time stamp table, true selects rollovers. This includes the first label if it uses a rollover format.
+			 * On numeric scales, true selects zero if it is a split. For custom time formats, use a callback. */
+			show: boolean | ((self: uPlot, split: number, date?: Date | DateZoned) => boolean);
+			/** Font for the selected labels. The base font sets the line height. */
+			font?: CanvasRenderingContext2D['font'];
+			/** Overrides for the selected ticks and grid lines. Each inherits its other properties from its own style. */
+			stroke?: Stroke;
+			width?: number;
+			dash?: number[];
+		}
+
 		interface FilterableOrthoLines extends OrthoLines {
 			/** can filter which splits render lines. e.g splits.map(v => v % 2 == 0 ? v : null) */
 			filter?: Filter;
@@ -1515,6 +1528,9 @@ declare namespace uPlot {
 
 		/** font used for axis values. runtime changes to font, lineGap, and side are unsupported. */
 		font?: CanvasRenderingContext2D['font'];
+
+		/** Emphasize selected tick labels, ticks and grid lines. */
+		emph?: Axis.Emphasis;
 
 		/** font-size multiplier for multi-line axis values (similar to CSS line-height: 1.5em) */
 		lineGap?: number; // 1.5

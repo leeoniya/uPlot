@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Axis emphasis · uPlot</title>
+	<link rel="stylesheet" href="../src/uPlot.css">
+	<style>
+		body { margin: 0; background: #f5f7fa; color: #1b2c40; font: 14px/1.5 system-ui, sans-serif; }
+		main { max-width: 1240px; margin: auto; padding: clamp(12px, 2vw, 28px); }
+		header, .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+		header { justify-content: space-between; margin-bottom: 18px; }
+		h1, h2, p { margin: 0; }
+		h1 { font-size: 25px; }
+		h2 { font-size: 17px; }
+		p { margin-top: 4px; color: #465c73; }
+		label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+		input { accent-color: #1b65bd; margin: 0; width: 16px; height: 16px; }
+		section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+		article { min-width: 0; background: white; border: 1px solid #dce3ec; border-radius: 10px; padding: 16px; }
+		.plot { margin: 12px 0; }
+		code { display: block; background: #f1f5f9; padding: 8px 12px; border-radius: 5px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+		@media (max-width: 900px) { section { grid-template-columns: minmax(0, 1fr); } }
+	</style>
+</head>
+<body>
+	<main>
+		<header>
+			<div>
+				<h1>Axis emphasis</h1>
+				<p>Compare automatic and custom rules on the same 48 hours of data.</p>
+			</div>
+			<div class="controls">
+				<label><input type="checkbox" id="bold" checked> Bold labels</label>
+				<label><input type="checkbox" id="lines" checked> Highlight ticks and grid lines</label>
+			</div>
+		</header>
+		<section aria-label="Axis emphasis examples">
+			<article id="time-auto">
+				<h2>Time · Automatic</h2>
+				<p>The first tick and each new day show the date in UTC.</p>
+			</article>
+			<article id="time-custom">
+				<h2>Time · Callback</h2>
+				<p>Only midnight gets emphasis. The first tick is noon UTC.</p>
+			</article>
+			<article id="number-auto">
+				<h2>Numeric · Automatic</h2>
+				<p>Highlight zero on the Y axis if it is a tick.</p>
+			</article>
+			<article id="number-custom">
+				<h2>Numeric · Callback</h2>
+				<p>Highlight the two thresholds at −20 and +20 instead of zero.</p>
+			</article>
+		</section>
+	</main>
+	<script type="module">
+		import uPlot from '../src/uPlot.js';
+
+		const start = Date.UTC(2026, 0, 1, 12) / 1000;
+		const hours = Array.from({length: 193}, (_, i) => i / 4);
+		const times = hours.map(h => start + h * 3600);
+		const values = hours.map(h => 25 * Math.sin(h / 3) + 7 * Math.cos(h / 1.2) + 3 * Math.sin(h * 2));
+		const bold = document.querySelector('#bold');
+		const lines = document.querySelector('#lines');
+
+		function example(id, time, show) {
+			const card = document.getElementById(id);
+			const host = document.createElement('div');
+			host.className = 'plot';
+			const code = document.createElement('code');
+
+			card.append(host, code);
+
+			let plot;
+			function render() {
+				plot?.destroy();
+				const style = {
+					...(bold.checked && {font: 'bold 12px system-ui'}),
+					...(lines.checked && {stroke: '#bd4b12', width: 2, dash: [5, 3]}),
+				};
+				const emph = {show, ...style};
+				const props = Object.entries(style).map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
+				code.textContent = `emph: { show: ${show}${props.length ? ',\n  ' + props.join(', ') : ''} }`;
+				const axis = {
+					font: '12px system-ui', stroke: '#283c52',
+					grid: {stroke: '#e1e7ee', width: 1},
+					ticks: {stroke: '#a4b1bf', width: 1, size: 7},
+				};
+				const x = time ? {
+					incrs: [6, 12, 24].map(h => h * 3600),
+					values: [[0, '{HH}:{mm}', '\n{MMM} {D}', '\n{MMM} {D}', '\n{MMM} {D}', null, null, null, 1]],
+					emph,
+				} : {incrs: [6, 12, 24]};
+
+				plot = new uPlot({
+					width: host.clientWidth, height: 226,
+					padding: [10, [8, 40], 0, 0],
+					legend: {show: false}, cursor: {show: false},
+					tzDate: s => uPlot.tzDate(s * 1000, 'UTC'),
+					scales: {x: {time}, y: {range: [-40, 40]}},
+					series: [{}, {stroke: '#1b65bd', width: 2, points: {show: false}}],
+					axes: [
+						{...axis, ...x, space: 46, size: uPlot.autoAxisSize},
+						{...axis, incrs: [10], space: 18, emph: time ? undefined : emph},
+					],
+				}, [time ? times : hours, values], host);
+			}
+
+			render();
+			new ResizeObserver(() => plot.setSize({width: host.clientWidth, height: plot.height})).observe(host);
+			return render;
+		}
+
+		const examples = [
+			example('time-auto', true, true),
+			example('time-custom', true, (u, split, date) => date.getHours() === 0),
+			example('number-auto', false, true),
+			example('number-custom', false, (u, split) => Math.abs(split) === 20),
+		];
+		document.querySelector('.controls').onchange = () => examples.forEach(render => render());
+	</script>
+</body>
+</html>

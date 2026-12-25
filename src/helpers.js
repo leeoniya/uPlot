@@ -1,5 +1,5 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { abs, assign, clamp, closestIdx, fnOrSelf, max, min, retNull } from './utils.js';
+import { abs, assign, clamp, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
 import { ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
@@ -287,7 +287,19 @@ export function axesCalc(self, ori, fullDim, data0) {
 		if (ordinal)
 			[splits, _incr] = ordinalTicks(splits, data0);
 
-		let values = axis._values = axis.values(self, axis.filter(self, splits, i, _space, _incr), i, _space, _incr);
+		// Classify real splits, not the nulls in the label filter. Built-in time
+		// formatters can classify each split while they have its zoned date.
+		let mark = axis._mark;
+		let timed = axis._timed;
+		if (mark && !timed)
+			splits.forEach(mark);
+
+		// Only a non-default filter can edit the splits in place.
+		let filtered = axis.filter === retArg1 ? splits : axis.filter(self, mark ? splits.slice() : splits, i, _space, _incr);
+		let values = axis._values = timed ? axis.values(self, splits, i, _space, _incr, filtered, mark) :
+			axis.values(self, filtered, i, _space, _incr);
+		if (axis._emph)
+			axis._emph.length = splits.length;
 
 		// rotating of labels only supported on bottom x axis
 		axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
