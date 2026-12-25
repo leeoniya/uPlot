@@ -363,7 +363,7 @@ function validateChart({variant, chart, host, input, operation}) {
 	if (variant === 'highcharts-svg' && (chart.options?.boost?.enabled !== false || chart.series?.length !== 3 || chart.series.some(series => series.boosted)))
 		throw new Error('highcharts-svg must render three non-boosted series.');
 	if (variant === 'uplot' && chart.series.some(series => series._paths != null || series.points?._paths != null))
-		throw new Error('uPlot retained paths despite cache.paths:false. Rebuild dist before benchmarking.');
+		throw new Error('uPlot retained paths by default. Rebuild dist before benchmarking.');
 	if (variant === 'chartjs' && (!chart || globalThis.Chart.getChart(host.firstElementChild) !== chart))
 		throw new Error('Chart.js makeChart must return its registered chart instance.');
 	if (variant === 'echarts' && (!chart || globalThis.echarts.getInstanceByDom(host) !== chart))

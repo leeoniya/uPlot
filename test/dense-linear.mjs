@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 async function draw(ys, { xs = ys.map((_, i) => i), pixels = 2, x = {}, ori = 0, dir = 1, mode = 1, series = {}, bands } = {}) {
 	const u = new uPlot({

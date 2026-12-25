@@ -74,7 +74,7 @@ declare class uPlot {
 	/** .u-under dom element */
 	readonly under: HTMLDivElement | null;
 
-	/** clears and redraws the canvas. if rebuildPaths = false, uses cached series' Path2D objects */
+	/** Clears and redraws the canvas. With rebuildPaths = false, reuses valid paths and rebuilds missing paths. */
 	redraw(rebuildPaths?: boolean, recalcAxes?: boolean): void;
 
 	/** batches operations synchronously, without the implicit microtask queue */
@@ -481,7 +481,8 @@ declare namespace uPlot {
 	}
 
 	export interface CacheOptions {
-		/** series and point path caches. preserves cached disp colors and point sizes */
+		/** Series and point paths. By default, retention starts on redraw(false), a focus repaint, or a series visibility change.
+		 * Set true to retain paths from the first draw, or false to discard them after every draw. Does not affect disp colors or point sizes. */
 		paths?: boolean;
 		/** retained data arrays and disp caches. disposes the source data, not a refresh */
 		data?: boolean;
@@ -598,7 +599,7 @@ declare namespace uPlot {
 
 		plugins?: Plugin[];
 
-		/** caches to retain after rendering (default: all) */
+		/** Cache retention after each draw. By default, uPlot retains data and starts to retain paths on demand. */
 		cache?: CacheOptions;
 	}
 

@@ -3281,7 +3281,7 @@ function uPlot(opts, data, then) {
 	const under = self.under = domRoot && opts.dom?.under !== false ? placeDiv(UNDER, wrap) : null;
 	if (domRoot) wrap.appendChild(can);
 	const over = self.over = domRoot && opts.dom?.over !== false ? placeDiv(OVER, wrap) : null;
-	const usePathCache = opts.cache?.paths ?? true;
+	let usePathCache = opts.cache?.paths;
 	const useDataCache = opts.cache?.data ?? true;
 	const pxAlign = +(opts.pxAlign ?? 1);
 	const pxRound = pxRoundGen(pxAlign);
@@ -4883,6 +4883,7 @@ function uPlot(opts, data, then) {
 	self.redraw = (rebuildPaths, recalcAxes) => {
 		shouldLayout ||= recalcAxes;
 		if (rebuildPaths !== false) reuseX(scaleX._rawY != null);
+		else usePathCache ??= true;
 		commit();
 	};
 	function setRange(key, min, max) {
@@ -4951,6 +4952,7 @@ function uPlot(opts, data, then) {
 			pt != null && moveCursorEl(pt);
 		}
 		if (showChanged) {
+			usePathCache ??= true;
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
 			let reselect = true && hasLegendSelection();
@@ -5033,7 +5035,10 @@ function uPlot(opts, data, then) {
 			}
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
-			if (focus.alpha != 1 || focus.promote) commit();
+			if (focus.alpha != 1 || focus.promote) {
+				usePathCache ??= true;
+				commit();
+			}
 			return true;
 		}
 		return false;

@@ -1,8 +1,7 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../../scripts/instrument.mjs';
-import uPlot from '../../src/uPlot.js';
+import uPlot from '../helpers/with-path-cache.mjs';
 import Flatbush from '../../demos/lib/flatbush.js';
 import { scatterPlugin } from '../../demos/lib/scatterPlugin.js';
 import { readText } from '../../demos/demoResources.js';

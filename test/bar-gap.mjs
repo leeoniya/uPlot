@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-8, `${message}: ${actual} != ${expected}`);
 const data = [[0, 1, 2], [4, 6, 8]];

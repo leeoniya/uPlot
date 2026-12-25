@@ -65,7 +65,7 @@ for (const variant of order) {
 		replacements.push({route, pattern: pattern.source, count: 9, originalSha256: hash(source)});
 	}
 	else if (modifier === 'nocursor')
-		replace(['/bench/uplot.mjs'], 'cache: {paths: false},', 'cache: {paths: false},\n\t\tcursor: {show: false},', 1);
+		replace(['/bench/uplot.mjs'], 'const opts = {', 'const opts = {\n\t\tcursor: {show: false},', 1);
 	else if (modifier === 'nopromote')
 		replace(localStyles, 'will-change: transform;', 'will-change: auto;', 2);
 	for (const dependency of dependencies) {

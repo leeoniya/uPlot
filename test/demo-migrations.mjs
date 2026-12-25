@@ -1,7 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 import { getDemoSteps } from '../scripts/demoSteps.mjs';
 import { withSeededRandom } from '../scripts/withSeededRandom.mjs';
 import trendlines from '../demos/trendlines.js';

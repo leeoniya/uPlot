@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot, { withPathCache } from './helpers/with-path-cache.mjs';
 import { BAND_CLIP_FILL, BAND_CLIP_STROKE } from '../src/paths/utils.js';
 
 // Observe private state in one in-memory module only; production APIs stay unchanged.
@@ -22,7 +21,8 @@ async function probeBandCaches() {
 	return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 }
 
-const { default: ProbedPlot, caches } = await probeBandCaches();
+const { default: Probe, caches } = await probeBandCaches();
+const ProbedPlot = withPathCache(Probe);
 
 function makeProbedPlot(options) {
 	const f = makePlot({ ...options, Plot: ProbedPlot });

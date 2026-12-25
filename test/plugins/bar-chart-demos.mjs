@@ -7,7 +7,8 @@ import multiBars from '../../demos/multi-bars.js';
 import { getDemoSteps } from '../../scripts/demoSteps.mjs';
 import { withSeededRandom } from '../../scripts/withSeededRandom.mjs';
 
-const rects = (plot, si) => plot.series[si]._paths.fill.log
+const drawnPaths = new WeakMap();
+const rects = (plot, si) => drawnPaths.get(plot.series[si]).fill.log
 	.filter(entry => entry[0] === 'rect').flatMap(entry => entry.slice(1));
 
 function valueLabels(plot) {
@@ -22,7 +23,7 @@ function assertColors(plot, statuses) {
 	const palette = ['#33BB55', '#F79420', '#BB1133'];
 	for (const channel of ['fill', 'stroke']) {
 		const colors = [...new Set(statuses.map(status => palette[status] + (channel === 'fill' ? 'A0' : '')))];
-		const paths = plot.series[1]._paths[channel];
+		const paths = drawnPaths.get(plot.series[1])[channel];
 		assert.ok(paths instanceof Map);
 		assert.deepEqual([...paths.keys()].sort(), colors.sort());
 		for (const [color, path] of paths) {
@@ -47,10 +48,20 @@ describe('bar chart demos', () => {
 	let bodyChildren;
 
 
-	beforeEach(() => {
+	beforeEach(t => {
 		plots = [];
 		bodyChildren = new Set(document.body.children);
 
+		// The demo steps return their plots after the first draw has already finished.
+		const bars = uPlot.paths.bars;
+		t.mock.method(uPlot.paths, 'bars', opts => {
+			const build = bars(opts);
+			return (u, si, ...args) => {
+				const paths = build(u, si, ...args);
+				drawnPaths.set(u.series[si], paths);
+				return paths;
+			};
+		});
 	});
 
 	afterEach(() => {

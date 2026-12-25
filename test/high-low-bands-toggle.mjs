@@ -1,7 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 function assertDrawing(u, visible, filled) {
 	const defaults = () => ({ clips: [], dash: [], strokeStyle: '#000', fillStyle: '#000', lineWidth: 1, offset: [0, 0] });

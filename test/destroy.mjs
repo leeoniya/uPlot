@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 const frame = () => new Promise(requestAnimationFrame);
 const paths = u => u.series.slice(1).map(s => s._paths);
@@ -161,7 +160,7 @@ describe('destroy cache disposal', () => {
 			it(`clears mixed-sign stack endpoints and baselines (percent=${percent}, typed=${typed})`, async () => {
 				const input = mixedData(typed);
 				const original = structuredClone(input);
-				const u = new uPlot({ ...stackOptions(input, percent), cache: { data: true, paths: true } }, input, document.body);
+				const u = new uPlot({ ...stackOptions(input, percent), cache: { data: true } }, input, document.body);
 				try {
 					await frame();
 					const normalize = rows => rows.map(row => row.map((value, i) => percent ? value / (value < 0 ? [4, 5, 3][i] : [5, 4, 6][i]) : value));
@@ -298,7 +297,7 @@ describe('destroy cache disposal', () => {
 		let opts, calls = 0;
 		const error = new Error('destroy hook failed');
 		const u = new uPlot({
-			...stackOptions(input, true), data: input, cache: { data: true, paths: true },
+			...stackOptions(input, true), data: input, cache: { data: true },
 			hooks: { init: [(u, internalOpts) => { opts = internalOpts; }] },
 		}, input, document.body);
 		try {

@@ -48,9 +48,8 @@ uPlot uses `dist/uPlot.iife.min.js` and `dist/uPlot.min.css`, not source modules
 The benchmark records SHA-256 hashes of these assets in `runner.sourceSha256`.
 If the assets are missing or source changes need a new bundle, run `npm run build` before the benchmark.
 The benchmark does not rebuild them automatically.
-The uPlot demo and benchmark set `cache: {paths: false}`. Data caching keeps its default behavior.
-Path construction remains measured, but uPlot releases the cached paths after each commit.
-The benchmark checks that uPlot releases series and point paths after drawing.
+The demo and benchmark use the default cache policy of each uPlot build.
+The benchmark measures path construction and checks that the local build releases series and point paths after each draw.
 
 The other libraries and CDN dependencies use minified production builds.
 Flot uses its published `dist/es5/jquery.flot.js` bundle, which is minified despite its filename and includes the time plugin.
@@ -140,7 +139,7 @@ The modules use these performance choices:
 
 | Variant | Chart configuration |
 | --- | --- |
-| `uplot` | Aligned columns, native pixel-level path reduction, and `cache.paths: false`. |
+| `uplot` | Aligned columns, native pixel-level path reduction, and default cache settings. |
 | `swiftplot` | `plot()` draws three `line()` marks on Canvas 2D. Each line uses native min/max reduction per device-pixel column. The chart uses the native x tooltip. |
 | `d3` | Aligned columns and a canvas line generator, without point objects or external sampling. |
 | `d3-minmax` | The same canvas renderer, with streaming min/max reduction at roughly four samples per device pixel. No intermediate sampled arrays. |

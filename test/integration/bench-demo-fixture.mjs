@@ -485,7 +485,7 @@ describe('shared benchmark demo fixture and standalone boot', () => {
 				assert.equal(document.body.dataset.benchDemo, 'uplot');
 				assert.equal(document.getElementById('wait').closest('.uplot'), null);
 				assert.deepEqual(data, [[600], [25], [25], [3]]);
-				assert.deepEqual(options.cache, {paths: false});
+				assert.equal(options.cache, undefined);
 				assert.equal(document.getElementById('wait').textContent, 'Rendering...');
 				return instance;
 			};

@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 const ops = log => log.flatMap(([name, ...entries]) => entries.map(args => ({name, args})));
 const counts = (path, op) => ops(path.log).filter(e => e.name == op).length;

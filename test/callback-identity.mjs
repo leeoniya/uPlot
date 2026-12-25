@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 function chart(t, { x = {}, y = {}, axis, series = {}, init }, data = [[0, 1, 2], [2, 7, 8]]) {
 	const u = new uPlot({

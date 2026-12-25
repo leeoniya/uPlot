@@ -123,7 +123,7 @@ Use --dashboard --help for that workload. The lifecycle details below describe t
 Default chart variants (${benchmarkVariants.length}), fastest first by reference init + update + resize: ${benchmarkVariants.join(', ')}.
 No mode runs idle automatically. Explicit --variant idle runs a diagnostic, not a memory subtraction offset.
 uplot uses the local IIFE build. uplot-release uses pinned uPlot ${demoDependencies['uplot-release'][0].version} IIFE/CSS from jsDelivr.
-The release keeps its native behavior, including path caching when cache.paths:false is unsupported.
+Each uPlot build uses its default cache policy.
 LightningChart runs when LIGHTNINGCHART_LICENSE supplies a runtime key.
 JSCharting is demo-only: version 3.4.0 retains destroyed charts across repeated samples.
 ChartGPU runs in the default suite and requires hardware WebGPU.

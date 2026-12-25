@@ -127,6 +127,8 @@ See [numeric range policy](../README.md#numeric-range-policy), [axis layout and 
 - Rounding to common tick intervals takes about 80% less time in a [Node microbenchmark](#rounding-microbenchmark). This measures the rounding helpers, not a full chart draw.
 - Faster linear path construction, fewer `Path2D` copies, and less DOM allocation during cursor movement.
 - Redraws reuse valid extrema, paths, and label measurements. `uPlot.join()` does less work for tables with matching X columns.
+- By default, uPlot retains data but discards paths until `redraw(false)`, a focus repaint, or a change in series visibility.
+  Set `cache.paths: true` to retain paths from the first draw. Set `cache.paths: false` to discard paths after every draw.
 - `cache.paths` and `cache.data` independently control what uPlot retains after a draw. `u.clearCache()` releases either or both without a redraw.
 - Data disposal is for static charts. Interactions, resizing, and pixel ratio changes can require the original data.
 - `destroy()` releases data and path caches without modifying caller-owned arrays. Repeated calls have no effect.

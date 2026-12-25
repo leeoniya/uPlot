@@ -887,17 +887,24 @@ See [axis sizing performance](investigations/axis-size-performance.md) for zoom 
 
 #### Cache Retention
 
-`cache` selects which categories to retain after rendering. Omitted categories default to `true`.
+By default, uPlot retains data but discards series and point paths after each draw. It starts to retain paths for the rest of the chart's lifetime on the first of these events:
 
-The `paths` category covers both series and point paths. This includes the last unfiltered path that the point builder retains across filtered draws.
+- A call to `redraw(false)` or `redraw(false, true)`.
+- A focus change that dims other series or changes the paint order (`focus.alpha != 1` or `focus.promote`).
+- A change in series visibility, including a legend click or a call to `setSeries()`.
 
-```js
-cache: { paths: false, data: false }
-```
+The first such draw can rebuild paths. Later draws reuse valid paths. Data and geometry changes still invalidate paths.
 
-This configuration discards both categories after rendering. `cache: { data: false }` discards data but retains paths.
+| Option | Effect |
+| --- | --- |
+| `cache: { paths: true }` | Retain paths from the first draw. |
+| `cache: { paths: false }` | Discard paths after every draw, even after a legend click, focus change, or `redraw(false)`. |
+| `cache: { data: false }` | Discard data without changing the path policy. |
+| `cache: { paths: false, data: false }` | Discard both categories after every draw. |
 
-`clearCache()` discards all categories immediately without scheduling a redraw. An explicit selector discards only categories set to `true`:
+The `paths` category includes the last unfiltered path that the point builder retains across filtered draws.
+
+`clearCache()` discards all categories immediately. It does not schedule a redraw or change the retention policy. An explicit selector discards only categories set to `true`:
 
 ```js
 u.clearCache({ paths: true }); // Paths only.

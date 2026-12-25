@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 
 const indices = ys => ys.map((_, i) => i);
 const calls = (log, method) => log.flatMap(([name, ...args]) => name === method ? args : []);

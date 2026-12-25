@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 import { ageTicks, calendarTicks, createLogTimeDemo, latencyData, recentTimeTransform } from '../demos/log-time-axis.js';
 
 const second = 1000;

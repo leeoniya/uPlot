@@ -60,7 +60,6 @@ function makeChart(data, host, wait, UPlot = uPlot) {
 		title: "Server Events",
 		width: 1920,
 		height: 600,
-		cache: {paths: false},
 	//	ms:     1,
 	//	cursor: {
 	//		x: false,

@@ -129,10 +129,18 @@ describe('random label rotation demo', () => {
 			await mountSeededDemo();
 	});
 
+	function trackPlot() {
+		if (demo && u !== demo.plot) {
+			u = demo.plot;
+			// Request retention before the new chart's queued initial draw.
+			u.redraw(false);
+		}
+	}
+
 	async function mountSeededDemo() {
 		await withSeededRandom(() => {
 			demo = createDemo(root);
-			u = demo.plot;
+			trackPlot();
 		});
 		await Promise.resolve();
 	}
@@ -330,12 +338,12 @@ describe('random label rotation demo', () => {
 		clearDrawLog();
 		input(id).value = String(value);
 		input(id).dispatchEvent(new Event(event));
+		trackPlot();
 		await Promise.resolve();
 	}
 
 	async function selectCount(count) {
 		await change('series-count', count, 'input');
-		u = demo.plot;
 	}
 
 	async function toggle(id, checked) {
@@ -345,7 +353,7 @@ describe('random label rotation demo', () => {
 		}
 		input(id).checked = checked;
 		input(id).dispatchEvent(new Event('change'));
-		u = demo.plot;
+		trackPlot();
 		await Promise.resolve();
 	}
 

@@ -7,7 +7,7 @@ const data = [[0, 50, 100], [10, 20, 30], [40, null, 60], [70, 80, 90]];
 const range = (self, min, max) => [min, max];
 const frame = async () => { await new Promise(requestAnimationFrame); };
 
-async function plot(table, { isolate = false, prox = -1, lock = false } = {}) {
+async function plot(table, { isolate = false, prox = -1, lock = false, cache } = {}) {
 	const legends = [];
 	const seriesEvents = [];
 	const scales = [];
@@ -17,6 +17,7 @@ async function plot(table, { isolate = false, prox = -1, lock = false } = {}) {
 		height: 400,
 		pxRatio: 1,
 		padding: [0, 0, 0, 0],
+		cache,
 		legend: { isolate },
 		cursor: { lock, focus: { prox }, dataIdx: (self, si, idx) => idx },
 		focus: { alpha: 0.25 },
@@ -329,6 +330,25 @@ for (const table of [false, true]) {
 			});
 		}
 
+		for (const paths of [undefined, false]) {
+			it(`legend visibility changes respect cache.paths=${paths ?? 'auto'}`, async t => {
+				const f = await plot(table, { cache: { paths } });
+				t.after(() => f.destroy());
+				const s = f.u.series[1];
+				s.points.show = () => true;
+				assert.equal(s._paths, null);
+				f.mouse('click', f.row(2).querySelector('.u-label'));
+				await f.assertVisible([true, false, true]);
+				const line = s._paths, points = s.points._paths;
+				assert.equal(line != null, paths !== false);
+				assert.equal(points != null, paths !== false);
+				f.mouse('click', f.row(2).querySelector('.u-marker'));
+				await f.assertVisible([true, true, true]);
+				assert.equal(s._paths, line);
+				assert.equal(s.points._paths, points);
+			});
+		}
+
 		it('ignores non-primary clicks and clicks on value cells or headings', async () => {
 			const f = await plot(table);
 			try {
@@ -348,11 +368,14 @@ for (const table of [false, true]) {
 			const { u } = f;
 			try {
 				const initial = { ...u.bbox };
-				const paths = u.series.slice(1).map(s => s._paths);
+				assert.ok(u.series.slice(1).every(s => s._paths == null));
+				let paths;
 				for (const i of [1, 3]) {
 					const event = f.mouse('mouseenter', f.row(i).querySelector('th'));
 					assert.equal(u.cursor.event, event);
 					await f.assertFocus(i);
+					paths ??= u.series.slice(1).map(s => s._paths);
+					assert.ok(paths.every(path => path != null));
 					await f.assertVisible([true, true, true]);
 				}
 				f.mouse('mouseleave', f.legend);

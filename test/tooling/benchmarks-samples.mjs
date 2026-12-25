@@ -1251,10 +1251,10 @@ describe('shared browser sample lifecycle', () => {
 		const chart = {pxRatio: 1, series: [{}, {_paths: null, points: {_paths: null}}]};
 		assert.equal(validate({variant: 'uplot', chart}), 1);
 		chart.series[1]._paths = {};
-		assert.throws(() => validate({variant: 'uplot', chart}), /retained paths despite cache.paths:false/);
+		assert.throws(() => validate({variant: 'uplot', chart}), /retained paths by default/);
 		chart.series[1]._paths = null;
 		chart.series[1].points._paths = {};
-		assert.throws(() => validate({variant: 'uplot', chart}), /retained paths despite cache.paths:false/);
+		assert.throws(() => validate({variant: 'uplot', chart}), /retained paths by default/);
 	});
 
 	it('uses the selected preloaded uPlot IIFE and fails rather than importing source modules', () => {

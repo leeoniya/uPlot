@@ -137,7 +137,7 @@ function drawPoints(canvas, points, range) {
 
 function drawReference(canvas, chart, range) {
 	const {ctx} = detailFrame(canvas, range);
-	// Magnify the actual cached, pixel-rounded path. Do not zoom or rebuild it.
+	// Magnify the pixel-rounded path during draw, before uPlot discards it.
 	const paths = chart.series[1]._paths;
 	const left = chart.valToPos(range[0], 'x', true);
 	const right = chart.valToPos(range[1], 'x', true);
@@ -160,6 +160,7 @@ export async function mount() {
 	const librarySelect = document.querySelector('#library'), modeSelect = document.querySelector('#mode'), datasetSelect = document.querySelector('#dataset');
 	const status = document.querySelector('#status');
 	const referenceHost = document.querySelector('#reference-chart'), vendorHost = document.querySelector('#vendor-chart');
+	const referenceDetail = document.querySelector('#reference-detail');
 	const controls = [librarySelect, modeSelect, datasetSelect];
 	for (const [id, library] of Object.entries(libraries)) librarySelect.add(new Option(library.label, id));
 	for (const item of accuracyCases) datasetSelect.add(new Option(item.label, item.id));
@@ -197,12 +198,13 @@ export async function mount() {
 			for (const variant of ['uplot', id])
 				for (const dependency of demoDependencies[variant]) await loadDependency(dependency);
 			if (disposed) return;
-			reference = new globalThis.uPlot(referenceOptions(item.data), item.data, referenceHost);
+			const opts = referenceOptions(item.data);
+			opts.hooks = {draw: [chart => drawReference(referenceDetail, chart, item.detail)]};
+			reference = new globalThis.uPlot(opts, item.data, referenceHost);
 			current = await library.render(vendorHost, item.data, modeSelect.value);
 			if (disposed) { current.destroy(); current = null; return; }
 			document.querySelector('#reference-output').textContent = `Input: ${describe(pointsOf(item.data))}. This is not a count of path vertices.`;
 			document.querySelector('#vendor-output').textContent = current.points === null ? current.note : `Processed: ${describe(current.points)}. ${current.note ?? ''}`;
-			drawReference(document.querySelector('#reference-detail'), reference, item.detail);
 			const detail = document.querySelector('#vendor-detail');
 			detail.hidden = current.points === null;
 			if (current.points !== null) drawPoints(detail, current.points, item.detail);

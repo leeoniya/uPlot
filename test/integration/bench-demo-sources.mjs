@@ -381,11 +381,10 @@ describe('benchmark demo sources', () => {
 			assert.deepEqual(Array.from(prepared[0]), [600, 660]);
 			assert.equal(exports.makeChart(prepared, host, wait), instance);
 			assert.equal(wait.textContent, 'not started');
-			assert.deepEqual(Object.keys(options), ['title', 'width', 'height', 'cache', 'series', 'axes']);
+			assert.deepEqual(Object.keys(options), ['title', 'width', 'height', 'series', 'axes']);
 			assert.equal(options.title, 'Server Events');
 			assert.equal(options.width, 1920);
 			assert.equal(options.height, 600);
-			assert.deepEqual(JSON.parse(JSON.stringify(options.cache)), {paths: false});
 			assert.deepEqual(Array.from(options.series.slice(1), s => [s.label, s.scale, s.stroke, s.width]),
 				[['CPU', '%', 'red', 1 / dpr], ['RAM', '%', 'blue', 1 / dpr], ['TCP Out', 'mb', 'green', 1 / dpr]]);
 			for (const series of options.series.slice(1)) {

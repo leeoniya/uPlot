@@ -16,7 +16,7 @@ function constructor() {
 			this.data = data;
 			this.host = host;
 			this.updates = [];
-			// Model a release that ignores cache.paths:false and retains native paths.
+			// Model a release that retains paths by default.
 			this.series = Object.freeze(options.series.map(() => Object.freeze({
 				_paths: Object.freeze({}), points: Object.freeze({_paths: Object.freeze({})}),
 			})));
@@ -58,7 +58,7 @@ describe('uPlot release adapter', () => {
 		assert.equal(current.host, host);
 		assert.equal(published.host, host);
 		assert.deepEqual(JSON.parse(JSON.stringify(published.options)), JSON.parse(JSON.stringify(current.options)));
-		assert.deepEqual(published.options.cache, {paths: false});
+		assert.equal(published.options.cache, undefined);
 		assert.equal(published.options.width, 1920);
 		assert.equal(published.options.height, 600);
 		assert.deepEqual(published.options.series.slice(1).map(series => series.width), [0.5, 0.5, 0.5]);

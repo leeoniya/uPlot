@@ -3222,7 +3222,7 @@ var uPlot = (function() {
 		const under = self.under = domRoot && opts.dom?.under !== false ? placeDiv(UNDER, wrap) : null;
 		if (domRoot) wrap.appendChild(can);
 		const over = self.over = domRoot && opts.dom?.over !== false ? placeDiv(OVER, wrap) : null;
-		const usePathCache = opts.cache?.paths ?? true;
+		let usePathCache = opts.cache?.paths;
 		const useDataCache = opts.cache?.data ?? true;
 		const pxAlign = +(opts.pxAlign ?? 1);
 		const pxRound = pxRoundGen(pxAlign);
@@ -4801,6 +4801,7 @@ var uPlot = (function() {
 		self.redraw = (rebuildPaths, recalcAxes) => {
 			shouldLayout ||= recalcAxes;
 			if (rebuildPaths !== false) reuseX(scaleX._rawY != null);
+			else usePathCache ??= true;
 			commit();
 		};
 		function setRange(key, min, max) {
@@ -4869,6 +4870,7 @@ var uPlot = (function() {
 				pt != null && moveCursorEl(pt);
 			}
 			if (showChanged) {
+				usePathCache ??= true;
 				shouldRenderLegend = hasLegendView;
 				shouldRenderStats = showStats;
 				let reselect = hasLegendSelection();
@@ -4944,7 +4946,10 @@ var uPlot = (function() {
 				shouldSelectLegend ||= hasLegendSelection();
 				shouldRenderLegend = hasLegendView;
 				shouldRenderStats = showStats;
-				if (focus.alpha != 1 || focus.promote) commit();
+				if (focus.alpha != 1 || focus.promote) {
+					usePathCache ??= true;
+					commit();
+				}
 				return true;
 			}
 			return false;

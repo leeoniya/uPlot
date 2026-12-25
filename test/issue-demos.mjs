@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 import { barChartPlugin } from '../demos/lib/barChartPlugin.js';
 import { panZoomPlugin } from '../demos/lib/panZoomPlugin.js';
 import { scatterPlugin } from '../demos/lib/scatterPlugin.js';

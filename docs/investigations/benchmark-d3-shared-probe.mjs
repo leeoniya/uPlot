@@ -312,9 +312,9 @@ try {
 			const options = {nocursor:'cursor:{show:false},', nolegend:'legend:{show:false},',
 				bare:'cursor:{show:false},legend:{show:false},select:{show:false},'};
 			const source = files.get('/bench/uplot.mjs');
-			const from = 'cache: {paths: false},';
+			const from = 'const opts = {';
 			assert.equal(source.split(from).length - 1, 1);
-			files.set('/bench/uplot.mjs', source.replace(from, from + options[control]));
+			files.set('/bench/uplot.mjs', source.replace(from, from + '\n\t\t' + options[control]));
 		}
 		files.set('/bench/data.json', await readFile(new URL('bench/data.json', root)));
 	const original = await readFile(new URL('scripts/benchmarks-trace-browser.mjs', root), 'utf8');

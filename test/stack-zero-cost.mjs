@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot, { withPathCache } from './helpers/with-path-cache.mjs';
 
 // Preserve HEAD's drawSeries scheduler as an in-memory reference with no stroke mapping.
 // Builders and paint helpers stay shared. Absolute budgets also catch common-path overhead.
@@ -115,7 +114,7 @@ async function referenceRenderer() {
 	return (await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))).default;
 }
 
-const ReferencePlot = await referenceRenderer();
+const ReferencePlot = withPathCache(await referenceRenderer());
 const builders = [
 	{ name: 'linear', paths: uPlot.paths.linear() },
 	{ name: 'spline', paths: uPlot.paths.spline() },

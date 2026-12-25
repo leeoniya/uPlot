@@ -1,8 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import '../scripts/instrument.mjs';
-import uPlot from '../src/uPlot.js';
+import uPlot from './helpers/with-path-cache.mjs';
 import { asinhAxisSplits, log10AxisValsFilt, log2AxisValsFilt } from '../src/opts.js';
 
 const plotOptions = { width: 600, height: 400, dom: { uplot: false } };

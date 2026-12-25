@@ -493,7 +493,8 @@ export default function uPlot(opts, data, then) {
 		wrap.appendChild(can);
 	const over = self.over = domRoot && opts.dom?.over !== false ? placeDiv(OVER, wrap) : null;
 
-	const usePathCache = opts.cache?.paths ?? true;
+	// An omitted paths policy enables retention on the first request for reuse.
+	let usePathCache = opts.cache?.paths;
 	const useDataCache = opts.cache?.data ?? true;
 
 	const pxAlign = +(opts.pxAlign ?? 1);
@@ -2802,6 +2803,8 @@ export default function uPlot(opts, data, then) {
 
 		if (rebuildPaths !== false)
 			reuseX(scaleX._rawY != null);
+		else
+			usePathCache ??= true;
 
 		commit();
 	};
@@ -2905,6 +2908,7 @@ export default function uPlot(opts, data, then) {
 		}
 
 		if (showChanged) {
+			usePathCache ??= true;
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
 			let reselect = FEAT_LEGEND && hasLegendSelection();
@@ -3018,8 +3022,10 @@ export default function uPlot(opts, data, then) {
 				shouldSelectLegend ||= hasLegendSelection();
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
-			if (focus.alpha != 1 || focus.promote)
+			if (focus.alpha != 1 || focus.promote) {
+				usePathCache ??= true;
 				commit();
+			}
 			return true;
 		}
 		return false;
