@@ -122,11 +122,39 @@ describe('stack zero stroke paths', () => {
 
 	for (const dir of [-1, 1]) {
 		for (const align of [-1, 1]) {
+			for (const ori of [0, 1]) {
+				const name = `ori=${ori}, dir=${dir}, align=${align}`;
+				for (const extend of [false, true]) {
+					it(`stepped alignment follows data order, ${name}, extend=${extend}`, async () => {
+						const paths = uPlot.paths.stepped({ align, extend });
+						await withPlot([0, 5], { ori, dir, paths, xRange: [-1, 2] }, u => {
+							const vertices = commands(u.series[2]._paths.stroke, 'lineTo');
+							const x = pixel(u, align == 1 ? 1 : 0);
+							const y = pixel(u, align == 1 ? 3 : 8, 'y');
+							assert.ok(vertices.some(p => p[ori] == x && p[1 - ori] == y), 'step corner');
+
+							const a = pixel(u, extend && align == -1 ? -1 : 0);
+							const b = pixel(u, extend && align == 1 ? 2 : 1);
+							assert.equal(vertices[0][ori], Math.min(a, b));
+							assert.equal(vertices.at(-1)[ori], Math.max(a, b));
+						});
+					});
+				}
+
+				it(`stepped gap edges shift by half the stroke width, ${name}`, async () => {
+					const paths = uPlot.paths.stepped({ align });
+					await withPlot([0, null, 5], { ori, dir, paths }, u => {
+						const a = pixel(u, 0), b = pixel(u, 2);
+						const shift = Math.sign(b - a) * align;
+						assert.deepEqual(u.series[2]._paths.gaps, [[Math.min(a, b) + shift, Math.max(a, b) + shift]]);
+					});
+				});
+			}
+
 			it(`rotated stepped extension uses the independent-axis bounds, dir=${dir}, align=${align}`, async () => {
 				// Expectations below use screen order. On a vertical axis, dir: 1 runs against it.
 				const dataAlign = -dir * align;
-				const screenValues = align == 1 ? [5, 5, 0] : [0, 5, 5];
-				const raw = dir == -1 ? screenValues : screenValues.slice().reverse();
+				const raw = dataAlign == 1 ? [5, 5, 0] : [0, 5, 5];
 				// Padding distinguishes top from left; unequal dimensions distinguish height from width.
 				for (const padded of [false, true]) {
 					await withPlot(raw, {

@@ -2664,13 +2664,14 @@ function stepped(opts = EMPTY_OBJ) {
 	const extend = opts.extend ?? false;
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
 		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff } = line;
+		const after = align == dir;
 		const { pxRatio } = u;
 		const stroke = paths.stroke = new Path2D();
 		let gapStart;
 		let prevYPos = pixelForY(ys[first]);
 		let prevXPos = pixelForX(xs[first]);
 		line.x0 = prevXPos;
-		if (extend && align == -1) {
+		if (extend && !after) {
 			line.x0 = xOff;
 			lineTo(stroke, line.x0, prevYPos);
 		}
@@ -2683,21 +2684,21 @@ function stepped(opts = EMPTY_OBJ) {
 			}
 			let x1 = pixelForX(xs[i]);
 			let y1 = pixelForY(yVal1);
-			if (align == 1) lineTo(stroke, x1, prevYPos);
+			if (after) lineTo(stroke, x1, prevYPos);
 			else lineTo(stroke, prevXPos, y1);
 			lineTo(stroke, x1, y1);
 			prevYPos = y1;
 			prevXPos = x1;
 		}
 		line.x1 = prevXPos;
-		if (extend && align == 1) {
+		if (extend && after) {
 			line.x1 = xOff + xDim;
 			lineTo(stroke, line.x1, prevYPos);
 		}
 		if (gapStart != null && !series.spanGaps) {
 			let halfStroke = series.width * pxRatio / 2;
-			let startOffset = ascDesc || align == 1 ? halfStroke : -halfStroke;
-			let endOffset = ascDesc || align == -1 ? -halfStroke : halfStroke;
+			let startOffset = ascDesc || after ? halfStroke : -halfStroke;
+			let endOffset = ascDesc || !after ? -halfStroke : halfStroke;
 			resolveGaps(line, pixelForX, gapStart, startOffset, endOffset);
 		}
 	});

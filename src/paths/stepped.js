@@ -2,7 +2,7 @@ import { EMPTY_OBJ } from '../utils.js';
 import { lineBuilder, resolveGaps } from './utils.js';
 
 export function stepped(opts = EMPTY_OBJ) {
-	const _align = opts.align ?? 1;
+	const align = opts.align ?? 1;
 	// whether to draw ascenders/descenders at null/gap boundaries
 	const ascDesc = opts.ascDesc ?? false;
 	const extend = opts.extend ?? false;
@@ -10,7 +10,7 @@ export function stepped(opts = EMPTY_OBJ) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
 		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff } = line;
 		// The path is drawn in ascending pixel order, which can run against the data.
-		const align = _align * dir;
+		const after = align == dir;
 
 		const { pxRatio } = u;
 		const stroke = paths.stroke = new Path2D();
@@ -20,7 +20,7 @@ export function stepped(opts = EMPTY_OBJ) {
 		let prevXPos = pixelForX(xs[first]);
 		line.x0 = prevXPos;
 
-		if (extend && align == -1) {
+		if (extend && !after) {
 			line.x0 = xOff;
 			lineTo(stroke, line.x0, prevYPos);
 		}
@@ -40,7 +40,7 @@ export function stepped(opts = EMPTY_OBJ) {
 			let x1 = pixelForX(xs[i]);
 			let y1 = pixelForY(yVal1);
 
-			if (align == 1)
+			if (after)
 				lineTo(stroke, x1, prevYPos);
 			else
 				lineTo(stroke, prevXPos, y1);
@@ -53,7 +53,7 @@ export function stepped(opts = EMPTY_OBJ) {
 
 		line.x1 = prevXPos;
 
-		if (extend && align == 1) {
+		if (extend && after) {
 			line.x1 = xOff + xDim;
 			lineTo(stroke, line.x1, prevYPos);
 		}
@@ -61,8 +61,8 @@ export function stepped(opts = EMPTY_OBJ) {
 		if (gapStart != null && !series.spanGaps) {
 			// expand/contract clips for ascenders/descenders
 			let halfStroke = (series.width * pxRatio) / 2;
-			let startOffset = (ascDesc || align ==  1) ?  halfStroke : -halfStroke;
-			let endOffset   = (ascDesc || align == -1) ? -halfStroke :  halfStroke;
+			let startOffset = (ascDesc ||  after) ?  halfStroke : -halfStroke;
+			let endOffset   = (ascDesc || !after) ? -halfStroke :  halfStroke;
 
 			resolveGaps(line, pixelForX, gapStart, startOffset, endOffset);
 		}
