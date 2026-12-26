@@ -1482,10 +1482,11 @@ declare namespace uPlot {
 		export interface Border extends OrthoLines {}
 
 		export interface Emphasis {
-			/** Select unfiltered splits. Time scales supply the date in the chart time zone.
+			/** Select unfiltered splits. The callback receives a number on numeric scales and a Date in the chart time zone on time scales.
+			 * splits[idx] always contains the original numeric value in the scale's units.
 			 * With a time stamp table, true selects rollovers. The first split must fall on a configured calendar boundary.
 			 * On numeric scales, true selects zero if it is a split. For custom time formats, use a callback. */
-			show: boolean | ((self: uPlot, split: number, date?: Date | DateZoned) => boolean);
+			show: boolean | ((self: uPlot, value: number | Date, idx: number, splits: readonly number[]) => boolean);
 			/** Font for the selected labels. The base font sets the line height. */
 			font?: CanvasRenderingContext2D['font'];
 			/** Overrides for the selected ticks and grid lines. Each inherits its other properties from its own style. */

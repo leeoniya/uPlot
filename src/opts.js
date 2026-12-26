@@ -328,7 +328,7 @@ export function timeAxisVals(tzDate, stamps) {
 					(fmtHour   || !prevHour &&
 					(fmtDay    || prevDate == 1 &&
 					(fmtMonth  || !prevMnth)))));
-				mark(split, i, date, boundary);
+				mark(date, i, splits, boundary);
 				if (filtered[i] == null)
 					return null;
 			}

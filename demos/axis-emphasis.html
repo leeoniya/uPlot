@@ -114,9 +114,9 @@
 
 		const examples = [
 			example('time-auto', true, true),
-			example('time-custom', true, (u, split, date) => date.getHours() === 12),
+			example('time-custom', true, (u, date) => date.getHours() === 12),
 			example('number-auto', false, true),
-			example('number-custom', false, (u, split) => Math.abs(split) === 20),
+			example('number-custom', false, (u, value) => Math.abs(value) === 20),
 		];
 		document.querySelector('.controls').onchange = () => examples.forEach(render => render());
 	</script>

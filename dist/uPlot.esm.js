@@ -1085,7 +1085,7 @@ function timeAxisVals(tzDate, stamps) {
 				prevSecs = newSecs;
 			}
 			if (mark) {
-				mark(split, i, date, i ? rollover : rollover && !date.getMilliseconds() && (fmtSecond || !prevSecs && (fmtMinute || !prevMins && (fmtHour || !prevHour && (fmtDay || prevDate == 1 && (fmtMonth || !prevMnth))))));
+				mark(date, i, splits, i ? rollover : rollover && !date.getMilliseconds() && (fmtSecond || !prevSecs && (fmtMinute || !prevMins && (fmtHour || !prevHour && (fmtDay || prevDate == 1 && (fmtMonth || !prevMnth))))));
 				if (filtered[i] == null) return null;
 			}
 			return (rollover || fmt)(date);
@@ -4024,8 +4024,8 @@ function uPlot(opts, data, then) {
 			if (emph?.show) {
 				let flags = [];
 				axis._timed = timed;
-				axis._mark = (split, i, date, rollover) => {
-					flags[i] = emph.show === true ? isTime ? !!rollover : split === 0 : emph.show(self, split, timed ? date : isTime ? _tzDate(split) : void 0);
+				axis._mark = (value, i, splits, rollover) => {
+					flags[i] = emph.show === true ? isTime ? !!rollover : value === 0 : emph.show(self, isTime && !timed ? _tzDate(value) : value, i, splits);
 					if (flags[i]) axis._emph = flags;
 				};
 				axis._emphFont = emph.font;

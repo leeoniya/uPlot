@@ -639,7 +639,7 @@ describe('automatic axis size and overflow padding', () => {
 		const font = testFont.replace('10px', '20px');
 		const labels = ['same', 'same', 'same'];
 		const u = await chart([{ show: false }, tickAxis(3, () => labels, {
-			emph: { font, show: (self, s, date) => date == null && s === major },
+			emph: { font, show: (self, value) => value === major },
 		})]);
 		const axis = u.axes[1];
 		assert.deepEqual(axis._labelWidths, [20, 40, 20]);
@@ -703,7 +703,12 @@ describe('automatic axis size and overflow padding', () => {
 			filter: (self, splits) => splits.map(s => s === 50 ? null : s),
 			ticks: { stroke: 'green', filter: (self, splits) => splits.map(s => s === 0 ? null : s) },
 			grid: { stroke: 'red', filter: (self, splits) => splits.map(s => s === 100 ? null : s) },
-			emph: { show: (self, s) => { seen.push(s); return s === 50; }, stroke: 'blue', width: 3, dash: [5, 2] },
+			emph: { stroke: 'blue', width: 3, dash: [5, 2], show(self, value, i, splits) {
+				assert.equal(i, seen.length);
+				assert.equal(value, splits[i]);
+				seen.push(value);
+				return splits[i - 1] === 0 && splits[i + 1] === 100;
+			} },
 		}), { show: false }], { scales: { x: { time: false, distr: 2 } } });
 		assert.deepEqual(seen, [0, 50, 100]);
 		assert.deepEqual(u.axes[0]._values, [0, null, 100]);

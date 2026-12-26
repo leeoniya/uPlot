@@ -1481,13 +1481,13 @@ export default function uPlot(opts, data, then) {
 				(_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate)));
 
 			if (emph?.show) {
-				// Reuse one array, leaving _emph null when nothing matches. Only the built-in
-				// time formatter passes a date; forEach passes the splits array instead.
+				// Reuse one array, leaving _emph null when nothing matches. Only custom
+				// time formatters need a separate date conversion here.
 				let flags = [];
 				axis._timed = timed;
-				axis._mark = (split, i, date, rollover) => {
-					flags[i] = emph.show === true ? (isTime ? !!rollover : split === 0) :
-						emph.show(self, split, timed ? date : isTime ? _tzDate(split) : undefined);
+				axis._mark = (value, i, splits, rollover) => {
+					flags[i] = emph.show === true ? (isTime ? !!rollover : value === 0) :
+						emph.show(self, isTime && !timed ? _tzDate(value) : value, i, splits);
 					if (flags[i])
 						axis._emph = flags;
 				};

@@ -125,7 +125,7 @@ it('applies custom time stamps at year boundaries and passes the chosen interval
 	assert.ok(labels.includes('x in 60s intervals'));
 });
 
-it('shares the formatter date with emphasis and distinguishes rollovers from exact midnight', async t => {
+it('passes a zoned date and the original splits to emphasis with built-in and custom time labels', async t => {
 	const midnight = Date.UTC(2024, 0, 1) / 1000;
 	const xs = [midnight - 3600, midnight, midnight + 3600];
 	for (const values of [undefined, '{HH}:{mm}', [[3600, '{HH}', '{YYYY}']], () => ['a', 'b', 'c']]) {
@@ -136,8 +136,10 @@ it('shares the formatter date with emphasis and distinguishes rollovers from exa
 			tzDate: ts => { calls++; return uPlot.tzDate(ts * 1000, 'UTC'); },
 			axes: [{
 				incrs: [3600], splits: xs, values,
-				emph: { font: 'bold 12px serif', show(self, split, date) {
-					seen.push([split, date.getHours()]);
+				emph: { font: 'bold 12px serif', show(self, date, i, splits) {
+					assert.equal(i, seen.length);
+					assert.equal(splits, self.axes[0]._splits);
+					seen.push([splits[i], date.getHours()]);
 					return date.getHours() === 0;
 				} },
 			}, { show: false }],
@@ -151,8 +153,8 @@ it('shares the formatter date with emphasis and distinguishes rollovers from exa
 	}
 });
 
-it('keeps the original split and date when a label filter edits its input', async t => {
-	const xs = [3600, 7200, 10800];
+it('preserves sub-millisecond splits for emphasis when a label filter edits its input', async t => {
+	const xs = [3600, 7200.0001, 10800];
 	const seen = [];
 	const u = new uPlot({
 		width: 500, height: 300, dom: { uplot: false },
@@ -160,13 +162,16 @@ it('keeps the original split and date when a label filter edits its input', asyn
 		axes: [{
 			splits: () => xs.slice(), values: '{HH}',
 			filter(self, splits) { splits[1] = null; return splits; },
-			emph: { stroke: 'blue', show(self, s, d) { seen.push([s, d.getHours()]); return s === 7200; } },
+			emph: { stroke: 'blue', show(self, date, i, splits) {
+				seen.push([splits[i], date.getHours()]);
+				return splits[i] === xs[1];
+			} },
 		}],
 		series: [{}, {}],
 	}, [xs, [1, 2, 3]], document.body);
 	t.after(() => u.destroy());
 	await Promise.resolve();
-	assert.deepEqual(seen, [[3600, 1], [7200, 2], [10800, 3]]);
+	assert.deepEqual(seen, [[3600, 1], [7200.0001, 2], [10800, 3]]);
 	assert.deepEqual(u.axes[0]._values, ['01', null, '03']);
 	assert.deepEqual(u.axes[0]._splits, xs);
 	assert.deepEqual(u.axes[0]._emph, [false, true, false]);
@@ -205,7 +210,7 @@ it('checks the first split against the configured rollover unit in the chart tim
 		for (const [split, expected] of [[start, true], [start + offset, false]]) {
 			const xs = [split];
 			let marked;
-			const labels = values(null, xs, 0, 0, 1, xs, (s, idx, date, rollover) => { marked = !!rollover; });
+			const labels = values(null, xs, 0, 0, 1, xs, (date, idx, splits, rollover) => { marked = !!rollover; });
 			assert.deepEqual(labels, ['context']);
 			assert.equal(marked, expected, `stamp column ${i + 2} at ${split}`);
 		}
