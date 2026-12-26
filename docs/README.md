@@ -599,6 +599,32 @@ let opts = {
 }
 ```
 
+For an indexed x axis, `axis.space` and `axis.splits` receive the visible bounds as index coordinates.
+Use `u.data[0]` to look up the original x values when choosing tick positions, and return index positions from `axis.splits`.
+For integer positions within the data, uPlot looks up the original x values in `u.data[0]` and passes them through `axis.filter` to `axis.values`.
+With the default filter, a fractional position yields an `undefined` entry in the array passed to `axis.values`.
+
+For Unix timestamps in seconds, use `xAxis` as `axes[0]` to label the first visible sample of each UTC day.
+
+```js
+const xAxis = {
+  splits: (u, axisIdx, min, max) => {
+    const xs = u.data[0];
+    const first = Math.max(0, Math.ceil(min));
+    const last = Math.min(xs.length - 1, Math.floor(max));
+    const indices = [];
+
+    for (let i = first; i <= last; i++) {
+      if (i === first || Math.floor(xs[i] / 86400) !== Math.floor(xs[i - 1] / 86400))
+        indices.push(i);
+    }
+
+    return indices;
+  },
+  values: (u, timestamps) => timestamps.map(ts => new Date(ts * 1000).toISOString().slice(0, 10)),
+};
+```
+
 ##### Numeric Range Policy
 
 `Range.Config` controls ordinary numeric ranging through `uPlot.rangeNum()` and tick-aware numeric ranging through `scale.axis`.
