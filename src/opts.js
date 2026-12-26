@@ -320,7 +320,15 @@ export function timeAxisVals(tzDate, stamps) {
 			}
 
 			if (mark) {
-				mark(split, i, date, rollover);
+				// The first stamp also supplies context. Walk up from milliseconds until
+				// a configured unit matches or a field rules out all coarser boundaries.
+				let boundary = i ? rollover : rollover && !date.getMilliseconds() &&
+					(fmtSecond || !prevSecs &&
+					(fmtMinute || !prevMins &&
+					(fmtHour   || !prevHour &&
+					(fmtDay    || prevDate == 1 &&
+					(fmtMonth  || !prevMnth)))));
+				mark(split, i, date, boundary);
 				if (filtered[i] == null)
 					return null;
 			}

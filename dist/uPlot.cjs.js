@@ -1085,7 +1085,7 @@ function timeAxisVals(tzDate, stamps) {
 				prevSecs = newSecs;
 			}
 			if (mark) {
-				mark(split, i, date, rollover);
+				mark(split, i, date, i ? rollover : rollover && !date.getMilliseconds() && (fmtSecond || !prevSecs && (fmtMinute || !prevMins && (fmtHour || !prevHour && (fmtDay || prevDate == 1 && (fmtMonth || !prevMnth))))));
 				if (filtered[i] == null) return null;
 			}
 			return (rollover || fmt)(date);

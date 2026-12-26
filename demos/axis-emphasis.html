@@ -38,11 +38,11 @@
 		<section aria-label="Axis emphasis examples">
 			<article id="time-auto">
 				<h2>Time · Automatic</h2>
-				<p>The first tick and each new day show the date in UTC.</p>
+				<p>Highlight midnight UTC. The first date gives context only.</p>
 			</article>
 			<article id="time-custom">
 				<h2>Time · Callback</h2>
-				<p>Only midnight gets emphasis. The first tick is noon UTC.</p>
+				<p>Highlight noon UTC instead, including the first tick.</p>
 			</article>
 			<article id="number-auto">
 				<h2>Numeric · Automatic</h2>
@@ -114,7 +114,7 @@
 
 		const examples = [
 			example('time-auto', true, true),
-			example('time-custom', true, (u, split, date) => date.getHours() === 0),
+			example('time-custom', true, (u, split, date) => date.getHours() === 12),
 			example('number-auto', false, true),
 			example('number-custom', false, (u, split) => Math.abs(split) === 20),
 		];

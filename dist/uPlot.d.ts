@@ -1483,7 +1483,7 @@ declare namespace uPlot {
 
 		export interface Emphasis {
 			/** Select unfiltered splits. Time scales supply the date in the chart time zone.
-			 * With a time stamp table, true selects rollovers. This includes the first label if it uses a rollover format.
+			 * With a time stamp table, true selects rollovers. The first split must fall on a configured calendar boundary.
 			 * On numeric scales, true selects zero if it is a split. For custom time formats, use a callback. */
 			show: boolean | ((self: uPlot, split: number, date?: Date | DateZoned) => boolean);
 			/** Font for the selected labels. The base font sets the line height. */

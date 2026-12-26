@@ -172,8 +172,8 @@ it('keeps the original split and date when a label filter edits its input', asyn
 	assert.deepEqual(u.axes[0]._emph, [false, true, false]);
 });
 
-it('emphasizes the first context label and subsequent rollover stamps with show: true', async t => {
-	const midnight = Date.UTC(2024, 0, 1);
+it('keeps the first date for context but only emphasizes real rollovers with show: true', async t => {
+	const midnight = Date.UTC(2024, 0, 3);
 	const xs = [midnight - 3600000, midnight, midnight + 3600000];
 	const date = new Date();
 	const u = new uPlot({
@@ -184,7 +184,33 @@ it('emphasizes the first context label and subsequent rollover stamps with show:
 	}, [xs, [1, 2, 3]], document.body);
 	t.after(() => u.destroy());
 	await Promise.resolve();
-	assert.deepEqual(u.axes[0]._emph, [true, true, false]);
+	assert.match(u.axes[0]._values[0], /\n1\/2\/24$/);
+	assert.deepEqual(u.axes[0]._emph, [false, true, false]);
+
+	u.axes[0].splits = () => xs.slice(1);
+	u.redraw(false, true);
+	await Promise.resolve();
+	assert.deepEqual(u.axes[0]._emph, [true, false]);
+});
+
+it('checks the first split against the configured rollover unit in the chart time zone', () => {
+	const zone = 'Asia/Kathmandu';
+	const start = Date.UTC(2024, 0, 1) - (5 * 60 + 45) * 60000;
+	const units = [31 * 86400000, 86400000, 3600000, 60000, 1000, 1];
+	for (const [i, offset] of units.entries()) {
+		const row = [1, 'base', null, null, null, null, null, null, 0];
+		row[i + 2] = 'context';
+		let calls = 0;
+		const values = timeAxisVals(ts => { calls++; return uPlot.tzDate(ts, zone); }, timeAxisStamps([row], uPlot.fmtDate));
+		for (const [split, expected] of [[start, true], [start + offset, false]]) {
+			const xs = [split];
+			let marked;
+			const labels = values(null, xs, 0, 0, 1, xs, (s, idx, date, rollover) => { marked = !!rollover; });
+			assert.deepEqual(labels, ['context']);
+			assert.equal(marked, expected, `stamp column ${i + 2} at ${split}`);
+		}
+		assert.equal(calls, 2);
+	}
 });
 
 it('compiles a static time-axis template once with the chart formatter', async () => {
