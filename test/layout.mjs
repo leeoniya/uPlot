@@ -260,7 +260,7 @@ describe('single-pass layout', () => {
 				}, { filename: 'axis-autosize.html', timeout: 1000 });
 				await Promise.resolve();
 				assert.equal(plots.length, 2, 'demo creates both charts');
-				assert.equal(plots[0].u.scales.y._rawY, undefined, 'first chart uses ordinary ranging');
+				assert.equal(plots[0].u.scales.y._raw, undefined, 'first chart uses ordinary ranging');
 				assert.equal(plots[1].u.scales.y.axis, 1, 'second chart opts into tick-aware ranging');
 				for (const plot of plots) {
 					plot.initial = geometry(plot.u);
@@ -338,7 +338,7 @@ describe('single-pass layout', () => {
 					return live ? value ?? 'pending' : self.data[si].at(-1);
 				} }],
 				legend: {
-					live, mode: 'table', valueSrc: 'value',
+					live, asTable: true, useValues: false,
 					mount(self, el) {
 						lifecycle.push(`mount:${self.status}`);
 						assert.equal(el.parentNode, self.root);

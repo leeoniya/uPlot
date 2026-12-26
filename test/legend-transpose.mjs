@@ -34,7 +34,7 @@ describe('transposed legend renderer', () => {
 		const events = [];
 		let mounts = 0;
 		const legend = {
-			mode: 'table', transpose: true, live: true, order: [1, 2],
+			asTable: true, transpose: true, live: true, order: [1, 2],
 			markers: {show: true, width: () => 1, dash: () => 'solid', stroke: () => 'red', fill: () => 'pink'},
 			mount() { mounts++; },
 		};

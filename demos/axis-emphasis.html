@@ -101,7 +101,7 @@
 					scales: {x: {time}, y: {range: [-40, 40]}},
 					series: [{}, {stroke: '#1b65bd', width: 2, points: {show: false}}],
 					axes: [
-						{...axis, ...x, space: 46, size: uPlot.autoAxisSize},
+						{...axis, ...x, space: 46, size: uPlot.axisSize},
 						{...axis, incrs: [10], space: 18, emph: time ? undefined : emph},
 					],
 				}, [time ? times : hours, values], host);

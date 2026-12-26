@@ -1619,7 +1619,7 @@ describe('bar chart plugin demo', () => {
 			const legendText = legend.textContent;
 			const legendValues = structuredClone(u.legend.values);
 			assert.equal(u.tooltip.show, true);
-			assert.equal(u.tooltip.mode, 'table');
+			assert.equal(u.tooltip.asTable, true);
 			assert.equal(u.tooltip.transpose, false);
 			assert.equal(tooltip.classList.contains('u-table'), true);
 			assert.equal(tooltip.classList.contains('u-transpose'), false);

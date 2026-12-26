@@ -255,7 +255,7 @@ export function barChartPlugin({
 			const labelWidth = axis._labelWidths[i];
 			if (labelWidth > width) {
 				width = labelWidth;
-				label = axis._labelValues[i];
+				label = axis._values[i];
 			}
 		}
 		return { label, width };
@@ -321,7 +321,7 @@ export function barChartPlugin({
 			opts.axes[1] = { ...(horizontal ? { space: 100 } : {}), ...opts.axes[1], scale: numericScale };
 			if (horizontal)
 				Object.assign(opts.axes[1], { side: 2, rotate: 0, align: 0 });
-			opts.axes[horizontal ? 1 : 0].size ??= uPlot.autoAxisSize;
+			opts.axes[horizontal ? 1 : 0].size ??= uPlot.axisSize;
 			opts.series ??= [{}, {}];
 			seriesEnd = opts.series.length - ignore.length;
 			if (seriesEnd < 1)

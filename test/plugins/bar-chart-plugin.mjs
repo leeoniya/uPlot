@@ -2170,7 +2170,7 @@ describe('barChartPlugin', () => {
 				const opts = { axes: [{ font: '16px serif' }, {}], series: [{}, {}] };
 				plugin.opts(u, opts);
 				const horizontalIdx = orientation === 'vertical' ? 0 : 1;
-				assert.equal(opts.axes[horizontalIdx].size, uPlot.autoAxisSize);
+				assert.equal(opts.axes[horizontalIdx].size, uPlot.axisSize);
 				assert.equal(opts.axes[1 - horizontalIdx].size, undefined);
 				assert.equal(opts.axes[0].font, '16px serif');
 				assert.deepEqual(opts.padding, [12, [12, Infinity], 12, [12, Infinity]]);
@@ -2873,19 +2873,19 @@ it('rejects invalid method inputs without changing the current settings or redra
 		const scale = u.scales.y;
 		const dim = u.width - 50 - 16;
 		assert.equal(scale.axis, 1);
-		assert.equal(scale._axisY, true, 'horizontal numeric scale uses tick-aware ranging');
-		assert.deepEqual(scale._rawY, [20, 80]);
+		assert.equal(scale._tickFit, true, 'horizontal numeric scale uses tick-aware ranging');
+		assert.deepEqual(scale._raw, [20, 80]);
 		assert.deepEqual(selections, [{ axisIdx: 1, min: 20, max: 80, dim, space, width: dim, padding: [8, 8, 8, 8] }],
 			'one early range selection uses provisional vertical axis width and baseline padding');
 		const expected = rangeY(20, 80, dim, { min: { soft: 0 }, max: { soft: 0 } }, axis.ramp, axis.exact, space);
 		assert.ok(expected && expected.count > 1);
-		assert.deepEqual(scale._rangeY, expected);
+		assert.deepEqual(scale._grid, expected);
 		assert.deepEqual([scale.min, scale.max], [expected.min, expected.max]);
 		assert.deepEqual(axis._splits, Array.from({ length: expected.count + 1 }, (_, i) => expected.min + i * expected.incr));
 		assert.deepEqual(axis._found, [expected.incr, dim / expected.count], 'tick spacing uses the provisional plot width');
 		assert.equal(u.bbox.width / u.pxRatio, u.width - u.axes[0]._size - u._padding[1] - u._padding[3]);
 		assertHorizontalLayout(u);
-		return { dim, range: { ...scale._rangeY }, splits: axis._splits.slice() };
+		return { dim, range: { ...scale._grid }, splits: axis._splits.slice() };
 	}
 
 	for (const pxRatio of [1, 2]) {
@@ -2939,7 +2939,7 @@ it('rejects invalid method inputs without changing the current settings or redra
 			let suffix = '';
 			const formatted = [];
 			const values = (u, splits) => {
-				formatted.push(u.scales.y._rangeY);
+				formatted.push(u.scales.y._grid);
 				return splits.map(value => `${value}${suffix}`);
 			};
 			const { u, selections } = mountHorizontalRange([['A', 'B', 'C'], [20, 40, 80]], {
@@ -2960,7 +2960,7 @@ it('rejects invalid method inputs without changing the current settings or redra
 					await Promise.resolve();
 					assert.deepEqual(assertHorizontalRange(u, selections), baseline, 'formatter width does not change the selected range or ticks');
 					assert.equal(formatted.length, 1, 'one numeric formatting pass per layout');
-					assert.equal(formatted[0], u.scales.y._rangeY, 'formatting does not replace the range');
+					assert.equal(formatted[0], u.scales.y._grid, 'formatting does not replace the range');
 					assert.deepEqual(u.axes[1]._values, baseline.splits.map(value => `${value}${suffix}`));
 					assert.deepEqual(u.axes.map(axis => axis._size), sizes);
 					if (suffix) {

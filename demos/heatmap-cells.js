@@ -358,7 +358,7 @@ function createView(root, source, numericY, activeFrame, valueLabel, zeroHeight)
 					stroke: '#b7bdc5',
 					grid: axisLines,
 					ticks: axisLines,
-					size: histogram ? uPlot.autoAxisSize : 85,
+					size: histogram ? uPlot.axisSize : 85,
 				},
 			],
 			series: [

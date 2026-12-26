@@ -37,7 +37,7 @@ for (const flag of ['FEAT_TOOLTIP', 'FEAT_LEGEND']) {
 			const u = new Plot({
 				width: 400, height: 200, axes: [], scales: { x: { time: false } },
 				series: [{}, { stroke: 'red' }, { stroke: 'blue' }],
-				legend: { live, valueSrc: 'value', sort: (u, a, b) => b - a },
+				legend: { live, useValues: false, sort: (u, a, b) => b - a },
 				hooks: { setLegend: [() => legendUpdates++] },
 				...(live ? { tooltip } : { tooltips: [tooltip] }),
 			}, [[0, 1, 2], [3, 4, 5], [6, 7, 8]], document.body);

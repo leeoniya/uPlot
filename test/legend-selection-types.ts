@@ -5,9 +5,9 @@ declare const u: uPlot;
 let offset = 0;
 
 const legend: uPlot.Legend = {
-	mode: 'table',
+	asTable: true,
 	transpose: true,
-	valueSrc: 'values',
+	useValues: true,
 	side: 1,
 	filter: (self, si) => self.series[si].show !== false && (self.cursor.dists?.[si] ?? Infinity) <= 5,
 	sort: (self, a, b) => (self.cursor.dists?.[a] ?? Infinity) - (self.cursor.dists?.[b] ?? Infinity),
@@ -32,9 +32,9 @@ const opts: uPlot.Options = {
 	tooltip: {
 		show: true,
 		gap: 5,
-		mode: 'table',
+		asTable: true,
 		transpose: true,
-		valueSrc: 'value',
+		useValues: false,
 		filter: (self, si) => self.tooltip.idxs?.[si] != null,
 		sort: (self, a, b) => b - a,
 		limit: (self, indices) => [0, Math.min(5, indices.length)],
@@ -64,16 +64,20 @@ if (distances) {
 	distances[1] = 0;
 }
 
-// @ts-expect-error Layout mode must be inline, table, or null.
-const invalidMode: uPlot.Legend = { mode: 'grid' };
+const inferredLegend: uPlot.Legend = { asTable: null, useValues: null };
+const inferredTooltip: uPlot.Tooltip = { asTable: null, useValues: null };
+// @ts-expect-error Legend layout accepts a boolean or null.
+const invalidLayout: uPlot.Legend = { asTable: 'table' };
+// @ts-expect-error Tooltip layout accepts a boolean or null.
+const invalidTooltipLayout: uPlot.Tooltip = { asTable: 'inline' };
 // @ts-expect-error Legend transpose must be a boolean.
 const invalidTranspose: uPlot.Legend = { transpose: 'yes' };
 // @ts-expect-error Tooltip transpose must be a boolean.
 const invalidTooltipTranspose: uPlot.Tooltip = { transpose: 1 };
-// @ts-expect-error Formatter source must be value or values.
-const invalidValueSrc: uPlot.Legend = { valueSrc: 'auto' };
-// @ts-expect-error Tooltip uses the same formatter sources as Legend.
-const invalidTooltipValueSrc: uPlot.Tooltip = { valueSrc: 'stats' };
+// @ts-expect-error Formatter selection accepts a boolean or null.
+const invalidUseValues: uPlot.Legend = { useValues: 'values' };
+// @ts-expect-error Tooltip uses the same formatter options as Legend.
+const invalidTooltipUseValues: uPlot.Tooltip = { useValues: 'value' };
 // @ts-expect-error Side uses the four numeric axis sides.
 const invalidSide: uPlot.Legend = { side: 4 };
 

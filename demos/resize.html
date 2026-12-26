@@ -67,7 +67,7 @@
 			const value = (u, v) => v?.toFixed(3);
 			const x = {label: "x", value};
 			const sine = {label: "sin(x)", stroke: "red", width: 2, value};
-			const legend = {side: 1, mode: "table", live: false};
+			const legend = {side: 1, asTable: true, live: false};
 			const common = {
 				// Defer plot layout until we know the available space.
 				width: 0,
@@ -77,7 +77,7 @@
 					y: {axis: 1},
 				},
 				// Read the hovered sample, not the legend's series.values stats.
-				tooltip: {show: true, mode: "table", valueSrc: "value"},
+				tooltip: {show: true, useValues: false},
 			};
 
 			function observe(u, el, resize) {
@@ -107,7 +107,7 @@
 				title: "2. Synchronous legend.mount()",
 				legend: {
 					...legend,
-					valueSrc: "values",
+					useValues: true,
 					mount(u, el) {
 						function resize() {
 							// The legend's top left is the plot's top right.
@@ -132,7 +132,7 @@
 			const u3 = new uPlot({
 				...common,
 				title: "3. ResizeObserver on grid-sized .u-wrap",
-				legend: {...legend, valueSrc: "values"},
+				legend: {...legend, useValues: true},
 				series: [x, {
 					...sine, stroke: "#00816b",
 					values: (u, i) => ({

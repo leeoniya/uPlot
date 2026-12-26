@@ -14,10 +14,10 @@ function assertRange(u, key, extrema, dim) {
 	const axis = u.axes[ai];
 	dim ??= u.bbox[sc.ori == 0 ? 'width' : 'height'] / u.pxRatio;
 	const space = sc.ori == 0 && extrema[0] != null ? axis.space(u, ai, ...extrema, dim) : undefined;
-	const expected = rangeY(...extrema, dim, sc._policyY, axis.ramp, axis.exact, space);
-	assert.equal(sc._axisY, true);
-	assert.deepEqual(sc._rawY, extrema, `${key}: raw facet aggregate`);
-	assert.deepEqual(sc._rangeY, expected);
+	const expected = rangeY(...extrema, dim, sc._policy, axis.ramp, axis.exact, space);
+	assert.equal(sc._tickFit, true);
+	assert.deepEqual(sc._raw, extrema, `${key}: raw facet aggregate`);
+	assert.deepEqual(sc._grid, expected);
 	assert.deepEqual(bounds(sc), [expected.min, expected.max]);
 	const splits = expected.count == 0 ? [] : numAxisSplits(u, ai, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(axis._splits ?? [], splits, `${key}: ticks follow rangeY`);
@@ -131,7 +131,7 @@ describe('mode 2 tick-aware ranging', () => {
 		u.setScale('x', { min: .9, max: 1.1 });
 		await tick();
 		assert.deepEqual(bounds(u.scales.x), [.9, 1.1]);
-		assert.equal(u.scales.x._rawY, null);
+		assert.equal(u.scales.x._raw, null);
 		assertRange(u, 'y', [-20, 120]);
 		assert.deepEqual(state.scans, ['y']);
 		assert.equal(state.reads, 0, 'X zoom retains full-facet extrema caches');
@@ -190,7 +190,7 @@ describe('mode 2 tick-aware ranging', () => {
 				control.setScale(key, request);
 				await tick();
 				const explicit = bounds(u.scales[key]);
-				assert.equal(u.scales[key]._rawY, null);
+				assert.equal(u.scales[key]._raw, null);
 				if (request.min != null) assert.equal(explicit[0], request.min);
 				if (request.max != null) assert.equal(explicit[1], request.max);
 				for (const size of [250, 400]) {
@@ -250,7 +250,7 @@ describe('mode 2 tick-aware ranging', () => {
 				if (!redrawFirst) u.redraw();
 				await tick();
 				assert.deepEqual(bounds(u.scales[key]), [20, 70]);
-				assert.equal(u.scales[key]._rawY, null);
+				assert.equal(u.scales[key]._raw, null);
 				const other = key == 'x' ? 'y' : 'x';
 				assertRange(u, other, [13, 87]);
 				assert.deepEqual(state.scans, [other], 'the explicit scale does not scan');
@@ -337,7 +337,7 @@ describe('mode 2 tick-aware ranging', () => {
 				pxRatio: 2,
 				scales: { [horizontal]: { ori: 0 }, [vertical]: { ori: 1 } },
 				axes: ['x', 'y'].map(key => key == horizontal ? {
-					side: 2, size: uPlot.autoAxisSize, space: 100,
+					side: 2, size: uPlot.axisSize, space: 100,
 					values(u, splits) {
 						events.push(['horizontal-values', u.bbox.width / u.pxRatio]);
 						return splits.map(v => `${v}\nunits`);
@@ -363,7 +363,7 @@ describe('mode 2 tick-aware ranging', () => {
 				assertRange(u, vertical, [13, 87]);
 			};
 			check();
-			const initial = { bbox: { ...u.bbox }, horizontal: { ...u.scales[horizontal]._rangeY }, vertical: { ...u.scales[vertical]._rangeY } };
+			const initial = { bbox: { ...u.bbox }, horizontal: { ...u.scales[horizontal]._grid }, vertical: { ...u.scales[vertical]._grid } };
 			reset();
 			for (const width of [700, 400]) {
 				events.length = 0;
@@ -371,7 +371,7 @@ describe('mode 2 tick-aware ranging', () => {
 				await tick();
 				check();
 			}
-			assert.deepEqual({ bbox: u.bbox, horizontal: u.scales[horizontal]._rangeY, vertical: u.scales[vertical]._rangeY }, initial);
+			assert.deepEqual({ bbox: u.bbox, horizontal: u.scales[horizontal]._grid, vertical: u.scales[vertical]._grid }, initial);
 			assert.deepEqual(state.scans, []);
 			assert.equal(state.reads, 0);
 		});

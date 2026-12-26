@@ -9,7 +9,7 @@ async function probeBandCaches() {
 	const url = new URL('../src/uPlot.js', import.meta.url);
 	let source = readFileSync(url, 'utf8');
 	for (const [anchor, addition] of [
-		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, firstBand, nextBand, bandHasData, stackGroups, groupBuilds: 0, strokeFill, drawOrthoLines });'],
+		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, nextBand, bandHasData, stackGroups, groupBuilds: 0, strokeFill, drawOrthoLines });'],
 		['function prepareBands() {', '\n caches.get(self).groupBuilds++;'],
 	]) {
 		assert.equal(source.split(anchor).length, 2, 'private cache probe has one insertion point: ' + anchor);
@@ -27,6 +27,16 @@ const ProbedPlot = withPathCache(Probe);
 function makeProbedPlot(options) {
 	const f = makePlot({ ...options, Plot: ProbedPlot });
 	return { ...f, get groupBuilds() { return caches.get(f.u).groupBuilds; } };
+}
+
+function bandStructure(u) {
+	const { bandEnds, nextBand } = caches.get(u);
+	return [bandEnds, u.series.map(s => s._band ?? -1), nextBand];
+}
+
+function assertLinksCleared(u) {
+	assert.ok(u.series.every(s => s._band == null), 'no series retains a band index');
+	assert.deepEqual(caches.get(u).nextBand, []);
 }
 
 function geometryLogs(paths) {
@@ -503,6 +513,50 @@ describe('band-local drawing', () => {
 		});
 	}
 
+	it('uses the first band for bars and the last direction for lines after band edits', async () => {
+		const directions = [];
+		const f = makeProbedPlot({
+			count: 3, paths: uPlot.paths.bars(),
+			series: si => si == 1 ? { fillTo(u, si, min, max, dir) { directions.push(dir); return 0; } } : {},
+			bands: [band(1, 2), { ...band(1, 3), dir: 1 }],
+		});
+		try {
+			await Promise.resolve();
+			const owner = f.u.series[1];
+			assert.equal(owner._band, 0);
+			assert.equal(owner._bandFill, 1);
+			assert.deepEqual(caches.get(f.u).nextBand, [1, -1]);
+			f.u.delBand(0);
+			f.u.batch(() => f.u.redraw());
+			f.u.addBand(band(1, 2), 0);
+			f.u.batch(() => f.u.redraw());
+			f.u.setBand(0, { dir: 1 });
+			f.u.batch(() => f.u.redraw());
+			f.u.delBand();
+			f.u.batch(() => f.u.redraw());
+			assert.deepEqual(directions, [-1, 1, -1, 1, 0]);
+			assertLinksCleared(f.u);
+		}
+		finally { f.u.destroy(); }
+	});
+
+	it('discards links and clip directions from copied live series before grouping', async t => {
+		const src = makePlot({ count: 2, bands: [band(1, 2)] });
+		t.after(() => src.u.destroy());
+		await Promise.resolve();
+		assert.equal(src.u.series[1]._band, 0);
+		assert.ok(src.u.series[2]._bandClip);
+		for (const bands of [[], [{ ...band(1, 2), dir: 1 }]]) {
+			const f = makeProbedPlot({ count: 2, bands, series: si => src.u.series[si], paths: uPlot.paths.bars() });
+			t.after(() => f.u.destroy());
+			await Promise.resolve();
+			assert.deepEqual(caches.get(f.u).nextBand, bands.length ? [-1] : [], 'a copied index must not link to itself');
+			assert.equal(f.u.series[1]._band, bands.length ? 0 : null);
+			assert.equal(f.u.series[1]._bandFill, bands.length ? 1 : 0);
+			assert.equal(f.u.series[2]._bandClip, bands.length ? 1 : 0);
+		}
+	});
+
 	it('reads each band owner once per grouping, never per series or path rebuild', async () => {
 		const f = makeProbedPlot({
 			bands: [band(3, 1), band(5, 4), band(3, 2)],
@@ -558,8 +612,7 @@ describe('band-local drawing', () => {
 			await Promise.resolve();
 			assertOrder(f, group([1, 2, 4, 5], [2, 4, 5]));
 			assert.equal(f.builds[3], 0, 'hidden shared endpoint needs no paths');
-			const { bandEnds, firstBand, nextBand } = caches.get(f.u);
-			const structure = structuredClone([bandEnds, firstBand, nextBand]);
+			const structure = structuredClone(bandStructure(f.u));
 			for (const [si, show, visible, fills] of [
 				[3, true, [1, 2, 3, 4, 5], [1, 2, 3, 4, 5]],
 				[1, false, [2, 3, 4, 5], [2, 3, 4, 5]],
@@ -569,10 +622,10 @@ describe('band-local drawing', () => {
 			]) {
 				f.events.length = 0;
 				f.u.setSeries(si, { show });
-				assert.deepEqual([bandEnds, firstBand, nextBand], structure, 'ordinary visibility preserves owner links immediately');
+				assert.deepEqual(bandStructure(f.u), structure, 'ordinary visibility preserves owner links immediately');
 				await Promise.resolve();
 				assert.equal(f.groupBuilds, 1, 'ordinary visibility does not rebuild structural groups');
-				assert.deepEqual([bandEnds, firstBand, nextBand], structure);
+				assert.deepEqual(bandStructure(f.u), structure);
 				assertOrder(f, group(visible, fills));
 				f.events.length = 0;
 				f.u.redraw(false);
@@ -630,8 +683,7 @@ describe('band-local drawing', () => {
 				const before = f.groupBuilds;
 				change();
 				assert.equal(f.groupBuilds, before, 'APIs invalidate without rebuilding eagerly');
-				const { firstBand, nextBand } = caches.get(f.u);
-				assert.deepEqual([firstBand, nextBand], [[], []], 'band APIs clear ownership links immediately');
+				assertLinksCleared(f.u);
 				f.u.redraw();
 				await Promise.resolve();
 				assert.equal(f.groupBuilds, before + 1, 'each change rebuilds once');
@@ -754,15 +806,14 @@ describe('band-local drawing', () => {
 			f.events.length = 0;
 			// Reuse the labeled path factories; they receive the current series index.
 			f.u.addSeries({ ...f.u.series[1], points: { ...f.u.series[1].points } }, 2);
-			const { firstBand, nextBand } = caches.get(f.u);
-			assert.deepEqual([firstBand, nextBand], [[], []], 'addSeries clears ownership links');
+			assertLinksCleared(f.u);
 			f.u.setData(data);
 			await Promise.resolve();
 			assert.equal(f.groupBuilds, 2, 'addSeries invalidates groups');
 			assertOrder(f, [...group([1, 2, 3]), ...ordinary(4), ...ordinary(5), ...ordinary(6)]);
 			f.events.length = 0;
 			f.u.delSeries(2);
-			assert.deepEqual([firstBand, nextBand], [[], []], 'delSeries clears ownership links');
+			assertLinksCleared(f.u);
 			data.splice(2, 1);
 			f.u.setData(data);
 			await Promise.resolve();
@@ -859,7 +910,7 @@ describe('band-local drawing', () => {
 				try {
 					await Promise.resolve();
 					const probe = caches.get(f.u);
-					const structure = probe && structuredClone([probe.bandEnds, probe.firstBand, probe.nextBand]);
+					const structure = probe && structuredClone(bandStructure(f.u));
 					const bands = f.u.bands.slice();
 					for (const [min, max, eligible] of [[0, 2, true], [3, 5, false], [6, 8, true]]) {
 						f.events.length = 0;
@@ -890,7 +941,7 @@ describe('band-local drawing', () => {
 							assert.deepEqual(f.u.bands, bands, 'viewport changes never change topology');
 							if (probe) {
 								assert.equal(probe.groupBuilds, 1, 'lower-data refresh does not regroup');
-								assert.deepEqual([probe.bandEnds, probe.firstBand, probe.nextBand], structure);
+								assert.deepEqual(bandStructure(f.u), structure);
 								assert.deepEqual(probe.bandHasData, [eligible]);
 							}
 							f.checkState();
@@ -911,19 +962,19 @@ describe('band-local drawing', () => {
 
 	it('keeps private caches numeric/boolean and clears them on explicit cache release', async () => {
 		const f = makeProbedPlot({ bands: [band(1, 3), band(4, 5)], paths: customPaths(BAND_CLIP_FILL | BAND_CLIP_STROKE, false) });
-		const { bandEnds, firstBand, nextBand, bandHasData } = caches.get(f.u);
+		const { bandEnds, nextBand, bandHasData } = caches.get(f.u);
 		const assertCleared = () => {
 			assert.deepEqual(bandEnds, []);
-			assert.deepEqual(firstBand, []);
-			assert.deepEqual(nextBand, []);
+			assertLinksCleared(f.u);
 			assert.deepEqual(bandHasData, []);
 		};
 		const assertTypes = () => {
 			assert.equal(bandEnds.length, f.u.bands.length ? f.u.series.length : 0);
-			assert.equal(firstBand.length, bandEnds.length);
+			for (const s of f.u.series)
+				assert.ok(s._band == null || Number.isInteger(s._band) && f.u.bands[s._band] != null);
 			assert.equal(nextBand.length, f.u.bands.length);
 			assert.equal(bandHasData.length, f.u.bands.length);
-			for (const indices of [bandEnds, firstBand, nextBand])
+			for (const indices of [bandEnds, nextBand])
 				for (const index of indices)
 					assert.ok(Number.isInteger(index), 'group/owner caches contain only numeric indices, no paths/series/data');
 			for (const hasData of bandHasData)
@@ -933,7 +984,7 @@ describe('band-local drawing', () => {
 			await Promise.resolve();
 			assertTypes();
 			assert.deepEqual(bandHasData, [true, true]);
-			assert.deepEqual(firstBand, [-1, 0, -1, -1, 1, -1]);
+			assert.deepEqual(bandStructure(f.u)[1], [-1, 0, -1, -1, 1, -1]);
 			assert.deepEqual(nextBand, [-1, -1]);
 			assertOrder(f, [...group([1, 2, 3]), ...group([4, 5])]);
 			const data = f.u.data.slice();
@@ -977,7 +1028,7 @@ describe('band-local drawing', () => {
 			f.u.setData(data.slice(0, 5));
 			await Promise.resolve();
 			assertTypes();
-			assert.deepEqual(firstBand, [-1, 0, -1, -1, -1], 'shrinking series removes the old tail');
+			assert.deepEqual(bandStructure(f.u)[1], [-1, 0, -1, -1, -1], 'shrinking series removes the old tail');
 			assert.deepEqual(nextBand, [-1], 'shrinking bands removes the old tail');
 			f.u.delBand();
 			assertCleared();

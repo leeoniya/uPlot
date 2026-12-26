@@ -112,7 +112,7 @@ describe('tooltip', () => {
 				return { Last: self.data[si].at(-1) };
 			}),
 			legend: {
-				side: 1, mode: 'table', valueSrc: 'values',
+				side: 1, asTable: true, useValues: true,
 				filter: (self, si) => self.legend.values[si].Last > 0,
 				sort: (self, a, b) => self.legend.values[b].Last - self.legend.values[a].Last,
 				limit: () => [0, 1],
@@ -127,7 +127,7 @@ describe('tooltip', () => {
 					self.setSize({ width: 380, height: 240 });
 				},
 			},
-			tooltip: { valueSrc: 'value', mount: () => events.push('tooltip') },
+			tooltip: { useValues: false, mount: () => events.push('tooltip') },
 			hooks: {
 				setSize: [self => events.push(`size:${self.width}`)],
 				draw: [self => events.push(`draw:${self.status}`)],
@@ -145,7 +145,7 @@ describe('tooltip', () => {
 		const { u } = await plot({
 			width: 0, height: 0,
 			legend: {
-				valueSrc: 'value',
+				useValues: false,
 				mount: () => events.push('legend'),
 			},
 			tooltip: { mount: () => events.push('tooltip') },
@@ -173,7 +173,7 @@ describe('tooltip', () => {
 			try {
 				const { u } = await plot({
 					cursor: {lock: true},
-					tooltip: {mode: 'table', transpose},
+					tooltip: {asTable: true, transpose},
 					scales: {x: {time: true, range: [0, 2]}, y: {range: [0, 100]}},
 					hooks: {setCursor: [self => {
 						assert.equal(self.root.classList.contains('u-locked'), self.cursor._lock);
@@ -256,23 +256,23 @@ describe('tooltip', () => {
 		assert.match(rule, /box-shadow:\s*0 2px 8px #0003\s*;/);
 	});
 
-	for (const mode of ['table', 'inline']) {
+	for (const asTable of [true, false]) {
 		for (const multi of [false, true]) {
-			it(`styles tooltips without legend or side classes, mode=${mode}, multi=${multi}`, async () => {
+			it(`styles tooltips without legend or side classes, asTable=${asTable}, multi=${multi}`, async () => {
 				const style = document.createElement('style');
 				style.textContent = plotCss;
 				document.head.appendChild(style);
 				try {
 					const { u } = await plot({
-						legend: {mode: 'table', side: 3},
-						tooltip: {mode},
+						legend: {asTable: true, side: 3},
+						tooltip: {asTable},
 						...(multi && {series: multiSeries()}),
 					});
 					const table = tooltip(u);
-					const expectedClass = mode == 'table' ? 'u-detail u-tooltip u-table' : 'u-detail u-tooltip u-inline u-live';
+					const expectedClass = asTable ? 'u-detail u-tooltip u-table' : 'u-detail u-tooltip u-inline u-live';
 					assert.equal(table.className, expectedClass);
-					assert.equal(table.classList.contains('u-table'), mode == 'table');
-					assert.equal(table.classList.contains('u-inline'), mode == 'inline');
+					assert.equal(table.classList.contains('u-table'), asTable);
+					assert.equal(table.classList.contains('u-inline'), !asTable);
 					assert.equal(stats(u).className, 'u-detail u-legend u-lft u-table');
 					assert.equal(getComputedStyle(table).fontSize, '12px');
 					assert.equal(getComputedStyle(table).position, 'fixed');
@@ -281,10 +281,10 @@ describe('tooltip', () => {
 						assert.equal(getComputedStyle(cell).padding, cell.closest('thead') ? '0px 4px 2px' : '0px 4px');
 					for (const label of table.querySelectorAll('tbody th')) {
 						assert.equal(getComputedStyle(label).fontWeight, '600');
-						assert.equal(getComputedStyle(label).textAlign, mode == 'table' ? 'left' : 'center');
+						assert.equal(getComputedStyle(label).textAlign, asTable ? 'left' : 'center');
 					}
 					for (const cell of table.querySelectorAll('.u-value, thead th'))
-						assert.equal(getComputedStyle(cell).textAlign, mode == 'table' ? 'right' : 'center');
+						assert.equal(getComputedStyle(cell).textAlign, asTable ? 'right' : 'center');
 					for (const cell of table.querySelectorAll('.u-value'))
 						assert.notEqual(getComputedStyle(cell).fontVariantNumeric, 'tabular-nums');
 					assert.equal(getComputedStyle(table.querySelector('.u-marker')).verticalAlign, 'middle');
@@ -301,23 +301,38 @@ describe('tooltip', () => {
 		}
 	}
 
+	it('defaults nullish layout to a table for scalar tooltips but not scalar legends', async () => {
+		for (const asTable of [null, undefined]) {
+			const { u } = await plot({
+				series: multiSeries().map(s => ({...s, value: scalar})),
+				legend: {asTable, useValues: false},
+				tooltip: {asTable, useValues: false},
+			});
+			u.setLegend({idx: 1});
+			assert.equal(stats(u).classList.contains('u-inline'), true);
+			assert.equal(tooltip(u).classList.contains('u-table'), true);
+			assert.deepEqual(cells(stats(u)), [['sum:60'], ['sum:150']]);
+			assert.deepEqual(cells(tooltip(u)), [['v:1'], ['v:20'], ['v:50']]);
+		}
+	});
+
 	it('keeps transpose options independent and ignores them in inline mode', async () => {
-		for (const [mode, legend, live] of [
-			['table', {}, {}],
-			['table', {}, {transpose: true}],
-			['table', {transpose: true}, {}],
-			['table', {transpose: true}, {transpose: true}],
-			['inline', {transpose: true}, {transpose: true}],
+		for (const [asTable, legend, live] of [
+			[true, {}, {}],
+			[true, {}, {transpose: true}],
+			[true, {transpose: true}, {}],
+			[true, {transpose: true}, {transpose: true}],
+			[false, {transpose: true}, {transpose: true}],
 		]) {
-			const { u } = await plot({series: multiSeries(), legend: {mode, valueSrc: 'values', ...legend}, tooltip: {mode, ...live}});
+			const { u } = await plot({series: multiSeries(), legend: {asTable, useValues: true, ...legend}, tooltip: {asTable, ...live}});
 			const a = stats(u), b = tooltip(u);
 			assert.equal(u.legend.transpose, legend.transpose ?? false);
 			assert.equal(u.tooltip.transpose, live.transpose ?? false);
 			assert.equal(u.legend.live, false);
 			for (const [table, transpose, tracks] of [[a, u.legend.transpose, 2], [b, u.tooltip.transpose, 3]]) {
-				assert.equal(table.classList.contains('u-transpose'), mode == 'table' && transpose);
+				assert.equal(table.classList.contains('u-transpose'), asTable && transpose);
 				assert.equal(table.classList.contains('u-time'), false);
-				assert.equal(table.style.gridTemplateRows, mode == 'table' && transpose ? `repeat(${tracks}, auto)` : '');
+				assert.equal(table.style.gridTemplateRows, asTable && transpose ? `repeat(${tracks}, auto)` : '');
 			}
 			u.setLegend({idx: 1});
 			assert.deepEqual(headers(a), ['', 'Sum']);
@@ -335,7 +350,7 @@ describe('tooltip', () => {
 			for (const showTooltip of [false, true]) {
 				const { u } = await plot({
 					scales: {x: {time: true, range: [0, 2]}, y: {range: [0, 100]}},
-					legend: {mode: 'table', transpose: true},
+					legend: {asTable: true, transpose: true},
 					tooltip: {show: showTooltip, transpose: true},
 				});
 				hover(u);
@@ -380,7 +395,7 @@ describe('tooltip', () => {
 	});
 
 	it('retains transposed series rows and cells through sorting and filtering', async () => {
-		const { u } = await plot({series: multiSeries(), legend: {mode: 'table'}, tooltip: {transpose: true}});
+		const { u } = await plot({series: multiSeries(), legend: {asTable: true}, tooltip: {transpose: true}});
 		u.setLegend({idx: 1});
 		const table = tooltip(u), head = table.querySelector('thead'), body = table.querySelector('tbody');
 		const [alpha, beta] = rows(table);
@@ -415,16 +430,16 @@ describe('tooltip', () => {
 	});
 
 	for (const showTooltip of [false, true]) {
-		for (const mode of ['inline', 'table']) {
+		for (const asTable of [false, true]) {
 			for (const time of [false, true]) {
-				it(`spans only table time values, tooltip=${showTooltip}, mode=${mode}, time=${time}`, async () => {
+				it(`spans only table time values, tooltip=${showTooltip}, asTable=${asTable}, time=${time}`, async () => {
 					const { u } = await plot({
 						scales: { x: { time, range: [0, 2] }, y: { range: [0, 100] } },
-						legend: { mode },
-						tooltip: { show: showTooltip, mode },
+						legend: { asTable },
+						tooltip: { show: showTooltip, asTable },
 					});
 					const table = showTooltip ? tooltip(u) : stats(u);
-					const spanTime = time && mode == 'table';
+					const spanTime = time && asTable;
 					const timeHeader = showTooltip && spanTime;
 					const row = table.querySelector('tr');
 					const value = row.querySelector(timeHeader ? 'th' : 'td');
@@ -639,36 +654,37 @@ describe('tooltip', () => {
 		}
 	});
 
-	for (const legendSrc of [undefined, null, 'value', 'values']) {
-		for (const tooltipSrc of [undefined, null, 'value', 'values']) {
-			it(`selects independent formatter sources: legend=${legendSrc}, tooltip=${tooltipSrc}`, async () => {
+	for (const legendUseValues of [undefined, null, false, true]) {
+		for (const tooltipUseValues of [undefined, null, false, true]) {
+			it(`selects independent formatter sources: legend=${legendUseValues}, tooltip=${tooltipUseValues}`, async () => {
 				const { u } = await plot({
 					series: multiSeries().map(s => ({...s, value: scalar})),
-					legend: {live: true, mode: 'table', ...(legendSrc === undefined ? {} : {valueSrc: legendSrc})},
-					tooltip: {mode: 'table', ...(tooltipSrc === undefined ? {} : {valueSrc: tooltipSrc})},
+					legend: {live: true, asTable: true, ...(legendUseValues === undefined ? {} : {useValues: legendUseValues})},
+					tooltip: {asTable: true, ...(tooltipUseValues === undefined ? {} : {useValues: tooltipUseValues})},
 				});
-				const expectedStats = legendSrc == null ? [[], []] : legendSrc == 'value' ? [['sum:60'], ['sum:150']] : [['60'], ['150']];
+				const expectedStats = legendUseValues == null ? [[], []] : legendUseValues ? [['60'], ['150']] : [['sum:60'], ['sum:150']];
 				assert.equal(u.legend.live, false);
-				assert.deepEqual(headers(stats(u)), legendSrc == 'values' ? ['', 'Sum'] : []);
+				assert.deepEqual(headers(stats(u)), legendUseValues ? ['', 'Sum'] : []);
 				assert.deepEqual(cells(stats(u)), expectedStats);
 				u.setLegend({idx: 1});
-				assert.deepEqual(headers(tooltip(u)), tooltipSrc == 'value' ? [] : ['', 'Value', 'Double']);
-				assert.deepEqual(labels(tooltip(u)), tooltipSrc == 'value' ? ['Time', 'Alpha', 'Beta'] : ['Alpha', 'Beta']);
-				assert.deepEqual(cells(tooltip(u)), tooltipSrc == 'value' ? [['v:1'], ['v:20'], ['v:50']] : [['20', '40'], ['50', '100']]);
+				const multi = tooltipUseValues ?? true;
+				assert.deepEqual(headers(tooltip(u)), multi ? ['', 'Value', 'Double'] : []);
+				assert.deepEqual(labels(tooltip(u)), multi ? ['Alpha', 'Beta'] : ['Time', 'Alpha', 'Beta']);
+				assert.deepEqual(cells(tooltip(u)), multi ? [['20', '40'], ['50', '100']] : [['v:1'], ['v:20'], ['v:50']]);
 				assert.deepEqual(cells(stats(u)), expectedStats);
 				assert.equal(u.legend.idx, null);
 				assert.deepEqual(u.legend.idxs, [null, null, null]);
-				if (legendSrc == null)
+				if (legendUseValues == null)
 					assert.deepEqual(u.legend.values, [null, null, null]);
 			});
 		}
 	}
 
 	for (const live of [false, true]) {
-		for (const valueSrc of [undefined, null, 'value', 'values']) {
-			it(`selects the standalone legend formatter: live=${live}, valueSrc=${valueSrc}`, async () => {
+		for (const useValues of [undefined, null, false, true]) {
+			it(`selects the standalone legend formatter: live=${live}, useValues=${useValues}`, async () => {
 				const formats = [];
-				const labelsOnly = !live && valueSrc == null;
+				const labelsOnly = !live && useValues == null;
 				const { u } = await plot({
 					series: multiSeries((self, si, idx) => {
 						formats.push(['values', si, idx]);
@@ -677,13 +693,13 @@ describe('tooltip', () => {
 						formats.push(['value', si, idx]);
 						return scalar(self, value, si, idx);
 					}})),
-					legend: {live, ...(valueSrc === undefined ? {} : {valueSrc})},
+					legend: {live, ...(useValues === undefined ? {} : {useValues})},
 					tooltip: {show: false},
 				});
 				u.setLegend({idx: 1});
-				assert.equal(stats(u).classList.contains('u-inline'), labelsOnly || valueSrc == 'value');
-				assert.deepEqual(headers(stats(u)), labelsOnly || valueSrc == 'value' ? [] : live ? ['', 'Value', 'Double'] : ['', 'Sum']);
-				assert.deepEqual(cells(stats(u)), labelsOnly ? [[], []] : valueSrc == 'value'
+				assert.equal(stats(u).classList.contains('u-inline'), labelsOnly || useValues === false);
+				assert.deepEqual(headers(stats(u)), labelsOnly || useValues === false ? [] : live ? ['', 'Value', 'Double'] : ['', 'Sum']);
+				assert.deepEqual(cells(stats(u)), labelsOnly ? [[], []] : useValues === false
 					? live ? [['v:1'], ['v:20'], ['v:50']] : [['sum:60'], ['sum:150']]
 					: live ? [['20', '40'], ['50', '100']] : [['60'], ['150']]);
 				if (labelsOnly) {
@@ -700,7 +716,7 @@ describe('tooltip', () => {
 					assert.deepEqual(u.legend.values, [null, null, null]);
 				}
 				else
-					assert.ok(formats.some(([kind]) => kind == (valueSrc == 'value' ? 'value' : 'values')));
+					assert.ok(formats.some(([kind]) => kind == (useValues === false ? 'value' : 'values')));
 			});
 		}
 	}
@@ -708,8 +724,8 @@ describe('tooltip', () => {
 	it('uses default scalar formatters without calling unused values callbacks', async () => {
 		const { u } = await plot({
 			series: multiSeries(() => assert.fail('unselected values callback')),
-			legend: {valueSrc: 'value'},
-			tooltip: {valueSrc: 'value'},
+			legend: {useValues: false},
+			tooltip: {useValues: false},
 		});
 		u.setLegend({idx: 1});
 		assert.deepEqual(headers(tooltip(u)), []);
@@ -720,8 +736,8 @@ describe('tooltip', () => {
 	it('retains explicit sources after replacing the first Y series', async () => {
 		const { u } = await plot({
 			series: multiSeries(),
-			legend: {valueSrc: 'values'},
-			tooltip: {valueSrc: 'value'},
+			legend: {useValues: true},
+			tooltip: {useValues: false},
 		});
 		u.batch(() => {
 			u.delSeries(1);
@@ -914,7 +930,7 @@ describe('tooltip', () => {
 	it('makes tooltip the live selection owner and targets it with setLegend', async () => {
 		const selected = [];
 		const { u } = await plot({
-			legend: { live: true, valueSrc: 'value', filter: (self, si) => self.legend.values[si]._ != null },
+			legend: { live: true, useValues: false, filter: (self, si) => self.legend.values[si]._ != null },
 			tooltip: {
 				filter: (self, si) => { assert.equal(self.tooltip.idxs, self.cursor.idxs); return self.series[si].show; },
 				sort: (self, a, b) => self.data[b][self.tooltip.idx] - self.data[a][self.tooltip.idx],
@@ -925,7 +941,7 @@ describe('tooltip', () => {
 		assert.equal(u.tooltip, u.tooltips[0]);
 		assert.equal(u.tooltip.show, true);
 		assert.equal(u.tooltip.gap, 12);
-		assert.equal(u.tooltip.mode, 'table');
+		assert.equal(u.tooltip.asTable, true);
 		assert.equal(u.legend.live, false);
 		assert.notEqual(u.legend.values, u.tooltip.values);
 		assert.notEqual(u.legend.idxs, u.tooltip.idxs);
@@ -987,7 +1003,7 @@ describe('tooltip', () => {
 					},
 				}))],
 				legend: {
-					live: false, valueSrc: 'values',
+					live: false, useValues: true,
 					filter(self, si) {
 						selections++;
 						assert.ok(self.legend.values.slice(1).every(value => value?.Sum != null), 'all stats precede selection');
@@ -1045,7 +1061,7 @@ describe('tooltip', () => {
 	it('limits a 1000-series stats legend without limiting hover points', async () => {
 		const count = 1000;
 		const { u } = await plot({
-			legend: {live: false, valueSrc: 'value', sort: (self, a, b) => b - a, limit: () => [0, 10]},
+			legend: {live: false, useValues: false, sort: (self, a, b) => b - a, limit: () => [0, 10]},
 			tooltip: {show: false},
 			cursor: {points: {show: false}},
 			series: [{}, ...Array.from({length: count}, (_, i) => ({label: `Series ${i}`, stroke: 'red', points: {show: false}, value: () => i}))],
@@ -1061,9 +1077,9 @@ describe('tooltip', () => {
 		const markerCalls = [];
 		const { u } = await plot({
 			series: multiSeries(),
-			legend: { mode: 'table', valueSrc: 'values', markers: { show: false }, mount: (self, table) => mounts.stats.push([self, table]) },
+			legend: { asTable: true, useValues: true, markers: { show: false }, mount: (self, table) => mounts.stats.push([self, table]) },
 			tooltip: {
-				show: true, gap: 5, mode: 'table',
+				show: true, gap: 5, asTable: true,
 				markers: { show: true, width: 3, dash: 'solid', stroke: 'blue', fill: (self, si) => { markerCalls.push([self, si]); return 'orange'; } },
 				mount(self, table) {
 					assert.equal(table.parentNode, self.over);
@@ -1110,7 +1126,7 @@ describe('tooltip', () => {
 			} });
 			const { u } = await plot({
 				series: [{}, { label, stroke: 'red', values }],
-				legend: {mode: 'table', transpose},
+				legend: {asTable: true, transpose},
 				tooltip: {transpose},
 				cursor: { focus: { prox: 10 }, bind: Object.fromEntries(['click', 'mouseenter', 'mouseleave'].map(type => [type, (self, target, handler) => {
 					bindings.push([target, type]);
@@ -1153,7 +1169,7 @@ describe('tooltip', () => {
 
 	it('formats scalar stats with null arguments on initialization and both setData reset modes', async () => {
 		const calls = [];
-		const { u } = await plot({ legend: {valueSrc: 'value'}, series: [{}, ...['Alpha', 'Beta'].map(label => ({ label, stroke: 'red', value(self, value, si, idx) {
+		const { u } = await plot({ legend: {useValues: false}, series: [{}, ...['Alpha', 'Beta'].map(label => ({ label, stroke: 'red', value(self, value, si, idx) {
 			calls.push([si, value, idx]);
 			return scalar(self, value, si, idx);
 		} }))] });
@@ -1177,7 +1193,7 @@ describe('tooltip', () => {
 		const calls = [];
 		const { u } = await plot({
 			cursor: { focus: { prox: 1 } },
-			legend: {valueSrc: 'values'},
+			legend: {useValues: true},
 			series: multiSeries((self, si, idx) => { calls.push([si, idx]); return values(self, si, idx); }),
 		});
 		hover(u);
@@ -1200,7 +1216,7 @@ describe('tooltip', () => {
 
 	it('refreshes stats from committed scale bounds, not pending setScale bounds', async () => {
 		const calls = [];
-		const { u } = await plot({ legend: {valueSrc: 'values'}, series: multiSeries((self, si, idx) => {
+		const { u } = await plot({ legend: {useValues: true}, series: multiSeries((self, si, idx) => {
 			if (idx === null) {
 				calls.push([si, self.scales.x.min, self.scales.x.max]);
 				return { Range: `${self.scales.x.min}:${self.scales.x.max}` };
@@ -1218,7 +1234,7 @@ describe('tooltip', () => {
 	});
 
 	it('refreshes stats and reconciles both tables by series identity after add/delete', async () => {
-		const { u } = await plot({ legend: {valueSrc: 'values'}, series: multiSeries() });
+		const { u } = await plot({ legend: {useValues: true}, series: multiSeries() });
 		u.setLegend({ idx: 1 });
 		const a = rows(stats(u)), b = rows(tooltip(u));
 		u.addSeries({ label: 'Gamma', stroke: 'blue', values: (self, si, idx) => idx == null ? { Sum: 99 } : { Value: 33, Double: 66 } });
@@ -1244,7 +1260,7 @@ describe('tooltip', () => {
 
 	it('owns separate snapshots when every values callback reuses one mutable record', async () => {
 		const record = {};
-		const { u } = await plot({ legend: {valueSrc: 'values'}, series: multiSeries((self, si, idx) => {
+		const { u } = await plot({ legend: {useValues: true}, series: multiSeries((self, si, idx) => {
 			for (const key of Object.keys(record)) delete record[key];
 			Object.assign(record, idx == null ? { Sum: si * 100 } : { Value: self.data?.[si]?.[idx], Double: si + idx });
 			return record;
@@ -1273,7 +1289,7 @@ describe('tooltip', () => {
 		const mounts = [];
 		const { u } = await plot({
 			series: multiSeries((self, si, idx) => idx == null ? (extended ? { Min: si, Max: si + 10 } : { Sum: si }) : { Value: si + idx }),
-			legend: { valueSrc: 'values', mount: (self, table) => mounts.push(table) },
+			legend: { useValues: true, mount: (self, table) => mounts.push(table) },
 			tooltip: { mount: (self, table) => mounts.push(table) },
 		});
 		const a = stats(u), b = tooltip(u);
@@ -1307,7 +1323,7 @@ describe('tooltip', () => {
 	it('uses mode 2 per-series indices even when cursor.idx is undefined or null', async () => {
 		const { u } = await plot({
 			mode: 2,
-			legend: {valueSrc: 'values'},
+			legend: {useValues: true},
 			cursor: { dataIdx: (self, si) => si == 1 ? 0 : 2 },
 			series: multiSeries((self, si, idx) => idx == null ? { Sum: si * 100 } : { Value: self.data?.[si]?.[1]?.[idx] }),
 		}, [null, [[0, 1, 2], [10, 20, 30]], [[0, 0.5, 2], [40, 50, 60]]]);
@@ -1405,7 +1421,7 @@ describe('tooltip', () => {
 
 	it('commits batched data, scale, and series changes and keeps setLegend on the live owner', async () => {
 		const calls = [];
-		const { u } = await plot({ legend: {valueSrc: 'values'}, series: multiSeries((self, si, idx) => {
+		const { u } = await plot({ legend: {useValues: true}, series: multiSeries((self, si, idx) => {
 			if (idx === null) calls.push(si);
 			return values(self, si, idx);
 		}) });

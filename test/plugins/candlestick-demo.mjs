@@ -801,21 +801,21 @@ describe('candlestick demo behavior', () => {
 			for (const u of plots.slice(0, 3)) {
 				const sc = u.scales.y, axis = u.axes[1];
 				assert.equal(sc.axis, 1);
-				assert.equal(sc._axisY, true);
+				assert.equal(sc._tickFit, true);
 				assert.deepEqual([axis._splits[0], axis._splits.at(-1)], [sc.min, sc.max]);
 				assert.deepEqual(axis._values, axis._splits.map(v => '$' + v.toFixed(uPlot.numDec(axis._splits))));
 				assert.equal(new Set(axis._values).size, axis._values.length);
 			}
 			for (const u of plots) for (const axis of u.axes.slice(1).filter(axis => axis._show)) {
-				assert.equal(axis.size, uPlot.autoAxisSize);
+				assert.equal(axis.size, uPlot.axisSize);
 				assert.ok(Number.isFinite(axis._size));
 				assert.ok(axis._size >= Math.max(...axis._labelWidths) + axis.gap + axis.ticks.size);
 			}
 			const combined = plots[0], volume = plots[3];
 			assert.deepEqual([combined.scales.volume.min, combined.scales.volume.max], [0, combined.series[fields.volume].max * 7]);
-			assert.equal(combined.scales.volume._axisY, false);
+			assert.equal(combined.scales.volume._tickFit, false);
 			assert.equal(volume.scales.volume.axis, 2);
-			assert.equal(volume.scales.volume._axisY, true);
+			assert.equal(volume.scales.volume._tickFit, true);
 			assert.equal(volume.scales.volume.min, 0);
 			assert.ok(volume.scales.volume.max >= volume.series[fields.volume].max);
 			assert.equal(volume.axes[2]._splits.at(-1), volume.scales.volume.max);

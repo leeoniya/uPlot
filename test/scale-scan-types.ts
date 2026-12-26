@@ -46,7 +46,7 @@ type SeriesMinAbs = Assert<Equal<uPlot.Series['minAbs'], number | null | undefin
 type FacetMinAbs = Assert<Equal<uPlot.Series.Facet['minAbs'], number | null | undefined>>;
 type SeriesHasNoPrivateMinAbs = Assert<Equal<Extract<'_minAbs', keyof uPlot.Series>, never>>;
 type FacetHasNoPrivateMinAbs = Assert<Equal<Extract<'_minAbs', keyof uPlot.Series.Facet>, never>>;
-type ScaleHasNoMinAbsCache = Assert<Equal<Extract<'minAbs' | '_minAbs', keyof uPlot.Scale>, never>>;
+type ScaleHasNoMinAbsCache = Assert<Equal<Extract<'minAbs' | '_minAbs' | '_absCut', keyof uPlot.Scale>, never>>;
 
 const seriesMinAbs: number | null | undefined = u.series[1].minAbs;
 const facetMinAbs: number | null | undefined = u.series[1].facets![1].minAbs;

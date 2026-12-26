@@ -29,8 +29,8 @@ export function createDemo(host, {stats = true, time = false} = {}) {
 	const resize = () => u.setSize(size());
 	const u = new uPlot({
 		...size(),
-		legend: {valueSrc: stats ? 'values' : undefined},
-		tooltip: {show: true, mode: 'table', valueSrc: 'value', filter: (u, si) => u.series[si].show},
+		legend: {useValues: stats || null},
+		tooltip: {show: true, useValues: false, filter: (u, si) => u.series[si].show},
 		cursor: {lock: true, focus: {prox: 30}},
 		scales: {x: {time}},
 		series: [

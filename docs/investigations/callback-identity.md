@@ -14,7 +14,7 @@ The fixes add no public options. The [follow-up review](#follow-up-decisions) se
 | [Isolated points](#isolated-points) | Keep isolated samples visible without a new `points.show` result. Treat the selected indices as read-only. |
 | [Scale updates](#lightweight-scale-results) | Separate scheduling from scans. Keep new bounds and asinh statistics in temporary results, not copies of live scales. |
 | [Ticks](#tick-aware-ranges-and-custom-splits) | Select automatic bounds before custom splits. Explicit zoom uses ordinary ticks. |
-| [Axis sizing](#numbers-reserve-space-callbacks-measure-labels) | Select ticks before size callbacks. Do not restart tick selection from `autoAxisSize()`. |
+| [Axis sizing](#numbers-reserve-space-callbacks-measure-labels) | Select ticks before size callbacks. Do not restart tick selection from `axisSize()`. |
 | [Point colors](#when-to-resolve-point-colors) | Resolve colors after selection. Reuse the inherited stroke for the draw. |
 | [Point geometry](#follow-up-retain-only-reusable-point-geometry) | Cache only reusable native geometry. Call wrappers on every selected draw. No public cache flag is necessary. |
 
@@ -35,7 +35,7 @@ These examples now work without a special option:
 
 ```js
 const axis = {
-    size: (u, values, i) => uPlot.autoAxisSize(u, values, i) + 10,
+    size: (u, values, i) => uPlot.axisSize(u, values, i) + 10,
     splits: (...args) => uPlot.numSplits(...args),
 };
 
@@ -52,7 +52,7 @@ The probes used `scripts/instrument.mjs` and `src/uPlot.js`. Each pair used the 
 
 | Original location | Identity check | Result before the changes |
 | --- | --- | --- |
-| `src/uPlot.js:1090` | Horizontal `size === autoAxisSize` | The wrapper ran before tick selection. `labelHeight()` threw `axis._values is not iterable`. |
+| `src/uPlot.js:1090` | Horizontal `size` matched the built-in callback by identity | The wrapper ran before tick selection. `labelHeight()` threw `axis._values is not iterable`. |
 | `src/helpers.js:227–228` | Numeric, time, asinh and exponent-log splitters | A numeric axis of 100 CSS pixels with `space: 0.5` produced 101 ticks directly and 201 through a wrapper. |
 | `src/helpers.js:258` | Ordinal `splits == numAxisSplits` | For `[-0.5, 2.5]`, the wrapper produced fractional indices and four blank labels instead of three categories. |
 | `src/uPlot.js:1654` | `scanAuto` or `scanCached` on aligned X | For log X data `[-2, 0, 2, 10]`, the wrapper passed `[2, 10]` to `range()` instead of `[-2, 10]`. The `scanAuto` wrapper also called `auto()`. |
@@ -86,7 +86,7 @@ The internal rounding and bar readers select private algorithms. For different r
 
 ### Layout and ticks
 
-If any active horizontal axis has a size callback, layout selects all horizontal ticks at the provisional width before it calls any size callback. With fixed horizontal heights, layout measures vertical widths first. `autoAxisSize()` only measures the selected labels. A wrapper can add space without a nested call to tick selection.
+If any active horizontal axis has a size callback, layout selects all horizontal ticks at the provisional width before it calls any size callback. With fixed horizontal heights, layout measures vertical widths first. `axisSize()` only measures the selected labels. A wrapper can add space without a nested call to tick selection.
 
 `findIncr()` uses a minimum target of one CSS pixel for all splitters. The `incrs` callback still receives the original target. This limit applies to increment selection, not to the length of a custom tick array.
 
@@ -607,16 +607,16 @@ The probe used two scales, `a` and `b`. The scanner for `a` populated the series
 
 **Adopted:** Each scale has a [temporary result](#lightweight-scale-results) for `_scanAbs`. The default asinh helper reads it through `self._asinhScales` while the core resolves thresholds. A `finally` block removes that reference before the `setScale` hooks, even if a callback throws. No third callback argument is necessary. Outside this phase, the default helper uses the cached magnitude `2`, not the last applied threshold.
 
-**Horizontal sizes.** At `14539779`, the first `autoAxisSize()` call published a provisional width and selected horizontal ticks. An earlier horizontal size callback saw the previous width, or zero on the first layout. A later one saw the provisional width. Both received `null` for `values`.
+**Horizontal sizes.** At `14539779`, the first call to the built-in size callback published a provisional width and selected horizontal ticks. An earlier horizontal size callback saw the previous width, or zero on the first layout. A later one saw the provisional width. Both received `null` for `values`.
 
-The probe used a 400px chart, no padding and a vertical size callback that returned 80px. The provisional width was 350px and the final width was 320px. A custom horizontal size callback returned `u.bbox.width > 300 ? 30 : 50`. The opposite horizontal axis used `uPlot.autoAxisSize`. Before the PR, both axis orders gave a plot height of 193px. In the PR, the height was 173px with the custom callback first and 193px with the automatic callback first.
+The probe used a 400px chart, no padding and a vertical size callback that returned 80px. The provisional width was 350px and the final width was 320px. A custom horizontal size callback returned `u.bbox.width > 300 ? 30 : 50`. The opposite horizontal axis used the built-in size callback. Before the PR, both axis orders gave a plot height of 193px. In the PR, the height was 173px with the custom callback first and 193px with the automatic callback first.
 
 | Single-pass experiment | Result |
 | --- | --- |
 | Select ticks early for any horizontal size callback | Removed `_horizTicks`, but changed callback order in `test/axis-autosize.mjs`. In `test/range-y-horizontal.mjs`, two DPR cases went from 9 intervals over `[0, 180]` to 8 over `[0, 160]`. |
 | Publish the width hint before horizontal size callbacks, but select ticks on demand | Both axis orders gave 193px. The tested ranges stayed intact. In `test/layout.mjs:751`, a vertical callback saw 480px instead of the previous 0px. With both scale fixes, the prototype passed 429 of 430 tests. |
 
-**Decision: remove reentrant tick selection.** The width-only prototype still lets `autoAxisSize()` start tick selection inside a size callback. To remove that call, layout needs to know whether to select horizontal ticks before it calls any horizontal size function. A numeric size supplies an exact height. A function can request label measurements, even through a wrapper.
+**Decision: remove reentrant tick selection.** The width-only prototype still lets the built-in size callback start tick selection. To remove that call, layout needs to know whether to select horizontal ticks before it calls any horizontal size function. A numeric size supplies an exact height. A function can request label measurements, even through a wrapper.
 
 The simplest single-pass rule treats every horizontal size function as label-dependent. Numeric and default horizontal heights still permit vertical measurement first. This rule removes `self._horizTicks` without a new public option. But `size: () => 50` can then select a different grid from `size: 50`. The difference matters most when vertical widths depend on labels. Neither experiment changed `axis.space` or `ramp`.
 
@@ -633,7 +633,7 @@ After the scale fixes, an isolated build with this rule saved 20 minified bytes 
 - **Only fixed horizontal heights:** Layout reserves those heights, selects vertical ticks and measures vertical widths. Then it selects horizontal ticks at the remaining width. The default horizontal height is still 50 CSS pixels.
 - **Any horizontal size callback:** Layout selects all horizontal ticks before the first size callback. It uses the specified numeric vertical widths and reserves 50 CSS pixels for each dynamic vertical width. It measures horizontal heights before it selects vertical ticks. The final width does not trigger another selection.
 
-`autoAxisSize()` only measures labels. It no longer calls back into layout. Both orders of the 400px example gave a height of 193px. A separate probe covered 48 layouts across both axis orders, two pixel ratios, fixed heights, direct calls, wrappers and resizes. The original code made 24 formatter calls inside size wrappers. The prototype made none. Each active axis still formatted its ticks once per layout.
+`axisSize()` only measures labels. It no longer calls back into layout. Both orders of the 400px example gave a height of 193px. A separate probe covered 48 layouts across both axis orders, two pixel ratios, fixed heights, direct calls, wrappers and resizes. The original code made 24 formatter calls inside size wrappers. The prototype made none. Each active axis still formatted its ticks once per layout.
 
 The prototype stores the early-selection flag at axis initialization. It saved 45 minified bytes and 17 gzip bytes relative to the local scale fixes. It passed 253 of 277 unmodified tests. A separate diagnostic run recorded assertion failures without stopping the tests. It compared 1,704 completed layouts across the same seven files. Only five tests changed the recorded plot output:
 
@@ -648,13 +648,13 @@ The first three rows also changed with the `null` argument intact. The earlier t
 
 **Migration probe:** The intended horizontal heights were constant in all five tests. One callback computed 44px from a 16px font plus 28px. With numeric heights in those cases, all 361 layouts in the two affected files matched the original plot output. This comparison covered the recorded output, not the original callback assertions.
 
-**Implementation:** `initAxis()` records whether the configured size is a horizontal callback before normalization. `updateLayout()` checks only active axes. A wrapper can call `autoAxisSize()` without a special declaration. No callback identity check, temporary closure or public opt-out is necessary.
+**Implementation:** `initAxis()` records whether the configured size is a horizontal callback before normalization. `updateLayout()` checks only active axes. A wrapper can call `axisSize()` without a special declaration. No callback identity check, temporary closure or public opt-out is necessary.
 
 The 24 initial failures came from test fixtures, not demo recordings. The fixed-height tests now use numbers and retain their original ranges and geometry. Callback tests cover both axis orders, resizes, hidden and inactive axes, empty selections and `null` entries. All 288 focused tests passed, including the instrumented canvas tests. All 294 snapshot tests across 32 demos passed without changes to the recordings.
 
 #### Bar chart compatibility
 
-[The bar chart plugin](../../demos/lib/barChartPlugin.js#L286-L324) works without changes under the new contract. It already uses `uPlot.autoAxisSize` on the bottom axis. For vertical bars, this is the category X axis. The plugin selects and formats categories and supplies the rotation angle. Core uses the selected labels and angle to calculate the height. After vertical measurement, core adjusts left and right padding for label overhang without another tick selection.
+[The bar chart plugin](../../demos/lib/barChartPlugin.js#L286-L324) works without changes under the new contract. It uses `uPlot.axisSize` on the bottom axis. For vertical bars, this is the category X axis. The plugin selects and formats categories and supplies the rotation angle. Core uses the selected labels and angle to calculate the height. After vertical measurement, core adjusts left and right padding for label overhang without another tick selection.
 
 For horizontal bars, the bottom axis is numeric Y. Both implementations select its ticks before they measure the left category axis. The plugin does not support rotation in this orientation.
 
@@ -662,7 +662,7 @@ All 300 tests passed on both implementations. The comparison covered `test/plugi
 
 The [rotation test](../../test/plugins/bar-chart-plugin.mjs#L3046-L3073) used a 480 × 400 chart with a 12px inset. At −45°, both versions reserved 109px for X and 51px on the right. At +45°, both reserved 109px for X and 13px on the left. The left Y axis absorbs most of the overhang.
 
-Only callers that override the bottom `size` callback need to review the new argument and selection order. A fixed height can use a number. A wrapper can add space to `uPlot.autoAxisSize(self, values, axisIdx)` without a new option.
+Only callers that override the bottom `size` callback need to review the new argument and selection order. A fixed height can use a number. A wrapper can add space to `uPlot.axisSize(self, values, axisIdx)` without a new option.
 
 ### Existing problems in the same code paths
 

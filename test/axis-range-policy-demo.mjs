@@ -24,7 +24,7 @@ function normalizePolicy(range) {
 
 function assertPolicyPlot(u, scenario, policy) {
 	assert.equal(u.data, scenario.data);
-	assert.equal(u.scales.y._axisY, true);
+	assert.equal(u.scales.y._tickFit, true);
 	const height = u.bbox.height / u.pxRatio;
 	const expected = rangeY(scenario.dataMin, scenario.dataMax, height, normalizePolicy(policy.range));
 	const splits = u.axes[1]._splits ?? [];

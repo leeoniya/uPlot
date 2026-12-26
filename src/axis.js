@@ -28,17 +28,17 @@ function textWidth(ctx, text) {
 
 function measureAxisLabels(axis, pxRatio) {
 	let values = axis._values;
-	// Both fonts are fixed. Layout clears _labelValues and a DPR change also clears _labelTexts.
+	// Both fonts are fixed. Layout clears _labelValues and a DPR change also clears _textKeys.
 	if (axis._labelValues === values)
 		return;
 
-	let texts = axis._labelTexts ??= [];
+	let texts = axis._textKeys ??= [];
 	let widths = axis._labelWidths ??= [];
 	let alt = axis._emphFont;
 	let byText, ctx, emphCtx;
 	for (let i = 0; i < values.length; i++) {
 		let text = values[i] == null ? null : '' + values[i];
-		let emph = alt && axis._emph?.[i];
+		let emph = alt && axis._marks?.[i];
 		// Leave normal labels untouched unless they start with the reserved prefix.
 		let key = alt && text != null && (emph || text[0] == '\0') ? (emph ? '\0e' : '\0n') + text : text;
 		if (key === texts[i])
@@ -85,7 +85,7 @@ function labelHeight(axis, height) {
 	return lines < 0 ? 0 : height + lines * height * axis.lineGap;
 }
 
-export function autoAxisSize(self, values, axisIdx) {
+export function axisSize(self, values, axisIdx) {
 	let { pxRatio } = self;
 	let axis = self.axes[axisIdx];
 	let rotate = axis._rotate || 0;
@@ -95,11 +95,11 @@ export function autoAxisSize(self, values, axisIdx) {
 
 	if (vertical || rotate != 0) {
 		measureAxisLabels(axis, pxRatio);
-		let { _labelValues, _labelWidths } = axis;
+		let { _values, _labelWidths } = axis;
 		// A blank label has zero width but still reserves height; hidden labels do not.
 		let width = -1;
 		for (let i = 0; i < _labelWidths.length; i++) {
-			if (_labelValues[i] != null)
+			if (_values[i] != null)
 				width = max(width, _labelWidths[i]);
 		}
 		if (width >= 0)
@@ -112,7 +112,7 @@ export function autoAxisSize(self, values, axisIdx) {
 }
 
 function axisOverflow(axis, scale, pxRatio, minWidth, leftBase, rightBase, padding) {
-	let { _labelValues, _labelWidths, _splits } = axis;
+	let { _values, _labelWidths, _splits } = axis;
 	let rotate = axis._rotate || 0;
 	let cosine = rotation(rotate, cos);
 	let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cosine : 0;
@@ -120,7 +120,7 @@ function axisOverflow(axis, scale, pxRatio, minWidth, leftBase, rightBase, paddi
 	let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotation(rotate, sin));
 
 	for (let i = 0; i < _labelWidths.length; i++) {
-		if (_labelValues[i] == null)
+		if (_values[i] == null)
 			continue;
 		let fraction = minWidth > 0 ? scale.valToPct(_splits[i]) : 0;
 		if (scale.dir == -1)

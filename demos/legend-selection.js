@@ -154,7 +154,7 @@ export function createDemo(root) {
 				trackDists: true,
 				focus: { prox: -1 },
 			},
-			legend: { ...config.legend, mode: mode.value, side: Number(position.value) },
+			legend: { ...config.legend, asTable: mode.value == 'table', side: Number(position.value) },
 			scales: { x: saved?.x ?? {}, y: { distr: 3 } },
 			axes: [{}, { size: 70, label: 'Players (log scale)' }],
 			series: [

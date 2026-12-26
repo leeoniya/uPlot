@@ -52,7 +52,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 	function setColumns(nextKeys, nextMulti) {
 		keys = nextKeys;
 		multi = nextMulti;
-		inline = legend.mode == null ? !multi : legend.mode == 'inline';
+		inline = !(legend.asTable ?? (tooltip || multi));
 		const transpose = !inline && legend.transpose;
 		head?.remove();
 		xRow?.destroy();

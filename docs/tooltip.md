@@ -8,8 +8,8 @@ const opts = {
   width: 600,
   height: 400,
   scales: {x: {time: false}},
-  legend: {mode: 'table', valueSrc: 'values'},
-  tooltip: {show: true, mode: 'table', valueSrc: 'value', gap: 12},
+  legend: {useValues: true},
+  tooltip: {show: true, useValues: false, gap: 12},
   series: [
     {label: 'Sample'},
     {
@@ -75,23 +75,25 @@ All enabled tooltips share the cursor indices, one floating box, and one `Resize
 
 ## Formatter source and layout
 
-`legend.valueSrc` and `tooltip.valueSrc` independently select the formatter:
+The legend and each tooltip choose their formatter and layout independently. The example uses named stats in the legend and scalar cursor values in the tooltip.
 
-- `'value'` uses `series.value`, including its default formatter, for one scalar value per row.
-- `'values'` uses `series.values` for named columns. Each Y series in the view must supply this callback.
-- For non-live legends, an omitted option shows labels and markers only. It does not call either value callback.
-- Without `valueSrc`, a live legend or tooltip uses `series.values` if its first Y series supplies that callback. Otherwise, it uses `series.value`.
+| `useValues` | Live legend or tooltip | Non-live legend |
+| --- | --- | --- |
+| `true` | `series.values` for named columns | `series.values` for named stats |
+| `false` | `series.value` for a scalar | `series.value` for a scalar stat |
+| `null` or omitted | Infer from the first assigned Y series | Labels and markers only. No value callbacks. |
 
-`mode` selects the layout, not the formatter. A table can show scalar values without a column header.
+If the first assigned Y series supplies `series.values`, the live view selects it by default. Otherwise, the view selects `series.value`.
+For named columns, every assigned Y series must supply `series.values`. For scalar output, uPlot supplies a default `series.value`.
+
+| `asTable` | Legend | Tooltip |
+| --- | --- | --- |
+| `true` | Table | Table |
+| `false` | Inline | Inline |
+| `null` or omitted | Table for `series.values`, inline otherwise | Table |
+
+`asTable` does not select the formatter. For example, `{asTable: true, useValues: false}` shows scalar values in a table without a column header.
 In mode 1, a live scalar view also includes the X-series row. Multi-value views and non-live legends omit this row.
-The example shows stats columns in the legend and scalar cursor values in the tooltip.
-A labels-only legend uses inline layout by default, even when the series supply `values` callbacks.
-
-| Legend configuration | Output |
-| --- | --- |
-| `{live: false}` | Labels and markers only |
-| `{live: false, valueSrc: 'value'}` | Scalar stats |
-| `{live: false, valueSrc: 'values'}` | Named stats columns |
 
 ### Transposed tables
 
@@ -99,8 +101,8 @@ A labels-only legend uses inline layout by default, even when the series supply 
 The default is `false`. Each component uses its own setting. Inline layouts ignore this setting.
 
 ```js
-legend: {mode: 'table', transpose: true, valueSrc: 'values'},
-tooltip: {show: true, mode: 'table', transpose: true, valueSrc: 'values'},
+legend: {useValues: true, transpose: true},
+tooltip: {show: true, useValues: true, transpose: true},
 ```
 
 Series headers retain their markers. Legend headers retain click and focus interactions.
@@ -117,7 +119,7 @@ Subgrid keeps field heights aligned across series, including multiline labels.
 This layout requires [CSS subgrid](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_grid_layout/Subgrid): Chrome/Edge 117+, Firefox 71+, or Safari/iOS 16+.
 DOM order and table-header relationships remain series-oriented, rather than visually transposed.
 Changing a table to CSS Grid can affect [accessibility in some browsers](https://developer.mozilla.org/en-US/docs/Web/CSS/display#accessibility). Browser and screen-reader combinations still require verification.
-The `mode` and `transpose` settings select the initial layout, not a runtime layout switch.
+The `asTable` and `transpose` options select the initial layout. They do not switch layouts at runtime.
 
 ## Initial legend contents
 
@@ -140,7 +142,7 @@ The live legend or tooltip uses the cursor index for each series.
 In mode 2, `series.value(u, rawValue, seriesIdx, idx)` receives the selected Y value from `u.data[seriesIdx][1][idx]`.
 A numeric `idx` can select a `null` Y value. If the cursor leaves the plot or misses the series, both `idx` and `rawValue` are `null`.
 
-With an explicit `valueSrc`, the non-live legend calls `series.value(u, null, seriesIdx, null)` or `series.values(u, seriesIdx, null)`.
+For non-live stats, `useValues: false` calls `series.value(u, null, seriesIdx, null)`. `useValues: true` calls `series.values(u, seriesIdx, null)`.
 After `setData`, `setSeries`, `setRange`, `setScale`, `addSeries`, or `delSeries`, uPlot refreshes the stats at the next commit.
 Batches combine pending refreshes.
 Ordinary cursor movement and internal cursor-focus changes do not recalculate stats.
@@ -160,7 +162,7 @@ The legend and tooltip each use their own `filter`, `sort`, and `limit` callback
 Only the live component's selection controls hover-point visibility.
 Stats selection never restricts hover points, with or without a tooltip.
 
-With an explicit `valueSrc`, the non-live legend calculates all Y-series stats before it applies its selection callbacks.
+With `useValues: true` or `useValues: false`, the non-live legend calculates all Y-series stats before it applies its selection callbacks.
 Its callbacks can read `u.legend.values`, series labels, or other series metadata.
 Stats refreshes also refresh selection. Cursor movement does neither.
 Labels-only legends use the same selection refreshes but skip value callbacks. Their `u.legend.values` entries remain null.
@@ -172,8 +174,7 @@ For example, these options show the first ten nonempty series, ordered by their 
 ```js
 legend: {
   live: false,
-  mode: 'table',
-  valueSrc: 'values',
+  useValues: true,
   filter: (u, si) => u.legend.values[si].Count > 0,
   sort: (u, a, b) => u.legend.values[b].Sum - u.legend.values[a].Sum,
   limit: (u, indices) => [0, Math.min(10, indices.length)],
@@ -200,9 +201,9 @@ The existing `setLegend` hook runs after this refresh.
 | `show` | `false` | Enables the tooltip when overlay DOM and the cursor are enabled. |
 | `series` | All remaining Y series | `series(u, si)` determines membership before uPlot checks the column names. |
 | `gap` | `12` | Cursor gap in CSS pixels. |
-| `mode` | `'table'` | Table or inline layout. |
+| `asTable` | `true` | `false` selects inline layout. `null` uses the default table layout. |
 | `transpose` | `false` | Shows series as columns and values as rows in table layout. |
-| `valueSrc` | From the first assigned Y series | `'value'` for scalar values or `'values'` for named columns. |
+| `useValues` | From the first assigned Y series | `false` selects `series.value` for scalar values. `true` selects `series.values` for named columns. |
 | `markers` | Legend marker defaults | Independent marker options. |
 | `filter`, `sort`, `limit` | `null` | Existing live legend selection callbacks. |
 | `mount` | No operation | Receives the tooltip table after placement in `u.over`. |
@@ -232,8 +233,8 @@ Applications must avoid duplicate IDs in labels that appear in both components.
 
 ## Compatibility change
 
-A non-live legend without `valueSrc` shows labels only, including when a tooltip makes it non-live.
-To retain static stats, set `legend.valueSrc` to `'value'` or `'values'`.
+An enabled tooltip makes the legend non-live. If `legend.useValues` is null or absent, a non-live legend shows only labels and markers.
+For scalar stats, set `legend.useValues` to `false`. For named stats, set it to `true`.
 Live legends and tooltip formatter inference do not change.
 Non-live selection callbacks run after data, series, and scale changes or explicit `setLegend` calls, not cursor movement.
 The tooltip does not activate without `.u-over` or with `cursor.show: false`.

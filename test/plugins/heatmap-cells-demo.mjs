@@ -2098,7 +2098,7 @@ describe('heatmap cells demo', () => {
 				await Promise.resolve();
 				assert.deepEqual([u.scales.y.min, u.scales.y.max], bounds);
 				assert.deepEqual([u.width, u.height], [300, 360]);
-				assert.ok(!u.scales.y._axisY, 'log scales do not use linear tick-aware ranging');
+				assert.ok(!u.scales.y._tickFit, 'log scales do not use linear tick-aware ranging');
 				const axis = u.axes[1];
 				assert.deepEqual(axis._splits, logAxisSplits(u, 1, ...bounds, ...axis._found));
 			}

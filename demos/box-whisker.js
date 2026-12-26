@@ -210,14 +210,14 @@ async function makeChart(orientation) {
 				side: horizontal ? 3 : 2,
 				rotate: horizontal ? 0 : -90,
 				space: 10,
-				size: uPlot.autoAxisSize,
+				size: uPlot.axisSize,
 				grid: {show: false},
 
 				values: (self, vals) => vals.map(v => libs[v]),
 			},
 			{
 				side: horizontal ? 2 : 3,
-				size: uPlot.autoAxisSize,
+				size: uPlot.axisSize,
 			},
 		],
 		scales: {

@@ -1008,7 +1008,7 @@ describe('legend selection', () => {
 			let selections = 0;
 			const { u, formats } = await plot({
 				legend: {
-					live: false, valueSrc: 'value',
+					live: false, useValues: false,
 					filter(u, si) { selections++; return si != 2; },
 					sort: (u, a, b) => b - a,
 					limit: () => [1, 2],
@@ -1042,7 +1042,7 @@ describe('legend selection', () => {
 	for (const tracking of [true, false]) {
 		it(`keeps nonlive indices null during cursor movement and exit with ${tracking ? 'tracking' : 'stats selection'}`, async () => {
 			const { u } = await plot({ cursor: { trackDists: tracking }, legend: {
-				live: false, valueSrc: 'value',
+				live: false, useValues: false,
 				...(!tracking && { filter: () => true }),
 			} });
 			move(u, 12);

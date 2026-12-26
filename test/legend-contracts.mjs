@@ -1492,7 +1492,7 @@ for (const table of [false, true]) {
 						return stats(self, si, idx);
 					},
 				};
-				const u = await plot({ mode, legend: { live: false, valueSrc: table ? 'values' : 'value' }, series: format, scales: { y: { range: [0, 100] } } });
+				const u = await plot({ mode, legend: { live: false, useValues: table }, series: format, scales: { y: { range: [0, 100] } } });
 				const assertStats = () => {
 					assert.equal(u.legend.idx, null);
 					assert.deepEqual(u.legend.idxs, u.series.map(() => null));

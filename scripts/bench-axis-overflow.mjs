@@ -10,7 +10,8 @@ const baseline = process.argv[2] ?? 'f118e0a8';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = execFileSync('git', ['--no-pager', 'show', baseline + ':src/axis.js'], { cwd: root, encoding: 'utf8' });
 const updated = readFileSync(new URL('../src/axis.js', import.meta.url), 'utf8');
-const helpers = source.slice(source.indexOf('function rotationCos('), source.indexOf('function labelHeight('));
+const helpers = source.slice(source.indexOf('function rotationCos('), source.indexOf('function labelHeight(')) +
+	updated.slice(updated.indexOf('function rotation('), updated.indexOf('function labelHeight('));
 const current = source.slice(source.indexOf('function axisOverflow('), source.indexOf('function autoPad(')).trim();
 const combined = updated.slice(updated.indexOf('function axisOverflow('), updated.indexOf('function autoPad(')).trim();
 assert.ok(current.includes('if (minWidth == null)') && !combined.includes('if (minWidth == null)'), 'expected separate baseline and combined current overflow loops');
@@ -25,10 +26,12 @@ const rounds = 25;
 let checksum = 0;
 
 function axes(rotate, hidden = false) {
+	const values = Array.from({ length: 50 }, (_, i) => hidden && i % 5 === 0 ? null : 'label-' + i);
 	return Array.from({ length: 16 }, (_, set) => ({
 		_rotate: rotate,
 		font: ['12px sans-serif', 12],
-		_labelValues: Array.from({ length: 50 }, (_, i) => hidden && i % 5 === 0 ? null : 'label-' + i),
+		_values: values,
+		_labelValues: values, // Historical baseline.
 		_labelWidths: Array.from({ length: 50 }, (_, i) => hidden && i % 5 === 0 ? 0 : 24 + ((i * 37 + set * 19) % 177) + .25),
 		_splits: Array.from({ length: 50 }, (_, i) => i),
 	}));

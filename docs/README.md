@@ -794,6 +794,10 @@ let opts = {
   - an array of tick labels.
   - a callback `(self, splits, axisIdx, foundSpace, foundIncr) => labels` that formats the tick values in `splits`.
   - for a time axis, a [date template](#date-formatting) or a table of templates with breakpoints.
+- `emph` highlights selected labels, ticks, and grid lines without adding splits. See the [axis emphasis demo](../demos/axis-emphasis.html).
+  - `emph: {show: true, stroke: 'blue', width: 2}` highlights zero on numeric axes. With a time stamp table, `true` selects calendar rollovers. The first split must fall on a configured boundary.
+  - For custom time labels or other selection rules, use `show: (u, value, idx, splits) => boolean`. The callback runs before label filtering. It receives a number or a `Date` in the chart time zone. `splits[idx]` retains the original numeric value.
+  - `font` changes the selected labels, not the line height. `stroke`, `width`, and `dash` override the corresponding tick and grid styles. The border keeps its own style.
 
 ---
 #### Axis Layout & Padding
@@ -807,7 +811,7 @@ The physical side determines the axis defaults, not the scale key. An X axis on 
 
 If you omit `size` or set it to `null` or `undefined`, uPlot uses the default for that side.
 
-For a fixed width or height on any side, set `size` to a number in CSS pixels. For automatic height on a horizontal axis, set `size: uPlot.autoAxisSize`.
+For a fixed width or height on any side, set `size` to a number in CSS pixels. For automatic height on a horizontal axis, set `size: uPlot.axisSize`.
 
 **Axis titles:** Without a title (`axis.label`), uPlot reserves no title space. With a title, `labelGap` sets the gap between the title and the tick labels. `labelSize` reserves space for both the title and this gap, separate from `size`.
 
@@ -818,7 +822,7 @@ To keep the former vertical title spacing, set `labelGap: 0` and `labelSize: 30`
 **Size callbacks:** On either orientation, uPlot calls `axis.size(self, values, axisIdx)` once per active axis per layout. `values` contains the formatted tick labels, or `[]` if there are no ticks. A callback can add space to the automatic size:
 
 ```js
-size: (u, values, i) => uPlot.autoAxisSize(u, values, i) + 10
+size: (u, values, i) => uPlot.axisSize(u, values, i) + 10
 ```
 
 Layout resolves baseline padding first. It selects ticks once per axis. The order depends on the heights of the active horizontal axes.
@@ -829,7 +833,7 @@ Layout resolves baseline padding first. It selects ticks once per axis. The orde
 2. uPlot selects and formats vertical ticks at that height, then measures vertical axis widths.
 3. uPlot selects and formats horizontal ticks at the remaining width.
 
-**At least one horizontal size callback** (including `uPlot.autoAxisSize`):
+**At least one horizontal size callback** (including `uPlot.axisSize`):
 
 1. uPlot reserves numeric vertical widths and 50 CSS pixels for each vertical axis with a size callback. It adds title space separately.
 2. uPlot selects and formats all horizontal ticks at this provisional width before it calls any size callback.
@@ -858,7 +862,7 @@ Plot dimensions must remain positive after axis sizes and padding. Behavior for 
 **Occupied sides:** Only visible, active axes count. For each such axis:
 
 - The default size for either orientation counts toward its side, as does any positive numeric `size`.
-- A size callback counts regardless of its return value. This includes `uPlot.autoAxisSize`.
+- A size callback counts regardless of its return value. This includes `uPlot.axisSize`.
 - With `size: 0`, only a title with a positive `labelSize` makes the axis count.
 
 For a grid-only axis, use numeric `size: 0` without an axis title reservation. To hide the axis and its grid, use `show: false`.

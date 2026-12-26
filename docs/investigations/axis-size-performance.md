@@ -59,7 +59,7 @@ The timer covered the API call, the chart commit, canvas draw submission, and a 
 
 The current cache keeps two arrays per measured axis: label text and width, in tick order. If the text matches at the same index, the width is already in place. At the first mismatch, the code indexes the previous view in a temporary map before it overwrites any slots. This lookup also serves duplicate new labels. Both arrays end at the current tick count. No map survives the call. Unchanged text and a shorter matching prefix need no map.
 
-We compared the original cache (`11336dc998f1`) directly with the array cache (`e32dc871f14e`) in Chrome Headless Shell 158. The table shows microseconds per `autoAxisSize` call, using medians of batch means. Each of four fresh browsers ran six paired blocks after warmup, alternating the order of the two builds.
+We compared the original cache (`11336dc998f1`) directly with the array cache (`e32dc871f14e`) in Chrome Headless Shell 158. The table shows microseconds per call to the built-in axis size callback. Each value is the median of the batch means. Each of four fresh browsers ran six paired blocks after warmup, alternating the order of the two builds.
 
 | Y ticks | Labels per update | Original cache (µs) | Array cache (µs) | `measureText` calls, both |
 |---:|---|---:|---:|---:|

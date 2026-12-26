@@ -55,7 +55,7 @@ function assertMouseRect(u, rects) {
 
 // HappyDOM does not lay out CSS grids or wrap text. These tests check DOM structure,
 // configured styles, and chart-computed sizes, not physical legend placement or bounds.
-describe('legend mode and side layout', () => {
+describe('legend layout and side', () => {
 	let plots;
 	let hosts;
 
@@ -169,17 +169,17 @@ describe('legend mode and side layout', () => {
 		document.head.appendChild(style);
 		try {
 			for (const multi of [false, true]) {
-				for (const mode of ['table', 'inline']) {
-					const { u } = await plot({ multi, legend: { mode } });
+				for (const asTable of [true, false]) {
+					const { u } = await plot({ multi, legend: { asTable } });
 					const legend = legendNode(u);
 					assert.equal(getComputedStyle(legend).fontSize, '12px');
 					assert.equal(getComputedStyle(legend).borderSpacing, '0');
 					for (const label of legend.querySelectorAll('tbody th')) {
 						assert.equal(getComputedStyle(label).fontWeight, '600');
-						assert.equal(getComputedStyle(label).textAlign, mode == 'table' ? 'left' : 'center');
+						assert.equal(getComputedStyle(label).textAlign, asTable ? 'left' : 'center');
 					}
 					for (const value of legend.querySelectorAll('.u-value, thead th'))
-						assert.equal(getComputedStyle(value).textAlign, mode == 'table' ? 'right' : 'center');
+						assert.equal(getComputedStyle(value).textAlign, asTable ? 'right' : 'center');
 					for (const cell of legend.querySelectorAll('th, td')) {
 						assert.equal(getComputedStyle(cell).padding, '0px 4px');
 						assert.notEqual(getComputedStyle(cell).fontVariantNumeric, 'tabular-nums');
@@ -193,12 +193,12 @@ describe('legend mode and side layout', () => {
 	});
 
 	for (const multi of [false, true]) {
-		for (const mode of [undefined, null, 'inline', 'table']) {
-			it(`uses ${String(mode)} mode with ${multi ? 'multi-value' : 'scalar'} formatting`, async () => {
-				const { u, formats } = await plot({ multi, legend: mode === undefined ? {} : { mode } });
+		for (const asTable of [undefined, null, false, true]) {
+			it(`uses asTable=${asTable} with ${multi ? 'multi-value' : 'scalar'} formatting`, async () => {
+				const { u, formats } = await plot({ multi, legend: asTable === undefined ? {} : { asTable } });
 				const legend = legendNode(u);
-				const inline = mode == null ? !multi : mode == 'inline';
-				assert.equal(u.legend.mode, mode ?? null);
+				const inline = !(asTable ?? multi);
+				assert.equal(u.legend.asTable, asTable ?? null);
 				assert.equal(u.legend.side, 2);
 				assert.equal(legend.classList.contains('u-inline'), inline);
 				assert.equal(legend.classList.contains('u-table'), !inline);
@@ -238,15 +238,38 @@ describe('legend mode and side layout', () => {
 				assert.deepEqual(rows(legend).map(cells), expected.map(() => multi ? ['--', '--'] : ['--']));
 
 				const initialClass = legend.className;
-				u.legend.mode = inline ? 'table' : 'inline';
+				u.legend.asTable = inline;
 				u.setLegend({ idx: 0 });
 				await frame();
 				assert.equal(legendNode(u) === legend, true);
-				assert.equal(legend.className, initialClass, 'mode is fixed at initialization');
+				assert.equal(legend.className, initialClass, 'layout is fixed at initialization');
 				assert.deepEqual(cells(rows(legend)[0]), multi ? ['v=10', 'd=20'] : ['x=0']);
 			});
 		}
 	}
+
+	it('infers the formatter and layout again when the first Y series changes', async () => {
+		const { u } = await plot({ multi: true, legend: { useValues: null, asTable: null } });
+		const legend = legendNode(u);
+		const check = multi => {
+			u.setLegend({ idx: 1 });
+			assert.equal(u.legend.useValues, null);
+			assert.equal(u.legend.asTable, null);
+			assert.equal(legend.classList.contains('u-table'), multi);
+			assert.deepEqual(cells(rows(legend).at(-1)), multi ? ['v=80', 'd=160'] : ['v=80']);
+		};
+		check(true);
+		u.batch(() => {
+			u.addSeries({ label: 'Scalar', stroke: 'orange' }, 1);
+			u.setData([data[0], [1, 2, 3], ...data.slice(1)], false);
+		});
+		check(false);
+		u.batch(() => {
+			u.delSeries(1);
+			u.setData(data, false);
+		});
+		check(true);
+	});
 
 	it('keeps labels-only selection and toggles through series additions and removals', async () => {
 		for (const mode of [1, 2]) {
@@ -293,7 +316,7 @@ describe('legend mode and side layout', () => {
 
 	for (const multi of [false, true]) {
 		it(`omits X in mode 2 with an explicit ${multi ? 'inline multi-value' : 'scalar table'} legend`, async () => {
-			const { u } = await plot({ mode: 2, multi, legend: { mode: multi ? 'inline' : 'table' } });
+			const { u } = await plot({ mode: 2, multi, legend: { asTable: !multi } });
 			assert.equal(legendNode(u).classList.contains('u-inline'), multi);
 			assert.equal(legendNode(u).classList.contains('u-table'), !multi);
 			u.setLegend({ idxs: [null, 2, 0, 1] });
@@ -306,7 +329,7 @@ describe('legend mode and side layout', () => {
 		});
 
 		it(`renders null-index stats in a nonlive table with ${multi ? 'multi-value' : 'scalar'} formatters`, async () => {
-			const { u, formats } = await plot({ multi, legend: { mode: 'table', live: false, valueSrc: multi ? 'values' : 'value' } });
+			const { u, formats } = await plot({ multi, legend: { asTable: true, live: false, useValues: multi } });
 			const legend = legendNode(u);
 			assert.equal(legend.classList.contains('u-inline'), false);
 			assert.equal(legend.classList.contains('u-table'), true);
@@ -333,7 +356,7 @@ describe('legend mode and side layout', () => {
 		it(`preserves core indices, hooks, and interactions in a selected ${multi ? 'inline multi-value' : 'scalar table'} legend`, async () => {
 			let end = 1;
 			const { u } = await plot({ multi, legend: {
-				mode: multi ? 'inline' : 'table', side: 3,
+				asTable: !multi, side: 3,
 				filter: (self, si) => si != 2,
 				sort: (self, a, b) => b - a,
 				limit: () => [0, end],
@@ -385,7 +408,7 @@ describe('legend mode and side layout', () => {
 
 		for (const change of ['membership', 'formatted text']) {
 			it(`lazily invalidates the overlay rectangle after ${name} legend ${change} renders`, async () => {
-				const { u } = await plot({ legend: { mode: 'table', ...(side !== undefined && { side }) } });
+				const { u } = await plot({ legend: { asTable: true, ...(side !== undefined && { side }) } });
 				u.setLegend({ idx: 0 });
 				await frame();
 				const legend = legendNode(u);
@@ -422,7 +445,7 @@ describe('legend mode and side layout', () => {
 			let mounts = 0;
 			const { u } = await plot({
 				legend: {
-					mode: 'table', ...(side !== undefined && { side }),
+					asTable: true, ...(side !== undefined && { side }),
 					mount() {
 						mounts++;
 						assert.equal(rects.reads, 1, 'initial mount must not eagerly measure the overlay');
@@ -449,17 +472,17 @@ describe('legend mode and side layout', () => {
 	}
 
 	for (const side of [undefined, 0, 1, 2, 3]) {
-		for (const [title, mode] of [[undefined, 'table'], ['Legend layout', 'table'], [undefined, 'inline'], ['Legend layout', 'inline']]) {
-			it(`sets ${mode} side ${side ?? 'default bottom'} ${title ? 'with' : 'without'} a title and keeps configured wrap sizes on resize`, async () => {
-				const { u } = await plot({ title, legend: { mode, ...(side !== undefined && { side }) } });
+		for (const [title, asTable] of [[undefined, true], ['Legend layout', true], [undefined, false], ['Legend layout', false]]) {
+			it(`sets ${asTable ? 'table' : 'inline'} side ${side ?? 'default bottom'} ${title ? 'with' : 'without'} a title and keeps configured wrap sizes on resize`, async () => {
+				const { u } = await plot({ title, legend: { asTable, ...(side !== undefined && { side }) } });
 				const wrap = u.root.querySelector('.u-wrap');
 				const legend = legendNode(u);
 				const canvas = wrap.querySelector('canvas');
 				const initialClass = legend.className;
 				assertPosition(u, legend, side);
 				assert.equal(u.legend.side, side ?? 2);
-				assert.equal(legend.classList.contains('u-inline'), mode == 'inline');
-				assert.equal(legend.classList.contains('u-table'), mode == 'table');
+				assert.equal(legend.classList.contains('u-inline'), !asTable);
+				assert.equal(legend.classList.contains('u-table'), asTable);
 				assert.equal(wrap.parentElement === u.root, true);
 				assert.equal(legend.parentElement === u.root, true);
 				assert.equal(u.root.querySelectorAll('.u-title').length, title ? 1 : 0);
@@ -513,7 +536,7 @@ describe('legend mode and side layout', () => {
 				assert.equal(legendNode(self), null);
 				self.legend.side = ((side ?? 2) + 1) % 4;
 			}] }, legend: {
-				mode: 'table', ...(side !== undefined && { side }),
+				asTable: true, ...(side !== undefined && { side }),
 				mount(self, node) {
 					assertPosition(self, node, side);
 					assert.equal(node.classList.contains('u-inline'), false);
@@ -560,7 +583,7 @@ describe('legend mode and side layout', () => {
 				let mounts = 0;
 				const { u } = await plot({
 					title, dom: headless ? { uplot: false } : undefined,
-					legend: { mode: 'table', ...(side !== undefined && { side }), show: headless, mount: () => mounts++ },
+					legend: { asTable: true, ...(side !== undefined && { side }), show: headless, mount: () => mounts++ },
 				});
 				assert.equal(u.legend.show, false);
 				assert.equal(u.root instanceof HTMLCanvasElement, headless);

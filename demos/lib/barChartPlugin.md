@@ -349,7 +349,7 @@ Fixed ranges and custom range functions retain standard ranging. Axis sizing doe
 The plugin does not support general top-axis or custom-alignment layouts.
 
 Both primary axes fit their tick labels by default. The vertical axis uses the uPlot default, even for the category X scale on horizontal bars.
-The plugin uses `size: uPlot.autoAxisSize` on the bottom axis. A number or a custom size callback overrides the default on either axis.
+The plugin uses `size: uPlot.axisSize` on the bottom axis. A number or a custom size callback overrides the default on either axis.
 For example, `axes: [{}, { size: 80 }]` reserves 80 CSS pixels for the numeric axis, apart from its title.
 
 Automatic sizing and tuple overflow support default alignment (`align: 0`) and `alignTo: 1` only.
@@ -373,7 +373,7 @@ Core shares measurement contexts across axes and charts. It keeps up to 16 fonts
 Each context keeps its font. Measurement does not change the chart context.
 Unrotated horizontal autosizing reads the current label strings for height without measurement of their widths.
 Core measures widths only for vertical or rotated sizing, or automatic padding.
-Core retains the measured array in `axis._labelValues` and a `number[]` of widths in `axis._labelWidths`.
+After layout, `axis._labelWidths[i]` holds the width of `axis._values[i]` in CSS pixels.
 If the layout does not need widths, core releases the width cache.
 Each width is the maximum unrotated line width for that label. Hidden `null` labels have width zero.
 

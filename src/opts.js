@@ -374,7 +374,7 @@ export const legendOpts = {
 	...detailOpts,
 	show: true,
 	live: true,
-	mode: null,
+	asTable: null,
 	side: 2,
 	isolate: false,
 };
@@ -382,7 +382,7 @@ export const legendOpts = {
 export const tooltipOpts = {
 	...detailOpts,
 	show: false,
-	mode: 'table',
+	asTable: true,
 	gap: 12,
 };
 
@@ -788,7 +788,7 @@ export function ptDia(width, mult) {
 function seriesPointsShow(self, si) {
 	let { scale, idxs } = self.series[0];
 	let xData = self._data[0];
-	let dim = self._pointsSpan ??= abs(
+	let dim = self._ptSpan ??= abs(
 		self.valToPos(xData[idxs[0]], scale, true) -
 		self.valToPos(xData[idxs[1]], scale, true)
 	);

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import uPlot, { withPathCache } from './helpers/with-path-cache.mjs';
 
-// Preserve HEAD's drawSeries scheduler as an in-memory reference with no stroke mapping.
-// Builders and paint helpers stay shared. Absolute budgets also catch common-path overhead.
+// Preserve the drawSeries scheduler as an in-memory reference with no stroke mapping.
+// drawOrder prepares band links before either scheduler. Absolute budgets catch common-path overhead.
 const baselineDrawSeries = `
 	function drawSeries() {
 		if (dataLen > 0) {
@@ -35,39 +35,6 @@ const baselineDrawSeries = `
 				}
 			});
 
-			if (bandGroupsDirty) {
-				bandEnds.length = firstBand.length = bands.length > 0 ? series.length : 0;
-				bandEnds.fill(0);
-				firstBand.fill(-1);
-				nextBand.length = bandHasData.length = bands.length;
-				bandHasData.fill(false);
-
-				for (let bi = bands.length - 1; bi >= 0; bi--) {
-					let b = bands[bi];
-					let si = b.series[0];
-					nextBand[bi] = firstBand[si];
-					firstBand[si] = bi;
-
-					let to = b.series[1] ?? si;
-					let lo = min(si, to);
-					let hi = max(si, to);
-					bandEnds[lo] = max(bandEnds[lo], hi);
-				}
-
-				for (let i = 1; i < bandEnds.length; i++) {
-					let end = bandEnds[i];
-
-					if (end > 0) {
-						for (let j = i + 1; j <= end; j++)
-							end = max(end, bandEnds[j]);
-
-						bandEnds[i] = end;
-						i = end;
-					}
-				}
-
-				bandGroupsDirty = false;
-			}
 
 			for (let pass = 0; pass < 2; pass++) {
 				for (let i = 1; i < series.length; i++) {

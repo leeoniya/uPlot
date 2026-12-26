@@ -73,8 +73,9 @@ export function bars(opts) {
 
 			let dataY0 = u._base?.[seriesIdx];
 
-			// band where this series is the "from" edge
-			let band = dataY0 == null ? series._band : null;
+			// Mixed-sign stacks supply a baseline instead of an owner band.
+			let bi = dataY0 == null ? series._band : null;
+			let band = bi == null ? null : u.bands[bi];
 
 			let fillDir = band != null ? band.dir : 0;
 			let fillTo = dataY0 == null ? series.fillTo(u, seriesIdx, series.min, series.max, fillDir) : 0;

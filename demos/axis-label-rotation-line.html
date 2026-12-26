@@ -140,7 +140,7 @@
 					},
 					values: (u, names) => names.map(formatLabel),
 					rotate: () => rotation.valueAsNumber,
-					size: uPlot.autoAxisSize,
+					size: uPlot.axisSize,
 				},
 				{values: (u, ticks) => ticks.map(v => uPlot.fmtNum(v) + (units.checked ? ' meters' : ''))},
 			],

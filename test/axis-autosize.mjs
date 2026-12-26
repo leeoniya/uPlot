@@ -37,7 +37,7 @@ let plots;
 function tickAxis(side, values, extra = {}) {
 	return {
 		scale: side % 2 ? 'y' : 'x', side,
-		...(side % 2 === 0 ? { size: uPlot.autoAxisSize } : {}),
+		...(side % 2 === 0 ? { size: uPlot.axisSize } : {}),
 		font: testFont, gap: 3, ticks: { show: true, size: 7 },
 		splits: [0, 50, 100], values,
 		...extra,
@@ -155,7 +155,7 @@ function textDraws(u, font = testFont) {
 
 function horizontalSelection(u) {
 	return {
-		range: u.scales.y._rangeY == null ? null : { ...u.scales.y._rangeY },
+		range: u.scales.y._grid == null ? null : { ...u.scales.y._grid },
 		axes: u.axes.slice(1).map(axis => ({ splits: axis._splits, values: axis._values, rotate: axis._rotate })),
 	};
 }
@@ -260,9 +260,9 @@ describe('automatic axis size and overflow padding', () => {
 					},
 				});
 				const [horizontal, vertical] = transposed ? [u.axes[1], u.axes[0]] : u.axes;
-				assert.equal(vertical.size, uPlot.autoAxisSize);
+				assert.equal(vertical.size, uPlot.axisSize);
 				assert.equal(vertical._size, 70, '7 tick + 3 gap + 60 maximum label width');
-				assert.notEqual(horizontal.size, uPlot.autoAxisSize);
+				assert.notEqual(horizontal.size, uPlot.axisSize);
 				assert.equal(horizontal._size, 50, 'horizontal size stays fixed unless explicitly automatic');
 				assert.deepEqual([u.bbox.width, u.bbox.height], [330, 250]);
 			}
@@ -296,22 +296,24 @@ describe('automatic axis size and overflow padding', () => {
 			tickAxis(0, ['one', 'two', 'three'], { size: 24 }),
 			tickAxis(1, ['one', 'two', 'three'], { size: () => 63 }),
 		]);
-		assert.equal(typeof uPlot.autoAxisSize, 'function');
-		assert.equal(u.axes[0].size, uPlot.autoAxisSize);
+		assert.equal(typeof uPlot.axisSize, 'function');
+		assert.equal(u.axes[0].size, uPlot.axisSize);
 		assert.equal(u.axes[0]._size, 20, 'horizontal opt-in fits the label height, ticks and gap');
-		assert.deepEqual(u.axes.map(axis => axis._sizeHint), [50, 37, 24, 50]);
+		assert.deepEqual(u.axes.map(axis => axis._sizeHint), [null, 37, 24, 50]);
+		assert.ok(u.axes.every(axis => !('_early' in axis)));
 		assert.deepEqual(u.axes.slice(1).map(axis => axis._size), [37, 24, 63]);
 	});
 
 	const occupiedPadding = [[0, 25, 0, 25], [17, 12, 17, 0], [0, 25, 0, 25], [17, 0, 17, 12]];
 	for (const [side, padding] of occupiedPadding.entries()) {
 		it(`uses size hints for participation and axis DOM on side ${side}, even when measured size is zero`, async () => {
+			const callbackHint = side % 2 ? 50 : null;
 			for (const [name, options, hint, measuredSize, values = ['one', 'two', 'three']] of [
 				['positive numeric', { size: 12 }, 12, 12],
 				['numeric zero', { size: 0 }, 0, 0],
-				['callback', { size: () => 21 }, 50, 21],
-				['callback returning zero', { size: () => 0 }, 50, 0],
-				['automatic zero', {}, 50, 0, [null, null, null]],
+				['callback', { size: () => 21 }, callbackHint, 21],
+				['callback returning zero', { size: () => 0 }, callbackHint, 0],
+				['automatic zero', {}, callbackHint, 0, [null, null, null]],
 			]) {
 				const u = await chart([
 					tickAxis(side, values, { ...options, dom: true, gap: 0, ticks: { show: false } }),
@@ -324,9 +326,9 @@ describe('automatic axis size and overflow padding', () => {
 					assert.equal(axis._size, measuredSize, name);
 					assert.deepEqual(axis._splits, [0, 50, 100], `${name} still selects ticks`);
 					assert.deepEqual(u._padding, hint === 0 ? [0, 0, 0, 0] : padding, name);
-					assert.equal(u.root.querySelectorAll('.u-axis').length, hint > 0 ? 1 : 0, name);
+					assert.equal(u.root.querySelectorAll('.u-axis').length, hint === 0 ? 0 : 1, name);
 					assert.equal(axis._el, el, 'layout retains the original axis element');
-					if (hint > 0)
+					if (hint !== 0)
 						assert.ok(u.root.contains(el), `${name} keeps its axis element attached`);
 					else
 						assert.equal(el, undefined, 'numeric zero does not create an axis element');
@@ -584,7 +586,7 @@ describe('automatic axis size and overflow padding', () => {
 				assert.equal(axis._size, 20);
 				assert.deepEqual(u._padding, [0, 0, 0, 0]);
 				assert.equal(measured(testFont).length, count, 'changed formatted strings do not trigger unused width measurements');
-				assert.equal(axis._labelTexts, null, 'layouts that do not use widths release the previous labels');
+				assert.equal(axis._textKeys, null, 'layouts that do not use widths release the previous labels');
 
 				enabled = true;
 				if (mode === 'tuple overflow')
@@ -674,26 +676,39 @@ describe('automatic axis size and overflow padding', () => {
 			emph: { font, show: (self, s) => s === 100 },
 		})]);
 		const axis = u.axes[1];
-		assert.equal(axis._emph, null);
-		assert.equal(axis._labelTexts[0], 'A');
+		assert.equal(axis._marks, null);
+		assert.equal(axis._textKeys[0], 'A');
 		assert.deepEqual(axis._labelWidths, [5, 15]);
 
 		splits = [0, 50, 100];
 		u.redraw(false, true);
 		await Promise.resolve();
-		const flags = axis._emph;
+		const flags = axis._marks;
 		assert.deepEqual(axis._labelWidths, [5, 15, 10]);
 		splits = [0, 50];
 		u.redraw(false, true);
 		await Promise.resolve();
-		assert.equal(axis._emph, null, 'discard the match beyond the shorter split list');
+		assert.equal(axis._marks, null, 'discard the match beyond the shorter split list');
 		assert.deepEqual(measured(testFont), ['A', '\0eA']);
 
 		splits = [0, 100];
 		u.redraw(false, true);
 		await Promise.resolve();
-		assert.equal(axis._emph, flags);
+		assert.equal(axis._marks, flags);
 		assert.deepEqual(axis._labelWidths, [5, 10]);
+	});
+
+	it('adds a second pass only for emphasized ticks and grid lines, never the border', async () => {
+		for (const [style, passes] of [[{ font: testFont }, 3], [{ width: 3 }, 5], [{ dash: [2, 1] }, 5]]) {
+			const u = await chart([{ show: false }, tickAxis(3, ['0', '50', '100'], {
+				border: { show: true }, emph: { show: true, ...style },
+			})], { drawOrder: ['axes'] });
+			const strokes = () => u.ctx.log.filter(([op]) => op === 'stroke').length;
+			assert.equal(strokes(), passes);
+			u.redraw(false, false);
+			await Promise.resolve();
+			assert.equal(strokes(), 2 * passes);
+		}
 	});
 
 	it('classifies ordinal values once and keeps the label, tick and grid filters independent', async () => {
@@ -763,7 +778,7 @@ describe('automatic axis size and overflow padding', () => {
 		const u = await chart([{ show: false }, tickAxis(3, () => labels, { splits: [0, 25, 50, 100] })]);
 		const axis = u.axes[1];
 		const widths = axis._labelWidths;
-		const texts = axis._labelTexts;
+		const texts = axis._textKeys;
 		assert.deepEqual(measured(testFont), ['old', 'two', 'lines', '17']);
 
 		for (const [next, expected, misses] of [
@@ -780,7 +795,7 @@ describe('automatic axis size and overflow padding', () => {
 			u.redraw(false, true);
 			await Promise.resolve();
 			assert.equal(axis._labelWidths, widths);
-			assert.equal(axis._labelTexts, texts);
+			assert.equal(axis._textKeys, texts);
 			assert.deepEqual(widths, expected);
 			assert.deepEqual(texts, next);
 			assert.deepEqual(measured(testFont).slice(count), misses);
@@ -788,7 +803,7 @@ describe('automatic axis size and overflow padding', () => {
 		axis.show = false;
 		u.redraw(false, true);
 		await Promise.resolve();
-		assert.equal(axis._labelTexts, null);
+		assert.equal(axis._textKeys, null);
 		assert.equal(axis._labelValues, null);
 		assert.equal(axis._labelWidths, null);
 	});
@@ -1047,9 +1062,9 @@ describe('automatic axis size and overflow padding', () => {
 		const u = await earlyRangedChart(events, categories);
 		function check() {
 			const dim = u.width - 50 - 11 - 8 - 8;
-			const expected = rangeY(13, 87, dim, u.scales.y._policyY, u.axes[1].ramp, true, 100);
-			assert.equal(u.scales.y._axisY, true);
-			assert.deepEqual(u.scales.y._rangeY, expected);
+			const expected = rangeY(13, 87, dim, u.scales.y._policy, u.axes[1].ramp, true, 100);
+			assert.equal(u.scales.y._tickFit, true);
+			assert.deepEqual(u.scales.y._grid, expected);
 			assert.deepEqual(u.axes[1]._splits, numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true));
 			const rangeCalls = events.filter(e => e.index === 1 && e.kind === 'space');
 			assert.equal(rangeCalls.length, 1, 'one horizontal range decision');
@@ -1089,14 +1104,14 @@ describe('automatic axis size and overflow padding', () => {
 		}
 		check();
 		const initial = geometry(u);
-		const initialRange = { ...u.scales.y._rangeY };
+		const initialRange = { ...u.scales.y._grid };
 		for (const labels of [['tiny', 'short', 'last'], ['category:'.repeat(3), 'short', 'last']]) {
 			categories.labels = labels;
 			events.length = 0;
 			u.redraw(false, true);
 			await Promise.resolve();
 			check();
-			assert.deepEqual(u.scales.y._rangeY, initialRange, 'actual vertical width never feeds back into the horizontal range');
+			assert.deepEqual(u.scales.y._grid, initialRange, 'actual vertical width never feeds back into the horizontal range');
 		}
 		assert.deepEqual(geometry(u), initial);
 	});
@@ -1122,8 +1137,8 @@ describe('automatic axis size and overflow padding', () => {
 				tickAxis(2, ['one', 'two', 'three'], { size, rotate }),
 				tickAxis(0, ['four', 'five', 'six'], { size }),
 			]);
-			const direct = await make(uPlot.autoAxisSize);
-			const wrapped = await make((u, values, i) => uPlot.autoAxisSize(u, values, i));
+			const direct = await make(uPlot.axisSize);
+			const wrapped = await make((u, values, i) => uPlot.axisSize(u, values, i));
 			assert.deepEqual(geometry(wrapped), geometry(direct));
 		}
 	});
@@ -1140,7 +1155,7 @@ describe('automatic axis size and overflow padding', () => {
 			const top = trackedAxis(events, 0, {
 				size(self, values, index) {
 					events.push({ kind: 'size', index, values, width: self.bbox.width });
-					return uPlot.autoAxisSize(self, values, index) + 4;
+					return uPlot.axisSize(self, values, index) + 4;
 				},
 			});
 			const axes = [bottom, trackedAxis(events, 3, { size: () => 80 }), top];

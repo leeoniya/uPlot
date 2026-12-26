@@ -50,10 +50,10 @@ Core still prepares the complete legend values array.
 
 ## Layout and position
 
-`legend.mode` selects `'inline'` or `'table'` independently of value formatting.
-The default `null` retains layout inference from `series.values`.
+`legend.asTable` selects table (`true`) or inline (`false`) layout independently of value formatting.
+With `null` or no option, the legend uses table layout only for `series.values` output.
 Scalar tables retain the eligible X row and do not show an internal column-key header.
-Multi-value legends retain their named headers. A non-live legend without `valueSrc` shows only labels.
+Multi-value legends retain their named headers. A non-live legend without `useValues` shows only labels and markers.
 
 `legend.side` selects top (`0`), right (`1`), bottom (`2`, default), or left (`3`).
 Both layout options apply at initialization.

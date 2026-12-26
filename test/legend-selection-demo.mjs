@@ -61,7 +61,7 @@ function assertReadback(root, demo) {
 		assert.deepEqual(rows.slice(1).map(row => row.querySelector('.u-label').textContent),
 			result.order.map(si => u.series[si].label));
 		const timeRow = rows[0];
-		const inline = u.legend.mode == 'inline';
+		const inline = !u.legend.asTable;
 		assert.equal(timeRow.querySelector('.u-label')?.textContent, inline ? 'Time' : undefined);
 		assert.equal(timeRow.querySelector('td').colSpan, inline ? 1 : 2);
 		assert.equal(timeRow.querySelector('td').textContent, u.legend.values[0]._);
@@ -81,7 +81,7 @@ describe('legend selection demo', () => {
 			await frame();
 			const [u] = demo.plots;
 			const chartRoot = u.root;
-			assert.equal(u.legend.mode, 'table');
+			assert.equal(u.legend.asTable, true);
 			assert.equal(u.legend.side, 1);
 			assertPosition(u, 1);
 			assert.equal(u.root.querySelector('.u-legend').classList.contains('u-inline'), false);
@@ -480,7 +480,7 @@ describe('legend selection demo', () => {
 					assert.equal(root.querySelectorAll('.uplot').length, 1);
 					assert.equal(demo.plots.length, 1);
 					assert.equal(u.legend.side, Number(position.value));
-					assert.equal(u.legend.mode, layout.value);
+					assert.equal(u.legend.asTable, layout.value == 'table');
 					assert.equal(u.root.querySelector('.u-legend').classList.contains('u-inline'), layout.value == 'inline');
 					assert.deepEqual([u.cursor.left, u.cursor.top, u.cursor.idx], cursor);
 					assert.deepEqual([u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max], scales);

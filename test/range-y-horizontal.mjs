@@ -13,12 +13,12 @@ const splits = u => u.axes[1]._splits ?? [];
 function assertRange(u, dim, space, extrema = [13, 87]) {
 	const sc = u.scales.y;
 	const axis = u.axes[1];
-	const expected = rangeY(...extrema, dim, sc._policyY, axis.ramp, axis.exact, space);
+	const expected = rangeY(...extrema, dim, sc._policy, axis.ramp, axis.exact, space);
 	assert.equal(sc.axis, 1);
-	assert.equal(sc._axisY, true, 'horizontal scale participates in tick-aware ranging');
-	assert.deepEqual(sc._rawY, extrema);
+	assert.equal(sc._tickFit, true, 'horizontal scale participates in tick-aware ranging');
+	assert.deepEqual(sc._raw, extrema);
 	assert.ok(expected);
-	assert.deepEqual(sc._rangeY, expected, 'range uses provisional CSS width and configured spacing');
+	assert.deepEqual(sc._grid, expected, 'range uses provisional CSS width and configured spacing');
 	assert.deepEqual(bounds(u), [expected.min, expected.max]);
 	const ticks = numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(splits(u), ticks);
@@ -148,7 +148,7 @@ describe('horizontal tick-aware Y ranging', () => {
 				padding: [7, [11, Infinity], 13, 17],
 			});
 			await tick();
-			const initial = { bbox: { ...u.bbox }, padding: u._padding.slice(), range: { ...u.scales.y._rangeY }, splits: splits(u).slice() };
+			const initial = { bbox: { ...u.bbox }, padding: u._padding.slice(), range: { ...u.scales.y._grid }, splits: splits(u).slice() };
 			const counts = [];
 			for (const nextLabels of [labels, ['A much longer category label', 'B', 'C'], ['A', 'B', 'C']]) {
 				labels = nextLabels;
@@ -184,7 +184,7 @@ describe('horizontal tick-aware Y ranging', () => {
 			assert.equal(counts[1], counts[2]);
 			assert.ok(counts[3] < counts[0], 'wider categories reduce the tick target');
 			assert.deepEqual(counts.slice(0, 3), counts.slice(6), 'no layout feedback on restoration');
-			assert.deepEqual({ bbox: u.bbox, padding: u._padding, range: u.scales.y._rangeY, splits: splits(u) }, initial,
+			assert.deepEqual({ bbox: u.bbox, padding: u._padding, range: u.scales.y._grid, splits: splits(u) }, initial,
 				'restoring labels restores geometry, range, and ticks without feedback');
 			assert.equal(scans.length, 1, 'category sizing and label overflow reuse raw extrema');
 		});
@@ -234,8 +234,8 @@ describe('horizontal tick-aware Y ranging', () => {
 			clear();
 			await tick();
 			assert.equal(calls, before);
-			assert.deepEqual(u.scales.y._rawY, [null, null]);
-			assert.deepEqual(u.scales.y._rangeY, { min: null, max: null, incr: 0, count: 0 });
+			assert.deepEqual(u.scales.y._raw, [null, null]);
+			assert.deepEqual(u.scales.y._grid, { min: null, max: null, incr: 0, count: 0 });
 			assert.deepEqual(bounds(u), [null, null]);
 			assert.deepEqual(splits(u), []);
 			assert.equal(u.axes[1]._show, false);
@@ -272,7 +272,7 @@ describe('horizontal tick-aware Y ranging', () => {
 		assertRange(u, 870, 100);
 		u.setScale('y', { min: -20, max: 120 });
 		await tick();
-		assert.equal(u.scales.y._rawY, null);
+		assert.equal(u.scales.y._raw, null);
 		assert.deepEqual(bounds(u), [-20, 120]);
 		u.setSize({ width: 300, height: 300 });
 		await tick();

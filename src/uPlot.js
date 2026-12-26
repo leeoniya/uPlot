@@ -18,7 +18,7 @@ import {
 import { rangeY, rangeYAuto } from './rangeY.js';
 import { createLegend } from './legend-dom.js';
 import { createTooltip } from './tooltip.js';
-import { autoAxisSize, resolvePadding } from './axis.js';
+import { axisSize, resolvePadding } from './axis.js';
 
 import {
 	copy,
@@ -348,7 +348,7 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 				let _i1 = min(data.length - 1, floor(i1 ?? data.length - 1));
 
 				if (scanAbs) {
-					[facetMin, facetMax, facetMinAbs] = getMinMaxAsinh(data, _i0, _i1, scale._minAbs);
+					[facetMin, facetMax, facetMinAbs] = getMinMaxAsinh(data, _i0, _i1, scale._absCut);
 					if (facetMinAbs == inf)
 						facetMinAbs = null;
 				}
@@ -414,7 +414,7 @@ function scanCached(self, scaleKey, i0, i1) {
 
 function asinhScale(self, scaleKey) {
 	let sc = self.scales[scaleKey];
-	let minAbs = self._asinhScales?.[scaleKey]?._scanAbs;
+	let minAbs = self._ranges?.[scaleKey]?._scanAbs;
 	// Explicit bounds and derived scales can bypass the range scan. Null is a completed scan.
 	if (minAbs === undefined && !sc._scanOff) {
 		let idxs = self.mode == 1 && self.series[0].scale != scaleKey ? self.series[0].idxs : EMPTY_ARR;
@@ -426,6 +426,11 @@ function asinhScale(self, scaleKey) {
 
 function scanNone() {
 	return nullNullTuple;
+}
+
+function resetSeriesBands(s) {
+	s._band = null;
+	s._bandFill = s._bandClip = 0;
 }
 
 
@@ -531,7 +536,7 @@ export default function uPlot(opts, data, then) {
 					prepareBands();
 
 				// Only the default aligned point visibility callback uses this span.
-				self._pointsSpan = null;
+				self._ptSpan = null;
 				drawSeries();
 			}
 		},
@@ -571,7 +576,7 @@ export default function uPlot(opts, data, then) {
 				initScale(scaleOpts.from);
 				let parent = scales[scaleOpts.from];
 				// Both scales need ordinary bounds before layout resolves tick-aware ranges.
-				parent._policyY = null;
+				parent._policy = null;
 				sc = assign({}, parent, scaleOpts, {key: scaleKey});
 				scales[scaleKey] = sc;
 			}
@@ -622,7 +627,7 @@ export default function uPlot(opts, data, then) {
 
 				sc.auto = fnOrSelf(sc.auto);
 				// Retains the declarative range policy for tick-aware ranging, or null for unsupported policies.
-				sc._policyY = rangeYPolicy;
+				sc._policy = rangeYPolicy;
 
 				// caches for expensive ops like asinh() & log()
 				sc._min = sc._max = null;
@@ -630,9 +635,9 @@ export default function uPlot(opts, data, then) {
 
 			sc.valToPct = initValToPct(sc);
 			let scan = sc.scan;
-			// Live scale _minAbs stores the fixed scan.minAbs cutoff. Dependent scales inherit it unless scan is overridden.
+			// Dependent scales inherit the cutoff unless they override scan.
 			if (sc.from == null || scaleOpts.scan != null) {
-				sc._minAbs = isObj(scan) ? scan.minAbs ?? 0 : 0;
+				sc._absCut = isObj(scan) ? scan.minAbs ?? 0 : 0;
 				sc._scanOff = scan === false;
 			}
 			sc.scan = scan === false ? scanNone : isFn(scan) ? scan : scanCached;
@@ -851,7 +856,7 @@ export default function uPlot(opts, data, then) {
 		for (let group of liveViews) {
 			const {opts, members} = group;
 			const first = showTooltip ? members[0] : 1;
-			const multi = opts.valueSrc == null ? series[first]?.values != null : opts.valueSrc == 'values';
+			const multi = opts.useValues ?? (series[first]?.values != null);
 			if (showTooltip || group.multi != multi)
 				opts.values.fill(null);
 			group.multi = multi;
@@ -877,8 +882,8 @@ export default function uPlot(opts, data, then) {
 
 	function refreshStats() {
 		shouldRefreshStats = false;
-		const hasValues = legend.valueSrc != null;
-		const multi = legend.valueSrc == 'values';
+		const hasValues = legend.useValues != null;
+		const multi = legend.useValues === true;
 		if (multiValStats != multi)
 			legend.values.fill(null);
 		multiValStats = multi;
@@ -1070,14 +1075,14 @@ export default function uPlot(opts, data, then) {
 
 		for (let k in scales) {
 			let sc = scales[k];
-			if (sc._rawY == null || sc.ori != ori)
+			if (sc._raw == null || sc.ori != ori)
 				continue;
 
 			let axis = axes[sc.axis];
-			let [rawMin, rawMax] = sc._rawY;
+			let [rawMin, rawMax] = sc._raw;
 			let space = ori == 0 && isFullyExplicit(rawMin, rawMax) ? axis.space(self, sc.axis, rawMin, rawMax, dim) : undefined;
 			// Stores the layout-derived bounds, tick increment, and interval count, or null when no range exists.
-			let result = sc._rangeY = rangeY(rawMin, rawMax, dim, sc._policyY, axis.ramp, axis.exact, space);
+			let result = sc._grid = rangeY(rawMin, rawMax, dim, sc._policy, axis.ramp, axis.exact, space);
 			// Unsupported numeric inputs have no display range or ticks, not a fallback count.
 			let min = result?.min ?? null;
 			let max = result?.max ?? null;
@@ -1099,7 +1104,7 @@ export default function uPlot(opts, data, then) {
 			axes.forEach(axis => {
 				if (axis.show)
 					syncFontSize(axis, pxRatio);
-				axis._labelTexts = null;
+				axis._textKeys = null;
 			});
 		}
 
@@ -1114,14 +1119,17 @@ export default function uPlot(opts, data, then) {
 
 		axes.forEach(axis => {
 			let sc = scales[axis.scale];
-			let show = axis.show && (sc._rawY != null ? sc._rawY[0] : sc.min) != null;
+			let show = axis.show && (sc._raw != null ? sc._raw[0] : sc.min) != null;
 			axesChanged = axesChanged || axis._show != show;
 			axis._show = show;
-			axis._splits = axis._values = axis._emph = axis._labelValues = null;
-			early ||= show && axis._early;
+			axis._splits = axis._values = axis._marks = axis._labelValues = null;
 
-			if (show && (axis._sizeHint > 0 || axis.label != null && axis.labelSize > 0))
-				sidesWithAxes[axis.side] = true;
+			if (show) {
+				let hint = axis._sizeHint;
+				early ||= hint == null;
+				if ((hint ?? axisSizeHint) > 0 || axis.label != null && axis.labelSize > 0)
+					sidesWithAxes[axis.side] = true;
+			}
 		});
 
 		let changedY = [];
@@ -1195,7 +1203,7 @@ export default function uPlot(opts, data, then) {
 		axes.forEach((axis, i) => {
 			// A hidden axis or a layout that no longer needs widths has no reusable labels.
 			if (axis._labelValues == null)
-				axis._labelTexts = axis._labelWidths = null;
+				axis._textKeys = axis._labelWidths = null;
 
 			if (axis.show && axis._show) {
 				let side = axis.side;
@@ -1328,6 +1336,10 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function initSeries(s, i) {
+		// A copied live series can otherwise link a band to itself.
+		if (s._band != null || s._bandClip)
+			resetSeriesBands(s);
+
 		// auto is a deprecated name for scan.
 		s.scan = s.scan ?? s.auto ?? (mode == 2 || i > 0);
 
@@ -1442,17 +1454,17 @@ export default function uPlot(opts, data, then) {
 			let { distr, log } = sc;
 
 			if (sc.axis === i)
-				sc._axisY = (mode == 2 || axis.scale != xScaleKey) &&
-					sc.ori == isVt && distr == 1 && !sc.time && sc._policyY != null &&
+				sc._tickFit = (mode == 2 || axis.scale != xScaleKey) &&
+					sc.ori == isVt && distr == 1 && !sc.time && sc._policy != null &&
 					axis.incrs == null && (!isVt || opts.axes?.[i]?.space == null);
 
 			// also set defaults for incrs & values based on axis distr
 			let isTime = FEAT_TIME && sc.time;
 
-			let size = axis.size ?? (isVt ? autoAxisSize : axisSizeHint);
+			let size = axis.size ?? (isVt ? axisSize : axisSizeHint);
 			let dynamic = isFn(size);
-			axis._early = !isVt && dynamic;
-			axis._sizeHint = dynamic ? axisSizeHint : size;
+			// Only horizontal callbacks need ticks early. Only vertical axes reserve from hints.
+			axis._sizeHint = dynamic ? (isVt ? axisSizeHint : null) : size;
 
 			axis.size   = fnOrSelf(size);
 			axis.space  = fnOrSelf(axis.space);
@@ -1481,7 +1493,7 @@ export default function uPlot(opts, data, then) {
 				(_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate)));
 
 			if (emph?.show) {
-				// Reuse one array, leaving _emph null when nothing matches. Only custom
+				// Reuse one array, leaving _marks null when nothing matches. Only custom
 				// time formatters need a separate date conversion here.
 				let flags = [];
 				axis._timed = timed;
@@ -1489,15 +1501,13 @@ export default function uPlot(opts, data, then) {
 					flags[i] = emph.show === true ? (isTime ? !!rollover : value === 0) :
 						emph.show(self, isTime && !timed ? _tzDate(value) : value, i, splits);
 					if (flags[i])
-						axis._emph = flags;
+						axis._marks = flags;
 				};
 
 				axis._emphFont = emph.font;
 
 				if (emph.stroke != null)
 					initAxisStroke(emph);
-				if (emph.stroke || emph.width != null || emph.dash)
-					axis.ticks._emph = axis.grid._emph = emph;
 			}
 
 			let filterBase = !logExp && (distr == 3 || distr == 4) ? log : null;
@@ -1517,7 +1527,7 @@ export default function uPlot(opts, data, then) {
 			axis._labelValues =
 			axis._labelWidths = null;
 
-			if (domRoot && axis.dom && axis._sizeHint > 0)
+			if (domRoot && axis.dom && (dynamic || size > 0))
 				axis._el = placeDiv(AXIS, wrap);
 
 			// debug
@@ -1690,15 +1700,17 @@ export default function uPlot(opts, data, then) {
 		let sc = scales[key];
 		let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
 
-		if (sc.distr == 4)
-			result._scanAbs = minMax[2];
-		if (sc._axisY && isFullyImplicit(request.min, request.max)) {
+		if (result == null) {
 			// Layout reuses these extrema across resizes. The scanner can reuse its array immediately.
-			sc._rawY = [minMax[0], minMax[1]];
+			sc._raw = [minMax[0], minMax[1]];
 			shouldLayout = true;
 		}
-		else if (!applyCalculatedRange(result, request, sc.range(self, minMax[0], minMax[1], key), sc))
-			return;
+		else {
+			if (sc.distr == 4)
+				result._scanAbs = minMax[2];
+			if (!applyCalculatedRange(result, request, sc.range(self, minMax[0], minMax[1], key), sc))
+				return;
+		}
 
 		sc._lock = false;
 	}
@@ -1769,9 +1781,9 @@ export default function uPlot(opts, data, then) {
 
 			if (request != null) {
 				let sc = scales[k];
-				if (sc._rawY != null) {
+				if (sc._raw != null) {
 					shouldLayout = true;
-					sc._rawY = null;
+					sc._raw = null;
 				}
 
 				if (isFullyExplicit(request.min, request.max)) {
@@ -1781,7 +1793,8 @@ export default function uPlot(opts, data, then) {
 					continue;
 				}
 
-				let result = results[k] = {};
+				// A null entry schedules the scan but leaves the bounds to layout.
+				let result = results[k] = sc._tickFit && isFullyImplicit(request.min, request.max) ? null : {};
 				if (dataLen == 0 && sc.from == null)
 					scanRange(k, result, request);
 			}
@@ -1833,15 +1846,14 @@ export default function uPlot(opts, data, then) {
 		let anyChanged = false;
 
 		// A threshold callback can delegate to another scale, regardless of scale order.
-		self._asinhScales = results;
+		self._ranges = results;
 		try {
 			for (let k in results) {
-				let sc = scales[k];
-
-				if (sc._rawY != null)
+				let result = results[k];
+				if (result == null)
 					continue;
 
-				let result = results[k];
+				let sc = scales[k];
 				if (sc.min != result.min || sc.max != result.max) {
 					sc.min = result.min;
 					sc.max = result.max;
@@ -1864,7 +1876,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 		finally {
-			self._asinhScales = null;
+			self._ranges = null;
 		}
 
 		if (anyChanged) {
@@ -1883,7 +1895,6 @@ export default function uPlot(opts, data, then) {
 	}
 
 	const bandEnds = [];
-	const firstBand = [];
 	const nextBand = [];
 	const bandHasData = [];
 	let bandGroupsDirty = true;
@@ -1891,20 +1902,16 @@ export default function uPlot(opts, data, then) {
 
 	function invalidateBandGroups() {
 		if (bandEnds.length > 0) {
-			for (let i = 1; i < series.length; i++) {
-				let s = series[i];
-				s._band = null;
-				s._bandFill = s._bandClip = 0;
-			}
+			for (let i = 1; i < series.length; i++)
+				resetSeriesBands(series[i]);
 		}
 		bandGroupsDirty = true;
-		bandEnds.length = firstBand.length = nextBand.length = bandHasData.length = 0;
+		bandEnds.length = nextBand.length = bandHasData.length = 0;
 	}
 
 	function prepareBands() {
-		bandEnds.length = firstBand.length = bands.length > 0 ? series.length : 0;
+		bandEnds.length = bands.length > 0 ? series.length : 0;
 		bandEnds.fill(0);
-		firstBand.fill(-1);
 		nextBand.length = bandHasData.length = bands.length;
 		bandHasData.fill(false);
 
@@ -1912,14 +1919,13 @@ export default function uPlot(opts, data, then) {
 		for (let bi = bands.length - 1; bi >= 0; bi--) {
 			let b = bands[bi];
 			let si = b.series[0];
-			nextBand[bi] = firstBand[si];
-			firstBand[si] = bi;
+			let s = series[si];
+			let next = nextBand[bi] = s._band ?? -1;
 
 			// Bars use the first owner band, lines the last fill direction.
-			let s = series[si];
-			if (s._band == null)
+			if (next == -1)
 				s._bandFill = b.dir;
-			s._band = b;
+			s._band = bi;
 
 			let to = b.series[1] ?? si;
 			if (to != si)
@@ -2082,7 +2088,7 @@ export default function uPlot(opts, data, then) {
 		let boundsClip = pointPaths ? clip : null;
 		let gapsClip = pointPaths ? null : clip;
 		let painted = false;
-		let bi = !pointPaths && flags != 0 ? firstBand[si] ?? -1 : -1;
+		let bi = !pointPaths && flags != 0 ? s._band ?? -1 : -1;
 
 		// With no owner or zero flags, paint once without band clipping.
 		do {
@@ -2260,15 +2266,13 @@ export default function uPlot(opts, data, then) {
 			paint(path);
 	}
 
-	function drawOrthoLines(lines, axisIdx, offs, filts, ori, pos0, len) {
+	function drawOrthoLines(lines, axisIdx, offs, filts, ori, pos0, len, flags) {
 		let stroke;
 		let pos1 = pos0 + len;
-		let emph = lines._emph;
-		let flags = emph && axes[axisIdx]._emph;
 
 		// Separate paths keep translucent emphasized lines from painting over normal ones.
 		for (let pass = 0; pass < (flags ? 2 : 1); pass++) {
-			let style = pass ? emph : lines;
+			let style = pass ? axes[axisIdx].emph : lines;
 			if (style.stroke)
 				stroke = style.stroke(self, axisIdx);
 			let width = roundDec((style.width ?? lines.width) * pxRatio, 3);
@@ -2368,7 +2372,8 @@ export default function uPlot(opts, data, then) {
 			x = y = basePos + (tickSize + axisGap) * shiftDir;
 
 			let font         = axis.font;
-			let emph         = axis._emph && axis._emphFont;
+			let marks        = axis._marks;
+			let emph         = marks && axis._emphFont;
 			let align        = axis.align || (angle > 0 || side == 1 ? 1 : angle < 0 || side == 3 ? 2 : 0);
 			let textAlign    = align == 1 ? LEFT : align == 2 ? RIGHT : "center";
 			let textBaseline = angle ||
@@ -2388,7 +2393,7 @@ export default function uPlot(opts, data, then) {
 
 				if (val != null) {
 					if (emph)
-						setFontStyle((axis._emph[i] ? emph : font)[0], fillStyle, textAlign, textBaseline);
+						setFontStyle((marks[i] ? emph : font)[0], fillStyle, textAlign, textBaseline);
 
 					if (ori == 0)
 						x = canOffs[i];
@@ -2415,13 +2420,16 @@ export default function uPlot(opts, data, then) {
 				}
 			}
 
+			let style = marks && axis.emph;
+			let flags = style && (style.stroke || style.width != null || style.dash) ? marks : null;
+
 			if (ticks.show)
-				drawOrthoLines(ticks, i, canOffs, ticks.filter(self, splits, i, _space, _incr), ori, basePos, tickSize * shiftDir);
+				drawOrthoLines(ticks, i, canOffs, ticks.filter(self, splits, i, _space, _incr), ori, basePos, tickSize * shiftDir, flags);
 
 			let grid = axis.grid;
 			if (grid.show) {
 				drawOrthoLines(grid, i, canOffs, grid.filter(self, splits, i, _space, _incr), ori,
-					ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid);
+					ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid, flags);
 			}
 
 			if (border.show)
@@ -2812,7 +2820,7 @@ export default function uPlot(opts, data, then) {
 		shouldLayout ||= recalcAxes;
 
 		if (rebuildPaths !== false)
-			reuseX(scaleX._rawY != null);
+			reuseX(scaleX._raw != null);
 		else
 			usePathCache ??= true;
 
@@ -4002,7 +4010,7 @@ uPlot.numSplits = numAxisSplits;
 uPlot.logSplits = logAxisSplits;
 uPlot.asinhSplits = asinhAxisSplits;
 uPlot.rangeNum = rangeNum;
-uPlot.autoAxisSize = autoAxisSize;
+uPlot.axisSize = axisSize;
 uPlot.rangeLog = rangeLog;
 uPlot.rangeAsinh = rangeAsinh;
 uPlot.scan = scanScale;

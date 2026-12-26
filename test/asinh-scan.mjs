@@ -75,7 +75,7 @@ const cacheSnapshot = u => u.series.flatMap(s => [s, ...(s.facets ?? [])]).map(s
 }));
 
 function assertCutoff(u, key, cutoff) {
-	assert.equal(u.scales[key]._minAbs, cutoff, 'the live scale retains its captured cutoff');
+	assert.equal(u.scales[key]._absCut, cutoff, 'the live scale retains its captured cutoff');
 	assert.equal('minAbs' in u.scales[key], false, 'scales must not publish aggregate statistics');
 }
 
@@ -604,6 +604,30 @@ describe('asinh scale scan', () => {
 			assertOnePass(a);
 		});
 	}
+
+	it('defers only fully automatic tick-aware bounds in the pending range map', async t => {
+		const pending = [];
+		const u = new uPlot({
+			width: 400, height: 200, drawOrder: [], axes: [{}, { size: 50 }],
+			series: [{}, {}, { scale: 'a' }],
+			scales: {
+				x: { time: false }, y: { axis: 1 },
+				a: { distr: 4, asinh(u) { pending.push(u._ranges.y); return 1; } },
+			},
+		}, [[0, 1, 2], [10, 20, 30], [-2, 0, 2]]);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.deepEqual(pending, [null]);
+		assert.deepEqual(u.scales.y._raw, [10, 30]);
+		u.batch(() => {
+			u.setRange('y', 5, null);
+			u.setRange('a', -4, 4);
+		});
+		assert.equal(pending[1].min, 5);
+		assert.equal(pending[1].max, u.scales.y.max);
+		assert.equal(u.scales.y._raw, null);
+		assert.equal(u._ranges, null);
+	});
 
 	it('shared X consumes custom triples without a fallback scan or persistent aggregate', async () => {
 		const result = [-9, 8, 7], calls = [];

@@ -181,7 +181,7 @@ declare class uPlot {
 	static rangeAsinh(min: number, max: number, base: uPlot.Scale.LogBase, fullMags: boolean): uPlot.Range.MinMax;
 
 	/** Built-in axis size callback. A custom size callback can also call it to fit tick labels. */
-	static autoAxisSize: uPlot.Axis.SizeCallback;
+	static axisSize: uPlot.Axis.SizeCallback;
 
 	/** English formatter with comma grouping and up to three fraction digits by default.
 	 * Pass 0–100 for a fixed number of fraction digits, or more than 100 for scientific notation.
@@ -371,18 +371,18 @@ declare namespace uPlot {
 
 	export interface Legend {
 		show?: boolean;	// true
-		/** Live values follow the cursor. false shows labels only unless valueSrc selects stats.
-		 * An enabled tooltip forces this to false. */
+		/** Live values follow the cursor. An enabled tooltip sets legend.live to false. */
 		live?: boolean;	// true
-		/** Initial layout. null or omitted infers table for multi-value output, otherwise inline. */
-		mode?: 'inline' | 'table' | null;
+		/** true selects table layout. false selects inline layout. With null or no option,
+		 * tooltips use tables and legends use tables only for series.values output. */
+		asTable?: boolean | null;
 		/** Visually transposes table layout with CSS subgrid. DOM rows remain grouped by series. false by default. */
 		transpose?: boolean;
-		/** Formatter source. Non-live legends show labels only when omitted.
-		 * Live legends and tooltips infer values from the first assigned Y series or fall back to series.value.
-		 * 'values' requires a values callback on each assigned Y series.
+		/** true selects series.values on every assigned Y series. false selects series.value.
+		 * With null or no option, live legends and tooltips prefer series.values on the first assigned Y series.
+		 * Non-live legends skip both callbacks by default. Either boolean selects stats instead.
 		 * Stats can use the data and X range, but not final axis geometry or layout-dependent Y bounds. */
-		valueSrc?: 'value' | 'values';
+		useValues?: boolean | null;
 		/** initial position outside chart width/height: 0 top, 1 right, 2 bottom (default), 3 left */
 		side?: 0 | 1 | 2 | 3;
 		/** switches primary interaction mode to toggle-one/toggle-all */
@@ -419,7 +419,7 @@ declare namespace uPlot {
 	}
 
 	/** Only the active tooltip follows the cursor. Tooltips have no focus or toggle listeners. */
-	export interface Tooltip extends Pick<Legend, 'mode' | 'transpose' | 'valueSrc' | 'markers' | 'filter' | 'sort' | 'limit' | 'mount' | 'idx' | 'idxs' | 'values' | 'order' | 'count' | 'range'> {
+	export interface Tooltip extends Pick<Legend, 'asTable' | 'transpose' | 'useValues' | 'markers' | 'filter' | 'sort' | 'limit' | 'mount' | 'idx' | 'idxs' | 'values' | 'order' | 'count' | 'range'> {
 		/** Requires overlay DOM and cursor.show. false by default. */
 		show?: boolean;
 		/** The first enabled tooltip that accepts a Y series owns it. Omit to accept all remaining series.
@@ -1403,7 +1403,7 @@ declare namespace uPlot {
 		 * Axis size in CSS pixels, excluding the title (labelSize). A number specifies a fixed size.
 		 * An omitted, null, or undefined size selects the default for the side, regardless of the scale key.
 		 * Left and right axes (sides 3 and 1) fit the ticks, gap, and selected labels. Top and bottom axes (sides 0 and 2) reserve 50 CSS pixels.
-		 * To fit a horizontal axis, use uPlot.autoAxisSize directly or call it from a size callback.
+		 * To fit a horizontal axis, use uPlot.axisSize directly or call it from a size callback.
 		 * Automatic sizing supports default alignment (align: 0) and alignTo: 1 only.
 		 * It supports unrotated multiline labels. Rotation support is limited to single-line labels on bottom axes.
 		 * Fixed sizes and custom size callbacks support other alignments and rotated multiline labels.

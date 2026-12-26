@@ -62,15 +62,15 @@ See [scale and zoom behavior](../README.md#scale-opts) and [differences between 
 ### Layout and styling
 
 - A small, self-contained renderer reuses DOM rows by series identity. Compact 12px text and a background highlight distinguish the focused series.
-- CSS Grid supports `legend.side` on all four sides. `mode` selects inline or table layout independently of the value formatter.
+- CSS Grid supports `legend.side` on all four sides. `asTable` selects table (`true`) or inline (`false`) layout independently of the value formatter.
 - `transpose: true` displays series as columns and named values as rows. Transposed tables use CSS subgrid.
 - `legend.mount` receives a populated legend before the first plot layout. Applications can measure it and call `u.setSize()` in the same commit.
 - With zero initial dimensions, the legend still mounts. The first draw and `ready` wait for a positive width and height.
 
 ### Live values and statistics
 
-- A built-in tooltip can show cursor values while the regular legend shows statistics. Each component has its own `valueSrc` and layout.
-- `valueSrc: 'value'` selects `series.value` for one value per series. `'values'` selects `series.values` for named columns.
+- A built-in tooltip can show cursor values while the regular legend shows statistics. Each component has its own `useValues` and `asTable` options.
+- `useValues: false` selects `series.value` for one value per series. With `useValues: true`, each participating Y series supplies `series.values` for named columns.
 - Statistics refresh after data, series, or range changes, not on each cursor move.
 - `filter`, `sort`, and `limit` support proximity filters, ranking, and pagination. `u.setLegend({})` reapplies selection without recalculating statistics.
 - `tooltips` supports different fields for different series. Only one tooltip appears at a time. The first configuration with a hit wins.
@@ -91,7 +91,7 @@ See [tooltips and statistics legends](../tooltip.md) and [initial size and legen
 
 ### Layout and padding
 
-- Each layout selects ticks once per axis. Vertical axes fit their labels by default. Horizontal axes opt in with `size: uPlot.autoAxisSize`.
+- Each layout selects ticks once per axis. Vertical axes fit their labels by default. Horizontal axes opt in with `size: uPlot.axisSize`.
 - Left and right `[min, max]` padding bounds reserve space for labels that extend past the plot. Top and bottom tuples use only `min`.
 - Automatic sizing accounts for multiline labels and rotated single-line labels on the bottom axis with the default alignment.
 - `batch()` completes pending layout before it returns. Identical size and pixel ratio requests no longer trigger redundant work.
@@ -197,7 +197,7 @@ Other new or revised examples:
 | Numeric locale | For browser-locale formatting, supply `opts.fmtNum`. The default now uses English separators. |
 | Gaps and cached paths | Treat `nullGaps`, its pairs, filtered point indices, and native path geometry as read-only. Copy them before edits. |
 | Isolated points | To hide all canvas markers, use `points: {show: false, filter: null}`. `show: false` alone preserves isolated samples. |
-| Non-live legend | Set `valueSrc` to display statistics. Otherwise, only labels and markers appear. An active tooltip makes the regular legend non-live. |
+| Non-live legend | An active tooltip makes the regular legend non-live. Set `useValues` to `false` for scalar statistics or `true` for named statistics. Otherwise, only labels and markers appear. |
 | Plugin initialization | Move code that needs DOM, the context, or chart methods from `opts` to `hooks.init`. |
 | [Hooks and option callbacks](../README.md#hooks-and-option-callbacks) | Do not change the same chart from `init`, `ready`, or other hooks and callbacks. Nested calls can lose updates or trigger feedback loops. Two synchronous exceptions apply. The regular `legend.mount` can call `setSize()` after measurement. For data-dependent ticks or labels, `hooks.setData` can call `redraw(false, true)`. |
 | Custom CSS | Review grid placement, legend selectors, and assumptions about `.u-wrap`. Without a title or visible legend, the root can be the wrapper. |

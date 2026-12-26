@@ -105,7 +105,7 @@ export function createDemo(root) {
 	function setPadding() {
 		scalePaddingValue.value = `${scalePadding.value}%`;
 		for (const key of ['left', 'right']) {
-			const policy = u.scales[key]._policyY;
+			const policy = u.scales[key]._policy;
 			policy.min.pad = policy.max.pad = scalePadding.valueAsNumber / 100;
 		}
 		u.redraw(false, true);

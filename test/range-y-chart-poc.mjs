@@ -478,7 +478,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 			}
 			u.batch(() => u.redraw(false, true));
 			assert.deepEqual(splits(u), [5, 7.5, 10, 12.5]);
-			assert.equal(u.scales.y._rawY, null);
+			assert.equal(u.scales.y._raw, null);
 			assert.equal(u.scales.y._lock, true);
 			u.batch(() => u.setRange('y', 5, 12.499));
 			assert.deepEqual(splits(u), [6, 8, 10, 12], 'zoom selects an ordinary increment');
@@ -902,7 +902,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 				const { u: control } = makePlot({ y: { range: {} } });
 				try {
 					await tick();
-					assert.equal(u.scales.y._axisY, true);
+					assert.equal(u.scales.y._tickFit, true);
 					for (const height of [413, 40, 525]) {
 						u.setSize({ width: 700, height });
 						control.setSize({ width: 700, height });

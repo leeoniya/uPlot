@@ -245,16 +245,16 @@ export function axesCalc(self, ori, fullDim, data0) {
 
 		let scale = self.scales[axis.scale];
 		let {min: lo, max: hi} = scale;
-		let grid = scale.axis == i ? scale._rangeY : null;
+		let grid = scale.axis == i ? scale._grid : null;
 
 		// A lock or pan keeps the automatic grid at the same pixel spacing.
 		// Allow subtraction error in the span, capped as in makeIncrRound().
-		if (grid && !scale._rawY) {
+		if (grid && !scale._raw) {
 			let mag = max(-lo, hi);
 			let tol = min(grid.incr * 1e-7, max(mag, -grid.min, grid.max) * Number.EPSILON * 2);
 			if (!scale._lock || fullDim / grid.count != axis._space ||
 				mag / grid.incr >= 1e15 || abs((hi - lo) - (grid.max - grid.min)) > tol)
-				grid = scale._rangeY = null;
+				grid = scale._grid = null;
 		}
 
 		if (!axis._show)
@@ -298,8 +298,8 @@ export function axesCalc(self, ori, fullDim, data0) {
 		let filtered = axis.filter === retArg1 ? splits : axis.filter(self, mark ? splits.slice() : splits, i, _space, _incr);
 		let values = axis._values = timed ? axis.values(self, splits, i, _space, _incr, filtered, mark) :
 			axis.values(self, filtered, i, _space, _incr);
-		if (axis._emph)
-			axis._emph.length = splits.length;
+		if (axis._marks)
+			axis._marks.length = splits.length;
 
 		// rotating of labels only supported on bottom x axis
 		axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;

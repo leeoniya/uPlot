@@ -193,21 +193,20 @@ Cursor movement still avoids formatting when only selection changes.
 
 ```js
 legend: {
-  mode: 'table',
+  asTable: true,
   side: 1,
 }
 ```
 
-`legend.mode` accepts `'inline'`, `'table'`, or `null`.
-The default is `null`, which preserves the existing inference from multi-value formatting.
-Scalar legends use inline layout by default. Multi-value legends use table layout by default.
+`legend.asTable` selects table (`true`) or inline (`false`) layout.
+With `null` or no option, only multi-value legends use table layout. Tooltips default to table layout for both formats.
 Explicit layout does not change value formatting, column keys, X-row eligibility, or selection.
-`legend.valueSrc` selects `'value'` or `'values'` independently of `tooltip.valueSrc`.
-For live legends and tooltips, an omitted source prefers `series[1].values` when present, as before.
+`legend.useValues` and `tooltip.useValues` select `series.value` (`false`) or `series.values` (`true`) independently.
+With `null` or no option, live legends and tooltips infer the formatter from the first assigned Y series. They prefer `series.values` over `series.value`.
 A scalar table uses `series.value` and has no column header for the internal `_` key.
 Multi-value legends retain their named column headers.
-With `live: false`, an explicit `valueSrc` selects null-index stats without the X row.
-Without `valueSrc`, non-live legends show labels and markers only. They use inline layout by default and skip value callbacks.
+With `live: false`, either boolean value of `useValues` selects null-index stats without the X row.
+With `useValues` null or absent, non-live legends show labels and markers only. They use inline layout by default and skip value callbacks.
 Non-live legends apply their own selection callbacks after stats refreshes, or on explicit `setLegend` calls.
 Their selection does not restrict hover points.
 An enabled tooltip becomes the live selection owner. See [Tooltip and Stats Legend](../tooltip.md).
@@ -491,9 +490,9 @@ It contains 24 hours of player counts for 12 named Minecraft servers, from July 
 The logarithmic Y axis separates clusters of smaller servers from outliers such as Hypixel.
 Zero counts use 1, as in the log-scale demo.
 
-One chart starts with a scalar table legend through `legend.mode: 'table'` and a right-side position through `legend.side: 1`.
-A mode selector offers inline and table layouts. A position selector offers top, right, bottom, and left.
-Mode and position changes recreate the chart because `legend.mode` and `legend.side` are initialization options.
+One chart starts with a scalar table legend on the right through `legend.asTable: true` and `legend.side: 1`.
+A layout selector offers inline and table layouts. A position selector offers top, right, bottom, and left.
+Layout and position changes recreate the chart because `legend.asTable` and `legend.side` are initialization options.
 The demo preserves behavior, control values, cursor position, the X window, and series visibility.
 The new chart calculates Y bounds from the visible series. Restoring explicit Y bounds would lock the scale.
 An external behavior selector starts with a simple five-server limit, without filtering or sorting.

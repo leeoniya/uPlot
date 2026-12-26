@@ -166,13 +166,12 @@
 				mode: 2,
 				width: 1920,
 				height: 600,
-				legend: {mode: 'table', valueSrc: 'values'},
+				legend: {useValues: true},
 				cursor: {lock: true},
 				tooltip: {
 					show: true,
-					mode: 'table',
 					transpose: true,
-					valueSrc: 'values',
+					useValues: true,
 					filter: (u, seriesIdx) => u.series[seriesIdx].show && u.tooltip.idxs[seriesIdx] != null,
 				},
 
@@ -352,7 +351,7 @@
 				tooltip: {
 					show: true,
 					transpose: true,
-					valueSrc: 'values',
+					useValues: true,
 					filter: (u, si) => u.series[si].show && u.tooltip.idxs[si] != null,
 				},
 				plugins: [scatterPlugin({hover: true, points: {size: 5, width: 0}})],

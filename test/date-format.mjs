@@ -149,7 +149,7 @@ it('passes a zoned date and the original splits to emphasis with built-in and cu
 		await Promise.resolve();
 		assert.equal(calls, 3);
 		assert.deepEqual(seen, [[xs[0], 23], [xs[1], 0], [xs[2], 1]]);
-		assert.deepEqual(u.axes[0]._emph, [false, true, false]);
+		assert.deepEqual(u.axes[0]._marks, [false, true, false]);
 	}
 });
 
@@ -174,7 +174,7 @@ it('preserves sub-millisecond splits for emphasis when a label filter edits its 
 	assert.deepEqual(seen, [[3600, 1], [7200.0001, 2], [10800, 3]]);
 	assert.deepEqual(u.axes[0]._values, ['01', null, '03']);
 	assert.deepEqual(u.axes[0]._splits, xs);
-	assert.deepEqual(u.axes[0]._emph, [false, true, false]);
+	assert.deepEqual(u.axes[0]._marks, [false, true, false]);
 });
 
 it('keeps the first date for context but only emphasizes real rollovers with show: true', async t => {
@@ -190,12 +190,12 @@ it('keeps the first date for context but only emphasizes real rollovers with sho
 	t.after(() => u.destroy());
 	await Promise.resolve();
 	assert.match(u.axes[0]._values[0], /\n1\/2\/24$/);
-	assert.deepEqual(u.axes[0]._emph, [false, true, false]);
+	assert.deepEqual(u.axes[0]._marks, [false, true, false]);
 
 	u.axes[0].splits = () => xs.slice(1);
 	u.redraw(false, true);
 	await Promise.resolve();
-	assert.deepEqual(u.axes[0]._emph, [true, false]);
+	assert.deepEqual(u.axes[0]._marks, [true, false]);
 });
 
 it('checks the first split against the configured rollover unit in the chart time zone', () => {
