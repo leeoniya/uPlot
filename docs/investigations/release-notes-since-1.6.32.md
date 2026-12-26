@@ -156,7 +156,7 @@ These plugins and examples live under `demos/`. They are separate from the core 
 
 | Plugin | Examples |
 | --- | --- |
-| [Bar charts](../../demos/lib/barChartPlugin.md) | [Grouped and stacked bars](../../demos/bars-grouped-stacked.html), horizontal bars, group hover, and [automatic value labels](../../demos/bars-values-autosize.html) |
+| [Bar charts](../../demos/lib/barChartPlugin.md) | [Bar chart plugin](../../demos/bar-chart-plugin.html), [grouped and stacked bars](../../demos/bars-grouped-stacked.html), horizontal bars, group hover, and [automatic value labels](../../demos/bars-values-autosize.html) |
 | [Heatmaps](../../demos/lib/heatmapPlugin.md) | [Dense and sparse cells with scatter exemplars](../../demos/heatmap-cells.html), logarithmic buckets, histogram adapters, and [XY aggregation](../../demos/heatmap-aggregation.html) |
 | [Scatter and bubble charts](../../demos/lib/scatterPlugin.md) | [Variable sizes, per-point colors, and spatial hit tests](../../demos/scatter.html) |
 | [Pan and zoom](../../demos/lib/panZoomPlugin.md) | [Wheel zoom](../../demos/zoom-wheel.html) and configurable drag and wheel behavior on axes and plots |
@@ -166,7 +166,7 @@ Other new or revised examples:
 
 - [Native stacking](../../demos/stacked-series.html) and [zero-value comparisons across libraries](../../demos/stacked-series-index.html).
 - [Live tooltip with statistics legend](../../demos/legend-tooltip.html), [proximity filtering and ranking](../../demos/legend-selection.html), and [responsive layouts](../../demos/resize.html).
-- [Label rotation](../../demos/axis-label-rotation.html), [aligned ticks](../../demos/axis-range-aligned.html), [range policies](../../demos/axis-range-policies.html), and [zoom resets](../../demos/zoom-reset-range.html).
+- [Label rotation](../../demos/axis-label-rotation-line.html), [aligned ticks](../../demos/axis-range-aligned.html), [range policies](../../demos/axis-range-policies.html), and [zoom resets](../../demos/zoom-reset-range.html).
 - [Time zones and DST](../../demos/timezones-dst.html), [logarithmic time axis](../../demos/log-time-axis.html), and [adaptive asinh scales](../../demos/arcsinh-scales.html).
 - [Smoothing and outlier detection](../../demos/data-smoothing.html) with LOESS and mean or quantile GAMs, [decimation](../../demos/decimation.html), and [reduction accuracy](../../demos/reduction-accuracy.html).
 - [Schottky spectrum from CERN](../../demos/schottky-spectrum/index.html) and [high-resolution PNG export](../../demos/issues/issue-20-export-pxratio.html).

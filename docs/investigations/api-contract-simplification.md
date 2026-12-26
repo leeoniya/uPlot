@@ -65,7 +65,7 @@ The [implementation](../../src/uPlot.js#L728-L737) now uses `??` to merge each e
 
 ## Similar-looking code to keep
 
-- **Scheduling:** at the time of this audit, the [axis-label demo](../../demos/axis-label-rotation.js) resized the chart from `ready`. It now measures the legend and calls `setSize()` in [legend.mount](../../demos/lib/barControls.js) before the first layout. [Touch zoom](../../demos/zoom-touch.html#L92-L105) batches two scale changes. The [throwing and nested batch tests](../../test/master-scheduler-bugs.mjs) are skipped.
+- **Scheduling:** at the time of this audit, the [bar chart plugin demo](../../demos/bar-chart-plugin.js) resized the chart from `ready`. It now measures the legend and calls `setSize()` in [legend.mount](../../demos/lib/barControls.js) before the first layout. [Touch zoom](../../demos/zoom-touch.html#L92-L105) batches two scale changes. The [throwing and nested batch tests](../../test/master-scheduler-bugs.mjs) are skipped.
 - **Extrema on zoom:** the [issue #823 example](../../demos/issues/issue-823-full-domain-scan.html#L65-L84) explicitly keeps the Y range during an X zoom. Eagerly clearing the cached extrema changes what callbacks can read between scans.
 - **Out-of-order X in `join()`:** `a395be33` added a presort for different X columns. The order probe and matching-X repair date to `a25b4fe2` (2023). The [data guide](../README.md#L74) documents best-effort sorting, not full input validation.
 - **Pending renders without a data cache:** cursor focus can require a repaint after the data draw. The [disposal check](../../src/uPlot.js) retains the data for that repaint. The [hook contract](../README.md#hooks-and-option-callbacks) excludes the former test case that called `redraw()` from `draw`.

@@ -13,6 +13,7 @@ import annotations from '../../demos/annotations.js';
 import softMinmax from '../../demos/soft-minmax.js';
 import nearestNonNull from '../../demos/nearest-non-null.js';
 import logScales from '../../demos/log-scales2.js';
+import highLowBands from '../../demos/high-low-bands.js';
 import stackedSeries from '../../demos/stacked-series.js';
 
 const demos = [
@@ -25,7 +26,8 @@ const demos = [
 	['soft-minmax', softMinmax, 8],
 	['nearest-non-null', nearestNonNull, 5],
 	['log-scales2', logScales, 12],
-	['stacked-series', stackedSeries, 17],
+	['high-low-bands', highLowBands, 6],
+	['stacked-series', stackedSeries, 24],
 ];
 
 describe('demo migrations', () => {

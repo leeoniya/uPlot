@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Trail elevation: label rotation · uPlot</title>
+	<link rel="stylesheet" href="../src/uPlot.css">
+	<style>
+		body { margin: min(24px, 3vw); font: 14px/1.5 system-ui, sans-serif; color: #213448; }
+		main { max-width: 1200px; margin: auto; --padding: #ffefd0; --y-axis: #dcecff; }
+		h1 { font-size: 24px; }
+		.controls { display: grid; gap: 12px; margin: 20px 0; }
+		.controls div, label, #layout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+		.controls > div { gap: 12px 24px; }
+		.controls label[for] { width: 10ch; }
+		input, select { font: inherit; accent-color: #1769aa; }
+		input[type="range"] { width: min(250px, 40vw); }
+		.controls output { min-width: 5ch; font-variant-numeric: tabular-nums; }
+		#plot { overflow-x: auto; outline: 1px solid #ccd5df; }
+		.uplot { background: linear-gradient(to right, var(--padding) var(--left), var(--y-axis) 0 var(--start), white 0 calc(100% - var(--right)), var(--padding) 0); }
+		#layout { margin-top: 16px; font-variant-numeric: tabular-nums; }
+		#layout span { padding: 3px 8px; }
+		#left, #right { background: var(--padding); }
+		#y-axis { background: var(--y-axis); }
+	</style>
+</head>
+<body>
+	<main>
+		<h1>Trail elevation: label rotation and automatic padding</h1>
+		<p>The trail has a landmark every 2 km. At +45°, the first label extends under the Y axis.
+		At −45°, the last label extends into the right padding.</p>
+		<div class="controls">
+			<div>
+				<div>
+					<label for="rotation">Rotation</label>
+					<input id="rotation" type="range" min="-90" max="90" value="45">
+					<output id="angle" for="rotation"></output>
+				</div>
+				<label>X labels
+					<select id="format">
+						<option value="both">Distance and landmark</option>
+						<option value="landmark">Landmark only</option>
+						<option value="distance">Distance only</option>
+					</select>
+				</label>
+				<label><input id="units" type="checkbox"> Show units on the Y axis</label>
+			</div>
+			<div>
+				<div>
+					<label for="max-length">Max chars</label>
+					<input id="max-length" type="range" min="0" max="20" step="1" value="0">
+					<output id="max-length-value" for="max-length">Off</output>
+				</div>
+				<div role="radiogroup" aria-labelledby="ellipsis-label">
+					<span id="ellipsis-label">Ellipsis</span>
+					<label><input id="end-ellipsis" type="radio" name="ellipsis" value="end" checked> End</label>
+					<label><input id="middle-ellipsis" type="radio" name="ellipsis" value="middle"> Middle</label>
+				</div>
+			</div>
+		</div>
+		<div id="plot"></div>
+		<output id="layout">
+			<span id="left"></span> + <span id="y-axis"></span> = <span id="margin"></span>
+			<span id="right"></span> <span id="x-axis"></span>
+		</output>
+		<p>Each side has at least 12px of padding. If the first label extends past the Y axis, uPlot adds only the extra padding it needs.</p>
+	</main>
+	<script type="module">
+		import uPlot from '../src/uPlot.js';
+
+		const plot = document.querySelector('#plot');
+		const rotation = document.querySelector('#rotation');
+		const format = document.querySelector('#format');
+		const maxLength = document.querySelector('#max-length');
+		const middle = document.querySelector('#middle-ellipsis');
+		const units = document.querySelector('#units');
+
+		const landmarks = [
+			'Cedar Creek Trailhead', 'Old Mill Bridge', 'Aspen Grove', 'Granite Ridge',
+			'Eagle Pass', 'Fern Falls', 'Silver Lake Overlook', 'Pine Hollow',
+			'Boulder Field', 'Summit Point', 'Twin Pines', 'Bear Creek', 'North Fork Visitor Center',
+		];
+		const distances = new Map(landmarks.map((name, i) => [name, `${i * 2} km`]));
+
+		// Ordinal positions are equally spaced. Each sample represents 50 m of trail.
+		const samplesPerLeg = 40;
+		const labels = Array.from({length: (landmarks.length - 1) * samplesPerLeg + 1}, (_, i) =>
+			i % samplesPerLeg == 0 ? landmarks[i / samplesPerLeg] : `${i * 50} m`);
+		const elevation = labels.map((_, i) => {
+			const km = i * 2 / samplesPerLeg;
+			return 1100 + 480 * Math.sin(Math.PI * i / (labels.length - 1)) - 160 * Math.cos(Math.PI * km / 6)
+				+ 36 * Math.sin(km * 2.4) + 12 * Math.sin(km * 7) + 5 * Math.cos(km * 21);
+		});
+
+		function formatLabel(name) {
+			const distance = distances.get(name);
+			const label = format.value == 'landmark' ? name : format.value == 'distance' ? distance : `${distance} — ${name}`;
+			const limit = maxLength.valueAsNumber;
+			if (limit == 0 || label.length <= limit)
+				return label;
+
+			const keep = limit - 1;
+			const end = middle.checked ? Math.floor(keep / 2) : 0;
+			return label.slice(0, keep - end) + '…' + label.slice(label.length - end);
+		}
+
+		// These measurements only color the margins and update the readout. Core does all the layout.
+		function showLayout(u) {
+			const [, right, , left] = u._padding;
+			const width = u.axes[1]._size;
+			u.root.style.setProperty('--left', `${left}px`);
+			u.root.style.setProperty('--start', `${left + width}px`);
+			u.root.style.setProperty('--right', `${right}px`);
+			document.querySelector('#angle').value = `${rotation.value}°`;
+			document.querySelector('#max-length-value').value = maxLength.valueAsNumber == 0 ? 'Off' : maxLength.value;
+			document.querySelector('#left').textContent = `Left padding: ${left}px`;
+			document.querySelector('#y-axis').textContent = `Y axis: ${width}px`;
+			document.querySelector('#margin').textContent = `Left margin: ${left + width}px`;
+			document.querySelector('#right').textContent = `Right padding: ${right}px`;
+			document.querySelector('#x-axis').textContent = `X axis height: ${u.axes[0]._size}px`;
+		}
+
+		const size = () => ({width: Math.max(480, plot.clientWidth), height: 440});
+		const u = new uPlot({
+			...size(),
+
+			padding: [12, [12, Infinity], 12, [12, Infinity]],
+			legend: {show: false},
+			cursor: {show: false},
+			scales: {x: {time: false, distr: 2}, y: {axis: 1}},
+			series: [{}, {stroke: '#1769aa', width: 2, fill: '#1769aa18'}],
+			axes: [
+				{
+					// Each step divides the 12 legs, so ticks always include both trail endpoints.
+					incrs: [1, 2, 3, 4, 6, 12].map(legs => legs * samplesPerLeg),
+					space: () => {
+						const angle = Math.abs(rotation.valueAsNumber);
+						if (format.value == 'distance' || angle >= 25) return 80;
+						return angle >= 10 ? 160 : 300;
+					},
+					values: (u, names) => names.map(formatLabel),
+					rotate: () => rotation.valueAsNumber,
+					size: uPlot.autoAxisSize,
+				},
+				{values: (u, ticks) => ticks.map(v => uPlot.fmtNum(v) + (units.checked ? ' meters' : ''))},
+			],
+			hooks: {draw: [showLayout]},
+		}, [labels, elevation], plot);
+
+		document.querySelector('.controls').oninput = () => u.redraw(false, true);
+		new ResizeObserver(() => u.setSize(size())).observe(plot);
+	</script>
+</body>
+</html>

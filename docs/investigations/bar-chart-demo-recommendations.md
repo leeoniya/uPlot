@@ -2,7 +2,7 @@
 
 Status: proposed follow-up work, not an implementation plan or a confirmed audit of missing features.
 
-Demo: [`demos/axis-label-rotation.html`](../../demos/axis-label-rotation.html).
+Demo: [Bar chart plugin](../../demos/bar-chart-plugin.html).
 Related documentation: [`barChartPlugin.md`](../../demos/lib/barChartPlugin.md).
 
 ## Current coverage

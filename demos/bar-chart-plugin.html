@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<title>Random Label Rotation</title>
+		<title>Bar chart plugin</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<link rel="stylesheet" href="../src/uPlot.css">
 		<style>
@@ -35,8 +35,8 @@
 	</head>
 	<body>
 		<main id="demo">
-			<h1>Random labels: rotation and measured layout</h1>
-			<p>Layout and bars use the reusable <a href="lib/barChartPlugin.md">barChartPlugin</a>.</p>
+			<h1>Bar chart plugin</h1>
+			<p>Compare grouped and stacked bars in either orientation. See the <a href="lib/barChartPlugin.md">plugin documentation</a> for all options.</p>
 			<div class="controls">
 				<fieldset>
 					<legend>Geometry</legend>
@@ -193,7 +193,7 @@
 			</details>
 		</main>
 		<script type="module">
-			import { createDemo } from './axis-label-rotation.js';
+			import { createDemo } from './bar-chart-plugin.js';
 			createDemo(document.querySelector('#demo'));
 		</script>
 	</body>

@@ -195,7 +195,7 @@ Those policies are separate from point-size projection.
 | `bars-grouped-stacked.html` | Ten orientation/grouping/stacking/category-count variants through `barChartPlugin.js` |
 | `sparklines-bars.html` | Gradient and per-bar-color floating-bar variants |
 | `scatter.html` | One plain scatter chart without descriptors, and one size-encoded bubble chart |
-| `axis-label-rotation.html` | Interactive bar plugin, including grouping, native stacks, percent values, and optional full-group totals |
+| `bar-chart-plugin.html` | Interactive bar plugin, including grouping, native stacks, percent values, and optional full-group totals |
 | `latency-heatmap.html` | Custom heatmap descriptor and shifted native histogram descriptors |
 
 ### Adjacent custom renderers

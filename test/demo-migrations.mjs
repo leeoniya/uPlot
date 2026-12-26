@@ -269,13 +269,19 @@ describe('demo migrations', () => {
 		});
 	}
 
-	it('appends the zero-stroke demo with raw zero runs and reverse stroke order', async () => {
+	it('keeps the native stack examples in order and appends the explicit bands', () => {
 		assert.deepStrictEqual(getDemoSteps(stackedSeries).map(({ id }) => id), [
 			'0-0', '0-1', '0-2',
 			'1-0', '1-1', '1-2', '1-3', '1-4', '1-5', '1-6', '1-7', '1-8', '1-9', '1-10',
 			'zero-strokes-runs',
+			'bands-paths', 'bands-bars', 'bands-inverted-lines', 'bands-inverted-bars',
+			'bands-unaligned-bars', 'bands-unaligned-bars-stroke', 'bands-thin-bars',
 		]);
-		assert.equal(stackedSeries.at(-1).name, 'Reverse stroke order');
+		assert.equal(stackedSeries.at(-2).name, 'Reverse stroke order');
+		assert.equal(stackedSeries.at(-1).name, 'Bands');
+	});
+
+	it('uses raw zero runs and reverse stroke order in the zero-stroke demo', async () => {
 		const plots = await render(stackedSeries, 14);
 		assert.equal(plots.length, 1);
 		const [plot] = plots;

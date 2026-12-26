@@ -41,52 +41,18 @@
 	<h1>μPlot Demos</h1>
 
 	<a href="../bench/uPlot.html">Multi time-series (two scales)</a>
-	<a href="reduction-accuracy.html">Reduction accuracy — native library comparisons</a>
 	<a href="area-fill.html">Areas chart</a>
 	<a href="grid-over-series.html">Grid over series</a>
 	<a href="axis-control.html">Axis positioning, metrics &amp; style</a>
-	<a href="axis-autosize.html">Axis auto-size</a>
-	<a href="axis-emphasis.html">Axis emphasis: automatic and custom time and numeric ticks</a>
-	<a href="axis-label-rotation.html">Random label rotation with measured padding and axis size</a>
-	<!--
-	<a href="axis-label-rotation-echarts.html">Random label rotation — ECharts comparison</a>
-	<a href="axis-label-rotation-chartjs.html">Random label rotation — Chart.js comparison</a>
-	-->
-	<a href="axis-ticks.html">Y-axis ticks: compare default, automatic and exact grids</a>
-	<a href="axis-range-aligned.html">Aligned Y ticks: random walks and adjustable height</a>
-	<a href="sync-y-zero.html">Align zero across multiple Y scales</a>
-	<a href="axis-range-policies.html">Axis-aware Y range policy variations</a>
-	<a href="dependent-scale.html">Dependent scales</a>
-	<a href="focus-cursor.html">Function graphing &amp; focus closest series</a>
-	<a href="legend-selection.html">Live legend proximity filter and value ranking</a>
 	<a href="high-low-bands.html">High/Low bands</a>
+	<a href="stacked-series.html">Stacked series</a>
 	<a href="sparklines.html">Sparklines</a>
 	<a href="sparklines-bars.html">Sparklines (w/ floating bars)</a>
-	<a href="stream-data.html">Dynamic data update / streaming</a>
-	<a href="pixel-align.html">Disable pixel alignment (avoid pixel jitter when streaming)</a>
-	<a href="sine-stream.html">Sine wave stream (3,600 points lookback @ 60Hz)</a>
-	<a href="sync-cursor.html">Sync cursor, toggle &amp; focus across multiple charts</a>
-	<a href="cursor-bind.html">Dynamically toggle cursor between select-and-zoom &amp; select-only</a>
-	<a href="tooltips.html">Tooltips plugin (basic)</a>
-	<a href="legend-tooltip.html">Live tooltip + stats legend (CSS transforms &amp; viewport flipping)</a>
-	<a href="tooltips-closest.html">Tooltip on closest datapoint w/click, and moar!</a>
-	<a href="nearest-non-null.html">Cursor hover nearest non-null</a>
-	<a href="timezones-dst.html">Proper timezone &amp; DST handling</a>
 	<a href="missing-data.html">Missing data &amp; gaps</a>
 	<a href="path-gap-clip.html">Sparse data alignment &amp; null fills</a>
 	<a href="thin-bars-stroke-fill.html">Thin bars stroke &amp; fill</a>
-	<a href="months.html">Variable month widths</a>
 	<a href="resize.html">Resize with window</a>
-	<a href="soft-minmax.html">Soft min/max</a>
-	<a href="time-periods.html">Compare several overlaid time periods &amp; stacked legend</a>
-	<a href="log-scales.html">Logarithmic scales (log10, real data)</a>
-	<a href="log-scales2.html">Logarithmic scales (log2, log10, axis formatters)</a>
-	<a href="custom-scales.html">Custom scales (Weibull, etc.)</a>
-	<a href="log-time-axis.html">Adaptive calendar ticks with adjustable recent-time compression</a>
-	<a href="arcsinh-scales.html">Inverse hyperbolic sine scales</a>
 	<a href="data-smoothing.html">Data smoothing and outliers (LOESS, mean/quantile GAMs, moving avg)</a>
-	<a href="scale-padding.html">Scale padding test</a>
-	<a href="no-data.html">No data</a>
 	<a href="y-shifted-series.html">Y-shifted series</a>
 	<a href="points.html">Points density control</a>
 	<a href="line-paths.html">Bars, stepped &amp; smooth lines</a>
@@ -94,12 +60,50 @@
 	<a href="scales-dir-ori.html">Scale direction &amp; orientation (e.g. rotation, inversion)</a>
 	<a href="y-scale-drag.html">Axis drag to pan or zoom individual scales</a>
 	<a href="timeseries-discrete.html">Discrete &amp; shifted series w/sync</a>
-	<a href="update-cursor-select-resize.html">Maintains location of cursor/select/hoverPts during resize (test)</a>
-	<a href="axis-indicators.html">Plugin to render hovered values on axes</a>
-
-	<a href="months-ru.html">Russian month names on date/time axis</a>
 	<a href="add-del-series.html">Dynamically add or delete series</a>
+
+	<h2>Cursor &amp; tooltips</h2>
+	<a href="focus-cursor.html">Function graphing &amp; focus closest series</a>
+	<a href="nearest-non-null.html">Cursor hover nearest non-null</a>
+	<a href="sync-cursor.html">Sync cursor, toggle &amp; focus across multiple charts</a>
+	<a href="cursor-bind.html">Dynamically toggle cursor between select-and-zoom &amp; select-only</a>
+	<a href="tooltips.html">Tooltips plugin (basic)</a>
+	<a href="tooltips-closest.html">Tooltip on closest datapoint w/click, and moar!</a>
+	<a href="legend-tooltip.html">Live tooltip + stats legend (CSS transforms &amp; viewport flipping)</a>
+	<a href="legend-selection.html">Live legend proximity filter and value ranking</a>
+	<a href="axis-indicators.html">Plugin to render hovered values on axes</a>
+	<a href="update-cursor-select-resize.html">Maintains location of cursor/select/hoverPts during resize (test)</a>
 	<a href="scroll-sync.html">Sync chart position when inside a scrollable container</a>
+
+	<h2>Axis ticks &amp; Y ranges</h2>
+	<a href="axis-autosize.html">Axis auto-size</a>
+	<a href="axis-label-rotation-line.html">Line chart: landmark label rotation and automatic padding</a>
+	<a href="axis-emphasis.html">Axis emphasis: automatic and custom time and numeric ticks</a>
+	<a href="axis-ticks.html">Y-axis ticks: compare default, automatic and exact grids</a>
+	<a href="axis-range-aligned.html">Aligned Y ticks: random walks and adjustable height</a>
+	<a href="axis-range-policies.html">Axis-aware Y range policy variations</a>
+	<a href="soft-minmax.html">Soft min/max</a>
+	<a href="scale-padding.html">Scale padding test</a>
+	<a href="no-data.html">No data</a>
+	<a href="sync-y-zero.html">Align zero across multiple Y scales</a>
+	<a href="dependent-scale.html">Dependent scales</a>
+	<a href="log-scales.html">Logarithmic scales (log10, real data)</a>
+	<a href="log-scales2.html">Logarithmic scales (log2, log10, axis formatters)</a>
+	<a href="custom-scales.html">Custom scales (Weibull, etc.)</a>
+	<a href="arcsinh-scales.html">Inverse hyperbolic sine scales</a>
+
+	<h2>Time axes</h2>
+
+	<a href="timezones-dst.html">Proper timezone &amp; DST handling</a>
+	<a href="months.html">Variable month widths</a>
+	<a href="months-ru.html">Russian month names on date/time axis</a>
+	<a href="log-time-axis.html">Adaptive calendar ticks with adjustable recent-time compression</a>
+	<a href="time-periods.html">Compare several overlaid time periods &amp; stacked legend</a>
+
+	<h2>Data streaming</h2>
+	<a href="stream-data.html">Dynamic data update / streaming</a>
+	<a href="pixel-align.html">Disable pixel alignment (avoid pixel jitter when streaming)</a>
+	<a href="sine-stream.html">Sine wave stream (3,600 points lookback @ 60Hz)</a>
 
 	<h2>Drawing</h2>
 	<a href="annotations.html">Annotations</a>
@@ -107,6 +111,7 @@
 	<a href="candlestick.html">Candlesticks, hollow candles &amp; OHLC (Dogecoin)</a>
 	<a href="box-whisker.html">Box &amp; whisker plugin</a>
 	<a href="draw-hooks.html">Draw hooks &amp; (custom points)</a>
+	<a href="bar-chart-plugin.html">Bar chart plugin</a>
 	<a href="multi-bars.html">Multi-series bars plugin</a>
 	<a href="bars-grouped-stacked.html">Grouped bars, stacked bars, and grouped stacks</a>
 	<a href="bars-values-autosize.html">Bar values w/autosizing</a>
@@ -114,7 +119,6 @@
 	<a href="latency-heatmap.html">Latency Heatmap</a>
 	<a href="schottky-spectrum/">Schottky spectrum (CERN Antiproton Decelerator)</a>
 	<a href="heatmap-cells.html">Sparse heatmap (mode: 2, log buckets, peak-per-pixel hover)</a>
-	<a href="heatmap-cells-index.html">Sparse heatmap comparisons</a>
 	<a href="heatmap-aggregation.html">XY heatmap aggregation (up to 250k points, six distributions)</a>
 	<a href="scatter.html">Scatter &amp; Bubble</a>
 	<a href="measure-datums.html">Measurement datums via keyboard</a>
@@ -131,8 +135,14 @@
 	<a href="zoom-touch.html">Pinch zooming/panning plugin</a>
 	<a href="zoom-wheel.html">Wheel zoom and middle-button pan</a>
 
-	<h2>Junk</h2>
-	<a href="stacked-series.html">Stacked series</a>
-	<a href="stacked-series-index.html">Stacked zeros — library comparisons</a>
+	<h2>Library comparisons</h2>
+	<a href="stacked-series-index.html">Stacked series with zeros</a>
+	<a href="heatmap-cells-index.html">Sparse heatmaps</a>
+	<a href="reduction-accuracy.html">Reduction accuracy (interactive)</a>
+	<a href="decimation.html">LTTB decimation (ECharts and Chart.js)</a>
+	<!--
+	<a href="axis-label-rotation-echarts.html">Random label rotation — ECharts comparison</a>
+	<a href="axis-label-rotation-chartjs.html">Random label rotation — Chart.js comparison</a>
+	-->
 </body>
 </html>

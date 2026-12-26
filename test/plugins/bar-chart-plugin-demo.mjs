@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import '../../scripts/instrument.mjs';
 import { withSeededRandom } from '../../scripts/withSeededRandom.mjs';
-import { createDemo } from '../../demos/axis-label-rotation.js';
+import { createDemo } from '../../demos/bar-chart-plugin.js';
 import { withBarTotals } from '../../demos/lib/barTotals.js';
 import { createBarControls } from '../../demos/lib/barControls.js';
 
 import { distr } from '../../demos/lib/distr.js';
 
-const html = await readFile(new URL('../../demos/axis-label-rotation.html', import.meta.url), 'utf8');
+const html = await readFile(new URL('../../demos/bar-chart-plugin.html', import.meta.url), 'utf8');
 // Keep the real controls, accessible labels, and chart containers, not explanatory prose.
 const fixture = html.match(/<main\b[^]*?<\/main>/)[0]
 	.replace(/<details\b[^]*?<\/details>|<h1\b[^]*?<\/h1>|<p\b[^]*?<\/p>/g, '')
@@ -20,7 +20,7 @@ const controlsTemplate = document.createElement('template');
 // Behavior tests need the real form elements and chart slots, not their layout wrappers.
 controlsTemplate.innerHTML = Array.from(template.content.querySelectorAll('input, select, button, output, #chart-resize'), el => el.outerHTML).join('');
 
-describe('random label rotation demo', () => {
+describe('bar chart plugin demo', () => {
 	const measureHook = Symbol.for('uplot.test.axisMeasure');
 
 	const formTests = new Set();
@@ -1019,7 +1019,7 @@ describe('random label rotation demo', () => {
 		try {
 			for (const series of [null, '', '0', '6', '01', '1.0', '-1', '3x', ' 3']) {
 				demo?.destroy();
-				const url = new URL('http://localhost/demos/axis-label-rotation.html?seed=initial-count');
+				const url = new URL('http://localhost/demos/bar-chart-plugin.html?seed=initial-count');
 				if (series != null)
 					url.searchParams.set('series', series);
 				window.happyDOM.setURL(url.href);
@@ -1061,7 +1061,7 @@ describe('random label rotation demo', () => {
 		clipboard.writeText = async url => { copiedUrl = url; };
 		window.prompt = (message, url) => { fallbackUrl = url; };
 		try {
-			window.happyDOM.setURL('http://localhost/demos/axis-label-rotation.html?other=keep&series=5#plot');
+			window.happyDOM.setURL('http://localhost/demos/bar-chart-plugin.html?other=keep&series=5#plot');
 			const status = input('copy-status').firstChild;
 			const copy = async () => {
 				input('copy-link').click();

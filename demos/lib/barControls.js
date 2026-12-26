@@ -1,4 +1,4 @@
-// HTML form wiring for the axis-label-rotation demo, not bar chart logic.
+// HTML form wiring for the bar chart plugin demo, not bar chart logic.
 export function createBarControls(root, { getPlot, getControls, rebuild, regenerate }) {
 	function readoutNode(id) {
 		const el = root.querySelector(id);
