@@ -368,12 +368,10 @@ var uPlot = (function() {
 		return proto == null || Object.getPrototypeOf(proto) == null;
 	}
 	const __proto__ = "__proto__";
-	const notNullish = (v) => v != null;
 	function copy(o) {
 		let out;
 		if (isArr(o)) {
-			let val = o.find(notNullish);
-			if (isArr(val) || isObj(val)) {
+			if (o.find((v) => isArr(v) || isObj(v)) != null) {
 				out = Array(o.length);
 				for (let i = 0; i < o.length; i++) out[i] = copy(o[i]);
 			} else out = o.slice();
@@ -389,7 +387,7 @@ var uPlot = (function() {
 		for (let i = 1; i < args.length; i++) {
 			let src = args[i];
 			for (let key in src) if (key != __proto__) {
-				if (isObj(targ[key])) assign(targ[key], src[key]);
+				if (isObj(targ[key]) && isObj(src[key])) assign(targ[key], src[key]);
 				else targ[key] = copy(src[key]);
 			}
 		}
