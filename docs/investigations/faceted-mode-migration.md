@@ -4,6 +4,8 @@ Date: 2026-10-16
 
 Status: investigation and proposed direction, not an approved API or an implementation plan.
 
+Follow-up: [Time-series parity with facet tuples](faceted-v2-parity.md) compares the two modes in the current source. It proposes native hover for ordered X and automatic Y ranges that follow the X window.
+
 ## Goal
 
 The long-term goal is to retain mode 2 and remove mode 1. Faceted data becomes the general representation. Shared, ordered X data becomes an optimized case within that representation.
@@ -30,7 +32,7 @@ These observations refer to the source and local prototypes at the time of this 
 | Cursor candidate | Binary search over shared X | No built-in nearest-X candidate in `updateCursor()` |
 | Hover refinement | Built-in null skipping, proximity, and bias | Specialized charts supply `cursor.dataIdx` |
 | Default drag selection | X only | X and Y |
-| Y scan after an X change | Visible X interval | Full participating facets |
+| Y scan after an X change | Shared X index window | Full participating facets |
 
 Mode 2 does revisit automatic Y scales after a change to the primary X scale. It does not restrict those scans to the visible X interval. As a result, unchanged full-data extrema usually produce unchanged Y bounds.
 
@@ -38,7 +40,7 @@ The local tick-aware ranging prototype supports mode-2 linear numeric scales. Th
 
 Relevant source locations:
 
-- [`src/uPlot.js`](../../src/uPlot.js): `updateCursor()`, default `cursor.dataIdx`, `setScales()`, and `scanScaleInternal()`.
+- [`src/uPlot.js`](../../src/uPlot.js): `updateCursor()`, default `cursor.dataIdx`, `setScales()`, and `scanScaleInternal()` (now `scanScale()`).
 - [`src/opts.js`](../../src/opts.js): `xSeriesOpts`, `xySeriesOpts`, and facet defaults.
 - [`dist/uPlot.d.ts`](../../dist/uPlot.d.ts): `Mode`, `Series.Sorted`, cursor indices, and facet declarations.
 

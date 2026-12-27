@@ -29,7 +29,7 @@ If a color descriptor is absent, bars use the corresponding series style and poi
 
 The types accept readonly color arrays and other `ArrayLike` color collections.
 Bar and point colors use `PathBuilderColorFacet`, whose return type depends on `kind`.
-The former `{palette, indices}` return shape is no longer supported.
+For `kind: 2`, return `[palette, indices]`, not `{palette, indices}`.
 
 ## Color arrays
 
@@ -84,22 +84,49 @@ Discrete indices must select valid numeric entries for point sizes and bar X pos
 
 ## Bar gaps
 
-The bar builder accepts a CSS-pixel `gap` as a number or a `[leading, trailing]` tuple.
-A number is equivalent to `[0, gap]` and preserves existing placement.
-Both gaps reduce the bar width.
+`gap` specifies insets **per bar** in CSS pixels, not the distance between two bars.
+A number `g` is equivalent to `[0, g]`.
 
-For `align: 1` or `-1`, the leading gap insets the anchored edge, and the trailing gap insets the opposite edge.
-These sides follow the bar direction, including reversed and rotated scales.
-With `align: 0`, bars remain centered and use the sum of both gaps.
-For separated bars, the layout applies the width limits before it insets the stroke. If the total gap is below one canvas pixel, it collapses to zero.
-Touching bars share a border: both paths follow the same edge and each stroke extends halfway into the neighboring bar.
+For `align: 1` or `align: -1`, `[leading, trailing]` insets the edge at X and the opposite edge, respectively.
+These edges follow the bar direction on reversed and rotated X scales.
+With `align: 0`, the builder centers the bar on X and uses only the sum of the insets.
+
+`size[0]` sets the requested bar width as a fraction of the column width (default `0.6`).
+With both `disp.x0` and `disp.size`, the builder uses the supplied positions and width instead and sets `align: 1`.
+
+The total gap for one bar is the column width minus the requested bar width, plus both insets.
+If the total gap is less than one canvas pixel, the builder uses the full column width without either inset.
+Otherwise, it subtracts the total gap from the column width.
+It then applies the width limits in `size` (default minimum: 1 CSS pixel).
+
+If the total gap is at least one canvas pixel or the maximum width narrows the bar, the builder insets the stroke.
+Even without a stroke color, a nonzero `series.width` can reduce the fill width.
+Where two full-width bars meet without a gap, their paths share an edge. Half of each stroke extends into the other bar.
 
 `each(u, seriesIdx, idx, left, top, width, height)` reports the bar bounds in canvas pixels before clipping and paint-time alignment.
 The bounds include the outer edge of a stroke, even where adjacent bars overlap. A fill-only bar reports the fill rectangle instead.
 If neither channel has a paint style, the builder skips the callback. A nonzero value can still produce a fill rectangle with zero height.
 The callback runs on path construction, not on a cached repaint. After a style change, rebuild the paths to refresh a hover index.
 
-For histogram buckets, equal gaps inset both edges without custom `disp` geometry:
+### Bar pairs and histograms
+
+Both examples use equally spaced X positions without custom `disp` geometry. Each series has a bar at every X, so each column spans one interval.
+Each series uses `width: 0` (no stroke) and `pxAlign: 0` (no pixel rounding).
+The examples assume that the builder does not collapse the gap or limit the bar width.
+
+**Bar pairs.** One series uses `align: -1` and the other uses `align: 1`. With `size: [0.5]`, each bar spans half a column before insets.
+At each X, the two **leading insets add together**. For example, `gap: [1, 0]` on both bars leaves 2 px between them.
+With `gap: 1`, the bars touch at X. Between consecutive pairs, the two trailing insets add together.
+
+| `gap` on both series | Between bars at the same X | Between consecutive pairs |
+|---|---|---|
+| `g` or `[0, g]` | 0 | `2 * g` |
+| `[g / 2, 0]` | `g` | 0 |
+| `[g / 2, g / 2]` | `g` | `g` |
+
+A smaller size factor leaves extra space between pairs.
+
+**Histogram.** Each bar spans one column before insets. At the boundary between adjacent buckets, two 1.5 px insets leave a 3 px gap:
 
 ```js
 const barPaths = uPlot.paths.bars({
@@ -140,7 +167,8 @@ The `y0` and `y1` descriptors work together and always supply Y-scale values.
 Native stack baselines and fill bands take precedence over these Y descriptors.
 
 With `disp.y0` and `disp.y1`, a `null` or `undefined` start means zero. A `null` or `undefined` end skips the bar.
-The builder compares the end with the active baseline to skip zero-height bars. For example, a bar from 2 to 0 still draws with `fillTo: 0`.
+Before pixel rounding, the builder compares the end value with the active baseline. If the values match, it skips the bar.
+For example, a bar from 2 to 0 still draws with `fillTo: 0`.
 
 ## Point sizes and bounds
 

@@ -360,6 +360,12 @@ Both `delBand()` and `delBand(null)` clear all explicit bands.
 
 If a mode-1 plot has at least one group in `stack.groups`, the stack groups own all chart bands. The plot ignores `opts.bands`.
 All three methods do nothing, even with no current bands. This rule includes `delBand()` and `delBand(null)`.
+
+When you show or hide a stack member in the legend or with `setSeries()`, uPlot recalculates the stack before the next draw.
+Only visible members contribute. uPlot updates the automatic bounds of the affected Y scale and preserves [locked ranges](#scale-opts).
+
+For `dir: 1` or `dir: -1`, uPlot rebuilds the bands between consecutive visible members in group order.
+For `dir: 0`, bars use separate baselines for positive and negative values instead of bands.
 The API does not guarantee the identity of generated band objects across updates.
 
 ---
@@ -517,6 +523,7 @@ let opts = {
 `u.setRange(scaleKey, min, max)` and `u.setScale(scaleKey, {min, max})` use the same bounds.
 Two explicit bounds bypass the range scan and `scale.range()`. Each `null` bound requests calculation under the `scale.scan` and `scale.range` policy.
 If only one bound is `null`, the explicit bound stays exact for that request.
+If the calculated bound crosses the explicit bound, uPlot rejects the request and keeps the previous bounds and lock state.
 
 Two explicit bounds lock the scale, even if they match the current view. This also applies to initial `min` and `max` and to drag zoom.
 A legend toggle, a redraw, or a resize preserves the locked range. An X zoom still fits automatic Y scales but preserves a manual Y zoom.
@@ -782,13 +789,13 @@ let opts = {
 - `incrs` are divisors available for segmenting the axis to produce ticks. can also be a function of the form `(self) => divisors`.
 - `splits` accepts an array of tick positions or a callback `(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin = false) => number[]`.
   - With tick-aware ranging, `scale.axis` selects the axis that determines the bounds and increment. Its `splits` callback receives the final bounds, increment, spacing and `forceMin: true`, even for one interval. Custom splits can change the number and positions of ticks without changing the bounds.
-  - **Breaking change:** Explicit `splits` no longer disables tick-aware ranging. To keep ordinary ranging, omit `scale.axis`. Explicit `incrs` and explicit vertical `space` still select ordinary ranging.
+  - To use ordinary ranging with custom `splits`, omit `scale.axis`. Explicit `incrs` and explicit vertical `space` also select ordinary ranging.
   - `uPlot.numSplits` starts linear ticks at the first multiple of `foundIncr` at or above `scaleMin`. With `forceMin` set to `true`, ticks start at `scaleMin`, as in the [latency histogram demo](../demos/latency-heatmap.html). For ordinal axes, the callback receives the full viewport. `uPlot.numSplits` limits forced ticks to the visible index range.
   - `uPlot.logSplits` uses the logarithmic base of the scale and the `axis.logExp` option. It ignores `forceMin`.
   - `uPlot.asinhSplits` uses the asinh threshold of the scale. `forceMin` applies only when the entire range is in the linear region.
   - For whole-year increments, the built-in time axis places ticks on January 1 in years divisible by the increment. For example, a five-year increment on a 2026–2040 axis gives ticks in 2030, 2035 and 2040.
 - `nice` controls calendar adjustments in the built-in time-axis splits. Its defaults are `{dst: true, first: false}`.
-  - `dst: true` realigns multi-hour ticks to a local-midnight cadence across DST transitions. `false` keeps uniform elapsed-time intervals. Day-based ticks retain their local-midnight correction with either setting.
+  - `dst: true` adjusts multi-hour ticks for typical one-hour DST changes. A half-hour change can leave ticks offset by 30 minutes. `false` keeps uniform elapsed-time intervals. Day-based ticks retain their local-midnight correction with either setting.
   - `first: true` enforces month-start ticks for multi-day increments and removes a preceding tick if the spacing is too small. `false` continues the cadence across month boundaries without forcing a tick on the first. Monthly and yearly increments are unchanged.
 - `values` can be:
   - an array of tick labels.
@@ -867,11 +874,11 @@ Plot dimensions must remain positive after axis sizes and padding. Behavior for 
 
 For a grid-only axis, use numeric `size: 0` without an axis title reservation. To hide the axis and its grid, use `show: false`.
 
-**Compatibility:** `axis.size` no longer receives `cycleNum`. Horizontal size callbacks now receive an array instead of `null`. The array can contain strings, numbers and `null` entries. For a fixed height, use `size: 50` instead of `size: () => 50`. A callback selects horizontal ticks before vertical measurement, which can change tick counts and tick-aware bounds.
+**Compatibility:** In `1.6.32`, uPlot called `axis.size` with `null` for `values` during initialization on both orientations. It passed arrays during layout. The current callback runs only during layout and no longer receives `cycleNum`. The array can contain strings, numbers, and `null` entries.
 
-Padding callbacks and the `PaddingPhase` enum no longer exist. There are no public padding phases or tick-aware custom padding callbacks.
+For a fixed height, use `size: 50` instead of `size: () => 50`. With a horizontal size callback, uPlot selects horizontal ticks before it measures vertical axes. This can change tick counts and tick-aware bounds.
 
-For migration, replace padding callbacks with numbers or `[min, max]` bounds. The [axis autosize demo](../demos/axis-autosize.html) shows automatic sizing and tuple padding.
+Replace padding callbacks with numbers, `null`, or `[min, max]` bounds. The [axis autosize demo](../demos/axis-autosize.html) shows automatic sizing and tuple padding.
 
 **Layout commit:** `setSize()` updates `self.width` and `self.height` immediately. Until commit, `self.bbox`, coordinate transforms, and DOM geometry retain the previous completed layout. All `self.bbox` fields stay zero until the [first plot layout](#initial-size-and-legend). `batch()` completes its pending layout synchronously before it returns. A previously queued commit does not draw again after this flush.
 
@@ -879,7 +886,7 @@ For migration, replace padding callbacks with numbers or `[min, max]` bounds. Th
 
 Identical `setSize()` or `setPxRatio()` requests are no-ops. For an explicit axis and layout refresh, call `redraw(false, true)`. The `setSize` hook still reports outer size updates and internal plot geometry or axis changes. Identical requests do not trigger this hook.
 
-`redraw(true, true)` also rebuilds series paths and refreshes automatic ranges. Built-in scanners reuse valid extrema caches when data and the visible window are unchanged. Pending data or X-range updates retain their normal invalidation behavior. Custom scanner and range callbacks still run. After any data change, including in-place array edits, call `setData()` rather than only `redraw()`.
+`redraw(true, true)` also rebuilds series paths and refreshes automatic ranges. If the data and index window stay the same, built-in scanners can reuse cached extrema. Pending data or X-range updates retain their normal invalidation behavior. Custom scanner and range callbacks still run. After in-place data edits, call `u.setData(u.data)` to invalidate the extrema.
 
 Multiple size changes before a commit produce one `setSize` notification, even if the final size matches the previous layout.
 
