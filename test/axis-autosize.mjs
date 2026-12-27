@@ -289,6 +289,34 @@ describe('automatic axis size and overflow padding', () => {
 		}
 	});
 
+	for (const side of [0, 1, 2, 3]) {
+		it(`draws each title line and stacks extra lines away from the tick labels on side ${side}`, async () => {
+			for (const [labelFont, pxRatio, step, extra] of [
+				['12px multiline-title', 1, 12 * 1.5],
+				['12px multiline-title', 2, 12 * 1.5],
+				['bold 1em serif', 1, 12 * 1.5],
+				// The spacing follows the px size in labelFont and lineGap, not the 12px fallback.
+				['16px multiline-title', 1, 16 * 1.25, { lineGap: 1.25 }],
+			]) {
+				const title = tickAxis(side, ['tick'], { splits: [50], label: 'first\nsecond', labelFont, labelSize: 40, ...extra });
+				const u = await chart(side % 2 ? [{ show: false }, title] : [title, { show: false }], { pxRatio });
+				const axis = u.axes[side % 2];
+				// The title side of the tick labels, in canvas pixels.
+				const lpos = (axis._pos + axis._size * (side === 0 || side === 3 ? -1 : 1)) * pxRatio;
+				// Canvas distance from the tick labels toward the chart edge.
+				const outward = ([x, y]) => [lpos - y, x - lpos, y - lpos, lpos - x][side];
+				const draws = textDraws(u, axis.labelFont[0]);
+				assert.deepEqual(draws.map(d => d.text), ['first', 'second']);
+				for (const [i, draw] of draws.entries()) {
+					// The line nearest the ticks keeps the one-line position. Only the bottom title reads outward.
+					const rank = side === 2 ? i : 1 - i;
+					assert.equal(draw.baseline, side === 2 ? 'top' : 'bottom');
+					close(outward(draw.anchor), (axis.labelGap + rank * step) * pxRatio, `${labelFont} at ${pxRatio}x, line ${i}`);
+				}
+			}
+		});
+	}
+
 	it('recognizes the public auto size callback and retains explicit sizes and hints', async () => {
 		const u = await chart([
 			tickAxis(2, ['one', 'two', 'three']),

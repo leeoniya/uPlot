@@ -831,6 +831,7 @@ The default vertical `labelSize` uses the nominal `px` size in `labelFont`, not 
 
 To keep the former vertical title spacing, set `labelGap: 0` and `labelSize: 30`.
 
+A title can span several lines separated by `\n`. The lines are `lineGap` times the `labelFont` size apart, and extra lines stack away from the plot. The default vertical `labelSize` fits only one line, so set `labelSize` to fit a taller title. The default of 30 on the top or bottom fits two lines of a 12px font.
 
 **Size callbacks:** On either orientation, uPlot calls `axis.size(self, values, axisIdx)` once per active axis per layout. `values` contains the formatted tick labels, or `[]` if there are no ticks. A callback can add space to the automatic size:
 

@@ -2325,8 +2325,14 @@ export default function uPlot(opts, data, then) {
 				}
 
 				let _label = isFn(axis.label) ? axis.label(self, i, _incr, _space) : axis.label;
+				let _parts = ("" + _label).split("\n");
 
-				ctx.fillText(_label, x, y);
+				// Extra lines stack away from the plot, so the line next to the tick labels stays in place.
+				let lineHeight = (axis.labelFont[2] ?? 12) * pxRatio * axis.lineGap;
+				let lineOff = side == 2 ? 0 : 1 - _parts.length;
+
+				for (let j = 0; j < _parts.length; j++)
+					ctx.fillText(_parts[j], x, y + (lineOff + j) * lineHeight);
 
 				ctx.restore();
 			}
