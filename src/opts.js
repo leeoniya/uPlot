@@ -710,9 +710,9 @@ export function asinhAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, fo
 	if (scaleMin >= -linthresh && scaleMax <= linthresh)
 		return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foundSpace, forceMin);
 
-	let posSplits = scaleMax >= linthresh ? logAxisSplits(self, axisIdx, max(linthresh, scaleMin), scaleMax, foundIncr, foundSpace, forceMin) : [];
+	let posSplits = logAxisSplits(self, axisIdx, max(linthresh, scaleMin), scaleMax, foundIncr);
 	let zero = scaleMax >= 0 && scaleMin <= 0 ? [0] : [];
-	let negSplits = scaleMin <= -linthresh ? logAxisSplits(self, axisIdx, max(linthresh, -scaleMax), -scaleMin, foundIncr, foundSpace, forceMin) : [];
+	let negSplits = logAxisSplits(self, axisIdx, max(linthresh, -scaleMax), -scaleMin, foundIncr);
 
 	return negSplits.reverse().map(v => -v).concat(zero, posSplits);
 }

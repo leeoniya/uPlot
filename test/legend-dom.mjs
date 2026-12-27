@@ -134,17 +134,9 @@ describe('DOM legend renderer', () => {
 		const [time, gamma, delta] = f.rows();
 		assert.deepEqual(f.reads, ['Time', 'Gamma', 'Delta']);
 		assertMarkers(f, [3, 4]);
-		f.labels[3] = 'Replacement';
-		f.legend.markers.fill = () => { assert.fail('cached rows must not refresh marker metadata'); };
 		render([4]);
 		assertNodes(f.rows(), [time, delta]);
 		assert.equal(gamma.parentNode, null);
-		// Newly selected rows capture current callbacks; cached rows keep their first styles.
-		f.legend.markers.fill = (chart, index) => {
-			assert.equal(chart, f.self);
-			f.markers.push(['fill', index]);
-			return 'orange';
-		};
 		render([1]);
 		render([2]);
 		render([]);
@@ -167,13 +159,13 @@ describe('DOM legend renderer', () => {
 		const text = document.createElement('span');
 		label.append(input, text);
 		f.labels[2] = label;
+		f.series[2].class = 'region';
 		let clicks = 0;
 		input.addEventListener('click', () => clicks++);
 		f.renderer.render(f.data(), null);
 		const oldRow = f.rows()[1];
 		input.value = 'edited';
 		input.setSelectionRange(1, 4);
-		f.labels[2] = 'ignored replacement';
 		f.legend.order = [];
 		f.renderer.render(f.data(), null);
 		assert.equal(label.isConnected, false);
@@ -186,7 +178,6 @@ describe('DOM legend renderer', () => {
 		text.textContent = 'edited while absent';
 		f.legend.order = [2];
 		f.series[2].show = false;
-		f.series[2].class = 'changed';
 		f.renderer.render(f.data(), f.series[1]);
 		const row = f.rows()[1];
 		assert.equal(row === oldRow, false);
@@ -195,7 +186,7 @@ describe('DOM legend renderer', () => {
 		assert.equal(input.value, 'edited');
 		assert.deepEqual([input.selectionStart, input.selectionEnd], [1, 4]);
 		assert.equal(text.textContent, 'edited while absent');
-		assert.equal(row.className, 'u-series changed u-off');
+		assert.equal(row.className, 'u-series region u-off');
 		assert.equal(row.style.opacity, '');
 		assert.equal(row.classList.contains('u-focus'), false);
 		assert.deepEqual(cells(row), ['Beta:2']);
@@ -239,16 +230,16 @@ describe('DOM legend renderer', () => {
 
 	for (const config of [
 		{ name: 'nonlive zero-column', live: false, columns: {}, expected: [4, 3, 2, 1], keys: [] },
-		{ name: 'nonlive scalar stats', live: false, columns: { Own: null }, expected: [4, 3, 2, 1], keys: ['Own'] },
-		{ name: 'nonlive multi stats', live: false, multi: true, columns: { Own: null }, expected: [4, 3, 2, 1], keys: ['Own'] },
+		{ name: 'nonlive scalar stats', live: false, columns: { Value: null }, expected: [4, 3, 2, 1], keys: ['Value'] },
+		{ name: 'nonlive multi stats', live: false, multi: true, columns: { Value: null }, expected: [4, 3, 2, 1], keys: ['Value'] },
 		{ name: 'multi zero-column', multi: true, columns: {}, expected: [4, 3, 2, 1], keys: [] },
-		{ name: 'multi inherited keys', multi: true, columns: Object.assign(Object.create({ Inherited: null }), { Own: null }), expected: [4, 3, 2, 1], keys: ['Own', 'Inherited'] },
-		{ name: 'mode 2', mode: 2, columns: { Own: null }, expected: [4, 3, 2, 1], keys: ['Own'] },
+		{ name: 'multi two-column', multi: true, columns: { Value: null, Double: null }, expected: [4, 3, 2, 1], keys: ['Value', 'Double'] },
+		{ name: 'mode 2', mode: 2, columns: { Value: null }, expected: [4, 3, 2, 1], keys: ['Value'] },
 		{ name: 'live zero-column', columns: {}, expected: [0, 4, 3, 2, 1], keys: [] },
 	]) {
 		it(`keeps ${config.name} structure in the template while the adapter selects eligible rows`, () => {
 			const f = fixture({ ...config, order: [4, 3, 2, 1] });
-			const data = f.series.map((_, index) => Object.assign(Object.create({ Inherited: `inherited:${index}` }), { Own: `own:${index}` }));
+			const data = f.series.map((_, index) => ({ Double: `d:${2 * index}`, Value: `v:${index}` }));
 			f.renderer.render(data, null);
 			const table = f.parent.firstChild;
 			assert.equal(table.className, config.multi ? 'u-detail u-legend u-btm u-table' :
@@ -264,22 +255,20 @@ describe('DOM legend renderer', () => {
 	}
 
 	for (const show of [false, true]) {
-		it(`snapshots marker show=${show} and enumerable columns before lazy template creation`, () => {
-			const inherited = { Inherited: null };
-			const columns = Object.assign(Object.create(inherited), { Own: null });
+		it(`snapshots column names before lazy template creation with markers.show=${show}`, () => {
+			const columns = { Value: null, Double: null };
 			const f = fixture({ multi: true, columns, markersShow: show, order: [2] });
 			assert.equal(f.parent.childNodes.length, 0);
 			assert.deepEqual([f.reads.length, f.markers.length, f.bindings.length, f.mounts.length], [0, 0, 0, 0]);
-			f.legend.markers.show = !show;
-			delete columns.Own;
-			delete inherited.Inherited;
+			delete columns.Value;
+			delete columns.Double;
 			columns.Late = null;
-			const data = f.series.map((_, i) => ({ Own: `own:${i}`, Inherited: `inherited:${i}`, Late: 'not a column' }));
+			const data = f.series.map((_, i) => ({ Value: `v:${i}`, Double: `d:${2 * i}`, Late: 'not a column' }));
 			for (const index of [2, 3, 2]) {
 				f.legend.order = [index];
 				f.renderer.render(data, null);
-				assert.deepEqual([...f.parent.querySelectorAll('thead th')].map(cell => cell.textContent), ['', 'Own', 'Inherited']);
-				assert.deepEqual(cells(f.rows()[0]), [`own:${index}`, `inherited:${index}`]);
+				assert.deepEqual([...f.parent.querySelectorAll('thead th')].map(cell => cell.textContent), ['', 'Value', 'Double']);
+				assert.deepEqual(cells(f.rows()[0]), [`v:${index}`, `d:${2 * index}`]);
 				assert.equal(f.rows()[0].querySelectorAll('.u-marker').length, Number(show));
 				if (!show)
 					assert.equal(f.rows()[0].querySelector('.u-label').style.color, index == 2 ? 'green' : 'blue');
@@ -331,7 +320,7 @@ describe('DOM legend renderer', () => {
 	});
 
 	it('renders core indices through a series-keyed list with explicit columns and marker mode', () => {
-		const f = fixture({ multi: true, columns: { Ignored: null }, markersShow: false });
+		const f = fixture({ multi: true, columns: { Ignored: null } });
 		const template = createLegendTemplate(f.self, f.opts, ['Second', 'First'], true);
 		const list = createKeyedList(template.body, index => f.series[index], template.createRow);
 		try {

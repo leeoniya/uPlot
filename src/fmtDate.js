@@ -177,7 +177,6 @@ function getFormatter(timeZone) {
 		hour: twoDigit,
 		minute: twoDigit,
 		second: twoDigit,
-		fractionalSecondDigits: 3,
 		timeZoneName: 'longOffset',
 	}).format;
 }
@@ -187,7 +186,7 @@ const UTC_STAMP = '';
 
 export class DateZoned extends Date {
 	tz = null;
-	// null for local time, UTC_STAMP for UTC, or e.g. sön, 1972-10-15 17:25:23,434 GMT+01:00
+	// null for local time, UTC_STAMP for UTC, or e.g. sön, 1972-10-15 17:25:23 GMT+01:00
 	#str = null;
 
 	constructor(...args) {
@@ -217,13 +216,12 @@ export class DateZoned extends Date {
 	static {
 		// Resolve native methods once. Offsets count from the end of the Swedish timestamp.
 		for (const [part, from, to, add = 0] of FEAT_TIME ? [
-			['FullYear',     -33, -29],
-			['Month',        -28, -26, -1],
-			['Date',         -25, -23],
-			['Hours',        -22, -20],
-			['Minutes',      -19, -17],
-			['Seconds',      -16, -14],
-			['Milliseconds', -13, -10],
+			['FullYear',     -29, -25],
+			['Month',        -24, -22, -1],
+			['Date',         -21, -19],
+			['Hours',        -18, -16],
+			['Minutes',      -15, -13],
+			['Seconds',      -12, -10],
 		] : []) {
 			const name = 'get' + part;
 			const local = Date.prototype[name];

@@ -25,11 +25,12 @@ describe('transposed legend renderer', () => {
 		style.remove();
 	});
 
-	function fixture() {
+	function fixture(cls) {
 		const parent = document.body.appendChild(document.createElement('div'));
 		const label = document.createElement('span');
 		label.textContent = 'Alpha';
 		const series = ['Time', label, 'Beta'].map((label, index) => ({label, show: true, width: 1, scale: index ? 'y' : 'x'}));
+		series[2].class = cls;
 		const self = {series, scales: {x: {time: true}, y: {time: false}}};
 		const events = [];
 		let mounts = 0;
@@ -118,9 +119,8 @@ describe('transposed legend renderer', () => {
 	});
 
 	it('keeps hidden, focused, and custom state on the series container and preserves header events', () => {
-		const f = fixture();
+		const f = fixture('region');
 		f.series[2].show = false;
-		f.series[2].class = 'region';
 		f.render(f.series[2]);
 		const row = f.rows[1];
 		assert.equal(row.className, 'u-series region u-off u-focus');

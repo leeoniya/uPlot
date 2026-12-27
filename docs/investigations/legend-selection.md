@@ -315,10 +315,10 @@ Repeated `setLegend({idx})`, `setLegend({idxs})`, and `setLegend({})` calls reus
 Value formatting and hook delivery remain unchanged.
 Series insertion and removal still mark selection dirty.
 
-Core allocates the candidate buffer only when selection callbacks require it.
-After callers remove all callbacks, `setLegend({})` restores identity order once and releases the buffer.
-These changes remove unnecessary selection passes.
-The sort comparator wrapper is created once per chart and reads the current `legend.sort` callback.
+At initialization, each active legend or tooltip with selection callbacks gets a candidate buffer.
+The buffer also tells core whether that view needs selection on each cursor update.
+The chart reuses its sort comparators across updates.
+To change the selection criteria, update the state that the callbacks read. Then call `setLegend({})`.
 Hook dispatch and explicit legend-index copies retain `forEach` for readability.
 Native sorting, value formatters, and DOM membership changes can still allocate memory.
 Wall-clock performance measurements remain pending.
@@ -415,7 +415,7 @@ This is near-free behavior, not a claim of zero additional instructions.
 
 When membership changes from restricted to unrestricted, core removes the membership-hiding class once.
 This restores normal point visibility without changing `.u-off` or overriding other visibility conditions.
-Examples include removing callbacks, selecting Per page: 0, or leaving the plot in the Nearby demo.
+For example, the Per page option `0` removes the limit. In the Nearby demo, cursor exit restores all visible rows.
 Subsequent unrestricted updates return immediately. A chart that never restricts membership needs no cleanup.
 
 For N series and K selected entries, a restricted membership pass costs `O(N + K)`.
@@ -452,7 +452,7 @@ These bundle measurements do not measure runtime cost or browser layout.
 
 ### Validation coverage
 
-- Filtering, sorting with a limit, pagination, empty selection, and removal of selection callbacks.
+- Filtering, sorting with a limit, pagination, empty selection, and changes to callback results.
 - Y-only membership changes without a new data index or formatter call.
 - Explicit refresh with hook delivery suppressed.
 - Hidden/missing/out-of-bounds points and cursor exit without accidental visibility restoration.
@@ -492,12 +492,12 @@ Zero counts use 1, as in the log-scale demo.
 
 One chart starts with a scalar table legend on the right through `legend.asTable: true` and `legend.side: 1`.
 A layout selector offers inline and table layouts. A position selector offers top, right, bottom, and left.
-Layout and position changes recreate the chart because `legend.asTable` and `legend.side` are initialization options.
-The demo preserves behavior, control values, cursor position, the X window, and series visibility.
+A change to the behavior, layout, or position creates a new chart with the selected options.
+The demo preserves the other control values, cursor position, X window, and series visibility.
 The new chart calculates Y bounds from the visible series. Restoring explicit Y bounds would lock the scale.
 An external behavior selector starts with a simple five-server limit, without filtering or sorting.
 The other behaviors show top servers, select nearby servers, or rank all servers.
-Behavior changes replace all three callbacks and call `setLegend({})`, without chart recreation or cursor movement.
+Only the nearby behavior needs `cursor.trackDists`.
 
 A Per page selector appears for Limit only and Top servers. It offers 0 and 5–50 in steps of five, with a default of five.
 Zero shows all eligible series. Values above the available count also show all eligible series.
@@ -518,7 +518,7 @@ The comparator reads raw data, not formatted legend text.
 Active hover uses `u.data[si][u.legend.idxs[si]]`.
 Top servers uses each series' final sample when `u.cursor.idx` is null.
 Its value formatters use the same fallback, including the final timestamp for the Time row.
-The demo preserves the default time formatter and does not override cursor indices or distances.
+The demo uses the default time format and does not override cursor indices or distances.
 A missing or nonfinite final sample displays `--` and sorts last. The demo does not search backward for a valid sample.
 Other behaviors retain their existing idle placeholders.
 Missing and nonfinite values sort last. Equal values retain original series order.
@@ -583,7 +583,7 @@ They use Happy DOM and the existing canvas instrumentation.
 Demo checks cover cluster selection, isolated outliers, empty gaps, and changing server rankings across the day.
 They also cover every proximity setting, stationary-cursor refresh, unavailable distances at Infinity, and control cleanup.
 Top-server tests cover idle fallback, hover transitions, timestamps, limits, missing samples, and unchanged cursor indices.
-Behavior-switch tests cover the initial limit, callback replacement, preserved cursor position, and chart reuse.
+Behavior-switch tests cover the initial limit, chart replacement, cursor position, and distance tracking.
 Control tests cover limit changes, both layouts, all four positions, state preservation during chart recreation, and listener cleanup.
 The extracted history exactly matches the original log-scale dataset.
 Layout tests cover explicit modes, all four sides, stats legends, custom mounting, resize, and deferred overlay-rectangle refresh.

@@ -13,13 +13,13 @@ function assertRange(u, key, extrema, dim) {
 	const ai = sc.axis;
 	const axis = u.axes[ai];
 	dim ??= u.bbox[sc.ori == 0 ? 'width' : 'height'] / u.pxRatio;
-	const space = sc.ori == 0 && extrema[0] != null ? axis.space(u, ai, ...extrema, dim) : undefined;
+	const space = sc.ori == 0 ? axis.space(u, ai, ...extrema, dim) : undefined;
 	const expected = rangeY(...extrema, dim, sc._policy, axis.ramp, axis.exact, space);
 	assert.equal(sc._tickFit, true);
 	assert.deepEqual(sc._raw, extrema, `${key}: raw facet aggregate`);
 	assert.deepEqual(sc._grid, expected);
 	assert.deepEqual(bounds(sc), [expected.min, expected.max]);
-	const splits = expected.count == 0 ? [] : numAxisSplits(u, ai, expected.min, expected.max, expected.incr, 0, true);
+	const splits = numAxisSplits(u, ai, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(axis._splits ?? [], splits, `${key}: ticks follow rangeY`);
 	return expected;
 }
@@ -388,8 +388,14 @@ describe('mode 2 tick-aware ranging', () => {
 			clear();
 			await tick();
 			for (const key of ['x', 'y']) {
-				assertRange(u, key, [null, null]);
-				assert.equal(u.axes[u.scales[key].axis]._show, false);
+				const sc = u.scales[key];
+				const axis = u.axes[sc.axis];
+				assert.equal(sc._tickFit, true);
+				assert.deepEqual(sc._raw, [null, null]);
+				assert.equal(sc._grid, null);
+				assert.deepEqual(bounds(sc), [null, null]);
+				assert.deepEqual(axis._splits ?? [], []);
+				assert.equal(axis._show, false);
 			}
 			u.setData([null, pair()]);
 			u.setSeries(1, { show: true });

@@ -181,10 +181,11 @@ it('keeps the first date for context but only emphasizes real rollovers with sho
 	const midnight = Date.UTC(2024, 0, 3);
 	const xs = [midnight - 3600000, midnight, midnight + 3600000];
 	const date = new Date();
+	let splits = xs;
 	const u = new uPlot({
 		width: 500, height: 300, ms: 1, dom: { uplot: false },
 		tzDate: ts => { date.setTime(ts); return uPlot.tzDate(date, 'UTC'); },
-		axes: [{ incrs: [3600000], splits: xs, emph: { show: true, font: 'bold 12px serif' } }],
+		axes: [{ incrs: [3600000], splits: () => splits, emph: { show: true, font: 'bold 12px serif' } }],
 		series: [{}, {}],
 	}, [xs, [1, 2, 3]], document.body);
 	t.after(() => u.destroy());
@@ -192,7 +193,7 @@ it('keeps the first date for context but only emphasizes real rollovers with sho
 	assert.match(u.axes[0]._values[0], /\n1\/2\/24$/);
 	assert.deepEqual(u.axes[0]._marks, [false, true, false]);
 
-	u.axes[0].splits = () => xs.slice(1);
+	splits = xs.slice(1);
 	u.redraw(false, true);
 	await Promise.resolve();
 	assert.deepEqual(u.axes[0]._marks, [true, false]);

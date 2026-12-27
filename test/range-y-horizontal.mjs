@@ -235,7 +235,7 @@ describe('horizontal tick-aware Y ranging', () => {
 			await tick();
 			assert.equal(calls, before);
 			assert.deepEqual(u.scales.y._raw, [null, null]);
-			assert.deepEqual(u.scales.y._grid, { min: null, max: null, incr: 0, count: 0 });
+			assert.equal(u.scales.y._grid, null);
 			assert.deepEqual(bounds(u), [null, null]);
 			assert.deepEqual(splits(u), []);
 			assert.equal(u.axes[1]._show, false);

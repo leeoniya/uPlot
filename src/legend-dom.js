@@ -2,15 +2,12 @@ import { createKeyedList } from './keyed-list.js';
 import { createLegendTemplate } from './legend-dom-template.js';
 
 function columnKeys(columns) {
-	const keys = [];
-	for (const key in columns)
-		keys.push(key);
-	return keys;
+	return columns ? Object.keys(columns) : [];
 }
 
 export function createLegend(self, parent, opts) {
 	const {series, legend} = opts;
-	const markersShow = legend.markers.show;
+
 	let keys = columnKeys(opts.columns);
 	let multi = opts.multi;
 
@@ -30,7 +27,7 @@ export function createLegend(self, parent, opts) {
 		render(data, focus) {
 			const mount = template == null;
 			if (mount) {
-				template = createLegendTemplate(self, opts, keys, markersShow, multi);
+				template = createLegendTemplate(self, opts, keys, multi);
 				rows = createKeyedList(template.body, index => series[index], template.createRow);
 			}
 

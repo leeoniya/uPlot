@@ -42,7 +42,8 @@ async function plot(mode, alpha = 0.25, promote = false) {
 	await frame();
 	hooks.length = publications.length = ranges.length = drawOrder.length = 0;
 	draws = 0;
-	Object.defineProperty(u.series[1], 'class', { get() { legendRenders++; return ''; } });
+	const order = u.legend.order;
+	Object.defineProperty(u.legend, 'order', { get() { legendRenders++; return order; } });
 	return { u, hooks, publications, ranges, drawOrder, get draws() { return draws; }, get legendRenders() { return legendRenders; } };
 }
 
@@ -108,7 +109,7 @@ for (const mode of [1, 2]) {
 			});
 		}
 
-		it('ignores zero, fractional, and out-of-range targets while retaining notifications', async () => {
+		it('ignores zero, fractional, and out-of-range targets without notifications', async () => {
 			const f = await plot(mode);
 			const { u, hooks, publications, ranges } = f;
 			const indices = [0, -1, 1.5, u.series.length, NaN, Infinity];
@@ -116,14 +117,49 @@ for (const mode of [1, 2]) {
 				for (const index of indices)
 					u.setSeries(index, { show: false }, true, true);
 				assert.deepEqual(u.series.slice(1).map(s => s.show), [true, true, true]);
-				assert.deepEqual(hooks, indices.map(i => [i, false]));
-				assert.deepEqual(publications, hooks);
+				assert.deepEqual(hooks, []);
+				assert.deepEqual(publications, []);
 				await frame();
 				assert.equal(f.draws, 0);
 				assert.equal(f.legendRenders, 0);
 				assert.deepEqual(ranges, []);
 			}
 			finally { u.destroy(); }
+		});
+
+		it('syncs shared indices and ignores missing series on either chart', async t => {
+			function mount(ys) {
+				const u = new uPlot({
+					mode, width: 200, height: 200,
+					scales: { x: { time: false } },
+					cursor: { sync: { key: `unequal-series-${mode}`, setSeries: true } },
+					series: [{}, ...ys.map(() => ({ stroke: 'red' }))],
+				}, mode == 1 ? [data[0], ...ys] : [null, ...ys.map(y => [data[0], y])], document.body);
+				t.after(() => u.destroy());
+				return u;
+			}
+
+			const small = mount([data[1]]);
+			const large = mount([data[1], data[2]]);
+			await frame();
+			const received = [];
+			small.hooks.setSeries = [(u, i) => received.push(i)];
+
+			small.setSeries(2, { show: false }, true, true);
+			assert.equal(large.series[2].show, true, 'a missing local target cannot hide a peer series');
+
+			large.setSeries(1, { focus: true }, true, true);
+			large.setSeries(2, { focus: true }, true, true);
+			large.setSeries(2, { show: false }, true, true);
+			assert.equal(large.series[2].show, false);
+			assert.equal(small.series[1]._focus, true, 'unmatched focus leaves the previous focus intact');
+			assert.equal(small.series[1].show, true);
+			assert.deepEqual(received, [1]);
+
+			large.setSeries(null, { focus: true }, true, true);
+			assert.equal(small.series[1]._focus, null);
+			small.setSeries(1, { show: false }, true, true);
+			assert.equal(large.series[1].show, false);
 		});
 
 		it('retains hook suppression and opt-in sync publication', async () => {

@@ -71,7 +71,7 @@ describe('legend layout and side', () => {
 			host.remove();
 	});
 
-	async function plot({ legend = {}, multi = false, mode = 1, title, dom, hooks = {} } = {}) {
+	async function plot({ legend = {}, multi = false, mode = 1, title, dom, hooks = {}, format } = {}) {
 		const formats = [];
 		const valueAt = (self, si, idx) => idx == null ? null :
 			(mode == 1 ? self.data?.[si]?.[idx] : self.data?.[si]?.[1]?.[idx]);
@@ -91,6 +91,8 @@ describe('legend layout and side', () => {
 					const scalar = legend.live === false && idx == null ?
 						self.data[index].reduce((sum, value) => sum + value, 0) :
 						mode == 1 ? value : valueAt(self, index, idx);
+					if (si == 1 && format != null)
+						return format(scalar);
 					return scalar == null ? '--' : `${index == 0 ? 'x' : 'v'}=${scalar}`;
 				},
 				...(multi && si > 0 && {
@@ -238,7 +240,6 @@ describe('legend layout and side', () => {
 				assert.deepEqual(rows(legend).map(cells), expected.map(() => multi ? ['--', '--'] : ['--']));
 
 				const initialClass = legend.className;
-				u.legend.asTable = inline;
 				u.setLegend({ idx: 0 });
 				await frame();
 				assert.equal(legendNode(u) === legend, true);
@@ -303,9 +304,8 @@ describe('legend layout and side', () => {
 			u.setData(originalData, false);
 			await frame();
 			assert.deepEqual(rows(legend), originalRows);
-			u.legend.filter = u.legend.sort = null;
 			u.setLegend({ idx: 1 });
-			assert.deepEqual(rowLabels(legend), labels.slice(1));
+			assert.deepEqual(rowLabels(legend), ['Gamma', 'Alpha']);
 			assert.equal(legend.querySelector('.u-value, thead'), null);
 			assert.deepEqual(u.legend.values, [null, null, null, null]);
 			assert.deepEqual(u.legend.idxs, [null, null, null, null]);
@@ -354,11 +354,11 @@ describe('legend layout and side', () => {
 
 	for (const multi of [false, true]) {
 		it(`preserves core indices, hooks, and interactions in a selected ${multi ? 'inline multi-value' : 'scalar table'} legend`, async () => {
-			let end = 1;
+			let end = 1, descending = true;
 			const { u } = await plot({ multi, legend: {
 				asTable: !multi, side: 3,
 				filter: (self, si) => si != 2,
-				sort: (self, a, b) => b - a,
+				sort: (self, a, b) => descending ? b - a : a - b,
 				limit: () => [0, end],
 			} });
 			const original = u.series.slice();
@@ -379,7 +379,7 @@ describe('legend layout and side', () => {
 			assert.deepEqual(cells(gamma), multi ? ['v=90', 'd=180'] : ['v=90']);
 
 			end = 2;
-			u.legend.sort = (self, a, b) => a - b;
+			descending = false;
 			u.setLegend({});
 			assert.deepEqual(u.legend.order, [1, 3]);
 			await frame();
@@ -408,7 +408,13 @@ describe('legend layout and side', () => {
 
 		for (const change of ['membership', 'formatted text']) {
 			it(`lazily invalidates the overlay rectangle after ${name} legend ${change} renders`, async () => {
-				const { u } = await plot({ legend: { asTable: true, ...(side !== undefined && { side }) } });
+				let long = false, hideLast = false;
+				const { u } = await plot({
+					legend: { asTable: true, ...(side !== undefined && { side }),
+						filter: change == 'membership' ? (self, si) => !hideLast || si != 3 : null,
+					},
+					format: value => long ? `A longer formatted value: ${value}` : `v=${value}`,
+				});
 				u.setLegend({ idx: 0 });
 				await frame();
 				const legend = legendNode(u);
@@ -419,12 +425,10 @@ describe('legend layout and side', () => {
 				assert.equal(u.rect === rects.before, true, 'prime the old rectangle before the legend changes');
 				assert.equal(rects.reads, 1);
 
-				// Every side can shift the plot in the fixed grid; only the position class is init-only.
-				u.legend.side = ((side ?? 2) + 1) % 4;
 				if (change == 'membership')
-					u.legend.filter = (self, si) => si != 3;
+					hideLast = true;
 				else
-					u.series[1].value = (self, value) => `A longer formatted value: ${value}`;
+					long = true;
 				u.setLegend({ idx: change == 'membership' ? 0 : 2 });
 				assert.equal(shifted(), true, 'setLegend renders the changed DOM synchronously');
 				assert.equal(rects.reads, 1, 'setLegend must not measure the overlay');
@@ -512,8 +516,6 @@ describe('legend layout and side', () => {
 					assert.equal(legend.className, initialClass);
 				}
 
-				// Side is an initialization option, not a mutable layout directive.
-				u.legend.side = ((side ?? 2) + 1) % 4;
 				u.setLegend({ idx: 2 });
 				u.setSize({ width: 420, height: 260 });
 				await frame();
@@ -534,7 +536,6 @@ describe('legend layout and side', () => {
 			const mounts = [];
 			const { u } = await plot({ title: 'Custom mount', hooks: { ready: [self => {
 				assert.equal(legendNode(self), null);
-				self.legend.side = ((side ?? 2) + 1) % 4;
 			}] }, legend: {
 				asTable: true, ...(side !== undefined && { side }),
 				mount(self, node) {
@@ -595,7 +596,6 @@ describe('legend layout and side', () => {
 					assert.equal(u.root.querySelector('.u-wrap'), null);
 					assert.equal(canvas.parentElement === u.root, true);
 				}
-				u.legend.side = ((side ?? 2) + 1) % 4;
 				u.setLegend({ idx: 1 });
 				u.setSize({ width: 450, height: 250 });
 				await frame();

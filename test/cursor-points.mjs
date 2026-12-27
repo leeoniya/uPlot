@@ -153,6 +153,24 @@ for (const [pointWidth, paint] of [[1, 'stroke'], [0, 'fill']]) {
 	});
 }
 
+for (const [name, hover, value, expected] of [
+	['keeps null by default', {}, null, [1, 1]],
+	['skips null when configured', { skip: [null] }, null, [0, 3]],
+	['matches NaN in a custom skip list', { skip: [NaN] }, NaN, [0, 3]],
+]) {
+	it(`hover ${name} and always skips undefined`, async t => {
+		const u = await plot({ cursorOpts: { hover } });
+		t.after(() => u.destroy());
+		u.setData([data[0], [0, value, undefined, 90, 100]]);
+		await Promise.resolve();
+		for (const idx of [1, 2]) {
+			u.setCursor({ left: u.valToPos(data[0][idx], 'x'), top: 50 });
+			assert.equal(u.cursor.idx, idx);
+			assert.equal(u.cursor.idxs[1], expected[idx - 1]);
+		}
+	});
+}
+
 it('uses the current hover distance limit when choosing a neighbor across a gap', async t => {
 	let limit;
 	const u = await plot({ cursorOpts: { hover: { skip: [50], prox: () => limit } } });
@@ -360,27 +378,27 @@ describe('shared cursor point ownership', () => {
 		assert.equal(pt.style.transform, 'translate(20px,10px)');
 	});
 
-	it('uses each facet’s Y scale for focus bias', async t => {
-		const u = new uPlot({
-			mode: 2, width: 200, height: 200, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
-			scales: { x: { time: false, range: [0, 1] }, y: { range: [0, 1] }, hi: { range: [0, 100] } },
-			series: [{}, ...['y', 'hi'].map(scale => ({ facets: [{ scale: 'x' }, { scale }] }))],
-			cursor: { points: { one: true }, focus: { prox: 100, bias: 1 }, dataIdx: () => 0 },
-		}, [null, [[0.5], [0.75]], [[0.5], [49]]], document.body);
-		t.after(() => u.destroy());
-		await Promise.resolve();
-		// The closer point at 49 is below the cursor on its own scale.
-		u.setCursor({ left: 100, top: 100 });
-		assert.deepEqual(u.series.slice(1).map(s => s._focus), [true, false]);
-		u.focus.bias = -1;
-		u.setCursor({ left: 100, top: 100 });
-		assert.deepEqual(u.series.slice(1).map(s => s._focus), [false, true]);
-	});
+	for (const bias of [-1, 1]) {
+		it(`uses each facet’s Y scale for focus bias ${bias}`, async t => {
+			const u = new uPlot({
+				mode: 2, width: 200, height: 200, padding: [0, 0, 0, 0], axes: [{ show: false }, { show: false }],
+				scales: { x: { time: false, range: [0, 1] }, y: { range: [0, 1] }, hi: { range: [0, 100] } },
+				series: [{}, ...['y', 'hi'].map(scale => ({ facets: [{ scale: 'x' }, { scale }] }))],
+				cursor: { points: { one: true }, focus: { prox: 100, bias }, dataIdx: () => 0 },
+			}, [null, [[0.5], [0.75]], [[0.5], [49]]], document.body);
+			t.after(() => u.destroy());
+			await Promise.resolve();
+			// The closer point at 49 is below the cursor on its own scale.
+			u.setCursor({ left: 100, top: 100 });
+			assert.deepEqual(u.series.slice(1).map(s => s._focus), [bias == 1, bias == -1]);
+		});
+	}
 
 	it('still follows focus distance, later-index ties, bias, and proximity when focus is enabled', async t => {
-		const u = await sharedPlot(t, { focus: { prox: 30 } });
+		const normal = await sharedPlot(t, { focus: { prox: 30 } });
+		const biased = await sharedPlot(t, { focus: { prox: 30, bias: -1 } });
 		for (const [y, bias, owner] of [[20, 0, 1], [40, 0, 2], [50, -1, 1], [100, 0, null], [60, 0, 2]]) {
-			u.focus.bias = bias;
+			const u = bias == 0 ? normal : biased;
 			move(u, 0, y);
 			assert.deepEqual(u.series.slice(1).map(s => s._focus), owner == null ? [null, null] : [owner == 1, owner == 2]);
 			expectMarker(u, owner, owner == 1 ? 0 : 1);
@@ -390,7 +408,7 @@ describe('shared cursor point ownership', () => {
 
 describe('series.points.bbox', () => {
 	async function plotWithBounds(t, one, seriesBBox, chartBBox) {
-		const u = await plot({ one, pxRatio: 1.5, bbox: chartBBox });
+		const u = await plot({ one, pxRatio: 1.5, bbox: chartBBox, cursorOpts: { focus: { prox: one ? 5 : -1 } } });
 		t.after(() => u.destroy());
 		u.addSeries({ stroke: 'blue', points: { bbox: seriesBBox } });
 		u.setData([...data, [20, 35, 65, 15, 80]]);
@@ -419,7 +437,6 @@ describe('series.points.bbox', () => {
 	it('switches one shared marker between series bounds, a centered point, and no winner', async t => {
 		const box = { left: -1.25, top: 10.5, width: 7, height: 7 };
 		const u = await plotWithBounds(t, true, () => box);
-		u.focus.prox = 5;
 		const pts = u.over.querySelectorAll('.u-cursor-pt');
 		assert.equal(pts.length, 1);
 		const pt = pts[0];
@@ -614,14 +631,12 @@ describe('cursor point alignment', () => {
 			finally { u.destroy(); }
 		});
 
-		it(`refreshes marker size and centering independently with one=${one}`, async () => {
-			const u = await plot({ one });
+		it(`keeps custom bounds uncentered across size changes with one=${one}`, async () => {
+			const bounds = { left: 10, top: 20, width: 7, height: 7 };
+			const u = await plot({ one, bbox: () => bounds });
 			try {
 				hover(u, 1);
 				const style = u.over.querySelector('.u-cursor-pt').style;
-				const bounds = { left: 10, top: 20, width: parseFloat(style.width), height: parseFloat(style.height) };
-				assert.equal(parseFloat(style.marginLeft), -bounds.width / 2);
-				u.cursor.points.bbox = () => bounds;
 				hover(u, 2);
 				assert.equal(parseFloat(style.marginLeft), 0);
 				assert.equal(parseFloat(style.marginTop), 0);

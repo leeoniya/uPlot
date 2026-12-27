@@ -107,7 +107,8 @@ declare class uPlot {
 	setLegend(opts: {idx?: number | null, idxs?: (number | null)[]}, fireHook?: boolean): void;
 
 	// TODO: include other series style opts which are dynamically pulled?
-	/** toggles series visibility or focus */
+	/** Changes series visibility or focus. Pass null to set visibility for all data series or clear focus.
+	 * Index 0 and missing series indices have no effect and trigger no hooks or sync messages. */
 	setSeries(seriesIdx: number | null, opts: uPlot.Series.Action, fireHook?: boolean, publish?: boolean): void;
 
 	/** Adds a series at index 1 or greater. Appends by default. Index 0 is reserved. */
@@ -161,7 +162,8 @@ declare class uPlot {
 	static assign(targ: object, ...srcs: object[]): object;
 
 	/**
-	 * returns aggregate data extrema for a scale. nullish indices use the full array bounds.
+	 * Returns aggregate data extrema for an existing scale. Pass the scale key from the scale.scan callback.
+	 * i0 and i1 are inclusive integer indices. Nullish indices default to the corresponding array bounds.
 	 * Aligned X scans include nonpositive values on log scales. Other log scans use positive values only.
 	 * asinh scales also return minAbs, even with an explicit asinh threshold.
 	 * built-in scans use the scale.scan.minAbs cutoff captured at initialization.
@@ -296,7 +298,7 @@ declare namespace uPlot {
 	export class DateZoned extends Date {
 		tz: string;
 		#utc: boolean;
-		// sön, 1972-10-15 17:25:23,434 GMT+01:00
+		// sön, 1972-10-15 17:25:23 GMT+01:00
 		#str: string;
 		setTimeZone: (tzName: string) => void;
 	}
@@ -511,7 +513,10 @@ declare namespace uPlot {
 		percent?: boolean;
 	}
 
-	/** Option callbacks read the chart and return the requested result. Do not change the same chart.
+	/** After initialization, treat options as read-only, including options on the chart instance.
+	 * Use setters or callbacks that read external state for later changes.
+	 *
+	 * Option callbacks read the chart and return the requested result. Do not change the same chart.
 	 * Two synchronous layout requests are valid: setSize() in the regular legend.mount after measurement,
 	 * and redraw(false, true) in hooks.setData for data-dependent ticks or labels. */
 	export interface Options {
@@ -731,6 +736,7 @@ declare namespace uPlot {
 
 			export type ScaleKeyMatcher = (subScaleKey: string | null, pubScaleKey: string | null) => boolean;
 
+			/** Return a local series index, -1 to ignore the message, or null for bulk visibility or focus reset. */
 			export type SeriesIdxMatcher = (sub: uPlot, pub: uPlot, pubSeriesIdx: number | null) => number | null;
 
 			export type Match = [matchX: ScaleKeyMatcher, matchY: ScaleKeyMatcher, matchSeriesIdx?: SeriesIdxMatcher];

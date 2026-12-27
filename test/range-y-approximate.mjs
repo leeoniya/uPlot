@@ -441,13 +441,13 @@ describe('approximate Y interval counts', () => {
 		assert.deepEqual(checked([-59, -4], 400, negative), { min: -60, max: 0, incr: 10, count: 6 });
 	});
 
-	it('retains unsupported-input and empty-range behavior', () => {
+	it('returns null for empty or unsupported ranges', () => {
 		for (const data of [
-			[null, 1], [1, null], [undefined, 1], [1, undefined],
+			[null, null], [null, 1], [1, null], [undefined, 1], [1, undefined],
 			[NaN, 1], [1, Infinity], [2, 1], [-Number.MAX_VALUE, Number.MAX_VALUE],
 		])
 			assert.equal(rangeY(...data, 400, undefined, 1, false), null);
-		assert.deepEqual(rangeY(null, null, 400, undefined, 1, false), { min: null, max: null, incr: 0, count: 0 });
+
 		const limit = { pad: Number.MAX_VALUE };
 		assert.equal(rangeY(0, 1, 400, { zeroIf: 0, min: limit, max: limit }), null, 'finite endpoints can have an infinite padded span');
 		assert.equal(rangeY(-20, -10, 400, { min: { hard: 0 } }, 1, false), null);

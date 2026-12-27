@@ -6,6 +6,8 @@ const hiddenCursor = {left: -10, top: -10};
 
 export function panZoomPlugin({plotDrag, plotWheel = [], axisDrag = [], axisWheel = [], axisDblClick = [], keys = [], onChange} = {}) {
 
+	const cleanups = new WeakMap();
+
 	function ready(u) {
 		const {over} = u;
 		if (over == null) return;
@@ -366,8 +368,13 @@ export function panZoomPlugin({plotDrag, plotWheel = [], axisDrag = [], axisWhee
 			}, listen);
 		}
 
-		(u.hooks.destroy ??= []).push(() => { cancel(); release(); stopSelection(); controller.abort(); });
+		cleanups.set(u, () => { cancel(); release(); stopSelection(); controller.abort(); });
 	}
 
-	return {hooks: {ready}};
+	function destroy(u) {
+		cleanups.get(u)?.();
+		cleanups.delete(u);
+	}
+
+	return {hooks: {ready, destroy}};
 }

@@ -112,11 +112,13 @@ describe('legend selection', () => {
 	});
 
 	it('toggles the clicked series after filtering, sorting, and restoring its row', async () => {
-		const { u } = await plot();
+		let minIndex = 1;
+		const { u } = await plot({ legend: {
+			filter: (_, si) => si >= minIndex,
+			sort: (_, a, b) => minIndex == 1 ? a - b : b - a,
+		} });
 		const beta = rows(u)[2];
-		let minIndex = 2;
-		u.legend.filter = (_, si) => si >= minIndex;
-		u.legend.sort = (_, a, b) => b - a;
+		minIndex = 2;
 		u.setLegend({});
 		assert.deepEqual(rowLabels(u), ['Time', 'Delta', 'Gamma', 'Beta']);
 		assert.equal(rows(u)[3] === beta, true);
@@ -134,10 +136,10 @@ describe('legend selection', () => {
 		assert.deepEqual(u.series.slice(1).map(s => s.show), [true, true, true, true]);
 	});
 
-	it('reuses the comparator wrapper while reading the current sort callback', async () => {
-		let candidates;
+	it('reuses the comparator wrapper when sort direction changes', async () => {
+		let candidates, descending = true;
 		const { u } = await plot({ legend: {
-			sort: (u, a, b) => b - a,
+			sort: (u, a, b) => descending ? b - a : a - b,
 			limit(u, indices) { candidates = indices; return [0, indices.length]; },
 		} });
 		const wrappers = [];
@@ -150,7 +152,7 @@ describe('legend selection', () => {
 		u.setLegend({ idx: 0 });
 		u.setLegend({ idx: 1 });
 		expectSelection(u, [4, 3, 2, 1]);
-		u.legend.sort = (u, a, b) => a - b;
+		descending = false;
 		u.setLegend({});
 		expectSelection(u, [1, 2, 3, 4]);
 		assert.equal(wrappers.length, 3);
@@ -287,34 +289,6 @@ describe('legend selection', () => {
 				assert.deepEqual(rowLabels(u), labels);
 		});
 	}
-
-	it('restores the identity fast path when all selection callbacks are removed', async () => {
-		const { u } = await plot({ legend: {
-			filter: (u, si) => si != 2,
-			sort: (u, a, b) => b - a,
-			limit: () => [1, 2],
-		} });
-		expectSelection(u, [3], 3, [1, 2]);
-		const order = u.legend.order;
-		const range = u.legend.range;
-		u.legend.filter = u.legend.sort = u.legend.limit = null;
-		u.setLegend({});
-		expectSelection(u, [1, 2, 3, 4]);
-		assert.equal(u.legend.order === order, true);
-		assert.equal(u.legend.range === range, true);
-		await frame();
-		assert.deepEqual(rowLabels(u), labels);
-
-		let orderReads = 0;
-		Object.defineProperty(u.legend, 'order', { get() { orderReads++; return order; } });
-		u.setLegend({ idx: 1 });
-		assert.equal(orderReads, 1, 'changed values render without rebuilding the restored identity order');
-		u.legend.sort = (u, a, b) => b - a;
-		u.setLegend({});
-		expectSelection(u, [4, 3, 2, 1]);
-		await frame();
-		assert.deepEqual(rowLabels(u), ['Time', 'Delta', 'Gamma', 'Beta', 'Alpha']);
-	});
 
 	it('normalizes and clamps pagination without negative slice semantics, including empty filters', async () => {
 		let bounds = [0, 4], include = true;
@@ -1136,7 +1110,11 @@ describe('legend selection', () => {
 	});
 
 	it('tracks stable CSS-pixel distances without focus, resets missing/hidden/inactive entries, and clears on exit', async () => {
-		const { u } = await plot({ pxRatio: 2, cursor: { trackDists: true } });
+		let missing = null;
+		const { u } = await plot({ pxRatio: 2, cursor: {
+			trackDists: true,
+			dataIdx: (u, si, idx) => si == missing ? null : idx,
+		} });
 		assert.ok(Array.isArray(u.cursor.dists));
 		const dists = u.cursor.dists;
 		expectDists(u, Array(5).fill(Infinity), dists);
@@ -1148,14 +1126,14 @@ describe('legend selection', () => {
 		u.setSeries(1, { show: false });
 		await frame();
 		expectDists(u, distancesAt(u, 12, [null, null, 80, 50]), dists);
-		u.cursor.dataIdx = (u, si, idx) => si == 3 ? null : idx;
+		missing = 3;
 		move(u, 12, 1);
 		expectDists(u, distancesAt(u, 12, [null, null, null, 50]), dists);
 		mouse(u.over, 'mouseleave');
 		expectDists(u, Array(5).fill(Infinity), dists);
 		u.setSeries(1, { show: true });
 		await frame();
-		u.cursor.dataIdx = (u, si, idx) => idx;
+		missing = null;
 		move(u, 12);
 		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
 		u.setCursor({ left: -10, top: -10 });
@@ -1251,36 +1229,32 @@ describe('legend selection', () => {
 		}
 	});
 
-	it('breaks finite focus ties by later series index without admitting infinite distances', async () => {
-		const dists = [Infinity, 3, -3, 5, Infinity];
-		const { u } = await plot({ cursor: { focus: { prox: Infinity, dist: (u, si) => dists[si] } } });
-		move(u, 20);
-		assert.equal(u.series[2]._focus, true, 'the later of the two nearest series wins');
-		u.focus.bias = -1;
-		move(u, 20);
-		assert.equal(u.series[1]._focus, true, 'bias excludes the later tied series above the cursor');
-		dists.fill(Infinity);
-		move(u, 20);
-		assert.ok(u.series.slice(1).every(s => s._focus == null), 'infinite proximity does not admit an infinite distance');
-	});
+	for (const bias of [0, -1]) {
+		it(`breaks finite focus ties by later eligible index with bias ${bias}`, async () => {
+			const dists = [Infinity, 3, -3, 5, Infinity];
+			const { u } = await plot({ cursor: { focus: { prox: Infinity, bias, dist: (u, si) => dists[si] } } });
+			move(u, 20);
+			assert.equal(u.series[bias == 0 ? 2 : 1]._focus, true);
+			dists.fill(Infinity);
+			move(u, 20);
+			assert.ok(u.series.slice(1).every(s => s._focus == null), 'infinite proximity does not admit an infinite distance');
+		});
+	}
 
-	it('keeps distances finite for series rejected by focus bias or proximity and resets the old focus', async () => {
-		const { u } = await plot({ cursor: { trackDists: true, focus: { prox: Infinity, bias: 1 } } });
-		const dists = u.cursor.dists;
-		move(u, 12);
-		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
-		assert.equal(u.series[4]._focus, true, 'bias selects the closest value away from zero, not Alpha');
-		u.focus.bias = -1;
-		move(u, 12);
-		assert.equal(u.series[1]._focus, true);
-		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
-		u.focus.prox = 1;
-		move(u, 12);
-		assert.ok(u.series.slice(1).every(s => s._focus == null), 'out-of-proximity focus is cleared');
-		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
-		u.setCursor({ left: -10, top: -10 });
-		expectDists(u, Array(5).fill(Infinity), dists);
-	});
+	for (const [bias, owner] of [[1, 4], [-1, 1]]) {
+		it(`tracks finite distances outside focus bias ${bias} and proximity`, async () => {
+			const { u } = await plot({ cursor: { trackDists: true, focus: { prox: 50, bias } } });
+			const dists = u.cursor.dists;
+			move(u, 12);
+			expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
+			assert.equal(u.series[owner]._focus, true);
+			move(u, 95);
+			assert.ok(u.series.slice(1).every(s => s._focus == null), 'out-of-proximity focus is cleared');
+			expectDists(u, distancesAt(u, 95, [10, 40, 70, 25]), dists);
+			u.setCursor({ left: -10, top: -10 });
+			expectDists(u, Array(5).fill(Infinity), dists);
+		});
+	}
 
 	it('keeps the distance array aligned and stable through insertion and deletion', async () => {
 		const { u } = await plot({ cursor: { trackDists: true } });

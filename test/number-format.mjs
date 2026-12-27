@@ -156,6 +156,7 @@ describe('numeric axis and legend formatting', () => {
 	});
 
 	async function checkDefaultFormat(fmtNum) {
+		let incr = .25;
 		const NumberFormat = Intl.NumberFormat;
 		let u;
 		try {
@@ -168,7 +169,7 @@ describe('numeric axis and legend formatting', () => {
 				fmtNum, width: 500, height: 400, padding: [0, 0, 0, 0],
 				cursor: { show: false },
 				scales: { x: { time: false }, y: { range: [1000, 1001] } },
-				axes: [{ incrs: [1] }, { incrs: [.25], space: 30 }],
+				axes: [{ incrs: [1] }, { incrs: () => [incr], space: 30 }],
 				series: [{}, {}],
 			}, [[0, 1], [1000.125, 1000.875]], document.body);
 			await Promise.resolve();
@@ -178,7 +179,7 @@ describe('numeric axis and legend formatting', () => {
 			assert.deepEqual(u.legend.values.map(record => record._), ['0', '1,000.125']);
 			u.setLegend({ idx: 1 });
 			assert.deepEqual(u.legend.values.map(record => record._), ['1', '1,000.875']);
-			u.axes[1].incrs = () => [.5];
+			incr = .5;
 			u.redraw(false, true);
 			await Promise.resolve();
 			assert.deepEqual(u.axes[1]._values, ['1,000.0', '1,000.5', '1,001.0']);

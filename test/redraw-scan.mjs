@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import uPlot from './helpers/with-path-cache.mjs';
 
-function makePlot(mode, ordinal = false, extraY = null) {
+function makePlot(mode, ordinal = false, extraY = null, scanY) {
 	const state = {
 		active: null,
 		reads: { x: 0, y: 0 },
@@ -10,6 +10,7 @@ function makePlot(mode, ordinal = false, extraY = null) {
 		ranges: { x: [], y: [] },
 		paths: 0,
 		padding: 0,
+		auto: true,
 	};
 	function tracked(values) {
 		return new Proxy(values, {
@@ -47,6 +48,8 @@ function makePlot(mode, ordinal = false, extraY = null) {
 				},
 			},
 			y: {
+				auto: () => state.auto,
+				...(scanY && { scan: scanY }),
 				range: (u, min, max) => {
 					state.ranges.y.push([min, max]);
 					return [min - state.padding, max + state.padding];
@@ -121,15 +124,14 @@ describe('redraw scan cache', () => {
 		const {u, state, reset} = makePlot(1);
 		t.after(() => u.destroy());
 		await Promise.resolve();
-		let auto = false;
-		u.scales.y.auto = () => auto;
+		state.auto = false;
 		reset();
 		u.setRange('x', 1, 3);
 		await Promise.resolve();
 		assert.deepEqual(bounds(u.scales.y), [10, 200]);
 		assert.equal(state.scans.y, 0);
 
-		auto = true;
+		state.auto = true;
 		u.setRange('y', null, null);
 		await Promise.resolve();
 		assert.deepEqual(bounds(u.scales.y), [10, 30]);
@@ -164,26 +166,25 @@ describe('redraw scan cache', () => {
 		}
 
 		it(`mode ${mode}: custom scanner results refresh with unchanged data`, async () => {
-			const f = makePlot(mode);
+			let extrema = [10, 200];
+			const f = makePlot(mode, false, null, u => {
+				const series = u.series[1];
+				const owner = mode == 1 ? series : series.facets[1];
+				[owner.min, owner.max] = extrema;
+				if (mode == 2)
+					[series.min, series.max] = extrema;
+				return extrema;
+			});
 			try {
 				await Promise.resolve();
-				let extrema;
-				let calls = 0;
 				const series = f.u.series[1];
 				const owner = mode == 1 ? series : series.facets[1];
-				f.u.scales.y.scan = () => {
-					calls++;
-					[owner.min, owner.max] = extrema;
-					if (mode == 2)
-						[series.min, series.max] = extrema;
-					return extrema;
-				};
 				for (const [i, redraw] of redraws.entries()) {
 					f.reset();
 					extrema = [-10 - i, 300 + i];
 					redraw.run(f.u);
 					await Promise.resolve();
-					assert.equal(calls, i + 1);
+					assert.equal(f.state.scans.y, 1);
 					assert.deepEqual(f.state.ranges.y, [extrema]);
 					assert.deepEqual(bounds(f.u.scales.y), extrema);
 					assert.deepEqual(bounds(owner), extrema, 'custom scanner owns the extrema cache');
@@ -277,8 +278,7 @@ describe('redraw scan cache', () => {
 				try {
 					await Promise.resolve();
 					const owner = mode == 1 ? f.u.series[1] : f.u.series[1].facets[1];
-					let auto = false;
-					f.u.scales.y.auto = () => auto;
+					f.state.auto = false;
 					f.reset();
 					f.u.setScale('x', { min: 1, max: 3 });
 					await Promise.resolve();
@@ -302,7 +302,7 @@ describe('redraw scan cache', () => {
 						}
 					}
 
-					auto = true;
+					f.state.auto = true;
 					const extrema = mode == 1 ? [10, 30] : [10, 200];
 					for (const rescanned of [mode == 1, false]) {
 						const oldPaths = f.reset();
@@ -397,13 +397,12 @@ describe('redraw scan cache', () => {
 			await Promise.resolve();
 			assert.deepEqual(bounds(hidden), [50, 2000], 'hiding retains the warmed cache');
 
-			let auto = false;
-			f.u.scales.y.auto = () => auto;
+			f.state.auto = false;
 			f.u.setScale('x', { min: 1, max: 3 });
 			await Promise.resolve();
 			assert.deepEqual(bounds(hidden), [50, 2000], 'suppressed zoom leaves hidden caches untouched');
 
-			auto = true;
+			f.state.auto = true;
 			for (const rescanned of [true, false]) {
 				const oldPaths = f.reset();
 				f.u.redraw();

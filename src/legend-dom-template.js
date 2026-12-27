@@ -39,8 +39,9 @@ function createValueCells(row, keys, timeHeader = false) {
 
 // The adapter owns Y row order, table placement, legend.mount, and removal.
 // Rows prepare their metadata on creation and own only their contents.
-export function createLegendTemplate(self, opts, keys, markersShow, multi = opts.multi) {
+export function createLegendTemplate(self, opts, keys, multi) {
 	const {legend, cursorFocus, bind, emit} = opts;
+	const markers = legend.markers;
 	const tooltip = FEAT_TOOLTIP && opts.tooltip;
 	let inline, tableClasses;
 	const baseClass = tooltip ? 'u-tooltip' : LEGEND + ' ' + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
@@ -112,10 +113,9 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 	function prepare(series, index) {
 		let state = rowMeta.get(series);
 		if (state == null) {
-			const markers = legend.markers;
 			let border = null, background = null, color = null;
 			if (index > 0) {
-				if (markersShow) {
+				if (markers.show) {
 					const width = markers.width(self, index);
 					if (width)
 						border = width + 'px ' + markers.dash(self, index) + ' ' + markers.stroke(self, index);
@@ -139,7 +139,7 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 		let header, label;
 		if (!spanTime) {
 			header = placeTag('th', null, row);
-			if (markersShow) {
+			if (markers.show) {
 				const marker = placeDiv(LEGEND_MARKER, header);
 				if (border != null)
 					marker.style.border = border;
@@ -163,18 +163,17 @@ export function createLegendTemplate(self, opts, keys, markersShow, multi = opts
 			if (cursorFocus)
 				focus = bindEvent(header, 'focus', series, mouseenter);
 		}
-		let prevClass, prevShow, prevFocus;
+		const cls = series.class;
+		const rowClass = LEGEND_SERIES + (cls ? ' ' + cls : '');
+		let prevShow, prevFocus;
 
 		return {
 			node: row,
 			update(index) {
-				const cls = series.class || '';
-				const show = !!series.show;
+				const show = series.show;
 				const isFocused = index > 0 && series == focused;
-				// Most updates change values only. Build the class string only when a class changes.
-				if (cls !== prevClass || show !== prevShow || isFocused !== prevFocus) {
-					row.className = LEGEND_SERIES + (cls ? ' ' + cls : '') + (show ? '' : ' ' + OFF) + (isFocused ? ' ' + FOCUS : '');
-					prevClass = cls;
+				if (show !== prevShow || isFocused !== prevFocus) {
+					row.className = rowClass + (show ? '' : ' ' + OFF) + (isFocused ? ' ' + FOCUS : '');
 					prevShow = show;
 					prevFocus = isFocused;
 				}

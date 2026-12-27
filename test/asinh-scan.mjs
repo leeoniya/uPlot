@@ -114,7 +114,6 @@ describe('asinh scale scan', () => {
 					assert.deepEqual(uPlot.scan(u, 'y'), expected);
 					assert.deepEqual(uPlot.scan(u, 'y', null, null, true), expected);
 					assert.equal(u.scales.y._asinh, expected[2] ?? 1);
-					assert.deepEqual(uPlot.scan(u, 'missing'), [null, null]);
 				}
 				finally { u.destroy(); }
 			});
@@ -205,12 +204,12 @@ describe('asinh scale scan', () => {
 			});
 		}
 
-		it(`mode ${mode}: normalizes inclusive intervals and returns an empty triple outside them`, async () => {
+		it(`mode ${mode}: clamps inclusive integer intervals and returns an empty triple outside them`, async () => {
 			const u = makePlot(mode, [-9, -2, 0, 3, 8]);
 			try {
 				await Promise.resolve();
 				assert.deepEqual(uPlot.scan(u, 'y', -10, 100, false), [-9, 8, 2]);
-				assert.deepEqual(uPlot.scan(u, 'y', 0.2, 3.8, false), [-2, 3, 2]);
+				assert.deepEqual(uPlot.scan(u, 'y', 1, 3, false), [-2, 3, 2]);
 				assert.deepEqual(uPlot.scan(u, 'y', 2, 2, false), [0, 0, null]);
 				for (const [i0, i1] of [[4, 2], [5, 10], [-5, -1]])
 					assert.deepEqual(uPlot.scan(u, 'y', i0, i1, false), [null, null, null]);
@@ -337,15 +336,12 @@ describe('asinh scale scan', () => {
 			}
 		}
 
-		it(`mode ${mode}: captures scan configuration before the first scan and retains it after invalidation`, async () => {
-			const scan = { minAbs: 2 };
-			const scale = { scan };
+		it(`mode ${mode}: retains the configured cutoff after invalidation`, async () => {
+			const scale = { scan: { minAbs: 2 } };
 			const input = tracked([-8, -2, 0, 3, 8]);
 			const u = makePlot(mode, input.data, scale);
 			try {
 				assertCutoff(u, 'y', 2);
-				scan.minAbs = 100;
-				scale.scan = { minAbs: 0 };
 				await Promise.resolve();
 				assertOnePass(input);
 				assert.equal(typeof u.scales.y.scan, 'function');

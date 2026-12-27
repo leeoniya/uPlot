@@ -80,10 +80,10 @@
 				tooltip: {show: true, useValues: false},
 			};
 
-			function observe(u, el, resize) {
+			function observe(el, resize) {
 				const observer = new ResizeObserver(([{contentRect}]) => resize(contentRect));
 				observer.observe(el);
-				(u.hooks.destroy ??= []).push(() => observer.disconnect());
+				return observer;
 			}
 
 			const area = document.querySelector("#area");
@@ -91,10 +91,11 @@
 				...common,
 				title: "1. ResizeObserver on the container",
 				legend,
+				hooks: {destroy: [() => observer1.disconnect()]},
 				series: [x, sine],
 			}, data, area);
 
-			observe(u1, area, ({width, height}) => {
+			const observer1 = observe(area, ({width, height}) => {
 				width -= u1.root.querySelector(".u-legend").getBoundingClientRect().width;
 				height -= u1.root.querySelector(".u-title").getBoundingClientRect().height;
 				if (width > 0 && height > 0)
@@ -102,8 +103,10 @@
 			});
 
 			const host = document.querySelector("#mount");
+			let observer2;
 			const u2 = new uPlot({
 				...common,
+				hooks: {destroy: [() => observer2?.disconnect()]},
 				title: "2. Synchronous legend.mount()",
 				legend: {
 					...legend,
@@ -120,7 +123,7 @@
 						}
 
 						resize(); // Size the first layout synchronously.
-						observe(u, host, resize);
+						observer2 = observe(host, resize);
 					},
 				},
 				series: [x, {
@@ -132,6 +135,7 @@
 			const u3 = new uPlot({
 				...common,
 				title: "3. ResizeObserver on grid-sized .u-wrap",
+				hooks: {destroy: [() => observer3.disconnect()]},
 				legend: {...legend, useValues: true},
 				series: [x, {
 					...sine, stroke: "#00816b",
@@ -142,7 +146,7 @@
 				}],
 			}, data, document.querySelector("#grid"));
 
-			observe(u3, u3.root.querySelector(".u-wrap"), rect => {
+			const observer3 = observe(u3.root.querySelector(".u-wrap"), rect => {
 				if (rect.width > 0 && rect.height > 0)
 					u3.setSize(rect);
 			});

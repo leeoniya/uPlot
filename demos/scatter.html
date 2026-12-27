@@ -263,7 +263,13 @@
 				level,
 			]];
 
-			const opts3 = {
+			const shapeToggle = document.createElement('input');
+			shapeToggle.type = 'checkbox';
+			const shapeLabel = document.createElement('label');
+			shapeLabel.append(shapeToggle, ' Square points');
+			document.body.append(shapeLabel);
+
+			const levelOptions = () => ({
 				title: "Scatter Plot by Level",
 				mode: 2,
 				width: 1920,
@@ -272,7 +278,7 @@
 				plugins: [scatterPlugin({
 					hover: true,
 					batch: true,
-					points: {size: 10, width: 0},
+					points: {size: 10, width: 0, shape: shapeToggle.checked ? 2 : 1},
 					disp: {
 						fill: {
 							kind: 2,
@@ -297,20 +303,28 @@
 						},
 					},
 				],
-			};
+			});
 
-			let u3 = new uPlot(opts3, data3, document.body);
-
-			const shapeToggle = document.createElement('input');
-			shapeToggle.type = 'checkbox';
-			const shapeLabel = document.createElement('label');
-			shapeLabel.append(shapeToggle, ' Square points');
-			document.body.append(shapeLabel);
-
-			shapeToggle.onchange = () => {
-				u3.series[1].points.shape = shapeToggle.checked ? 2 : 1;
-				u3.redraw(true);
-			};
+			let u3;
+			function createLevelPlot() {
+				const opts = levelOptions();
+				const data = u3?.data ?? data3;
+				if (u3) {
+					opts.series[1].show = u3.series[1].show;
+					for (const key of ['x', 'y']) {
+						const {min, max, _lock} = u3.scales[key];
+						if (_lock)
+							Object.assign(opts.scales[key], {min, max});
+					}
+					u3.destroy();
+				}
+				u3 = new uPlot(opts, data, (plot, init) => {
+					shapeLabel.before(plot.root);
+					init();
+				});
+			}
+			createLevelPlot();
+			shapeToggle.onchange = createLevelPlot;
 
 			const csv = await readText('data/weight_height.csv');
 			const groups = {Male: [[], []], Female: [[], []]};

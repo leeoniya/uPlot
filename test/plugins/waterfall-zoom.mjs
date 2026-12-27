@@ -109,6 +109,8 @@ for (const withTouch of [false, true]) {
 		const plugins = [zoomPlugin()];
 		if (withTouch) plugins.push(touchZoomPlugin());
 		const u = await chart(t, ...plugins);
+		const {x, y, setRange} = u.cursor.drag;
+		assert.deepEqual([x, y, setRange], [false, false, false]);
 		const {mouse} = gestures(u);
 		mouse('mousedown', 100, 50);
 		mouse('mouseup', 198, 150);

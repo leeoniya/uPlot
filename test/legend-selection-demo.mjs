@@ -72,15 +72,14 @@ function assertReadback(root, demo) {
 }
 
 describe('legend selection demo', () => {
-	it('starts with a simple limit and switches behaviors on the same chart without stale stages', async () => {
+	it('starts with a simple limit and rebuilds for each behavior without stale stages', async () => {
 		const root = document.createElement('main');
 		root.innerHTML = '<section id="charts"></section>';
 		document.body.appendChild(root);
 		const demo = createDemo(root);
 		try {
 			await frame();
-			const [u] = demo.plots;
-			const chartRoot = u.root;
+			let [u] = demo.plots;
 			assert.equal(u.legend.asTable, true);
 			assert.equal(u.legend.side, 1);
 			assertPosition(u, 1);
@@ -102,8 +101,11 @@ describe('legend selection demo', () => {
 				changeBehavior(root, mode);
 				await frame();
 				assert.equal(demo.plots.length, 1);
-				assert.equal(demo.plots[0], u);
-				assert.equal(root.querySelector('.uplot'), chartRoot);
+				assert.notEqual(demo.plots[0], u);
+				assert.equal(u.root.isConnected, false);
+				u = demo.plots[0];
+				assert.equal(root.querySelector('.uplot'), u.root);
+				assert.equal(u.cursor.dists != null, mode == 'nearby');
 				assert.deepEqual([u.cursor.left, u.cursor.top, u.cursor.idx], position);
 				assert.equal(proximity.closest('label').hidden, mode != 'nearby');
 				assert.equal(u.legend.filter != null, mode == 'nearby');
@@ -139,6 +141,7 @@ describe('legend selection demo', () => {
 			u.setCursor({ left: -10, top: -10 });
 			changeBehavior(root, 'latest');
 			await frame();
+			u = demo.plots[0];
 			assert.equal(limit.closest('label').hidden, false);
 			const finalOrder = Array.from({ length: 12 }, (_, i) => i + 1)
 				.sort((a, b) => u.data[b][last] - u.data[a][last] || a - b);
@@ -147,7 +150,7 @@ describe('legend selection demo', () => {
 				assert.equal(u.cursor.idx, null);
 				assert.equal(u.legend.idx, null);
 				assert.ok(u.legend.idxs.every(idx => idx == null));
-				assert.ok(u.cursor.dists.every(distance => distance == Infinity));
+				assert.equal(u.cursor.dists, null);
 				assert.deepEqual(u.legend.order, finalOrder.slice(0, count));
 				assert.equal(u.legend.values[0]._, finalTime);
 				for (let si = 1; si < u.series.length; si++)
@@ -182,11 +185,12 @@ describe('legend selection demo', () => {
 			for (const mode of ['limit', 'ranked', 'nearby']) {
 				changeBehavior(root, mode);
 				await frame();
-				assert.ok(u.legend.values.every(value => value._ == '--'), 'other behaviors retain idle placeholders');
+				assert.ok(demo.plots[0].legend.values.every(value => value._ == '--'), 'other behaviors retain idle placeholders');
 				assertReadback(root, demo);
 			}
 			changeBehavior(root, 'latest');
 			await frame();
+			u = demo.plots[0];
 			assertIdle(12);
 
 			// Missing final samples stay missing; the demo does not search backward.
@@ -364,7 +368,9 @@ describe('legend selection demo', () => {
 			await frame();
 			assert.equal(nearby.legend.count, 11);
 			assert.ok(!nearby.legend.order.includes(1), 'Infinity does not admit hidden series');
-			nearby.cursor.dataIdx = (u, si, idx) => si == 2 ? null : idx;
+			const missing = nearby.data.slice();
+			missing[2] = Array(missing[0].length).fill(null);
+			nearby.setData(missing, false);
 			nearby.setCursor({ left: nearby.cursor.left, top: nearby.cursor.top });
 			await frame();
 			assert.equal(nearby.legend.count, 10);
@@ -461,10 +467,10 @@ describe('legend selection demo', () => {
 			await frame();
 			const cursor = [u.cursor.left, u.cursor.top, u.cursor.idx];
 			const scales = [u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max];
+			const behavior = root.querySelector('select[name="behavior"]');
 			for (const mode of ['limit', 'latest', 'nearby', 'ranked']) {
-				changeBehavior(root, mode);
 				for (const [control, value] of [
-					[position, '0'], [layout, 'inline'],
+					[behavior, mode], [position, '0'], [layout, 'inline'],
 					[position, '3'], [layout, 'table'],
 					[position, '2'], [layout, 'inline'],
 					[position, '1'], [layout, 'table'],
@@ -472,7 +478,7 @@ describe('legend selection demo', () => {
 					const old = u;
 					control.value = value;
 					control.dispatchEvent(new Event('change'));
-					// Wait for the initial draw and cursor restoration after ready.
+					// Wait for the initial draw of the replacement chart.
 					await frame();
 					u = demo.plots[0];
 					assert.notEqual(u, old);

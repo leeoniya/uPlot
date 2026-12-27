@@ -178,14 +178,10 @@ export function points(opts) {
 			return build(u, seriesIdx, idx0, idx1, filtIdxs);
 
 		let p = u.series[seriesIdx].points;
-		if (!p._paths || p._lo != idx0 || p._hi != idx1 ||
-			p._size != p.size || p._width != p.width || p._shape != p.shape) {
+		if (p._paths == null || p._lo != idx0 || p._hi != idx1) {
 			p._paths = build(u, seriesIdx, idx0, idx1);
 			p._lo = idx0;
 			p._hi = idx1;
-			p._size = p.size;
-			p._width = p.width;
-			p._shape = p.shape;
 		}
 
 		return p._paths;

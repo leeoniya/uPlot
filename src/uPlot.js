@@ -201,7 +201,6 @@ import {
 	initBand,
 	stackData,
 	stackStrokeOrder,
-	getOuterIdxs,
 	hasPaint,
 	getHPos,
 	getVPos,
@@ -325,9 +324,10 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let scale = self.scales[scaleKey];
 	let aligned = self.mode == 1;
 
-	if (data == null || scale == null)
+	if (data == null)
 		return nullNullTuple;
 
+	let _i0 = max(i0 ?? 0, 0);
 	let scaleMin = inf;
 	let scaleMax = -inf;
 	let log = scale.distr == 3;
@@ -335,7 +335,7 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let minAbs = inf;
 
 	function acc(si, data, facet, mirror) {
-		if (data != null && data.length > 0) {
+		if (data.length) {
 			let facetMin = facet.min;
 			let facetMax = facet.max;
 			// undefined means uncomputed, null means no magnitude qualifies.
@@ -344,17 +344,15 @@ function scanScale(self, scaleKey, i0, i1, cache = false) {
 
 			// Shared X extrema hold visible endpoints, so cache hits still read their requested extrema.
 			if (!cache || si == 0 || (asinh ? scanAbs : facetMin == null)) {
-				let _i0 = max(0, ceil(i0 ?? 0));
-				let _i1 = min(data.length - 1, floor(i1 ?? data.length - 1));
+				let _i1 = min(i1 ?? inf, data.length - 1);
 
-				if (scanAbs) {
-					[facetMin, facetMax, facetMinAbs] = getMinMaxAsinh(data, _i0, _i1, scale._absCut);
-					if (facetMinAbs == inf)
-						facetMinAbs = null;
-				}
-				else
-					// Aligned X ranges use raw endpoints, even on a log scale.
-					[facetMin, facetMax] = getMinMax(data, _i0, _i1, facet.sorted, log && si != 0);
+				// Aligned X ranges use raw endpoints, even on a log scale.
+				let minMax = scanAbs ? getMinMaxAsinh(data, _i0, _i1, scale._absCut) :
+					getMinMax(data, _i0, _i1, facet.sorted, log && si != 0);
+				facetMin = minMax[0];
+				facetMax = minMax[1];
+				if (scanAbs)
+					facetMinAbs = minMax[2] == inf ? null : minMax[2];
 
 				if (facetMin > facetMax)
 					facetMin = facetMax = null;
@@ -704,13 +702,17 @@ export default function uPlot(opts, data, then) {
 	const showLegend = FEAT_LEGEND && (legend.show = domRoot && (legend.show ?? legendOpts.show));
 	const showCursor = cursor.show = over != null && cursor.show;
 
+	function selectionBuffer(view) {
+		return view.filter != null || view.sort != null || view.limit != null ? [] : null;
+	}
+
 	const liveViews = [];
 	if (FEAT_LEGEND && FEAT_TOOLTIP) {
 		self.tooltip = tooltips[0];
 		for (let opts of tooltips) {
 			opts.show = showCursor && opts.show;
 			if (opts.show)
-				liveViews.push({opts, members: []});
+				liveViews.push({opts, members: [], candidates: selectionBuffer(opts)});
 		}
 	}
 
@@ -719,7 +721,7 @@ export default function uPlot(opts, data, then) {
 	if (showTooltip)
 		legend.live = false;
 	else if (FEAT_LEGEND)
-		liveViews.push({opts: legend});
+		liveViews.push({opts: legend, candidates: legend.live ? selectionBuffer(legend) : null});
 	let liveView = FEAT_LEGEND && liveViews[0];
 	const live = FEAT_LEGEND && (showTooltip || legend.live);
 	const showLive = live && liveView.opts.show;
@@ -746,24 +748,19 @@ export default function uPlot(opts, data, then) {
 	let shouldRefreshStats = showStats;
 	let shouldRenderStats = showStats;
 	let shouldSetLegendColumns = false;
-	let multiValStats = false;
+	const multiValStats = showStats && legend.useValues === true;
 
 	const legendValuesPrev = [];
-	let legendCandidates = null;
-	let statsCandidates = null;
+	const statsCandidates = showStats ? selectionBuffer(legend) : null;
+	let liveCandidates = liveView?.candidates;
 	let shouldSelectLegend = true;
 
-	function hasLegendSelection(stats) {
-		const view = stats ? legend : liveView?.opts;
-		return (stats || live && view != null) && (view.filter != null || view.sort != null || view.limit != null);
-	}
-
 	function compareLegendSeries(a, b) {
-		return liveView.opts.sort(self, a, b) || a - b;
+		return liveView.opts.sort(self, a, b);
 	}
 
 	function compareStatsSeries(a, b) {
-		return legend.sort(self, a, b) || a - b;
+		return legend.sort(self, a, b);
 	}
 
 	function selectLegend(force, stats) {
@@ -779,12 +776,11 @@ export default function uPlot(opts, data, then) {
 		}
 		const view = stats ? legend : liveView.opts;
 		const members = stats || !FEAT_TOOLTIP ? null : liveView.members;
-		let candidates = stats ? statsCandidates : legendCandidates;
-		let count = members?.length ?? max(0, series.length - 1);
+		const candidates = stats ? statsCandidates : liveCandidates;
+		let count = members?.length ?? series.length - 1;
 		let start = 0, end = count;
 
-		if (hasLegendSelection(stats)) {
-			candidates ??= [];
+		if (candidates != null) {
 			count = 0;
 			for (let j = 0; j < end; j++) {
 				let i = members?.[j] ?? j + 1;
@@ -803,13 +799,6 @@ export default function uPlot(opts, data, then) {
 				end = clamp(floor(range[1]) || 0, start, count);
 			}
 		}
-		else
-			candidates = null;
-
-		if (stats)
-			statsCandidates = candidates;
-		else
-			legendCandidates = candidates;
 
 		const order = view.order;
 		const indices = candidates ?? members;
@@ -882,30 +871,26 @@ export default function uPlot(opts, data, then) {
 
 	function refreshStats() {
 		shouldRefreshStats = false;
-		const hasValues = legend.useValues != null;
-		const multi = legend.useValues === true;
-		if (multiValStats != multi)
-			legend.values.fill(null);
-		multiValStats = multi;
-
-		legend.idx = null;
-		legend.idxs.length = legend.values.length = series.length;
-		legend.idxs.fill(null);
-		for (let i = 1; i < series.length; i++) {
-			let s = series[i];
-			if (!hasValues)
-				legend.values[i] = null;
-			else if (multi) {
-				let vals = s.values(self, i, null);
-				legend.values[i] = vals != null ? assign({}, vals) : vals;
-			}
-			else {
-				let vals = legend.values[i] ??= {};
-				vals._ = s.value(self, null, i, null) ?? LEGEND_DISP;
+		// Stats never have hover indices. Labels-only rows also keep their initial null values.
+		if (legend.idxs.length != series.length) {
+			legend.idxs.length = series.length;
+			legend.idxs.fill(null);
+		}
+		if (legend.useValues != null) {
+			for (let i = 1; i < series.length; i++) {
+				let s = series[i];
+				if (multiValStats) {
+					let vals = s.values(self, i, null);
+					legend.values[i] = vals != null ? assign({}, vals) : vals;
+				}
+				else {
+					let vals = legend.values[i] ??= {};
+					vals._ = s.value(self, null, i, null) ?? LEGEND_DISP;
+				}
 			}
 		}
 		selectLegend(true, true);
-		legendView?.setColumns(legend.values[1], multi);
+		legendView?.setColumns(legend.values[1], multiValStats);
 		shouldRenderStats = shouldRenderLegend = true;
 	}
 
@@ -1060,14 +1045,14 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function needsCursorData() {
-		return cursorDists != null || FEAT_LEGEND && hasLegendSelection();
+		return cursorDists != null || FEAT_LEGEND && liveCandidates != null;
 	}
 
 	function refreshScaleCursorAndLegend() {
 		if (cursor.left >= 0 && (showCursor || needsCursorData()))
 			shouldSetCursor = shouldSetLegend = true;
 		if (FEAT_LEGEND)
-			shouldSelectLegend ||= hasLegendSelection();
+			shouldSelectLegend ||= liveCandidates != null;
 	}
 
 	function calcTicks(ori, sizes, changedY) {
@@ -1115,7 +1100,7 @@ export default function uPlot(opts, data, then) {
 		let axesChanged = false;
 		let early = false;
 		let sizes = [0, 0, 0, 0];
-		sidesWithAxes.fill(false);
+		sidesWithAxes = 0;
 
 		axes.forEach(axis => {
 			let sc = scales[axis.scale];
@@ -1128,7 +1113,7 @@ export default function uPlot(opts, data, then) {
 				let hint = axis._sizeHint;
 				early ||= hint == null;
 				if ((hint ?? axisSizeHint) > 0 || axis.label != null && axis.labelSize > 0)
-					sidesWithAxes[axis.side] = true;
+					sidesWithAxes |= 1 << axis.side;
 			}
 		});
 
@@ -1163,14 +1148,14 @@ export default function uPlot(opts, data, then) {
 
 		if (plotChanged || pxRatioChanged)
 			resetYSeries(false);
-		else if (changedY.length > 0) {
+		else if (changedY.length) {
 			let changed = Object.create(null);
 			for (let k of changedY)
 				changed[k] = true;
 			resetScalePaths(changed);
 		}
 
-		if (changedY.length > 0)
+		if (changedY.length)
 			refreshScaleCursorAndLegend();
 
 		if (plotChanged)
@@ -1181,7 +1166,7 @@ export default function uPlot(opts, data, then) {
 
 		if (resized || plotChanged || axesChanged) {
 			if (FEAT_LEGEND)
-				shouldSelectLegend ||= hasLegendSelection();
+				shouldSelectLegend ||= liveCandidates != null;
 			applyLayout(plotChanged, axesChanged);
 			fire("setSize");
 		}
@@ -1205,7 +1190,7 @@ export default function uPlot(opts, data, then) {
 			if (axis._labelValues == null)
 				axis._textKeys = axis._labelWidths = null;
 
-			if (axis.show && axis._show) {
+			if (axis._show) {
 				let side = axis.side;
 
 				let pos = incrOffset(side, axis._size);
@@ -1222,15 +1207,16 @@ export default function uPlot(opts, data, then) {
 	if (cursor.dataIdx == null) {
 		let hov = cursor.hover;
 
-		let skip = hov.skip = new Set(hov.skip ?? []);
-		skip.add(void 0); // alignment artifacts
+		let skip = hov.skip = new Set(hov.skip).add(void 0); // alignment artifacts
+		let skipped = skip.size == 1 ? isUndef :
+			skip.size == 2 && skip.has(null) ? v => v == null : v => skip.has(v);
 		let hasProx = hov.prox != null;
 		let prox = hov.prox = fnOrSelf(hov.prox);
 		let bias = hov.bias ??= 0;
 
 		function nextIdx(values, idx, dir) {
 			while (dir < 0 ? --idx >= i0 : ++idx <= i1) {
-				if (!skip.has(values[idx]))
+				if (!skipped(values[idx]))
 					return idx;
 			}
 			return null;
@@ -1247,7 +1233,7 @@ export default function uPlot(opts, data, then) {
 			let xValues = data[0];
 			let yValues = data[seriesIdx];
 
-			if (!skip.has(yValues[cursorIdx]))
+			if (!skipped(yValues[cursorIdx]))
 				return withProx && abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0)) > limit ? null : cursorIdx;
 
 			let left  = bias == 0 || bias == -1 ? nextIdx(yValues, cursorIdx, -1) : null;
@@ -1431,7 +1417,7 @@ export default function uPlot(opts, data, then) {
 	self.delSeries = hasStack ? noop : delSeries;
 
 	const axisSizeHint = 50;
-	const sidesWithAxes = [false, false, false, false];
+	let sidesWithAxes = 0;
 
 	function initAxisStroke(lines) {
 		lines.stroke = fnOrSelf(lines.stroke);
@@ -1444,13 +1430,6 @@ export default function uPlot(opts, data, then) {
 			let isVt = axis.side % 2;
 
 			let sc = scales[axis.scale];
-
-			// this can occur if all series specify non-default scales
-			if (sc == null) {
-				axis.scale = isVt ? series[1].scale : xScaleKey;
-				sc = scales[axis.scale];
-			}
-
 			let { distr, log } = sc;
 
 			if (sc.axis === i)
@@ -1510,8 +1489,9 @@ export default function uPlot(opts, data, then) {
 					initAxisStroke(emph);
 			}
 
-			let filterBase = !logExp && (distr == 3 || distr == 4) ? log : null;
-			axis.filter = fnOrSelf(axis.filter || (filterBase == 10 ? log10AxisValsFilt : filterBase == 2 ? log2AxisValsFilt : retArg1));
+			axis.filter ||= !logExp && (distr == 3 || distr == 4)
+				? (log == 2 ? log2AxisValsFilt : log10AxisValsFilt)
+				: retArg1;
 
 			syncFontSize(axis, pxRatio);
 			axis.labelGap  ??= isVt ? 8 : 0;
@@ -1536,12 +1516,12 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function autoPadSide(side) {
-		let [top, right, bottom, left] = sidesWithAxes;
-		if (sidesWithAxes[side])
+		if (sidesWithAxes & (1 << side))
 			return side % 2 ? 12 : 0;
 
 		// Leave room for the end tick of a perpendicular axis on an empty side.
-		return side % 2 ? (top || bottom ? round(axisSizeHint / 2) : 0) : (left || right ? round(axisSizeHint / 3) : 0);
+		// Mask 5 selects top and bottom (bits 0 and 2), 10 selects right and left (bits 1 and 3).
+		return side % 2 ? (sidesWithAxes & 5 ? round(axisSizeHint / 2) : 0) : (sidesWithAxes & 10 ? round(axisSizeHint / 3) : 0);
 	}
 
 	const padding = self.padding = (opts.padding || [null, null, null, null]).slice();
@@ -1665,7 +1645,7 @@ export default function uPlot(opts, data, then) {
 		dash   ??= EMPTY_ARR;
 		cap    ??= "butt"; // (‿|‿)
 
-		if (stroke != ctxStroke)
+		if (stroke !== ctxStroke)
 			ctx.strokeStyle = ctxStroke = stroke;
 		if (width != ctxWidth)
 			ctx.lineWidth = ctxWidth = width;
@@ -1683,7 +1663,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function setFontStyle(font, fill, align, baseline) {
-		if (fill != ctxFill)
+		if (fill !== ctxFill)
 			ctx.fillStyle = ctxFill = fill;
 		if (font != ctxFont)
 			ctx.font = ctxFont = font;
@@ -1901,7 +1881,7 @@ export default function uPlot(opts, data, then) {
 	let stackOrder = EMPTY_ARR;
 
 	function invalidateBandGroups() {
-		if (bandEnds.length > 0) {
+		if (bandEnds.length) {
 			for (let i = 1; i < series.length; i++)
 				resetSeriesBands(series[i]);
 		}
@@ -1910,7 +1890,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function prepareBands() {
-		bandEnds.length = bands.length > 0 ? series.length : 0;
+		bandEnds.length = bands.length ? series.length : 0;
 		bandEnds.fill(0);
 		nextBand.length = bandHasData.length = bands.length;
 		bandHasData.fill(false);
@@ -1951,7 +1931,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		stackOrder = hasStack && bands.length > 0 ? stackStrokeOrder(stackGroups, series, bandEnds) : EMPTY_ARR;
+		stackOrder = hasStack && bands.length ? stackStrokeOrder(stackGroups, series, bandEnds) : EMPTY_ARR;
 
 		bandGroupsDirty = false;
 	}
@@ -1968,23 +1948,40 @@ export default function uPlot(opts, data, then) {
 		if (anyFocus)
 			setCtxAlpha(focus.alpha);
 
-		series.forEach((s, i) => {
-			if (i > 0 && s.show) {
-				if (FEAT_PATHS) {
-					seriesStroke(self, i);
-					s._fill = s.fill(self, i);
-				}
+		for (let i = 1; i < series.length; i++) {
+			let s = series[i];
+			if (!s.show)
+				continue;
 
-				if (s._paths == null) {
-					let prevAlpha = setCtxAlpha(s.alpha);
-
-					let _idxs = mode == 2 ? [0, data[i][0].length - 1] : getOuterIdxs(data[i], i0, i1, dataLen);
-					s._paths = s.paths(self, i, _idxs[0], _idxs[1]);
-
-					setCtxAlpha(prevAlpha);
-				}
+			if (FEAT_PATHS) {
+				seriesStroke(self, i);
+				s._fill = s.fill(self, i);
 			}
-		});
+
+			if (s._paths == null) {
+				let prevAlpha = setCtxAlpha(s.alpha);
+
+				let lo = 0, hi;
+				if (mode == 2)
+					hi = data[i][0].length - 1;
+				else {
+					// Include the nearest samples outside the visible X range.
+					let ys = data[i];
+					let last = dataLen - 1;
+					lo = clamp(i0 - 1, 0, last);
+					hi = clamp(i1 + 1, 0, last);
+
+					while (ys[lo] == null && lo > 0)
+						lo--;
+					while (ys[hi] == null && hi < last)
+						hi++;
+				}
+
+				s._paths = s.paths(self, i, lo, hi);
+
+				setCtxAlpha(prevAlpha);
+			}
+		}
 
 		// Promotion moves whole band groups without changing their internal paint order.
 		let passes = anyFocus && focus.promote ? 2 : 1;
@@ -2195,13 +2192,9 @@ export default function uPlot(opts, data, then) {
 			setCtxStroke(strokeStyle, lineWidth, lineDash, lineCap);
 		if (canFill) {
 			let fill = fillStyle ?? transparent;
-			if (fill != ctxFill)
+			if (fill !== ctxFill)
 				ctx.fillStyle = ctxFill = fill;
 		}
-
-		// Map paints change these shadows inside the saved canvas state.
-		let _ctxFill = ctxFill;
-		let _ctxStroke = ctxStroke;
 
 		if (boundsClip) {
 			ctx.save();
@@ -2232,11 +2225,8 @@ export default function uPlot(opts, data, then) {
 		canFill && paintPath(fillPath, true);
 		strokePath != null && paintPath(strokePath, false);
 
-		if (boundsClip) {
+		if (boundsClip)
 			ctx.restore();
-			ctxFill = _ctxFill;
-			ctxStroke = _ctxStroke;
-		}
 	}
 
 	function doFill(path) {
@@ -2250,11 +2240,12 @@ export default function uPlot(opts, data, then) {
 	function paintPath(path, fill) {
 		const paint = fill ? doFill : doStroke;
 		if (path.forEach) {
+			// Map paints run inside a saved bounds clip. Leave the cached styles unchanged.
 			path.forEach((paths, style) => {
 				if (fill)
-					ctx.fillStyle = ctxFill = style;
+					ctx.fillStyle = style;
 				else
-					ctx.strokeStyle = ctxStroke = style;
+					ctx.strokeStyle = style;
 
 				if (isArr(paths))
 					paths.forEach(paint);
@@ -2299,7 +2290,7 @@ export default function uPlot(opts, data, then) {
 		for (let i = 0; i < axes.length; i++) {
 			let axis = axes[i];
 
-			if (!axis.show || !axis._show)
+			if (!axis._show)
 				continue;
 
 			let side = axis.side;
@@ -2384,7 +2375,10 @@ export default function uPlot(opts, data, then) {
 
 			let lineHeight = font[1] * axis.lineGap;
 
-			let canOffs = _splits.map(val => pxRound(getPos(val, scale, plotDim, plotOff)));
+			let canOffs = axis._offs ??= [];
+			canOffs.length = _splits.length;
+			for (let j = 0; j < canOffs.length; j++)
+				canOffs[j] = pxRound(getPos(_splits[j], scale, plotDim, plotOff));
 
 			let _values = axis._values;
 
@@ -2402,10 +2396,10 @@ export default function uPlot(opts, data, then) {
 
 					val = "" + val;
 
-					let _parts = val.indexOf("\n") == -1 ? [val] : val.split("\n");
+					let _parts = val.indexOf("\n") == -1 ? null : val.split("\n");
 
-					for (let j = 0; j < _parts.length; j++) {
-						let text = _parts[j];
+					for (let j = 0; j < (_parts?.length ?? 1); j++) {
+						let text = _parts?.[j] ?? val;
 
 						if (angle) {
 							ctx.save();
@@ -2535,7 +2529,7 @@ export default function uPlot(opts, data, then) {
 		fn(self);
 		_commit();
 
-		if (_deferHooks && hooksQueue.length > 0)
+		if (_deferHooks && hooksQueue.length)
 			queueMicrotask(flushHooks);
 	}
 
@@ -2742,14 +2736,14 @@ export default function uPlot(opts, data, then) {
 		let update = shouldSetCursor && (showCursor || needsCursorData());
 		if (update && !initialHidden)
 			updateCursor(null, true, false);
-		else if (FEAT_LEGEND && shouldSetLegend && (showLive || hasLegendSelection()))
+		else if (FEAT_LEGEND && shouldSetLegend && (showLive || liveCandidates != null))
 			setLegend();
 		else if (FEAT_LEGEND) {
 			if (initialHidden) {
 				shouldSetCursor = false;
 				syncCursorLines();
 			}
-			const selectionChanged = selectLegend() && hasLegendSelection();
+			const selectionChanged = selectLegend() && liveCandidates != null;
 			syncLegend(true);
 			if (initialHidden || selectionChanged)
 				fire("setLegend");
@@ -2929,7 +2923,7 @@ export default function uPlot(opts, data, then) {
 			usePathCache ??= true;
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
-			let reselect = FEAT_LEGEND && hasLegendSelection();
+			let reselect = FEAT_LEGEND && liveCandidates != null;
 			if (FEAT_LEGEND && FEAT_TOOLTIP)
 				shouldSetLegend ||= showTooltip;
 			if (FEAT_LEGEND)
@@ -2959,6 +2953,9 @@ export default function uPlot(opts, data, then) {
 	function setSeries(i, opts, _fire, _pub) {
 	//	log("setSeries()", arguments);
 
+		if (i != null && (i <= 0 || !series[i]))
+			return;
+
 		shouldRefreshStats = showStats;
 		showStats && commit();
 
@@ -2973,11 +2970,8 @@ export default function uPlot(opts, data, then) {
 						setSeriesShow(si, opts.show);
 				});
 			}
-			else {
-				let si = +i;
-				if (si > 0 && si < series.length && si % 1 == 0)
-					setSeriesShow(si, opts.show);
-			}
+			else
+				setSeriesShow(i, opts.show);
 		}
 
 		syncLegend();
@@ -3037,7 +3031,7 @@ export default function uPlot(opts, data, then) {
 			focusedSeries = focused;
 			series.forEach(setSeriesFocus);
 			if (FEAT_LEGEND)
-				shouldSelectLegend ||= hasLegendSelection();
+				shouldSelectLegend ||= liveCandidates != null;
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
 			if (focus.alpha != 1 || focus.promote) {
@@ -3152,6 +3146,7 @@ export default function uPlot(opts, data, then) {
 			// A standalone tooltip still formats null indices on a miss.
 			if (tooltips.length > 1 && activeTooltip != liveView) {
 				liveView = activeTooltip;
+				liveCandidates = liveView?.candidates;
 				shouldSelectLegend = shouldRenderLegend = true;
 			}
 		}
@@ -3161,8 +3156,7 @@ export default function uPlot(opts, data, then) {
 				updateLegendValues();
 		}
 
-		// Also restore identity order once if callers removed all selection callbacks.
-		selectLegend(hasLegendSelection() || opts != null && legendCandidates != null);
+		selectLegend(liveCandidates != null);
 		if (opts != null && showStats)
 			selectLegend(true, true);
 		shouldSetLegend = false;
@@ -3515,7 +3509,7 @@ export default function uPlot(opts, data, then) {
 		if (shouldSetLegend)
 			setLegend();
 		else if (FEAT_LEGEND) {
-			const selectionChanged = selectLegend(hasLegendSelection());
+			const selectionChanged = selectLegend(liveCandidates != null);
 			syncLegend(true);
 			if (selectionChanged)
 				fire("setLegend");
@@ -3850,8 +3844,7 @@ export default function uPlot(opts, data, then) {
 		dblclick: dblClick,
 		setSeries(e, src, idx, opts) {
 			let seriesIdxMatcher = syncOpts.match[2];
-			idx = seriesIdxMatcher(self, src, idx);
-			idx != -1 && setSeries(idx, opts, true, false);
+			setSeries(seriesIdxMatcher(self, src, idx), opts, true, false);
 		},
 	};
 
@@ -3886,8 +3879,11 @@ export default function uPlot(opts, data, then) {
 	function fire(evName, a1, a2) {
 		if (deferHooks)
 			hooksQueue.push([evName, a1, a2]);
-		else
-			hooks[evName]?.forEach(fn => fn.call(null, self, a1, a2));
+		else {
+			let fns = hooks[evName];
+			for (let i = 0, len = fns?.length ?? 0; i < len; i++)
+				fns[i].call(null, self, a1, a2);
+		}
 	}
 
 	(opts.plugins || []).forEach(p => {

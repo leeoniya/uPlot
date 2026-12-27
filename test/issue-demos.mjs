@@ -105,8 +105,8 @@ async function loadDemo(filename) {
 			mouse('click', .5, .5, plot);
 			await settle();
 		},
-		async reset() {
-			mouse('dblclick', 0.5, 0.5);
+		async reset(plot = u) {
+			mouse('dblclick', 0.5, 0.5, plot);
 			await settle();
 		},
 		async toggle(label, plot = u) {
@@ -233,8 +233,8 @@ describe('standalone issue demos', () => {
 	it('#764 keeps February ticks on the same dates across a month boundary only with nice.first', async t => {
 		const f = await loadDemo('issue-764-stable-time-ticks.html');
 		t.after(() => f.destroy());
-		const {u, fixture} = f;
-		const first = fixture.querySelector('input');
+		let u = f.u;
+		const first = f.fixture.querySelector('input');
 		const ticks = () => u.axes[0]._splits.filter(ts => new Date(ts).getUTCMonth() == 1).map(ts => new Date(ts).getUTCDate());
 		const start = [Date.UTC(2026, 0, 30), Date.UTC(2026, 2, 10)];
 		assert.deepEqual(ranges(u).x, start);
@@ -258,14 +258,22 @@ describe('standalone issue demos', () => {
 		assert.deepEqual(ticks(), [8, 15, 22]);
 		await pan(dx);
 		assert.deepEqual(ticks(), [1, 8, 15, 22]);
+		await pan(-dx);
 		const before = ranges(u).x;
+		assert.notDeepEqual(before, start);
 		first.click();
 		await settle();
+		assert.equal(u.root.isConnected, false);
+		u = f.plots.at(-1);
+		u.over.getBoundingClientRect = () => rect;
+		u.syncRect();
 		assert.deepEqual(ranges(u).x, before);
+		assert.deepEqual(ticks(), [8, 15, 22]);
+		await pan(dx);
 		assert.deepEqual(ticks(), [5, 12, 19, 26]);
 		await pan(-dx);
 		assert.deepEqual(ticks(), [8, 15, 22]);
-		await f.reset();
+		await f.reset(u);
 		assert.deepEqual(ranges(u).x, start);
 		assert.deepEqual(ticks(), [5, 12, 19, 26]);
 	});

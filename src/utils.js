@@ -24,24 +24,29 @@ function validEdge(v, log) {
 	return log ? v > 0 : v != null;
 }
 
-export function nonNullIdxs(data, i0, i1, log = false) {
+export function firstValidIdx(data, i0, i1, log = false) {
 	while (i0 <= i1 && !validEdge(data[i0], log))
 		i0++;
-	if (i0 <= i1) {
-		while (i1 > i0 && !validEdge(data[i1], log))
-			i1--;
-		return [i0, i1];
-	}
-	return [-1, -1];
+	return i0 <= i1 ? i0 : -1;
 }
 
-export const positiveIdxs = (data, i0, i1) => nonNullIdxs(data, i0, i1, true);
+export function lastValidIdx(data, i0, i1, log = false) {
+	while (i1 > i0 && !validEdge(data[i1], log))
+		i1--;
+	return i1;
+}
+
+export function positiveIdxs(data, i0, i1) {
+	i0 = firstValidIdx(data, i0, i1, true);
+	return i0 == -1 ? [-1, -1] : [i0, lastValidIdx(data, i0, i1, true)];
+}
 
 export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
-	[_i0, _i1] = nonNullIdxs(data, _i0, _i1, log);
-
+	_i0 = firstValidIdx(data, _i0, _i1, log);
 	if (_i0 == -1)
 		return [inf, -inf];
+	_i1 = lastValidIdx(data, _i0, _i1, log);
+
 	if (sorted == 1)
 		return [data[_i0], data[_i1]];
 	if (sorted == -1)
@@ -534,12 +539,11 @@ export function genIncrs(base, minExp, maxExp, mults) {
 	let multDec = mults.map(exactDec);
 
 	for (let exp = minExp; exp < maxExp; exp++) {
-		let expa = abs(exp);
 		let mag = base == 10 ? 0 : pow(base, exp);
 
 		for (let i = 0; i < mults.length; i++) {
 			let incr = base == 10 ? +`${mults[i]}e${exp}` : mults[i] * mag;
-			let dec = base == 10 ? max(0, multDec[i] - exp) : (exp >= 0 ? 0 : expa) + (exp >= multDec[i] ? 0 : multDec[i]);
+			let dec = max(0, multDec[i] - exp);
 			incrs.push(incr);
 			fixedDec.set(incr, dec);
 		}
@@ -688,16 +692,6 @@ function mergeXVals(tables) {
 			let i1 = 0;
 
 			while (i0 < xs0.length && i1 < xs1.length) {
-				// The tail loops already append xs0 first. Only the reverse order needs a drain here.
-				if (xs0[xs0.length - 1] < xs1[i1])
-					break;
-
-				if (xs1[xs1.length - 1] < xs0[i0]) {
-					while (i1 < xs1.length)
-						xs.push(xs1[i1++]);
-					break;
-				}
-
 				let x0 = xs0[i0];
 				let x1 = xs1[i1];
 
@@ -866,20 +860,9 @@ function allHeadersSame(tables) {
 
 function isAsc(vals, samples = 100) {
 	const len = vals.length;
+	const stride = max(1, floor(len / samples));
 
-	// empty or single value
-	if (len <= 1)
-		return true;
-
-	let [firstIdx, lastIdx] = nonNullIdxs(vals, 0, len - 1);
-
-	// all nullish or one value surrounded by nullish
-	if (lastIdx <= firstIdx)
-		return true;
-
-	const stride = max(1, floor((lastIdx - firstIdx + 1) / samples));
-
-	for (let prevVal = vals[firstIdx], i = firstIdx + stride; i <= lastIdx; i += stride) {
+	for (let prevVal = -inf, i = 0; i < len; i += stride) {
 		const v = vals[i];
 
 		if (v != null) {

@@ -6,6 +6,19 @@ import uPlot, { withPathCache } from './helpers/with-path-cache.mjs';
 // Preserve the drawSeries scheduler as an in-memory reference with no stroke mapping.
 // drawOrder prepares band links before either scheduler. Absolute budgets catch common-path overhead.
 const baselineDrawSeries = `
+	function getOuterIdxs(ydata, i0, i1, dataLen) {
+		let _i0 = clamp(i0 - 1, 0, dataLen - 1);
+		let _i1 = clamp(i1 + 1, 0, dataLen - 1);
+
+		while (ydata[_i0] == null && _i0 > 0)
+			_i0--;
+
+		while (ydata[_i1] == null && _i1 < dataLen - 1)
+			_i1++;
+
+		return [_i0, _i1];
+	}
+
 	function drawSeries() {
 		if (dataLen > 0) {
 			let shouldAlpha = series.some(s => s._focus) && ctxAlpha != focus.alpha;
@@ -370,14 +383,14 @@ describe('stack reverse stroke order cost', { concurrency: false }, () => {
 		}
 
 		it(`${name}: cached width and color changes need no zero scans or new geometry`, async () => {
-			await withPair({ paths }, async (a, r) => {
+			let color = 'blue';
+			await withPair({ paths, stroke: () => color }, async (a, r) => {
 				const cached = a.u.series[2]._paths;
 				const original = geometry(a);
-				for (const [width, color] of [[0, null], [1, 'green'], [7, 'blue'], [2, 'blue']]) {
-					for (const f of [a, r]) {
+				for (const [width, nextColor] of [[0, null], [1, 'green'], [7, 'blue'], [2, 'blue']]) {
+					color = nextColor;
+					for (const f of [a, r])
 						f.u.series[2].width = width;
-						f.u.series[2].stroke = () => color;
-					}
 					// Warm each paint order's style cache before comparing steady-state costs.
 					const changed = await measure(a), reference = await measure(r);
 					assert.equal(totalReads(changed), 0);

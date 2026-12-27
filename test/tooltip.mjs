@@ -395,25 +395,32 @@ describe('tooltip', () => {
 	});
 
 	it('retains transposed series rows and cells through sorting and filtering', async () => {
-		const { u } = await plot({series: multiSeries(), legend: {asTable: true}, tooltip: {transpose: true}});
+		const { u } = await plot({
+			series: multiSeries(), legend: {asTable: true},
+			tooltip: {
+				transpose: true,
+				sort: (self, a, b) => self.tooltip.idx == 2 ? b - a : a - b,
+				filter: (self, si) => self.tooltip.idx !== 0 || si == 2,
+			},
+		});
 		u.setLegend({idx: 1});
 		const table = tooltip(u), head = table.querySelector('thead'), body = table.querySelector('tbody');
 		const [alpha, beta] = rows(table);
 		const betaCells = [...beta.children];
-		u.tooltip.sort = (self, a, b) => b - a;
+
 		u.setLegend({idx: 2});
 		assert.equal(rows(table)[0], beta);
 		assert.equal(rows(table)[1], alpha);
 		assert.deepEqual(labels(table), ['Beta', 'Alpha']);
 		assert.deepEqual(cells(table), [['60', '120'], ['30', '60']]);
-		u.tooltip.filter = (self, si) => si == 2;
+
 		u.setLegend({idx: 0});
 		assert.equal(rows(table).length, 1);
 		assert.equal(rows(table)[0], beta);
 		assert.equal(alpha.isConnected, false);
 		assert.deepEqual(cells(table), [['40', '80']]);
 		assert.equal(table.style.gridTemplateRows, 'repeat(3, auto)');
-		u.tooltip.filter = u.tooltip.sort = null;
+
 		u.setLegend({idx: 1});
 		assert.deepEqual(labels(table), ['Alpha', 'Beta']);
 		assert.deepEqual(cells(table), [['20', '40'], ['50', '100']]);
@@ -853,6 +860,11 @@ describe('tooltip', () => {
 		assert.deepEqual(seen, [0, 1, -1], 'X and unassigned series cannot claim a tooltip');
 		assert.deepEqual(remaining, [2, 3, 5], 'only unclaimed series reach the next predicate');
 		assert.deepEqual(formats, [1, 4, 5]);
+		assert.deepEqual(filters, [1, 4], 'the other tooltip and a miss skip the first filter');
+		u.setLegend({idx: 2});
+		assert.deepEqual(filters, [1, 4, 1, 4]);
+		assert.deepEqual(u.tooltip.order, [4]);
+		assert.deepEqual(visible(), [false, false, false, true, false]);
 	});
 
 	it('rebuilds group membership and formatter schemas after insertion and deletion', async () => {
@@ -929,12 +941,13 @@ describe('tooltip', () => {
 
 	it('makes tooltip the live selection owner and targets it with setLegend', async () => {
 		const selected = [];
+		let topOnly = true;
 		const { u } = await plot({
 			legend: { live: true, useValues: false, filter: (self, si) => self.legend.values[si]._ != null },
 			tooltip: {
 				filter: (self, si) => { assert.equal(self.tooltip.idxs, self.cursor.idxs); return self.series[si].show; },
-				sort: (self, a, b) => self.data[b][self.tooltip.idx] - self.data[a][self.tooltip.idx],
-				limit: (self, order) => { selected.push(order.slice()); return [0, 1]; },
+				sort: (self, a, b) => topOnly ? self.data[b][self.tooltip.idx] - self.data[a][self.tooltip.idx] : a - b,
+				limit: (self, order) => { selected.push(order.slice()); return [0, topOnly ? 1 : order.length]; },
 			},
 		});
 		assert.equal(u.tooltips.length, 1);
@@ -961,9 +974,7 @@ describe('tooltip', () => {
 		assert.deepEqual(u.legend.idxs, [null, null, null]);
 		assert.deepEqual(u.legend.order, [1, 2]);
 		assert.deepEqual(cells(stats(u)), statsBefore);
-		u.tooltip.filter = null;
-		u.tooltip.sort = null;
-		u.tooltip.limit = null;
+		topOnly = false;
 		u.setLegend({ idx: 2 });
 		assert.deepEqual(u.tooltip.order, [1, 2]);
 		assert.deepEqual(u.tooltip.range, [0, 2]);
@@ -991,7 +1002,7 @@ describe('tooltip', () => {
 
 	for (const show of [false, true]) {
 		it(`selects stats independently after refresh and on explicit pagination with tooltip.show=${show}`, async () => {
-			let formats = 0, selections = 0, offset = 0;
+			let formats = 0, selections = 0, offset = 0, byName = false;
 			const source = [...data, [40, 50, 60]];
 			const { u } = await plot({
 				series: [{}, ...['Alpha', 'Beta', 'Gamma'].map(label => ({label, stroke: 'red', points: {show: false},
@@ -1009,7 +1020,8 @@ describe('tooltip', () => {
 						assert.ok(self.legend.values.slice(1).every(value => value?.Sum != null), 'all stats precede selection');
 						return self.series[si].show && self.legend.values[si].Sum >= 70;
 					},
-					sort: (self, a, b) => self.legend.values[b].Sum - self.legend.values[a].Sum,
+					sort: (self, a, b) => byName ? self.series[b].label.localeCompare(self.series[a].label) :
+						self.legend.values[b].Sum - self.legend.values[a].Sum,
 					limit: () => [offset, offset + 1],
 				},
 				tooltip: {show, filter: (self, si) => si == 1},
@@ -1033,7 +1045,7 @@ describe('tooltip', () => {
 			assert.deepEqual(u.legend.order, [3]);
 			assert.deepEqual(u.legend.range, [1, 2]);
 			assert.deepEqual(labels(stats(u)), ['Gamma']);
-			u.legend.sort = (self, a, b) => String(self.series[b].label).localeCompare(String(self.series[a].label));
+			byName = true;
 			offset = 0;
 			u.setLegend({});
 			assert.deepEqual(u.legend.order, [3], 'sorting by name is independent of cursor values');
@@ -1041,7 +1053,7 @@ describe('tooltip', () => {
 			await commit();
 			assert.deepEqual(u.legend.order, [2]);
 			assert.equal(u.legend.count, 1);
-			u.legend.sort = (self, a, b) => self.legend.values[b].Sum - self.legend.values[a].Sum;
+			byName = false;
 			u.setData([data[0], [100, 100, 100], [1, 2, 3], source[3]], false);
 			await commit();
 			assert.deepEqual(u.legend.order, [1], 'data refresh precedes stats sorting');
@@ -1049,12 +1061,6 @@ describe('tooltip', () => {
 			u.setScale('x', {min: 0, max: 1});
 			await commit();
 			assert.ok(selections > beforeScale);
-			u.legend.filter = null;
-			u.legend.sort = null;
-			u.legend.limit = null;
-			u.setLegend({});
-			assert.deepEqual(u.legend.order, [1, 2, 3], 'removing callbacks restores all rows');
-			assert.deepEqual(u.legend.range, [0, 3]);
 		});
 	}
 
@@ -1332,7 +1338,6 @@ describe('tooltip', () => {
 		assert.deepEqual(u.tooltip.idxs.slice(1), [0, 2]);
 		assert.deepEqual(cells(tooltip(u)), [['10'], ['60']]);
 		assert.equal(tooltip(u).style.display, '');
-		u.cursor.idx = null;
 		u.setLegend({ idxs: [null, 2, 0] });
 		assert.equal(u.cursor.idx, null);
 		assert.equal(u.tooltip.idx, null);
@@ -1632,7 +1637,8 @@ describe('tooltip', () => {
 	});
 
 	it('hides for empty selection, absent indices, out-of-plot or out-of-viewport anchors, and recovers', async t => {
-		const { u, rect } = await plot();
+		let include = true;
+		const { u, rect } = await plot({ tooltip: { filter: () => include } });
 		const node = tooltip(u);
 		u.setCursor({ left: 100, top: 100 });
 		assert.equal(node.style.display, '');
@@ -1640,13 +1646,13 @@ describe('tooltip', () => {
 		let reads = 0;
 		replace(document.documentElement, 'clientWidth', { get() { reads++; return viewport.width; } });
 		replace(document.documentElement, 'clientHeight', { get() { reads++; return viewport.height; } });
-		u.tooltip.filter = () => false;
+		include = false;
 		u.setLegend({ idx: 1 });
 		assert.equal(node.style.display, 'none');
 		const bounds = t.mock.method(u.over, 'getBoundingClientRect').mock;
 		window.dispatchEvent(new Event('resize'));
 		assert.equal(bounds.callCount(), 0, 'a hit with no selected rows needs no overlay position');
-		u.tooltip.filter = null;
+		include = true;
 		u.setLegend({ idx: null });
 		assert.equal(node.style.display, 'none');
 		assert.equal(reads, 0, 'empty selections need no viewport reads');

@@ -16,11 +16,8 @@ export function rangeYCount(dim, ramp = 1, space = yAxisSpace / 0.6) {
 /** @type {Readonly<{zeroIf: number, min: Readonly<RangeYLimit>, max: Readonly<RangeYLimit>}>} */
 export const rangeYAuto = Object.freeze({ zeroIf: rangeZeroIf, min: EMPTY_OBJ, max: EMPTY_OBJ });
 
-// Returns null when the built-in increments cannot support the requested range/count/policy.
+// Returns null for empty data or when no built-in increment fits the requested range/count/policy.
 export function rangeY(dataMin, dataMax, dim, range, ramp = 1, exactCount, space) {
-	if (dataMin == null && dataMax == null)
-		return { min: null, max: null, incr: 0, count: 0 };
-
 	range ??= rangeYAuto;
 	let cmin = range.min ?? EMPTY_OBJ;
 	let cmax = range.max ?? EMPTY_OBJ;

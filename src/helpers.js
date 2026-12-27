@@ -1,5 +1,5 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { abs, assign, clamp, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
+import { abs, assign, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
 import { ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
@@ -90,20 +90,17 @@ export function stackData(self, stackGroups, stackPercent, dataLen, bands) {
 				return;
 
 			let raw = rawData[si];
+			let stacked = stackedData[si] = Array(raw.length);
+			let base = mixed ? baseData[si] = Array(raw.length) : null;
 
-			if (raw != null) {
-				let stacked = stackedData[si] = Array(raw.length);
-				let base = mixed ? baseData[si] = Array(raw.length) : null;
+			for (let i = 0; i < raw.length; i++) {
+				let value = raw[i];
+				let sums = mixed && value < 0 ? negAccum : accum;
 
-				for (let i = 0; i < raw.length; i++) {
-					let value = raw[i];
-					let sums = mixed && value < 0 ? negAccum : accum;
+				if (mixed)
+					base[i] = value == null ? value : sums[i];
 
-					if (mixed)
-						base[i] = value == null ? value : sums[i];
-
-					stacked[i] = value == null ? value : (sums[i] += value);
-				}
+				stacked[i] = value == null ? value : (sums[i] += value);
 			}
 
 			if (bands != null && !mixed) {
@@ -123,7 +120,7 @@ export function stackData(self, stackGroups, stackPercent, dataLen, bands) {
 			group.series.forEach(si => {
 				let stacked = stackedData[si];
 
-				if (series[si].show && stacked != null) {
+				if (series[si].show) {
 					for (let i = 0; i < stacked.length; i++) {
 						if (stacked[i] != null) {
 							let total = mixed && stacked[i] < 0 ? negAccum[i] : accum[i];
@@ -155,20 +152,6 @@ export function stackStrokeOrder(stackGroups, series, bandEnds) {
 	}
 	// Visit numeric slots in order, consuming each stack in reverse declaration order.
 	return slots.map(members => members.pop());
-}
-
-// grabs the nearest indices with y data outside of x-scale limits
-export function getOuterIdxs(ydata, i0, i1, dataLen) {
-	let _i0 = clamp(i0 - 1, 0, dataLen - 1);
-	let _i1 = clamp(i1 + 1, 0, dataLen - 1);
-
-	while (ydata[_i0] == null && _i0 > 0)
-		_i0--;
-
-	while (ydata[_i1] == null && _i1 < dataLen - 1)
-		_i1++;
-
-	return [_i0, _i1];
 }
 
 export function hasPaint(path, style) {

@@ -123,7 +123,7 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 	});
 	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level', 'Weight vs. Height']);
 	return {
-		u, scatter, levelPlot, weightHeightPlot, shapeToggle, indexes, resize,
+		u, scatter, get levelPlot() { return levelPlot; }, weightHeightPlot, shapeToggle, indexes, resize,
 		latest(count) {
 			const index = indexes.at(-1);
 			assert.ok(index, 'draw creates an index');
@@ -593,9 +593,13 @@ describe('scatter demo bubbles', () => {
 	for (const shape of [1, 2]) {
 		it(`updates level hover without series focus, painting or index rebuilds (shape ${shape})`, async () => {
 			await plot(undefined, {levels: true});
+			if (shape == 2) {
+				demo.shapeToggle.click();
+				await tick();
+			}
 			const u = demo.levelPlot;
+			assert.equal(u.series[1].points.shape, shape);
 			assert.equal(u.focus.prox, -1, 'hover preserves the default disabled series focus');
-			u.series[1].points.shape = shape;
 			u.setData([null, [[125, 375], [250, 250], [0, 2]]]);
 			await tick();
 			const index = demo.indexes.at(-1);
@@ -629,17 +633,17 @@ describe('scatter demo bubbles', () => {
 		});
 	}
 
-	it('uses the new point shape on the next cursor update at the same corner', async () => {
+	it('rebuilds the level chart with the same zoom and tests the new shape at the same corner', async () => {
 		await plot(undefined, {levels: true});
-		const u = demo.levelPlot;
+		let u = demo.levelPlot;
 		const toggle = demo.shapeToggle;
 		assert.equal(toggle.type, 'checkbox');
 		assert.equal(toggle.checked, false);
 		assert.equal(u.root.nextElementSibling, toggle.parentElement, 'control follows the level chart');
 		u.setData([null, [[250], [250], [0]]]);
+		u.setRange('x', 100, 400);
 		await tick();
 		const data = u.data;
-		const cache = u._disp[1];
 		const pos = center(u, 1);
 		const corner = {left: pos.left + 4, top: pos.top + 4};
 		u.setCursor(corner);
@@ -647,21 +651,24 @@ describe('scatter demo bubbles', () => {
 		assert.equal(u.cursor.idxs[1], null, 'circle excludes bounding-box corner');
 
 		for (const square of [true, false, true]) {
-			const start = u.ctx.log.length;
+			const previous = u;
 			toggle.checked = square;
 			toggle.dispatchEvent(new Event('change', {bubbles: true}));
 			await tick();
+			u = demo.levelPlot;
+			assert.notEqual(u, previous);
+			assert.equal(previous.root.isConnected, false);
+			assert.equal(u.root.nextElementSibling, toggle.parentElement);
 			assert.equal(u.series[1].points.shape, square ? 2 : 1);
 			assert.equal(u.data, data);
-			assert.equal(u._disp[1], cache, 'shape change retains cached palette');
-			assert.equal(demo.indexes.at(-1).searches.length, 0, 'a shape-only redraw does not query a stationary cursor');
+			assert.deepEqual([u.scales.x.min, u.scales.x.max], [100, 400]);
 			if (square)
 				u.over.dispatchEvent(new MouseEvent('mousemove', {clientX: u.rect.left + corner.left, clientY: u.rect.top + corner.top}));
 			else
 				u.setCursor(corner);
 			assert.equal(u.cursor.idxs[1], square ? 0 : null);
 			expectBox(u, 1, square ? cssBox(u, demo.indexes.at(-1).bounds[0]) : null);
-			const fills = ops(u.ctx.log.slice(start)).filter(e => e.name == 'fill');
+			const fills = ops(u.ctx.log).filter(e => e.name == 'fill');
 			assert.ok(fills.length > 0);
 			for (const fill of fills) {
 				const geometry = ops(fill.args[0].log);

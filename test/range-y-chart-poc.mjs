@@ -44,17 +44,22 @@ function makePlot({
 function assertRange(u, min, max, height = cssHeight(u), range) {
 	assert.equal(cssHeight(u), height, 'range uses final CSS plot height');
 	const axis = u.axes[1];
+	if (min == null && max == null) {
+		assert.deepEqual(bounds(u), [null, null]);
+		assert.deepEqual(splits(u), []);
+		assert.equal(axis._show, false);
+		return;
+	}
+
 	const expected = rangeY(min, max, height, range, axis.ramp, axis.exact);
 	assert.ok(expected, 'fixture must have a supported numeric range');
 	assert.deepEqual(bounds(u), [expected.min, expected.max]);
-	const ticks = expected.count == 0 ? [] : numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
+	const ticks = numAxisSplits(u, 1, expected.min, expected.max, expected.incr, 0, true);
 	assert.deepEqual(splits(u), ticks, 'ticks use the range increment, not ordinary space selection');
-	if (expected.count > 0) {
-		assert.equal(ticks.length, expected.count + 1);
-		if (axis.exact)
-			assert.equal(expected.count, rangeYCount(height, axis.ramp));
-		assert.deepEqual([ticks[0], ticks.at(-1)], bounds(u));
-	}
+	assert.equal(ticks.length, expected.count + 1);
+	if (axis.exact)
+		assert.equal(expected.count, rangeYCount(height, axis.ramp));
+	assert.deepEqual([ticks[0], ticks.at(-1)], bounds(u));
 	return expected;
 }
 
@@ -527,7 +532,7 @@ describe('axis-ranging chart POC: one Y scale', () => {
 	it('draws default line paths and reuses them for same-bounds layouts with unchanged plot geometry', async () => {
 		const { u, scans } = makePlot({
 			paths: null,
-			axes: [{ show: false }, { size: 50 }],
+			axes: [{ show: false }, { size: 50 }, { side: 1, scale: 'y', size: u => u.width - 700 }],
 			padding: [0, 0, 0, 0],
 		});
 		try {
@@ -539,7 +544,6 @@ describe('axis-ranging chart POC: one Y scale', () => {
 			scans.length = 0;
 			for (const width of [700, 760, 700]) {
 				// Offset outer-width changes so the path's coordinate system stays fixed.
-				u.padding[1] = width - 700;
 				if (width != u.width)
 					u.setSize({ width, height: 413 });
 				else

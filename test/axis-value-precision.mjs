@@ -83,12 +83,13 @@ describe('public decimal precision helper', () => {
 	});
 
 	it('supports a custom axis formatter as the increment changes', async () => {
+		let incr = .25;
 		const u = new uPlot({
 			width: 500, height: 400, padding: [0, 0, 0, 0],
 			legend: {show: false}, cursor: {show: false},
 			scales: {x: {time: false}, y: {range: [2, 3]}},
 			axes: [{show: false}, {
-				incrs: [.25], space: 30,
+				incrs: () => [incr], space: 30,
 				filter: (u, splits) => splits.map(v => v == 2.5 ? null : v),
 				values: (u, splits) => {
 					const dec = uPlot.numDec(splits);
@@ -100,7 +101,7 @@ describe('public decimal precision helper', () => {
 		try {
 			await Promise.resolve();
 			assert.deepEqual(u.axes[1]._values, ['2.00 ms', '2.25 ms', '', '2.75 ms', '3.00 ms']);
-			u.axes[1].incrs = () => [.5];
+			incr = .5;
 			u.redraw(false, true);
 			await Promise.resolve();
 			assert.deepEqual(u.axes[1]._values, ['2 ms', '', '3 ms']);
@@ -200,17 +201,18 @@ describe('numeric axis label precision', () => {
 	});
 
 	it('updates default labels when the selected increment changes', async () => {
+		let incr = .25;
 		const u = new uPlot({
 			width: 500, height: 400, padding: [0, 0, 0, 0],
 			legend: { show: false }, cursor: { show: false },
 			scales: { x: { time: false }, y: { range: [2, 3] } },
-			axes: [{ show: false }, { incrs: [.25], space: 30 }],
+			axes: [{ show: false }, { incrs: () => [incr], space: 30 }],
 			series: [{}, {}],
 		}, [[0, 1], [2, 3]], document.body);
 		try {
 			await Promise.resolve();
 			assert.deepEqual(u.axes[1]._values, localized([2, 2.25, 2.5, 2.75, 3], 2));
-			u.axes[1].incrs = () => [.5];
+			incr = .5;
 			u.redraw(false, true);
 			await Promise.resolve();
 			assert.deepEqual(u.axes[1]._values, localized([2, 2.5, 3], 1));
@@ -242,30 +244,27 @@ describe('numeric axis label precision', () => {
 			finally { u.destroy(); }
 		});
 
-		it(`formats tiny tick-aware ranges without duplicate labels (exact ${exact})`, async () => {
-			const u = new uPlot({
-				width: 500, height: 400, padding: [0, 0, 0, 0],
-				legend: { show: false }, cursor: { show: false },
-				scales: { x: { time: false }, y: { axis: 1 } },
-				axes: [{ show: false }, { exact }], series: [{}, {}],
-			}, [[0, 1], [.00013, .00087]], document.body);
-			try {
+		it(`formats tiny tick-aware ranges without duplicate labels (exact ${exact})`, async t => {
+			let calls = 0;
+			function values(self, splits, idx, space, incr) {
+				calls++;
+				assert.equal(incr, self.axes[idx]._found[0]);
+				return splits.map(value => `custom:${value}`);
+			}
+			for (const custom of [false, true]) {
+				const u = new uPlot({
+					width: 500, height: 400, padding: [0, 0, 0, 0],
+					legend: { show: false }, cursor: { show: false },
+					scales: { x: { time: false }, y: { axis: 1 } },
+					axes: [{ show: false }, custom ? { exact, values } : { exact }], series: [{}, {}],
+				}, [[0, 1], [.00013, .00087]], document.body);
+				t.after(() => u.destroy());
 				await Promise.resolve();
 				const axis = u.axes[1];
 				assert.equal(new Set(axis._values).size, axis._splits.length);
-				assert.deepEqual(axis._values, localized(axis._splits, 4));
-				let calls = 0;
-				axis.values = (self, splits, idx, space, incr) => {
-					calls++;
-					assert.equal(incr, axis._found[0]);
-					return splits.map(value => `custom:${value}`);
-				};
-				u.redraw(false, true);
-				await Promise.resolve();
-				assert.equal(calls, 1);
-				assert.deepEqual(axis._values, axis._splits.map(value => `custom:${value}`));
+				assert.deepEqual(axis._values, custom ? axis._splits.map(value => `custom:${value}`) : localized(axis._splits, 4));
 			}
-			finally { u.destroy(); }
+			assert.equal(calls, 1);
 		});
 	}
 });

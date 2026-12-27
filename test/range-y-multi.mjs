@@ -162,17 +162,19 @@ function assertLayout(f, extrema, height = cssHeight(f.u)) {
 
 	let aligned;
 	keys.forEach((key, i) => {
-		const expected = rangeY(...extrema[i], height, undefined, 1, true);
-		assert.ok(expected, `${key}: supported fixture`);
-		assert.deepEqual(bounds(u, key), [expected.min, expected.max], `${key}: final range`);
+		const [min, max] = extrema[i];
 		const axis = u.axes[i + 1];
 		const ticks = axis._splits ?? [];
-		if (expected.count == 0) {
+		if (min == null && max == null) {
+			assert.deepEqual(bounds(u, key), [null, null]);
 			assert.equal(axis._show, false);
 			assert.deepEqual(ticks, []);
 			return;
 		}
 
+		const expected = rangeY(min, max, height, undefined, 1, true);
+		assert.ok(expected, `${key}: supported fixture`);
+		assert.deepEqual(bounds(u, key), [expected.min, expected.max], `${key}: final range`);
 		assert.equal(axis._show, true);
 		assert.equal(ticks.length, expected.count + 1, `${key}: interval count`);
 		assert.deepEqual([ticks[0], ticks.at(-1)], bounds(u, key), `${key}: endpoint ticks`);

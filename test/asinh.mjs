@@ -362,12 +362,7 @@ describe('adaptive asinh', () => {
 				u.setSeries(2, { show: false });
 				await Promise.resolve();
 				checkTransform(u, 'y', 2);
-				u.series[3].scan = true;
-				u.redraw();
-				await Promise.resolve();
-				checkTransform(u, 'y', 0.001);
-				u.series[1].scan = u.series[3].scan = false;
-				u.redraw();
+				u.setSeries(1, { show: false });
 				await Promise.resolve();
 				checkTransform(u, 'y', 1);
 			}
@@ -499,30 +494,22 @@ describe('adaptive asinh', () => {
 		});
 	}
 
-	it('respects scan participation on individual mode-2 facets', async () => {
-		const u = new uPlot({
-			...plotOptions,
-			mode: 2,
-			scales: { x: { time: false }, y: { distr: 4, range: () => [-10, 10] } },
-			series: [{}, {
-				paths: () => null,
-				facets: [{ scale: 'x' }, { scale: 'y', scan: false }, { scale: 'y' }, { scale: 'y', scan: false }],
-			}],
-		}, [null, [[1, 2, 3], [0.01, 0.02, 0.03], [-0.5, 1, 2], [0.001, 0.002, 0.003]]], document.body);
-		try {
+	for (const [active, threshold] of [[2, 0.5], [null, 1], [1, 0.01]]) {
+		it(`respects scan participation on mode-2 Y facet ${active}`, async t => {
+			const u = new uPlot({
+				...plotOptions,
+				mode: 2,
+				scales: { x: { time: false }, y: { distr: 4, range: () => [-10, 10] } },
+				series: [{}, {
+					paths: () => null,
+					facets: [{ scale: 'x' }, ...[1, 2, 3].map(i => ({ scale: 'y', scan: i === active }))],
+				}],
+			}, [null, [[1, 2, 3], [0.01, 0.02, 0.03], [-0.5, 1, 2], [0.001, 0.002, 0.003]]], document.body);
+			t.after(() => u.destroy());
 			await Promise.resolve();
-			checkTransform(u, 'y', 0.5);
-			u.series[1].facets[2].scan = false;
-			u.redraw();
-			await Promise.resolve();
-			checkTransform(u, 'y', 1);
-			u.series[1].facets[1].scan = true;
-			u.redraw();
-			await Promise.resolve();
-			checkTransform(u, 'y', 0.01);
-		}
-		finally { u.destroy(); }
-	});
+			checkTransform(u, 'y', threshold);
+		});
+	}
 
 	it('scans the matching X facet in mode 2', async () => {
 		const u = new uPlot({

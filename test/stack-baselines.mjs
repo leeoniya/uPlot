@@ -4,7 +4,7 @@ import uPlot from './helpers/with-path-cache.mjs';
 
 const frame = () => new Promise(requestAnimationFrame);
 
-function makePlot(data, opts = {}, barOpts = {}) {
+function makePlot(data, {series, ...opts} = {}, barOpts = {}) {
 	const rects = new Map();
 	const paths = uPlot.paths.bars({
 		...barOpts,
@@ -20,7 +20,7 @@ function makePlot(data, opts = {}, barOpts = {}) {
 			x: {time: false, range: [-0.5, data[0].length - 0.5]},
 			y: {range: [-10, 10]},
 		},
-		series: [{}, ...data.slice(1).map(() => ({paths, width: 0, fill: 'red'}))],
+		series: [{}, ...data.slice(1).map((_, i) => ({paths, width: 0, fill: 'red', ...series?.[i + 1]}))],
 		...opts,
 	}, data, document.body);
 
@@ -219,9 +219,7 @@ describe('mixed-sign bar stack baselines', () => {
 							x: {time: false, ori: horizontal ? 1 : 0, dir, range: [-0.5, 9.5]},
 							y: {ori: horizontal ? 0 : 1, dir, range: percent ? [-1, 1] : [-10, 10]},
 						},
-						hooks: {init: [u => u.series.slice(1).forEach(s => {
-							s.fillTo = () => assert.fail('mixed bars must bypass fillTo');
-						})]},
+						series: data.map(() => ({fillTo: () => assert.fail('mixed bars must bypass fillTo')})),
 					}, {
 						disp: {
 							y0: {values: () => assert.fail('mixed bars must bypass disp.y0')},
@@ -322,11 +320,7 @@ describe('mixed-sign bar stack baselines', () => {
 					groups: [{series: [3, 1], dir: 0}, {series: [2, 4], dir: 0}, {series: [5, 6], dir: 1}],
 					percent,
 				},
-				hooks: {init: [u => [5, 6].forEach(si => {
-					u.series[si].paths = lines;
-					u.series[si].width = 1;
-					u.series[si].stroke = () => 'blue';
-				})]},
+				series: data.map((_, si) => si == 5 || si == 6 ? {paths: lines, width: 1, stroke: 'blue'} : null),
 			});
 			const base = [null, percent ? [3/5, -3/5] : [3, -3], [0, 0], [0, 0], percent ? [2/5, -2/5] : [4, -4], null, null, null];
 			const end = percent ? [[1, -1], [2/5, -2/5], [3/5, -3/5], [1, -1], [1/3, 2/5], [1, 1], data[7]] :

@@ -1,4 +1,4 @@
-import { nonNullIdxs, round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
+import { firstValidIdx, lastValidIdx, round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -82,7 +82,7 @@ export function clipGaps(gaps, ori, plotLft, plotTop, plotWid, plotHgt) {
 	let clip = null;
 
 	// create clip path (invert gaps and non-gaps)
-	if (gaps.length > 0) {
+	if (gaps.length) {
 		clip = new Path2D();
 
 		const rect = ori == 0 ? rectH : rectV;
@@ -161,9 +161,10 @@ function refineGaps({u, si, series, paths, idx0, idx1}, gaps) {
 export function lineBuilder(opts, draw) {
 	return (u, si, idx0, idx1) => {
 		return orient(u, si, (series, xs, ys, sx, sy, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect, arc, bezierCurveTo) => {
-			[idx0, idx1] = nonNullIdxs(ys, idx0, idx1);
+			idx0 = firstValidIdx(ys, idx0, idx1);
 			if (idx0 == -1)
 				return null;
+			idx1 = lastValidIdx(ys, idx0, idx1);
 
 			const pxRound = series.pxRound;
 			const align = opts?.alignGaps ?? series.alignGaps ?? 0;

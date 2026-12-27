@@ -178,7 +178,7 @@ describe('minimal Y range: prior numeric/count assertions with built-in incremen
 
 describe('minimal Y range: empty and unsupported inputs', () => {
 	it('keeps empty data null', () => {
-		assert.deepEqual(rangeY(null, null, 400), { min: null, max: null, incr: 0, count: 0 });
+		assert.equal(rangeY(null, null, 400), null);
 	});
 	for (const range of [[null, 1], [1, null], [2, 1], [NaN, 1], [0, Infinity], [-Number.MAX_VALUE, Number.MAX_VALUE], [Number.MAX_VALUE, Number.MAX_VALUE], [-Number.MAX_VALUE, -Number.MAX_VALUE], [0, 1e40], [1e20, 1e20 + 16384]])
 		it(`reports unsupported extrema ${range}`, () => assert.equal(rangeY(...range, 400), null));

@@ -134,16 +134,16 @@ describe('callback identity', () => {
 		}
 	});
 
-	it('rebuilds for changed wrapper bounds, filtered indices and point dimensions', t => {
+	it('rebuilds for changed wrapper bounds, filtered indices and a full redraw', t => {
 		const build = uPlot.paths.points();
 		let lo = 0, hi = 2, indices = null;
 		const u = chart(t, { series: { points: { show: true, filter: () => indices,
 			paths: (u, si, i0, i1, idxs) => build(u, si, lo, hi, idxs),
 		} } });
 		const p = u.series[1].points;
-		function redraw(count, reuse = false) {
+		function redraw(count, reuse = false, rebuild = false) {
 			const prev = p._paths;
-			u.batch(() => u.redraw(false));
+			u.batch(() => u.redraw(rebuild));
 			const drawn = lastFill(u);
 			if (indices) {
 				assert.equal(p._paths, prev);
@@ -153,17 +153,14 @@ describe('callback identity', () => {
 				assert.equal(drawn, p._paths.fill);
 				assert.equal(p._paths === prev, reuse);
 			}
-			const op = p.shape === 2 ? 'rect' : 'arc';
-			assert.equal(drawn.log.filter(e => e[0] === op).flatMap(e => e.slice(1)).length, count);
+			assert.equal(drawn.log.filter(e => e[0] === 'arc').flatMap(e => e.slice(1)).length, count);
 		}
 		lo = 1; redraw(2);
 		hi = 1; redraw(1);
 		indices = [0, 2]; redraw(2);
 		indices.pop(); redraw(1);
 		indices = null; redraw(1, true);
-		p.size++; redraw(1);
-		p.width++; redraw(1);
-		p.shape = 2; redraw(1);
+		redraw(1, false, true);
 	});
 
 	it('falls back to the series fill for a wrapped null stroke', t => {
@@ -186,14 +183,16 @@ describe('callback identity', () => {
 
 	it('keeps an explicit point stroke independent, even with the same callback', t => {
 		let calls = 0;
-		const stroke = () => ++calls === 1 ? 'red' : 'blue';
+		const colors = ['red', 'blue', 'blue', undefined];
+		const stroke = () => colors[calls++];
 		const u = chart(t, { series: { stroke, fill: 'green', points: { show: true, stroke } } });
 		const s = u.series[1];
 		assert.equal(calls, 2);
 		assert.equal(s._stroke, 'red');
 		assert.equal(s.points._stroke, 'blue');
-		s.points.stroke = () => undefined;
 		u.batch(() => u.redraw(false));
+		assert.equal(calls, 4);
+		assert.equal(s._stroke, 'blue');
 		assert.equal(s.points._stroke, 'green');
 	});
 

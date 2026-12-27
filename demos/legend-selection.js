@@ -133,7 +133,6 @@ export function createDemo(root) {
 
 	const card = document.createElement('article');
 	const description = document.createElement('p');
-	description.textContent = configs[0].description;
 	const readback = document.createElement('output');
 	const host = document.createElement('div');
 	card.append(behaviorLabel, modeLabel, positionLabel, description, limitLabel, proximityLabel, readback, host);
@@ -143,22 +142,40 @@ export function createDemo(root) {
 		readback.value = `count ${u.legend.count} | range [${u.legend.range.join(', ')}) | order [${u.legend.order.join(', ')}]`;
 	}
 
-	let config = configs[0];
+	const formatTime = uPlot.fmtDate('{YYYY}-{MM}-{DD} {h}:{mm}{aa}');
 	let u;
 
-	function createPlot(saved) {
+	function createPlot() {
+		const config = configs.find(config => config.id == behavior.value);
+		description.textContent = config.description;
+		proximityLabel.hidden = config.id != 'nearby';
+		limitLabel.hidden = config.legend.limit == null;
+
+		function value(u, sample, si) {
+			if (config.lastWhenIdle && u.cursor.idx == null)
+				sample = u.data[si].at(-1);
+			return !Number.isFinite(sample) ? '--' : si == 0 ? formatTime(new Date(sample * 1000)) : uPlot.fmtNum(sample);
+		}
+
+		const saved = u && {
+			cursor: { left: u.cursor.left, top: u.cursor.top },
+			x: { min: u.scales.x.min, max: u.scales.x.max },
+			shown: u.series.map(series => series.show),
+		};
+		u?.destroy();
 		u = new uPlot({
 			width: chartWidth(),
 			height: chartHeight,
 			cursor: {
-				trackDists: true,
+				...saved?.cursor,
+				trackDists: config.id == 'nearby',
 				focus: { prox: -1 },
 			},
 			legend: { ...config.legend, asTable: mode.value == 'table', side: Number(position.value) },
 			scales: { x: saved?.x ?? {}, y: { distr: 3 } },
 			axes: [{}, { size: 70, label: 'Players (log scale)' }],
 			series: [
-				{ label: 'Time' },
+				{ label: 'Time', value },
 				...history.servers.map((server, i) => ({
 					label: server.name,
 					show: saved?.shown[i + 1] ?? true,
@@ -166,26 +183,13 @@ export function createDemo(root) {
 					width: 1,
 					spanGaps: true,
 					points: { show: false },
-					value: (u, value) => Number.isFinite(value) ? uPlot.fmtNum(value) : '--',
+					value,
 				})),
 			],
 			hooks: {
-				init: [u => {
-					// Preserve the default Time formatter and keep cursor indices untouched.
-					u.series.forEach((series, si) => {
-						const format = series.value;
-						series.value = (u, value, seriesIdx, idx) => {
-							if (config.lastWhenIdle && u.cursor.idx == null) {
-								idx = u.data[si].length - 1;
-								value = u.data[si][idx];
-							}
-							return format(u, value, seriesIdx, idx);
-						};
-					});
-				}],
 				ready: [plot => queueMicrotask(() => {
-					if (plot === plots[0])
-						plot.setCursor(saved?.cursor ?? { left: plot.valToPos(data[0][initialIdx], 'x'), top: plot.valToPos(data[5][initialIdx], 'y') });
+					if (!saved && plot === plots[0])
+						plot.setCursor({ left: plot.valToPos(data[0][initialIdx], 'x'), top: plot.valToPos(data[5][initialIdx], 'y') });
 				})],
 				setLegend: [showReadback],
 			},
@@ -199,16 +203,6 @@ export function createDemo(root) {
 		u.setSize({ width: chartWidth(), height: chartHeight });
 	}
 
-	function changeBehavior() {
-		config = configs.find(config => config.id == behavior.value);
-		// Clear omitted stages so the previous behavior cannot affect the new one.
-		Object.assign(u.legend, { filter: null, sort: null, limit: null }, config.legend);
-		description.textContent = config.description;
-		proximityLabel.hidden = config.id != 'nearby';
-		limitLabel.hidden = config.legend.limit == null;
-		u.setLegend({});
-	}
-
 	function changeProximity() {
 		state.proximity = Number(proximity.value);
 		u.setLegend({});
@@ -219,19 +213,8 @@ export function createDemo(root) {
 		u.setLegend({});
 	}
 
-	function changeLayout() {
-		const saved = {
-			cursor: { left: u.cursor.left, top: u.cursor.top },
-			x: { min: u.scales.x.min, max: u.scales.x.max },
-			shown: u.series.map(series => series.show),
-		};
-		u.destroy();
-		createPlot(saved);
-	}
-
-	behavior.addEventListener('change', changeBehavior);
-	mode.addEventListener('change', changeLayout);
-	position.addEventListener('change', changeLayout);
+	for (const control of [behavior, mode, position])
+		control.addEventListener('change', createPlot);
 	limit.addEventListener('change', changeLimit);
 	proximity.addEventListener('change', changeProximity);
 	window.addEventListener('resize', resize);
@@ -240,9 +223,8 @@ export function createDemo(root) {
 		plots,
 		configs,
 		destroy() {
-			behavior.removeEventListener('change', changeBehavior);
-			mode.removeEventListener('change', changeLayout);
-			position.removeEventListener('change', changeLayout);
+			for (const control of [behavior, mode, position])
+				control.removeEventListener('change', createPlot);
 			limit.removeEventListener('change', changeLimit);
 			proximity.removeEventListener('change', changeProximity);
 			window.removeEventListener('resize', resize);

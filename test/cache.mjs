@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
-function makePlot(cache, focus) {
+function makePlot(cache, focus, points) {
 	const draws = [];
 	const pointDraws = [];
 	const data = [[0, 1, 2], [10, 20, 30], [30, 20, 10]];
@@ -15,7 +15,7 @@ function makePlot(cache, focus) {
 		cursor: { show: false },
 		legend: { show: false },
 		scales: { x: { time: false } },
-		series: [{}, { stroke: 'blue', points: { show: true } }, { stroke: 'red', points: { show: true } }],
+		series: [{}, { stroke: 'blue', points: { show: true } }, { stroke: 'red', points: { show: true, ...points } }],
 		hooks: { draw: [u => {
 			draws.push(paths(u));
 			pointDraws.push(pointPaths(u));
@@ -134,8 +134,9 @@ describe('cache categories', () => {
 		assert.deepEqual(visible, [true, true]);
 	});
 
-	it('refreshes point geometry and filters on a redraw that reuses line paths', async () => {
-		const { u } = makePlot({ paths: true });
+	it('refreshes filtered indices on a redraw that reuses line paths', async () => {
+		let indices = null;
+		const { u } = makePlot({ paths: true }, undefined, { filter: () => indices });
 		try {
 			await Promise.resolve();
 			// The last series draws the last fill, even when its filter bypasses the cache.
@@ -144,14 +145,8 @@ describe('cache categories', () => {
 				.filter(([op]) => op === 'arc').flatMap(entry => entry.slice(1));
 			const initial = arcs();
 			assert.equal(initial.length, 3);
-			p.size += 4;
-			u.redraw(false);
-			await Promise.resolve();
-			assert.ok(arcs()[0][2] > initial[0][2]);
-
 			const full = p._paths;
-			let indices = [0];
-			p.filter = () => indices;
+			indices = [0];
 			u.redraw(false);
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[0][0]]);

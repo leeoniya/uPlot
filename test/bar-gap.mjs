@@ -5,11 +5,11 @@ import uPlot from './helpers/with-path-cache.mjs';
 const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-8, `${message}: ${actual} != ${expected}`);
 const data = [[0, 1, 2], [4, 6, 8]];
 
-async function checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, width}) {
+function checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, width}) {
 	const bounds = [];
 	const positions = data[0].map(v => v + (explicit ? 0.2 : 0));
 	u.series[1].width = width;
-	u.series[1].paths = uPlot.paths.bars({
+	const build = uPlot.paths.bars({
 		align, size: [factor, Infinity], gap,
 		disp: explicit ? {
 			x0: {unit: 1, values: () => positions},
@@ -17,10 +17,7 @@ async function checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, wid
 		} : undefined,
 		each: (u, si, di, ...box) => bounds.push([di, box]),
 	});
-	// Keep geometry in bounds, not canvas logs retaining every previous path.
-	u.ctx.log.length = 0;
-	u.redraw();
-	await Promise.resolve();
+	build(u, 1, 0, data[0].length - 1);
 	assert.equal(bounds.length, 3);
 	const [leading, trailing] = typeof gap == 'number' ? [0, gap] : gap;
 	const slot = Math.abs(u.valToPos(1, 'x', true) - u.valToPos(0, 'x', true));
@@ -147,11 +144,12 @@ describe('leading and trailing bar gaps', () => {
 							series: [{}, {paths: () => null, pxAlign: 0, fill: 'red', stroke: 'blue', points: {show: false}}],
 						}, data, document.body);
 						try {
+							await Promise.resolve();
 							for (const explicit of align == 1 ? [false, true] : [false]) {
 								for (const factor of [0.6, 1]) {
 									for (const gap of [0, 0.25, 3, 16, [0, 0], [0, 3], [3, 0], [1.5, 1.5], [2, 6], [6, 2], [0.125, 0.125]]) {
 										for (const width of [0, 1, 2])
-											await checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, width});
+											checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, width});
 									}
 								}
 							}

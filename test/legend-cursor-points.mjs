@@ -182,15 +182,13 @@ describe('legend membership of cursor points', () => {
 	});
 
 	it('cleans up removed restrictions once and supports applying them again', async () => {
-		const filter = (u, si) => si != 2;
-		const limit = () => [0, 1];
-		const u = await plot({ legend: { filter, limit } });
+		let end = 1;
+		const u = await plot({ legend: { limit: () => [0, end] } });
 		move(u, 20);
 		const pts = markers(u);
 		expectMembership(u, [1]);
 		for (let cycle = 0; cycle < 2; cycle++) {
-			u.legend.filter = null;
-			u.legend.limit = null;
+			end = 4;
 			u.setLegend({});
 			expectMembership(u, [1, 2, 3, 4]);
 			const spy = spyMembership(pts);
@@ -203,8 +201,7 @@ describe('legend membership of cursor points', () => {
 				assert.deepEqual(spy.calls, [], 'unrestricted updates do not repeat membership cleanup');
 			}
 			finally { spy.restore(); }
-			u.legend.filter = filter;
-			u.legend.limit = limit;
+			end = 1;
 			u.setLegend({});
 			expectMembership(u, [1]);
 			expectIdentity(u, pts);
@@ -324,9 +321,10 @@ describe('legend membership of cursor points', () => {
 		}
 
 		it(`excludes an ownerless one:true marker when deletion moves another selected series into its index with legend.show=${show}`, async () => {
+			let all = false;
 			const u = await plot({
 				cursor: { focus: { prox: Infinity }, points: { one: true } },
-				legend: { show, filter: (u, si) => ['Series 2', 'Series 3'].includes(u.series[si].label) },
+				legend: { show, filter: (u, si) => all || ['Series 2', 'Series 3'].includes(u.series[si].label) },
 			});
 			move(u, 40);
 			await frame();
@@ -346,11 +344,11 @@ describe('legend membership of cursor points', () => {
 			assert.deepEqual(u.legend.order, [2]);
 			expectIdentity(u, pts);
 			assert.equal(pts[0].classList.contains(excludedClass), true, 'a selected successor at the old index does not own the stale marker');
-						assert.equal(pts[0].classList.contains('u-off'), true, 'removing the owner hides the shared marker');
-						u.legend.filter = null;
-						u.setLegend({});
-						assert.equal(pts[0].classList.contains(excludedClass), false);
-						assert.equal(pts[0].classList.contains('u-off'), true, 'removing restrictions cannot reveal an ownerless marker');
+			assert.equal(pts[0].classList.contains('u-off'), true, 'removing the owner hides the shared marker');
+			all = true;
+			u.setLegend({});
+			assert.equal(pts[0].classList.contains(excludedClass), false);
+			assert.equal(pts[0].classList.contains('u-off'), true, 'removing restrictions cannot reveal an ownerless marker');
 		});
 	}
 
@@ -371,9 +369,10 @@ describe('legend membership of cursor points', () => {
 	});
 
 	it('keeps one:true globally closest and updates its exclusion when closest changes with the same legend order', async () => {
+		let all = false;
 		const u = await plot({
 			cursor: { focus: { prox: Infinity }, points: { one: true } },
-			legend: { filter: (u, si) => si == 1 || si == 3 },
+			legend: { filter: (u, si) => all || si == 1 || si == 3 },
 		});
 		const pts = markers(u);
 		assert.equal(pts.length, 1);
@@ -391,10 +390,10 @@ describe('legend membership of cursor points', () => {
 			expectIdentity(u, pts);
 		}
 		move(u, 40);
-		u.legend.filter = null;
+		all = true;
 		u.setLegend({}, false);
 		assert.equal(pt.classList.contains(excludedClass), false, 'removing restrictions reveals the existing closest point');
-		u.legend.filter = (u, si) => si == 1;
+		all = false;
 		u.setLegend({}, false);
 		assert.equal(pt.classList.contains(excludedClass), true, 'explicit refresh updates the shared marker without cursor motion');
 	});

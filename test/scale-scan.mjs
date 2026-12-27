@@ -414,7 +414,6 @@ describe('scale scan', () => {
 			assert.deepStrictEqual(uPlot.scan(u, 'y', undefined, 1), [10, 200]);
 			assert.deepStrictEqual(uPlot.scan(u, 'y', 2), [30, 400]);
 			assert.deepStrictEqual(uPlot.scan(u, 'y', 10, 20), [null, null]);
-			assert.deepStrictEqual(uPlot.scan(u, 'missing'), [null, null]);
 			assert.deepStrictEqual(u.series.map(s => [s.min, s.max]), extrema);
 
 			u.series[1].min = u.series[1].max = null;

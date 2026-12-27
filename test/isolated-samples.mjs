@@ -144,14 +144,10 @@ describe('default series points at isolated samples', () => {
 	}
 
 	it('keeps isolated markers on cached redraw and after a resize', async t => {
-		const u = await plot(t, [indices(samples), samples], [{ stroke: 'blue' }]);
-		const points = u.series[1].points;
-		const show = points.show;
+		const u = await plot(t, [indices(samples), samples], [{ stroke: 'blue', points: { show: false } }]);
 		assert.equal(filled(u, 'arc').length, 3);
-		points.show = () => false;
 		u.batch(() => u.redraw(false));
 		assert.equal(filled(u, 'arc').length, 6);
-		points.show = (...args) => !show(...args);
 		u.batch(() => u.setSize({ width: 300, height: 50 }));
 		assert.equal(filled(u, 'arc').length, 9);
 	});

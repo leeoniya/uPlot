@@ -30,13 +30,6 @@ function zoomPlugin(opts = {}) {
     u = uPlot;
     over = u.over;
 
-    // Disable uPlot's default cursor drag zoom to prevent conflicts
-    if (u.cursor && u.cursor.drag) {
-      u.cursor.drag.x = false;
-      u.cursor.drag.y = false;
-      u.cursor.drag.setRange = false;
-    }
-
     // Add event listeners
     over.addEventListener('mousedown', onMouseDown);
     over.addEventListener('contextmenu', onRightClick);
@@ -409,7 +402,14 @@ function zoomPlugin(opts = {}) {
     }
   }
 
-  return { opts: zoomOpts, hooks: { init, destroy } };
+  return {
+    opts(u, options) {
+      zoomOpts(u, options);
+      const cursor = options.cursor ??= {};
+      cursor.drag = { ...cursor.drag, x: false, y: false, setScale: null, setRange: false };
+    },
+    hooks: { init, destroy },
+  };
 }
 
 export default zoomPlugin;

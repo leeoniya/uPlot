@@ -25,21 +25,26 @@ const start = Date.UTC(2026, 0, 4);
 const dates = Array.from({length: 12 * samplesPerWeek + 1}, (_, i) => start + i * week / samplesPerWeek);
 const values = dates.map((_, i) => Math.cos(2 * Math.PI * i / samplesPerWeek));
 
-const u = new uPlot({
-  width: Math.min(800, window.innerWidth - 32), height: 320,
-  ms: 1,
-  tzDate: ts => uPlot.tzDate(ts, 'UTC'),
-  scales: {x: {range: [Date.UTC(2026, 0, 30), Date.UTC(2026, 2, 10)]}},
-  axes: [{incrs: [week], space: 35, nice: {first: first.checked}}],
-  series: [{}, {stroke: '#1769aa', width: 2}],
-  legend: {show: false},
-  plugins: [panZoomPlugin({
-    plotDrag: [{button: 0, scales: ['x'], action: 'pan'}],
-  })],
-}, [dates, values], document.body);
+const range = [Date.UTC(2026, 0, 30), Date.UTC(2026, 2, 10)];
+let u;
+function createPlot() {
+  // Keep the panned bounds separate from the double-click reset range.
+  const {min, max} = u?.scales.x ?? {};
+  u?.destroy();
+  u = new uPlot({
+    width: Math.min(800, window.innerWidth - 32), height: 320,
+    ms: 1,
+    tzDate: ts => uPlot.tzDate(ts, 'UTC'),
+    scales: {x: {range, min, max}},
+    axes: [{incrs: [week], space: 35, nice: {first: first.checked}}],
+    series: [{}, {stroke: '#1769aa', width: 2}],
+    legend: {show: false},
+    plugins: [panZoomPlugin({
+      plotDrag: [{button: 0, scales: ['x'], action: 'pan'}],
+    })],
+  }, [dates, values], document.body);
+}
 
-first.onchange = () => {
-  u.axes[0].nice.first = first.checked;
-  u.redraw(false, true);
-};
+createPlot();
+first.onchange = createPlot;
 </script>

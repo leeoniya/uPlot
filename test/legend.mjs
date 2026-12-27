@@ -7,7 +7,7 @@ const data = [[0, 50, 100], [10, 20, 30], [40, null, 60], [70, 80, 90]];
 const range = (self, min, max) => [min, max];
 const frame = async () => { await new Promise(requestAnimationFrame); };
 
-async function plot(table, { isolate = false, prox = -1, lock = false, cache } = {}) {
+async function plot(table, { isolate = false, prox = -1, lock = false, cache, first } = {}) {
 	const legends = [];
 	const seriesEvents = [];
 	const scales = [];
@@ -37,6 +37,7 @@ async function plot(table, { isolate = false, prox = -1, lock = false, cache } =
 						return { Value: value == null ? '--' : `v=${value}`, Double: value == null ? '--' : `d=${2 * value}` };
 					},
 				}),
+				...(i == 0 && first),
 			})),
 		],
 		scales: { x: { time: false, range }, y: { range } },
@@ -119,17 +120,17 @@ async function plot(table, { isolate = false, prox = -1, lock = false, cache } =
 
 describe('legend value record ownership', () => {
 	it('reuses distinct scalar records through values and placeholders before hooks', async () => {
-		const f = await plot(false);
+		let formatted;
+		let formats = 0;
+		const f = await plot(false, { first: { value: () => (formats++, formatted) } });
 		const { u } = f;
 		try {
 			const values = u.legend.values;
 			const records = values.slice();
 			assert.equal(new Set(records).size, records.length);
 			assert.deepEqual(records.map(record => record._), ['--', '--', '--', '--']);
-			let formatted;
-			let formats = 0;
+			formats = 0;
 			const observed = [];
-			u.series[1].value = () => (formats++, formatted);
 			u.hooks.setLegend = [self => {
 				assert.equal(self.legend.values === values, true);
 				assert.equal(self.legend.values.every((record, i) => record === records[i]), true);
@@ -182,13 +183,12 @@ describe('legend value record ownership', () => {
 	});
 
 	it('keeps multi-value records caller-owned without copying or mutation', async () => {
-		const f = await plot(true);
+		let result = { Value: null, Double: null };
+		const f = await plot(true, { first: { values: (u, si, idx) => idx == null ? null : result } });
 		const { u } = f;
 		try {
 			const placeholder = u.legend.values[1];
 			const reusable = { Value: 'v=10', Double: 'd=20' };
-			let result;
-			u.series[1].values = () => result;
 			for (const value of [Object.freeze({ Value: 'v=0', Double: 'd=0' }), null, undefined, reusable]) {
 				result = value;
 				u.setLegend({ idx: 0 });
@@ -332,10 +332,9 @@ for (const table of [false, true]) {
 
 		for (const paths of [undefined, false]) {
 			it(`legend visibility changes respect cache.paths=${paths ?? 'auto'}`, async t => {
-				const f = await plot(table, { cache: { paths } });
+				const f = await plot(table, { cache: { paths }, first: { points: { show: true } } });
 				t.after(() => f.destroy());
 				const s = f.u.series[1];
-				s.points.show = () => true;
 				assert.equal(s._paths, null);
 				f.mouse('click', f.row(2).querySelector('.u-label'));
 				await f.assertVisible([true, false, true]);

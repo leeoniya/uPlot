@@ -413,7 +413,7 @@ describe('automatic axis size and overflow padding', () => {
 		const vertical = ['ab', 'abcdefgh\nxy', null];
 		const horizontal = ['one', 'two\nthree', null];
 		const u = await chart([
-			tickAxis(2, horizontal, { lineGap: 1.5, label: 'X title', labelSize: 17 }),
+			tickAxis(2, () => horizontal, { lineGap: 1.5, label: 'X title', labelSize: 17 }),
 			tickAxis(3, vertical, { label: 'Y title', labelSize: 19 }),
 		]);
 		assert.equal(u.axes[0]._size, 35, '7 tick + 3 gap + 10 font + 15 line advance');
@@ -426,10 +426,10 @@ describe('automatic axis size and overflow padding', () => {
 		assert.notEqual(fontContexts.find(ctx => ctx.font === testFont), u.ctx);
 		const widths = u.axes[1]._labelWidths;
 		const count = measured(testFont).length;
-		u.axes[0].lineGap = 2;
+		horizontal[1] = 'two\nthree\nfour';
 		u.redraw(false, true);
 		await Promise.resolve();
-		assert.equal(u.axes[0]._size, 40, 'line advance updates without measuring horizontal widths');
+		assert.equal(u.axes[0]._size, 50, 'another line increases height without measuring horizontal widths');
 		assert.equal(u.axes[1]._labelWidths, widths);
 		assert.equal(measured(testFont).length, count);
 	});
@@ -561,56 +561,51 @@ describe('automatic axis size and overflow padding', () => {
 		});
 	}
 
-	for (const mode of ['rotation', 'tuple overflow']) {
-		it(`measures lazily for ${mode} and never validates stale widths while measurement is skipped`, async () => {
-			let enabled = false;
-			let labels = ['old', null, 'old'];
+	it('measures lazily for rotation and never validates stale widths while measurement is skipped', async () => {
+		let enabled = false;
+		let labels = ['old', null, 'old'];
 
-			const u = await chart([
-				tickAxis(2, () => labels, { rotate: () => enabled && mode === 'rotation' ? 90 : 0 }),
-				{ show: false },
-			]);
-			const axis = u.axes[0];
+		const u = await chart([
+			tickAxis(2, () => labels, { rotate: () => enabled ? 90 : 0 }),
+			{ show: false },
+		]);
+		const axis = u.axes[0];
+		assert.equal(axis._size, 20);
+		assert.deepEqual(measured(testFont), []);
+		assert.equal(fontContexts.filter(ctx => ctx.font === testFont).length, 0);
+
+		for (const text of ['abcdefgh', 'abcdefghijklmnopqrst']) {
+			enabled = false;
+			const count = measured(testFont).length;
+			labels = [text, null, text];
+			u.redraw(false, true);
+			await Promise.resolve();
+			assert.equal(axis._values, labels);
 			assert.equal(axis._size, 20);
-			assert.deepEqual(measured(testFont), []);
-			assert.equal(fontContexts.filter(ctx => ctx.font === testFont).length, 0);
+			assert.deepEqual(u._padding, [0, 0, 0, 0]);
+			assert.equal(measured(testFont).length, count, 'changed formatted strings do not trigger unused width measurements');
+			assert.equal(axis._textKeys, null, 'layouts that do not use widths release the previous labels');
 
-			for (const text of ['abcdefgh', 'abcdefghijklmnopqrst']) {
-				enabled = false;
-				u.padding[1] = u.padding[3] = 0;
-				const count = measured(testFont).length;
-				labels = [text, null, text];
-				u.redraw(false, true);
-				await Promise.resolve();
-				assert.equal(axis._values, labels);
-				assert.equal(axis._size, 20);
-				assert.deepEqual(u._padding, [0, 0, 0, 0]);
-				assert.equal(measured(testFont).length, count, 'changed formatted strings do not trigger unused width measurements');
-				assert.equal(axis._textKeys, null, 'layouts that do not use widths release the previous labels');
+			enabled = true;
+			u.redraw(false, true);
+			await Promise.resolve();
+			const width = text.length * 5;
+			assert.deepEqual(axis._labelWidths, [width, 0, width]);
+			assert.equal(axis._labelValues, labels);
+			assert.deepEqual(measured(testFont).slice(count), [text], 'measure each distinct current string once');
+			assert.equal(axis._size, 10 + width);
+			assert.deepEqual(u._padding, [0, 0, 0, 0]);
 
-				enabled = true;
-				if (mode === 'tuple overflow')
-					u.padding[1] = u.padding[3] = [10, Infinity];
-				u.redraw(false, true);
-				await Promise.resolve();
-				const width = text.length * 5;
-				assert.deepEqual(axis._labelWidths, [width, 0, width]);
-				assert.equal(axis._labelValues, labels);
-				assert.deepEqual(measured(testFont).slice(count), [text], 'measure each distinct current string once');
-				assert.equal(axis._size, mode === 'rotation' ? 10 + width : 20);
-				assert.deepEqual(u._padding, mode === 'rotation' ? [0, 0, 0, 0] : [0, 10 + width / 2, 0, 10 + width / 2]);
-
-				const widths = axis._labelWidths;
-				const measuredCount = measured(testFont).length;
-				labels = labels.slice();
-				u.redraw(false, true);
-				await Promise.resolve();
-				assert.equal(axis._labelValues, labels);
-				assert.equal(axis._labelWidths, widths, 'fresh equal arrays reuse measured widths');
-				assert.equal(measured(testFont).length, measuredCount);
-			}
-		});
-	}
+			const widths = axis._labelWidths;
+			const measuredCount = measured(testFont).length;
+			labels = labels.slice();
+			u.redraw(false, true);
+			await Promise.resolve();
+			assert.equal(axis._labelValues, labels);
+			assert.equal(axis._labelWidths, widths, 'fresh equal arrays reuse measured widths');
+			assert.equal(measured(testFont).length, measuredCount);
+		}
+	});
 
 	it('measures formatted and filtered labels rather than source values', async () => {
 		const u = await chart([
@@ -775,7 +770,9 @@ describe('automatic axis size and overflow padding', () => {
 
 	it('keeps only the current view between layouts, even when a formatter mutates its array', async () => {
 		const labels = ['old', 'two\nlines', 17, null];
-		const u = await chart([{ show: false }, tickAxis(3, () => labels, { splits: [0, 25, 50, 100] })]);
+		const u = await chart([{ show: false }, tickAxis(3, () => labels, { splits: [0, 25, 50, 100] })], {
+			scales: { x: { time: false }, y: {} },
+		});
 		const axis = u.axes[1];
 		const widths = axis._labelWidths;
 		const texts = axis._textKeys;
@@ -800,9 +797,10 @@ describe('automatic axis size and overflow padding', () => {
 			assert.deepEqual(texts, next);
 			assert.deepEqual(measured(testFont).slice(count), misses);
 		}
-		axis.show = false;
-		u.redraw(false, true);
+
+		u.setSeries(1, { show: false });
 		await Promise.resolve();
+		assert.equal(axis._show, false);
 		assert.equal(axis._textKeys, null);
 		assert.equal(axis._labelValues, null);
 		assert.equal(axis._labelWidths, null);
@@ -1003,15 +1001,8 @@ describe('automatic axis size and overflow padding', () => {
 		const nullable = await chart([tickAxis(2, labels), left], { padding: [null, null, null, null] });
 		assert.deepEqual(nullable._padding, auto._padding);
 		assert.deepEqual(nullable.padding, [null, null, null, null]);
-		nullable.padding[1] = 6;
-		nullable.padding[3] = 0;
-		nullable.redraw(false, true);
-		await Promise.resolve();
-		assert.deepEqual(nullable._padding, [17, 6, 0, 0]);
-		nullable.padding[1] = nullable.padding[3] = null;
-		nullable.redraw(false, true);
-		await Promise.resolve();
-		assert.deepEqual(nullable._padding, auto._padding);
+		const mixed = await chart([tickAxis(2, labels), left], { padding: [null, 6, null, 0] });
+		assert.deepEqual(mixed._padding, [17, 6, 0, 0]);
 		assert.deepEqual(measured(testFont), [], 'numeric and null padding do not measure horizontal widths');
 	});
 
