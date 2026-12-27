@@ -2529,13 +2529,30 @@ export default function uPlot(opts, data, then) {
 
 	// manual batching (aka immediate mode), skips microtask queue
 	function batch(fn, _deferHooks = false) {
+		// A nested batch keeps the outer batch's hook deferral.
+		let deferred = deferHooks;
 		queuedCommit = true;
-		deferHooks = _deferHooks;
+		deferHooks ||= _deferHooks;
 
-		fn(self);
+		try {
+			fn(self);
+		}
+		catch (e) {
+			// Free the commit so later updates still draw, starting with fn's partial changes.
+			queuedCommit = false;
+			commit();
+			endBatch(deferred, _deferHooks);
+			throw e;
+		}
+
 		_commit();
+		endBatch(deferred, _deferHooks);
+	}
 
-		if (_deferHooks && hooksQueue.length > 0)
+	function endBatch(deferred, _deferHooks) {
+		if (hooksQueue.length == 0)
+			deferHooks = deferred;
+		else if (_deferHooks)
 			queueMicrotask(flushHooks);
 	}
 

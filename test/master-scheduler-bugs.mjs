@@ -26,10 +26,10 @@ function clearCount(u) {
 	return u.ctx.log.filter(entry => entry[0] == 'clearRect').reduce((count, entry) => count + entry.length - 1, 0);
 }
 
-function throwFromBatch(u, deferHooks) {
+function throwFromBatch(u, deferHooks, change) {
 	let message = '';
 	try {
-		u.batch(() => { throw new Error('expected batch failure'); }, deferHooks);
+		u.batch(() => { change?.(); throw new Error('expected batch failure'); }, deferHooks);
 	}
 	catch (error) {
 		message = error.message;
@@ -37,13 +37,11 @@ function throwFromBatch(u, deferHooks) {
 	assert.equal(message, 'expected batch failure', 'the caller receives the original callback error');
 }
 
-// Reproduced on master 4aa4c1d801fe6f61c07881f037411807bdd3a26b and current source.
-// Skipped until separate scheduler fixes land. Assertions describe the intended
-// behavior; no runtime fix is part of the legend migration.
-describe('known master scheduler bugs', () => {
-	// batch() leaves queuedCommit occupied when its callback throws.
+// Reproduced on master 4aa4c1d801fe6f61c07881f037411807bdd3a26b.
+describe('master scheduler bugs', () => {
+	// batch() left queuedCommit occupied when its callback threw.
 	for (const deferHooks of [false, true]) {
-		it.skip(`schedules later canvas work after a batch callback throws (deferHooks=${deferHooks})`, async () => {
+		it(`schedules later canvas work after a batch callback throws (deferHooks=${deferHooks})`, async () => {
 			const u = await plot();
 			try {
 				const before = clearCount(u);
@@ -55,10 +53,28 @@ describe('known master scheduler bugs', () => {
 			}
 			finally { u.destroy(); }
 		});
+
+		it(`draws and reports changes made before a batch callback throws (deferHooks=${deferHooks})`, async () => {
+			const u = await plot();
+			const delivered = [];
+			u.hooks.setSeries = [(u, i) => delivered.push(i)];
+			try {
+				const before = clearCount(u);
+				throwFromBatch(u, deferHooks, () => u.setSeries(1, { show: false }));
+				assert.deepEqual(delivered, deferHooks ? [] : [1]);
+				await Promise.resolve();
+				assert.equal(clearCount(u) - before, 1, 'the partial batch draws on the next queued commit');
+				assert.equal(u.series[1].show, false);
+				assert.deepEqual(delivered, [1], 'queued hooks are flushed, not abandoned');
+				u.setSeries(2, { show: false });
+				assert.deepEqual(delivered, [1, 2], 'later hooks fire synchronously');
+			}
+			finally { u.destroy(); }
+		});
 	}
 
-	// The same exception path also leaves deferHooks enabled.
-	it.skip('restores ordinary hook delivery after a deferred batch callback throws', async () => {
+	// The same exception path also left deferHooks enabled.
+	it('restores ordinary hook delivery after a deferred batch callback throws', async () => {
 		const u = await plot();
 		let calls = 0;
 		u.hooks.setLegend = [() => calls++];
@@ -70,7 +86,7 @@ describe('known master scheduler bugs', () => {
 		finally { u.destroy(); }
 	});
 
-	it.skip('preserves outer hook deferral across an inner nondeferred batch', async () => {
+	it('preserves outer hook deferral across an inner nondeferred batch', async () => {
 		const u = await plot();
 		const delivered = [];
 		u.hooks.setSeries = [(u, i) => delivered.push(i)];
