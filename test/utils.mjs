@@ -22,6 +22,16 @@ describe('numeric helpers', () => {
 		}
 	});
 
+	it('ignores NaN values at the edges of a min/max scan', () => {
+		assert.deepEqual(getMinMax([NaN, 2, 5, 3], 0, 3), [2, 5]);
+		assert.deepEqual(getMinMax([2, NaN, 5], 0, 2), [2, 5]);
+		assert.deepEqual(getMinMax([NaN, 2, 5], 0, 2, 1), [2, 5]);
+		assert.deepEqual(getMinMax([2, 5, NaN], 0, 2, 1), [2, 5]);
+		assert.deepEqual(getMinMax([NaN, 5, 2], 0, 2, -1), [2, 5]);
+		assert.deepEqual(getMinMax(new Float32Array([NaN, 4, 9]), 0, 2), [4, 9]);
+		assert.deepEqual(getMinMax([NaN, NaN], 0, 1), [Infinity, -Infinity]);
+	});
+
 	it('uses a unit linear threshold by default in both directions', () => {
 		for (const v of [-10, -.5, 0, .5, 10]) {
 			assert.equal(asinh(v), Math.asinh(v));
