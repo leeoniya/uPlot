@@ -231,7 +231,9 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 	const stop = last + dir;
 	let isolated;
 
-	for (let i = start; ; i = run) {
+	for (;;) {
+		// Initializing i here keeps the two loop headers distinct in V8 bytecode.
+		let i = start;
 		while (i != stop && ys[i] !== null)
 			i += dir;
 
@@ -247,7 +249,7 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 		while ((next = ys[i + dir]) === null)
 			i += dir;
 
-		run = i + dir;
+		start = run = i + dir;
 
 		let frPx = pixelForX(xs[align <= 0 ? before : fr]);
 		let toPx = pixelForX(xs[align >= 0 ? run : i]);

@@ -2205,14 +2205,15 @@ function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 	let run = first;
 	const stop = last + dir;
 	let isolated;
-	for (let i = start;; i = run) {
+	for (;;) {
+		let i = start;
 		while (i != stop && ys[i] !== null) i += dir;
 		const before = i - dir;
 		if (before == run && ys[run] != null && paths._isolated) (isolated ??= paths._isolated = []).push(run);
 		if (i == stop) break;
 		let fr = i, next;
 		while ((next = ys[i + dir]) === null) i += dir;
-		run = i + dir;
+		start = run = i + dir;
 		let frPx = pixelForX(xs[align <= 0 ? before : fr]);
 		let toPx = pixelForX(xs[align >= 0 ? run : i]);
 		if (toPx >= frPx) {
