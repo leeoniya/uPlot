@@ -1,4 +1,4 @@
-import { PI, abs, ceil, clamp, cos, isArr, max, round, sin, EMPTY_ARR } from './utils.js';
+import { PI, abs, ceil, clamp, cos, isArr, max, round, sin } from './utils.js';
 
 const measureContexts = new Map();
 
@@ -28,25 +28,26 @@ function textWidth(ctx, text) {
 
 function measureAxisLabels(axis, pxRatio) {
 	// Sizing and overflow can both request widths in the same layout.
-	if (axis._valueWidths && !axis._prevValues)
+	let prev = axis._prevValues;
+	if (axis._valueWidths && !prev)
 		return;
 
 	let values = axis._values;
 	let widths = axis._valueWidths ??= [];
 	let alt = axis.emph?.show && axis.emph.font;
-	// Emphasis can change the font without changing the formatted value.
-	let prev = !alt && (axis._prevValues ?? EMPTY_ARR);
+
 	let byValue, baseCtx, emphCtx;
 	for (let i = 0; i < values.length; i++) {
 		let value = values[i];
-		if (prev) {
+		// Emphasis can change the font without changing the formatted value.
+		if (prev && !alt) {
 			if (value === prev[i])
 				continue;
 
 			// Index the previous view before overwriting its first changed width.
 			if (!byValue) {
 				byValue = new Map();
-				for (let j = 0; j < prev.length; j++)
+				for (let j = 0; j < widths.length; j++)
 					byValue.set(prev[j], widths[j]);
 			}
 		}
@@ -57,7 +58,6 @@ function measureAxisLabels(axis, pxRatio) {
 				(emphCtx ??= measureContext(alt[0])) :
 				(baseCtx ??= measureContext(axis.font[0]));
 			width = textWidth(ctx, '' + value) / pxRatio;
-			byValue?.set(value, width);
 		}
 		widths[i] = width;
 	}
@@ -97,12 +97,12 @@ export function axisSize(self, values, axisIdx) {
 
 	if (vertical || rotate != 0) {
 		measureAxisLabels(axis, pxRatio);
-		let { _values, _valueWidths } = axis;
+		let widths = axis._valueWidths;
 		// A blank label has zero width but still reserves height; hidden labels do not.
 		let width = -1;
-		for (let i = 0; i < _valueWidths.length; i++) {
-			if (_values[i] != null)
-				width = max(width, _valueWidths[i]);
+		for (let i = 0; i < widths.length; i++) {
+			if (values[i] != null)
+				width = max(width, widths[i]);
 		}
 		if (width >= 0)
 			extent = vertical ? width : width * abs(rotation(rotate, sin)) + height / 2 * rotation(rotate, cos);

@@ -1456,16 +1456,21 @@ export default function uPlot(opts, data, then) {
 			// Only horizontal callbacks need ticks early. Only vertical axes reserve from hints.
 			axis._sizeHint = dynamic ? (isVt ? axisSizeHint : null) : size;
 
+			splitKeys[i] = {
+				fn: isFn(axis.splits),
+				// A negative length disables reuse for dynamic selection inputs.
+				dim: isFn(axis.space) || isFn(axis.incrs) ? -1 : 0,
+			};
+
 			axis.size   = fnOrSelf(size);
 			axis.space  = fnOrSelf(axis.space);
 			axis.rotate = fnOrSelf(axis.rotate);
-
 
 			let logExp = axis._log = distr == 3 && axis.logExp && (log == 2 ? log2 : log10);
 
 			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (log == 2 ? binIncrs : log10ExpIncrs) :
 				distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
-			splitKeys[i] = { custom: isFn(axis.splits) };
+
 			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ?
 				(ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) :
 				distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
@@ -1614,8 +1619,8 @@ export default function uPlot(opts, data, then) {
 		else {
 			// Custom splits can read the data even when the bounds stay the same.
 			splitKeys.forEach(key => {
-				if (key.custom)
-					key.min = null;
+				if (key.fn)
+					key.force = null;
 			});
 		}
 

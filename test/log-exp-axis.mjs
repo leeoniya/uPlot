@@ -73,6 +73,15 @@ describe('axis.logExp', () => {
 		finally { u.destroy(); }
 	});
 
+	it('selects a new increment when the data span stays constant but the exponent span changes', async t => {
+		const u = plot(2, [1, 4], 192, { logExp: true });
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		checkTicks(u, .5, [0, .5, 1, 1.5, 2]);
+		u.batch(() => u.setRange('y', 3, 6));
+		checkTicks(u, .25, [1.75, 2, 2.25, 2.5]);
+	});
+
 	it('includes decimal grid endpoints despite rounding in the source bounds', async () => {
 		const range = [10 ** 9.3 * (1 + 2 * Number.EPSILON), 10 ** 9.7 * (1 - 2 * Number.EPSILON)];
 		const u = plot(10, range, 210, { logExp: true });

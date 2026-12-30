@@ -75,6 +75,23 @@ describe('precision: source scale ranging and axis splits', function() {
 });
 
 describe('precision: numeric axis increment selection', () => {
+	it('rechecks half-ULP ties on a constant-span pan in either direction', async t => {
+		const u = new uPlot({
+			width: 800, height: 320, padding: [0, 0, 0, 0],
+			scales: { x: { time: false } },
+			axes: [{ space: 100, incrs: [.5, 1] }, { show: false }],
+			series: [{}, {}],
+		}, [[0, 2], [0, 1]], document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		const x = u.axes[0];
+		assert.equal(x._found[0], .5);
+		u.batch(() => u.setRange('x', 4503599627370497, 4503599627370499));
+		assert.equal(x._found[0], 1);
+		u.batch(() => u.setRange('x', 0, 2));
+		assert.equal(x._found[0], .5);
+	});
+
 	for (const magnitude of [1e17, 1e18]) {
 		for (const sign of [1, -1]) {
 			for (const axisIdx of [0, 1]) {

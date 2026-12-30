@@ -199,7 +199,7 @@ function findIncr(minVal, maxVal, incrs, dim, minSpace, log) {
 	minSpace = max(1, minSpace);
 
 	// Exclude half-ULP ties as well as increments that cannot advance at all.
-	let minIncr = max(abs(minVal), abs(maxVal)) * (Number.EPSILON / 2);
+	let minIncr = max(-minVal, maxVal) * 2 ** -53;
 
 	let delta = maxVal - minVal;
 
@@ -229,13 +229,14 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 		let scale = self.scales[axis.scale];
 		let {min: lo, max: hi} = scale;
 		let grid = scale.axis == i ? scale._grid : null;
+		let prevSpace = axis._space;
 
 		// A lock or pan keeps the automatic grid at the same pixel spacing.
 		// Allow subtraction error in the span, capped as in makeIncrRound().
 		if (grid && !scale._raw) {
 			let mag = max(-lo, hi);
 			let tol = min(grid.incr * 1e-7, max(mag, -grid.min, grid.max) * Number.EPSILON * 2);
-			if (!scale._lock || fullDim / grid.count != axis._space ||
+			if (!scale._lock || fullDim / grid.count != prevSpace ||
 				mag / grid.incr >= 1e15 || abs((hi - lo) - (grid.max - grid.min)) > tol)
 				grid = scale._grid = null;
 		}
@@ -243,13 +244,19 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 		if (!axis._show)
 			return;
 
-		let prevSpace = axis._space;
+		let key = splitKeys[i];
+		let sameBounds = key.lo == lo && key.hi == hi;
+		let splits = axis._splits;
 		let prevFound = axis._found;
 		let found;
 		if (lo == null || fullDim <= 0)
 			found = [0, axis._space = 0];
 		else if (grid)
 			found = [grid.incr, axis._space = fullDim / grid.count];
+		// A pan is safe if neither range's half-ULP limit can exclude a one-pixel increment.
+		else if (splits && key.dim == fullDim && (sameBounds || !axis._log &&
+			hi - lo == key.hi - key.lo && max(-lo, hi, -key.lo, key.hi) * 2 ** -53 * fullDim < hi - lo))
+			found = prevFound;
 		else {
 			let minSpace = axis._space = axis.space(self, i, lo, hi, fullDim);
 			let incrs = axis.incrs(self, i, lo, hi, fullDim, minSpace);
@@ -257,8 +264,10 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 		}
 
 		let [_incr, _space] = axis._found = found;
+		if (key.dim >= 0)
+			key.dim = grid || !_space ? 0 : fullDim;
 
-		if (_space == 0) {
+		if (!_space) {
 			axis._emphs = axis._valueWidths = null;
 			axis._splits = axis._values = [];
 			axis._rotate = 0;
@@ -267,31 +276,33 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 
 		let ordinal = scale.distr == 2;
 		// After a pan, keep the increment but do not move the grid with the viewport.
-		let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
-		let splits = prevFound?.[0] == _incr ? axis._splits : null;
-		let key = splitKeys[i];
+		let forceMin = ordinal || lo == grid?.min && hi == grid.max;
+		if (prevFound?.[0] != _incr)
+			splits = null;
+
 		// Built-in generators do not use pixel spacing once the increment is known.
-		let same = splits != null && key.min == lo && key.max == hi && key.forceMin == forceMin && key.asinh == scale._asinh &&
-			(!key.custom || prevFound[1] == _space && prevSpace == axis._space);
+		let same = splits && sameBounds && key.force == forceMin && key.asinh == scale._asinh &&
+			(!key.fn || prevFound[1] == _space && prevSpace == axis._space);
 
 		if (!same) {
 			let prev = splits;
 			splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
-			key.min = lo;
-			key.max = hi;
-			key.forceMin = forceMin;
+			key.lo = lo;
+			key.hi = hi;
+			key.force = forceMin;
 			key.asinh = scale._asinh;
 
 			// A pan can move the bounds without changing any visible tick.
-			same = prev === splits;
-			if (!same) {
-				same = prev?.length == splits.length;
-				for (let j = 0; same && j < splits.length; j++)
+			let j = splits.length;
+			same = prev?.length == j;
+			if (prev !== splits) {
+				while (same && j--)
 					same = splits[j] === prev[j];
 			}
 		}
 
 		// Label filters can depend on pixel spacing or the visible data, not just the ticks.
+		let values = axis._values;
 		let filter = axis.filter !== retArg1;
 		if (!same || filter) {
 			if (ordinal)
@@ -303,8 +314,8 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 				let time = tzDate && scale.time;
 				let _emphs = axis._emphs ?? [];
 				let any = false;
-				_emphs.length = splits.length;
-				for (let j = 0; j < splits.length; j++) {
+				let len = _emphs.length = splits.length;
+				for (let j = 0; j < len; j++) {
 					// TODO: Explore sharing DateZoned instances across split generation, emphasis, and formatting.
 					let value = time ? tzDate(splits[j]) : splits[j];
 					_emphs[j] = emph.show === true ? (time ? timeMark(value, _incr) : value === 0) :
@@ -318,12 +329,12 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 				splits = axis.filter(self, emph?.show ? splits.slice() : splits, i, _space, _incr);
 
 			// Until measurement, the widths still correspond to the previous values.
-			axis._prevValues = axis._valueWidths && axis._values;
-			axis._values = axis.values(self, splits, i, _space, _incr);
+			axis._prevValues = axis._valueWidths && values;
+			values = axis._values = axis.values(self, splits, i, _space, _incr);
 		}
 
 		// Rotation can change with pixel spacing even when the values do not.
-		axis._rotate = axis.side == 2 ? axis.rotate(self, axis._values, i, _space) : 0;
+		axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
 
 	});
 }

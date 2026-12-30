@@ -96,6 +96,8 @@ function genTimeStuffs(ms) {
 		mo = d  * 30,
 		y  = d  * 365;
 
+	const midnight = (start, tz) => roundDec(resolveMidnight(start, tz) * ms, 3);
+
 	// Date cannot advance by less than 1 ms. Millisecond timestamps also need whole steps.
 	let subSecIncrs = (ms == 1 ? wholeIncrs : decIncrs).filter(i => i >= ms && i < s);
 
@@ -173,28 +175,19 @@ function genTimeStuffs(ms) {
 				return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
 
 			let minDate = tzDate(scaleMin);
-
-			// Hourly and finer ticks need no calendar correction after the first tick.
-			if (foundIncr <= h) {
-				let splits = [];
-				let split = roundDec(floorSOP(minDate, PERIOD_DAY) * ms, 3);
-				split += incrRoundUp(roundDec(minDate * ms, 3) - split, foundIncr);
-				for (; split <= scaleMax; split += foundIncr) {
-					if (split >= scaleMin)
-						splits.push(split);
-				}
-				return splits;
-			}
-
-			let axis = self.axes[axisIdx];
-			let nice = axis.nice;
+			let {nice, _splits} = self.axes[axisIdx];
 			let period = foundIncr >= y ? PERIOD_YEAR : foundIncr >= mo ? PERIOD_MONTH : null;
-			let isDays = period == null && foundIncr >= d;
-			let start = guessSOP(minDate, period != null ? PERIOD_YEAR : isDays ? PERIOD_MONTH : PERIOD_DAY);
+			let isDays = !period && foundIncr >= d;
+			let start = guessSOP(minDate, period ? PERIOD_YEAR : isDays ? PERIOD_MONTH : PERIOD_DAY);
 			let offset = 0;
 			let stride = foundIncr;
-			let step;
-			if (period == PERIOD_YEAR) {
+			let base, step;
+			if (foundIncr <= h) {
+				// Fixed intervals need the actual midnight to align the first tick.
+				base = midnight(start, minDate.tz);
+				offset = incrRoundUp(roundDec(minDate * ms, 3) - base, foundIncr);
+			}
+			else if (period == PERIOD_YEAR) {
 				let years = foundIncr / y;
 				if (onlyWhole(years)) {
 					let year = getFullYear(minDate);
@@ -214,26 +207,24 @@ function genTimeStuffs(ms) {
 				offset = foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 			}
 
-			// Check the alignment before resolving midnight in the chart's time zone.
 			// The excluded ticks bound the pan even across DST and variable-length months.
-			if (cached && cached === axis._splits && prevIncr == foundIncr && prevStart == start && prevOffset == offset &&
+			if (cached && cached === _splits && prevIncr == foundIncr && prevStart == start && prevOffset == offset &&
 				before < scaleMin && scaleMin <= cached[0] && cached.at(-1) <= scaleMax && scaleMax < after)
 				return cached;
 
 			prevIncr = foundIncr;
 			prevStart = start;
 			prevOffset = offset;
-			before = -inf;
 			let splits = [];
-			let split = roundDec(resolveMidnight(start, minDate.tz) * ms, 3) + offset;
-			let prev = -inf;
+			let split = (base ?? midnight(start, minDate.tz)) + offset;
+			let prev = before = -inf;
 			for (;; split += stride) {
-				if (period != null)
+				if (period)
 					split = floorSOP(tzDate(split), period).getTime() * ms;
 				else if (isDays) {
 					let date = tzDate(split);
 					let adjust = midnightOffset(date) * m;
-					if (adjust != 0) {
+					if (adjust) {
 						let next = tzDate(split + adjust);
 						// Do not move into the previous date when midnight is skipped.
 						if (adjust > 0 || getDate(next) == getDate(date)) {
@@ -244,8 +235,7 @@ function genTimeStuffs(ms) {
 
 					// rolled over into next month onto non-divisible incr, reset baseline
 					if (nice.first && (getDate(date) - 1) % step > 0) {
-						date = floorSOP(date, PERIOD_MONTH);
-						split = date.getTime() * ms;
+						split = floorSOP(date, PERIOD_MONTH).getTime() * ms;
 
 						// make sure we're not rendering a collision between 31 and 1
 						if (split > prev && split - prev < foundIncr * 0.7)
@@ -257,10 +247,10 @@ function genTimeStuffs(ms) {
 						break;
 					prev = split;
 				}
-				else if (nice.dst && getHours(tzDate(split)) % step > 0)
+				else if (step && nice.dst && getHours(tzDate(split)) % step > 0)
 					split += getHours(tzDate(split - h)) % step == 0 ? -h : h;
 
-				if (split > scaleMax)
+				if (!(split <= scaleMax))
 					break;
 				if (split >= scaleMin)
 					splits.push(split);
@@ -276,11 +266,11 @@ function genTimeStuffs(ms) {
 	// Only mark the exact start of the next larger unit, even if ticks skip a boundary.
 	function timeAxisMark(date, incr) {
 		return incr < y &&
-			(incr < mo || getMonth(date)   == 0) &&
-			(incr < d  || getDate(date)    == 1) &&
-			(incr < h  || getHours(date)   == 0) &&
-			(incr < m  || getMinutes(date) == 0) &&
-			(incr < s  || getSeconds(date) == 0) &&
+			(incr < mo || !getMonth(date)) &&
+			(incr < d  || getDate(date) == 1) &&
+			(incr < h  || !getHours(date)) &&
+			(incr < m  || !getMinutes(date)) &&
+			(incr < s  || !getSeconds(date)) &&
 			date.getMilliseconds() == 0;
 	}
 
@@ -309,7 +299,7 @@ export function timeAxisStamps(stampCfg, fmtDate) {
 // currently we ignore this for months since they're *nearly* uniform and the added complexity is not worth it
 export function timeAxisVals(tzDate, stamps) {
 	return (self, splits, axisIdx, foundSpace, foundIncr) => {
-		let row = stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
+		let row = stamps.find(s => foundIncr >= s[0]) || stamps.at(-1);
 		let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] = row;
 		let prev;
 

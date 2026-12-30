@@ -682,6 +682,45 @@ describe('single-pass layout', () => {
 		}
 	});
 
+	it('reuses static tick selection across fixed bounds and pans, but not zoom, resize or forced layout', async t => {
+		const { u } = plot({ axes: [{ space: 50, incrs: [10, 20] }, { size: 100 }] });
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		const [x, y] = u.axes;
+		const initialX = x._found, initialY = y._found;
+		assert.deepEqual(initialX, [10, 50]);
+		u.batch(() => u.setData([[15, 65, 115], data[1]]));
+		assert.equal(x._found, initialX);
+		assert.equal(y._found, initialY);
+		assert.deepEqual(x._splits, [20, 30, 40, 50, 60, 70, 80, 90, 100, 110]);
+		u.batch(() => u.setRange('x', 0, 50));
+		assert.deepEqual(x._found, [10, 100]);
+		u.batch(() => u.setSize({ width: 300, height: 400 }));
+		assert.deepEqual(x._found, [20, 80]);
+		u.batch(() => u.setSize({ width: 200, height: 400 }));
+		assert.deepEqual(x._found, [0, 0]);
+		u.batch(() => u.setSize({ width: 300, height: 400 }));
+		assert.deepEqual(x._found, [20, 80]);
+		assert.equal(y._found, initialY);
+		u.batch(() => u.redraw(false, true));
+		assert.notEqual(y._found, initialY);
+	});
+
+	it('reevaluates dynamic space and incrs independently at unchanged bounds and dimensions', async t => {
+		let space = 50, incr = 10;
+		const { u } = plot({ axes: [
+			{ space: () => space, incrs: [10, 20] },
+			{ size: 100, incrs: () => [incr] },
+		] });
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.deepEqual(u.axes.map(a => a._found[0]), [10, 10]);
+		space = 60;
+		incr = 25;
+		u.batch(() => u.setPxRatio(2));
+		assert.deepEqual(u.axes.map(a => a._found[0]), [20, 25]);
+	});
+
 	it('reuses custom splits until spacing, data or the scale changes', async t => {
 		let minSpace = 40, calls = 0, formats = 0;
 		const { u } = plot({

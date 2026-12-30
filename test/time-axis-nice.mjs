@@ -132,6 +132,22 @@ for (const ms of [1, 1e-3]) {
 			assert.deepEqual(axis._splits, ticks);
 		});
 
+		it('reuses hourly and subsecond ticks until either edge crosses a tick', () => {
+			const start = timestamp('2024-11-03T01:00:00-05:00');
+			for (const step of [hour * ms, 250 * ms]) {
+				const axis = { nice: { dst: true, first: false } };
+				const chart = { axes: [axis] };
+				const generate = generator(chicago);
+				const pan = delta => axis._splits = generate(chart, 0, start + delta, start + 3 * step + delta, step);
+				const ticks = pan(10 * ms);
+				assert.deepEqual(ticks, [start + step, start + 2 * step, start + 3 * step]);
+				assert.equal(pan(20 * ms), ticks);
+				assert.deepEqual(pan(step), [...ticks, start + 4 * step]);
+				assert.deepEqual(pan(10 * ms), ticks);
+				assert.deepEqual(pan(0), [start, ...ticks]);
+			}
+		});
+
 		it('uses the actual next tick across DST and a leap-year February', () => {
 			for (const { min, max, incr = day } of [
 				...transitions,

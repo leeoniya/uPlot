@@ -175,8 +175,22 @@ describe('bar chart plugin demo', () => {
 	const labelWidth = label => String(label).length * parseFloat(u.axes[0].font[0]) / 2 / u.pxRatio;
 	const longestWidth = () => Math.max(...u.axes[0]._values.map(labelWidth));
 
+	function assertMeasurements(key, offset, labels) {
+		const actual = measurements[key].slice(offset);
+		assert.deepEqual(new Set(actual), new Set(labels), `newly measured ${key} labels`);
+		// Different categories can truncate to the same text.
+		let start = 0;
+		for (const text of actual) {
+			const index = labels.indexOf(text, start);
+			assert.notEqual(index, -1, 'at most one measurement per tick, in axis order');
+			start = index + 1;
+		}
+		if (key === 'x')
+			assert.deepEqual(u.axes[0]._valueWidths, u.axes[0]._values.map(labelWidth));
+	}
+
 	function assertInitialXMeasurements() {
-		assert.deepEqual(measurements.x, [...new Set(fullLabels())], 'one measurement per distinct category');
+		assertMeasurements('x', 0, fullLabels());
 	}
 
 	// Call the checker after each selection change on this axis; DPR invalidates even retained labels.
@@ -185,10 +199,9 @@ describe('bar chart plugin demo', () => {
 		let previous = new Set(axis._values);
 		let ratio = u.pxRatio, offset = measurements[key].length;
 		return () => {
-			const current = new Set(axis._values);
-			const expected = [...current].filter(text => text != null && (u.pxRatio !== ratio || !previous.has(text)));
-			assert.deepEqual(measurements[key].slice(offset), expected, `newly measured ${key} labels`);
-			previous = current;
+			const expected = axis._values.filter(text => text != null && (u.pxRatio !== ratio || !previous.has(text)));
+			assertMeasurements(key, offset, expected);
+			previous = new Set(axis._values);
 			ratio = u.pxRatio;
 			offset = measurements[key].length;
 		};
