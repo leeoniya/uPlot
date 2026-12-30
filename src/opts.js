@@ -860,6 +860,12 @@ export function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
 export const xScaleOpts = {
 	time: FEAT_TIME,
 	auto: true,
+	// Reserve these slots before merging options so scales share a property order.
+	range: undefined,
+	scan: undefined,
+	clamp: undefined,
+	from: undefined,
+	axis: undefined,
 	distr: 1,
 	log: 10,
 	asinh: null,

@@ -633,6 +633,9 @@ export default function uPlot(opts, data, then) {
 
 				// caches for expensive ops like asinh() & log()
 				sc._min = sc._max = null;
+
+				// Reserve runtime fields before derived scales copy the parent, not on first use.
+				sc._lock = sc._asinh = sc._tickFit = sc._raw = sc._grid = undefined;
 			}
 
 			sc.valToPct = initValToPct(sc);

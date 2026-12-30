@@ -1434,6 +1434,11 @@ function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
 const xScaleOpts = {
 	time: true,
 	auto: true,
+	range: void 0,
+	scan: void 0,
+	clamp: void 0,
+	from: void 0,
+	axis: void 0,
 	distr: 1,
 	log: 10,
 	asinh: null,
@@ -3366,6 +3371,7 @@ function uPlot(opts, data, then) {
 				sc.auto = fnOrSelf(sc.auto);
 				sc._policy = rangeYPolicy;
 				sc._min = sc._max = null;
+				sc._lock = sc._asinh = sc._tickFit = sc._raw = sc._grid = void 0;
 			}
 			sc.valToPct = initValToPct(sc);
 			let scan = sc.scan;
