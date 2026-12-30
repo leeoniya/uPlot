@@ -1406,7 +1406,8 @@ var uPlot = (function() {
 		paths: undef,
 		fillTo: undef,
 		pxAlign: undef,
-		points
+		points,
+		minAbs: undef
 	});
 	function makeXYSeriesOpts(i) {
 		if (i == 0) return null;
@@ -1431,7 +1432,6 @@ var uPlot = (function() {
 		s.values = null;
 		s.min = inf;
 		s.max = -1e400;
-		s.clip = s.path = null;
 		return s;
 	}
 	function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
@@ -3855,7 +3855,10 @@ var uPlot = (function() {
 			}
 		}
 		function initSeries(s, i) {
-			if (s._band != null || s._bandClip) resetSeriesBands(s);
+			if (i > 0) {
+				s._barSpan = null;
+				resetSeriesBands(s);
+			}
 			s.scan = s.scan ?? s.auto ?? (mode == 2 || i > 0);
 			if (mode == 1) s.idxs = idxs;
 			else if (i > 0) s.facets.forEach((f) => {

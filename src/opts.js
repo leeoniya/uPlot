@@ -795,6 +795,7 @@ const makeDataSeriesOpts = points => ({
 	fillTo: undef,
 	pxAlign: undef,
 	points,
+	minAbs: undef,
 });
 
 export function makeXYSeriesOpts(i) {
@@ -826,7 +827,6 @@ export function makeSeriesOpts(i) {
 	s.values = null;
 	s.min = inf;
 	s.max = -inf;
-	s.clip = s.path = null;
 	return s;
 }
 

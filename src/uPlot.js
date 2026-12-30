@@ -1323,9 +1323,11 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function initSeries(s, i) {
-		// A copied live series can otherwise link a band to itself.
-		if (s._band != null || s._bandClip)
+		// A copied live series can carry stale bar spacing or link a band to itself.
+		if (i > 0) {
+			s._barSpan = null;
 			resetSeriesBands(s);
+		}
 
 		// auto is a deprecated name for scan.
 		s.scan = s.scan ?? s.auto ?? (mode == 2 || i > 0);

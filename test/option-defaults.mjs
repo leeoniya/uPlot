@@ -41,6 +41,29 @@ it('keeps the same property order for common overrides and added series', t => {
 	assert.deepEqual(opts.points, { size: 7 });
 });
 
+it('keeps data series keys stable as bar, asinh and band caches fill', t => {
+	const u = chart(t, {
+		scales: { x: { time: false }, z: { distr: 4 } },
+		series: [{}, {}, {}],
+		bands: [{ series: [1, 2], fill: 'blue' }],
+	});
+	u.addSeries({ scale: 'z', paths: uPlot.paths.bars(), fill: 'red' });
+	const [, upper, lower, bars] = u.series;
+	const keys = Object.keys(upper);
+	assert.deepEqual(Object.keys(bars), keys);
+	assert.equal('path' in bars, false);
+	assert.equal('clip' in bars, false);
+
+	u.batch(() => u.setData([[0, 2, 3], [4, 5, 6], [1, 2, 3], [8, -2, 4]]));
+	assert.deepEqual(bars._barSpan, [2, 3]);
+	assert.equal(bars.minAbs, 2);
+	assert.equal(upper._band, 0);
+	assert.equal(upper._bandFill, -1);
+	assert.ok(lower._bandClip);
+	for (const s of [upper, lower, bars])
+		assert.deepEqual(Object.keys(s), keys);
+});
+
 it('merges nested overrides without sharing mutable defaults', t => {
 	const opts = {
 		axes: [{ grid: { width: 3 }, nice: { first: true } }],

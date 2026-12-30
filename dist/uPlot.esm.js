@@ -1420,7 +1420,8 @@ const makeDataSeriesOpts = (points) => ({
 	paths: undef,
 	fillTo: undef,
 	pxAlign: undef,
-	points
+	points,
+	minAbs: undef
 });
 function makeXYSeriesOpts(i) {
 	if (i == 0) return null;
@@ -1445,7 +1446,6 @@ function makeSeriesOpts(i) {
 	s.values = null;
 	s.min = inf;
 	s.max = -inf;
-	s.clip = s.path = null;
 	return s;
 }
 function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
@@ -3924,7 +3924,10 @@ function uPlot(opts, data, then) {
 		}
 	}
 	function initSeries(s, i) {
-		if (s._band != null || s._bandClip) resetSeriesBands(s);
+		if (i > 0) {
+			s._barSpan = null;
+			resetSeriesBands(s);
+		}
 		s.scan = s.scan ?? s.auto ?? (mode == 2 || i > 0);
 		if (mode == 1) s.idxs = idxs;
 		else if (i > 0) s.facets.forEach((f) => {
