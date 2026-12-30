@@ -3,8 +3,6 @@ import {
 } from './feats.js';
 
 import {
-	assign,
-
 	abs,
 	min,
 	max,
@@ -354,7 +352,9 @@ export function legendFill(self, seriesIdx) {
 	return self.series[seriesIdx].fill(self, seriesIdx);
 }
 
-const detailOpts = {
+const makeDetailOpts = (show, asTable) => ({
+	show,
+	asTable,
 	transpose: false,
 	filter: null,
 	sort: null,
@@ -368,23 +368,21 @@ const detailOpts = {
 		dash: "solid",
 	},
 	idx: null,
-};
+});
 
-export const legendOpts = {
-	...detailOpts,
-	show: true,
-	live: true,
-	asTable: null,
-	side: 2,
-	isolate: false,
-};
+export function makeLegendOpts() {
+	let opts = makeDetailOpts(true, null);
+	opts.live = true;
+	opts.side = 2;
+	opts.isolate = false;
+	return opts;
+}
 
-export const tooltipOpts = {
-	...detailOpts,
-	show: false,
-	asTable: true,
-	gap: 12,
-};
+export function makeTooltipOpts() {
+	let opts = makeDetailOpts(false, true);
+	opts.gap = 12;
+	return opts;
+}
 
 function cursorPointShow(self, si) {
 	let o = self.cursor.points;
@@ -435,7 +433,14 @@ function filtTarg(self, targ, handle, onlyTarg = true) {
 	};
 }
 
-export const cursorOpts = {
+function dragClick(self, e) {
+	e.stopPropagation();
+	e.stopImmediatePropagation();
+}
+
+const focusDist = (self, seriesIdx, dataIdx, valPos, curPos) => valPos - curPos;
+
+export const makeCursorOpts = mode => ({
 	show: true,
 	x: true,
 	y: true,
@@ -465,20 +470,16 @@ export const cursorOpts = {
 		setRange: true,
 		setScale: null,
 		x: true,
-		y: false,
+		y: mode == 2,
 		dist: 0,
 		uni: null,
-		click: (self, e) => {
-		//	e.preventDefault();
-			e.stopPropagation();
-			e.stopImmediatePropagation();
-		},
+		click: dragClick,
 		_x: false,
 		_y: false,
 	},
 
 	focus: {
-		dist: (self, seriesIdx, dataIdx, valPos, curPos) => valPos - curPos,
+		dist: focusDist,
 		prox: -1,
 		bias: 0,
 	},
@@ -497,81 +498,57 @@ export const cursorOpts = {
 	trackDists: false,
 	dists: null,
 
+	sync: undefined,
 	event: null,
-};
-
-const axisLines = {
-	show: true,
-	stroke: "rgba(0,0,0,0.07)",
-	width: 2,
-//	dash: [],
-};
-
-const grid = assign({}, axisLines, {
-	filter: retArg1,
 });
 
-const ticks = assign({}, grid, {
-	size: 10,
-});
-
-const border = assign({}, axisLines, {
-	show: false,
-});
+function makeAxisLines(show, size) {
+	let lines = {show, stroke: "rgba(0,0,0,0.07)", width: 2};
+	if (show)
+		lines.filter = retArg1;
+	if (size != null)
+		lines.size = size;
+	return lines;
+}
 
 const font      = '12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
 const labelFont = "bold " + font;
 const lineGap = 1.5;	// font-size multiplier
-const nice = { dst: true, first: false };
-
-export const xAxisOpts = {
-	show: true,
-	dom: true,
-	scale: "x",
-	stroke: hexBlack,
-	space: 50,
-	nice,
-	gap: 5,
-	alignTo: 1,
-	labelFont,
-	side: 2,
-//	class: "x-vals",
-//	incrs: timeIncrs,
-//	values: timeVals,
-//	filter: retArg1,
-	grid,
-	ticks,
-	border,
-	font,
-	lineGap,
-	rotate: 0,
-};
 
 export const yAxisSpace = 30;
 
-export const yAxisOpts = {
-	...xAxisOpts,
-	scale: "y",
-	space: yAxisSpace,
-	ramp: 1,
-	exact: false,
-	side: 3,
-};
+export const makeAxisOpts = i => ({
+	show: true,
+	dom: true,
+	scale: i == 0 ? "x" : "y",
+	stroke: hexBlack,
+	space: i == 0 ? 50 : yAxisSpace,
+	nice: {dst: true, first: false},
+	gap: 5,
+	alignTo: 1,
+	label: undefined,
+	labelFont,
+	labelGap: undefined,
+	labelSize: undefined,
+	side: i == 0 ? 2 : 3,
+	ramp: i == 0 ? undefined : 1,
+	exact: i == 0 ? undefined : false,
+	size: undefined,
+	incrs: undefined,
+	splits: undefined,
+	values: undefined,
+	filter: undefined,
+	grid: makeAxisLines(true),
+	ticks: makeAxisLines(true, 10),
+	border: makeAxisLines(false),
+	font,
+	lineGap,
+	rotate: 0,
+});
 
 export const numSeriesLabel = "Value";
 export const timeSeriesLabel = "Time";
 
-export const xSeriesOpts = {
-	show: true,
-	scale: "x",
-	sorted: 1,
-//	label: "Time",
-//	value: v => stamp(new Date(v * 1e3)),
-
-	// internal caches
-	min: inf,
-	max: -inf,
-};
 
 export function makeNumAxisVals(format) {
 	return (self, splits) => {
@@ -796,54 +773,60 @@ function seriesPointsShow(self, si) {
 	return idxs[1] - idxs[0] <= maxPts;
 }
 
-const facet = {
-	scale: null,
-	sorted: 0,
-
-	// internal caches
-	min: inf,
-	max: -inf,
-};
+const makeFacet = scale => ({scale, sorted: 0, min: inf, max: -inf});
 
 const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
 
-export const xySeriesOpts = {
+// Reserve common options before merging overrides, regardless of their order.
+const makeDataSeriesOpts = points => ({
 	show: true,
 	sorted: 0,
 	gaps,
 	alpha: 1,
-	facets: [
-		assign({}, facet, {scale: 'x'}),
-		assign({}, facet, {scale: 'y'}),
-	],
-};
+	scan: undefined,
+	label: undefined,
+	value: undefined,
+	stroke: undefined,
+	fill: undefined,
+	width: undefined,
+	paths: undefined,
+	fillTo: undefined,
+	pxAlign: undefined,
+	points,
+});
 
-export const ySeriesOpts = {
-	scale: "y",
-	sorted: 0,
-	show: true,
-	spanGaps: false,
-	gaps,
-	alpha: 1,
-	points: {
-		show: seriesPointsShow,
-	//  paths:
-	//	stroke: "#000",
-	//	fill: "#fff",
-	//	width: 1,
-	//	size: 10,
-	},
-//	label: "Value",
-//	value: v => v,
-	values: null,
+export function makeXYSeriesOpts(i) {
+	if (i == 0)
+		return null;
 
-	// internal caches
-	min: inf,
-	max: -inf,
+	let s = makeDataSeriesOpts();
+	s.facets = [makeFacet("x"), makeFacet("y")];
+	return s;
+}
 
-	path: null,
-	clip: null,
-};
+export function makeSeriesOpts(i) {
+	if (i == 0) {
+		return {
+			show: true,
+			scale: "x",
+			sorted: 1,
+			scan: undefined,
+			label: undefined,
+			value: undefined,
+			min: inf,
+			max: -inf,
+		};
+	}
+
+	let s = makeDataSeriesOpts({show: seriesPointsShow});
+	s.scale = "y";
+	s.spanGaps = false;
+	s.values = null;
+	s.min = inf;
+	s.max = -inf;
+	s.clip = s.path = null;
+	return s;
+}
 
 export function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
 /*
@@ -857,8 +840,8 @@ export function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
 	return scaleMin / 10;
 }
 
-export const xScaleOpts = {
-	time: FEAT_TIME,
+export const makeScaleOpts = isX => ({
+	time: isX && FEAT_TIME,
 	auto: true,
 	// Reserve these slots before merging options so scales share a property order.
 	range: undefined,
@@ -872,10 +855,5 @@ export const xScaleOpts = {
 	min: null,
 	max: null,
 	dir: 1,
-	ori: 0,
-};
-
-export const yScaleOpts = assign({}, xScaleOpts, {
-	time: false,
-	ori: 1,
+	ori: isX ? 0 : 1,
 });

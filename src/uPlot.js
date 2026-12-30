@@ -130,16 +130,11 @@ import {
 } from './fmtDate.js';
 
 import {
-	cursorOpts,
-
-	xAxisOpts,
-	yAxisOpts,
-	xSeriesOpts,
-	ySeriesOpts,
-	xScaleOpts,
-	yScaleOpts,
-
-	xySeriesOpts,
+	makeCursorOpts,
+	makeAxisOpts,
+	makeSeriesOpts,
+	makeXYSeriesOpts,
+	makeScaleOpts,
 
 	clampScale,
 
@@ -178,8 +173,8 @@ import {
 
 	_timeSeriesStamp,
 
-	legendOpts,
-	tooltipOpts,
+	makeLegendOpts,
+	makeTooltipOpts,
 } from './opts.js';
 
 import { _sync } from './sync.js';
@@ -236,14 +231,14 @@ if (domEnv) {
 }
 
 // Axes require X and Y, aligned series require X. Leave other sparse slots alone.
-function setDefaults(opts, x, y, required) {
+function setDefaults(opts, make, required) {
 	const defs = opts.map((o, i) => {
-		const defaults = i == 0 ? x : y;
+		const defaults = make(i);
 		// Mode 2 reserves slot zero without applying user options to it.
-		return defaults == null ? {} : assign({}, defaults, o);
+		return defaults == null ? {} : assign(defaults, o);
 	});
 	for (let i = 0; i < required; i++)
-		defs[i] ??= assign({}, i == 0 ? x : y);
+		defs[i] ??= make(i);
 	return defs;
 }
 
@@ -487,7 +482,7 @@ export default function uPlot(opts, data, then) {
 		title.textContent = opts.title;
 	}
 
-	const hasLegend = FEAT_LEGEND && (opts.legend?.show ?? legendOpts.show);
+	const hasLegend = FEAT_LEGEND && (opts.legend?.show ?? true);
 	let wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
 
 	if (domRoot && wrap == root)
@@ -509,10 +504,9 @@ export default function uPlot(opts, data, then) {
 	const ms = opts.ms || 1e-3;
 	const snapTimeX = makeSnapX(ms);
 
-	const xOpts = mode == 1 ? xSeriesOpts : null;
-	const yOpts = mode == 1 ? ySeriesOpts : xySeriesOpts;
-	const series = self.series = setDefaults(opts.series || EMPTY_ARR, xOpts, yOpts, mode == 1 ? 1 : 0);
-	const axes = self.axes = setDefaults(opts.axes || EMPTY_ARR, xAxisOpts, yAxisOpts, 2);
+	const makeSeries = mode == 1 ? makeSeriesOpts : makeXYSeriesOpts;
+	const series = self.series = setDefaults(opts.series || EMPTY_ARR, makeSeries, mode == 1 ? 1 : 0);
+	const axes = self.axes = setDefaults(opts.axes || EMPTY_ARR, makeAxisOpts, 2);
 	const scales = self.scales = {};
 	const stackGroups = mode == 1 ? opts.stack?.groups || EMPTY_ARR : EMPTY_ARR;
 	const hasStack = stackGroups.length > 0;
@@ -574,19 +568,19 @@ export default function uPlot(opts, data, then) {
 		if (sc == null) {
 			let scaleOpts = opts.scales?.[scaleKey] || EMPTY_OBJ;
 
+			sc = makeScaleOpts(scaleKey == xScaleKey);
 			if (scaleOpts.from != null) {
 				initScale(scaleOpts.from);
 				let parent = scales[scaleOpts.from];
 				// Both scales need ordinary bounds before layout resolves tick-aware ranges.
 				parent._policy = null;
-				sc = assign({}, parent, scaleOpts, {key: scaleKey});
-				scales[scaleKey] = sc;
+				assign(sc, parent);
 			}
-			else {
-				sc = scales[scaleKey] = assign({}, (scaleKey == xScaleKey ? xScaleOpts : yScaleOpts), scaleOpts);
 
-				sc.key = scaleKey;
+			scales[scaleKey] = assign(sc, scaleOpts);
+			sc.key = scaleKey;
 
+			if (sc.from == null) {
 				let isTime = FEAT_TIME && sc.time;
 
 				let rn = sc.range;
@@ -703,10 +697,10 @@ export default function uPlot(opts, data, then) {
 
 	const activeIdxs = [];
 
-	const legend     = FEAT_LEGEND && (self.legend = assign({}, legendOpts, opts.legend));
-	const tooltips   = FEAT_LEGEND && FEAT_TOOLTIP && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], tooltipOpts, tooltipOpts, 1));
-	const cursor     =                (self.cursor = assign({}, cursorOpts, {drag: {y: mode == 2}}, opts.cursor));
-	const showLegend = FEAT_LEGEND && (legend.show = domRoot && (legend.show ?? legendOpts.show));
+	const legend     = FEAT_LEGEND && (self.legend = assign(makeLegendOpts(), opts.legend));
+	const tooltips   = FEAT_LEGEND && FEAT_TOOLTIP && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], makeTooltipOpts, 1));
+	const cursor     =                (self.cursor = assign(makeCursorOpts(mode), opts.cursor));
+	const showLegend = FEAT_LEGEND && (legend.show = domRoot && hasLegend);
 	const showCursor = cursor.show = over != null && cursor.show;
 
 	function selectionBuffer(view) {
@@ -1379,7 +1373,7 @@ export default function uPlot(opts, data, then) {
 	function addSeries(opts, si) {
 		si ??= series.length;
 
-		opts = assign({}, si == 0 ? xOpts : yOpts, opts);
+		opts = assign(makeSeries(si) ?? {}, opts);
 
 		clearDispCache();
 		series.splice(si, 0, opts);

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import '../../scripts/instrument.mjs';
 import uPlot from '../../src/uPlot.js';
 import { rangeY } from '../../src/rangeY.js';
-import { timeAxisVals, timeAxisStamps, _timeAxisStampsMs, binIncrs, log10ExpIncrs, logAxisSplits, yAxisOpts } from '../../src/opts.js';
+import { timeAxisVals, timeAxisStamps, _timeAxisStampsMs, binIncrs, log10ExpIncrs, logAxisSplits, yAxisSpace } from '../../src/opts.js';
 import { generateHeatmapCells } from '../../demos/lib/heatmapCellsData.js';
 import { createDemo } from '../../demos/heatmap-cells.js';
 import { adaptHeatmapFrame } from '../../demos/lib/heatmapFrameAdapters.js';
@@ -149,7 +149,7 @@ function assertLogMask(u, onGrid, factor = 1, minTick = 0) {
 	const exponent = log === 2 ? Math.log2 : Math.log10;
 	const span = exponent(max) - exponent(min), height = u.bbox.height / u.pxRatio;
 	const [incr, space] = axis._found;
-	assert.equal(incr, (log === 2 ? binIncrs : log10ExpIncrs).find(step => height * step / span >= yAxisOpts.space), 'proposed exponent increment');
+	assert.equal(incr, (log === 2 ? binIncrs : log10ExpIncrs).find(step => height * step / span >= yAxisSpace), 'proposed exponent increment');
 	const splits = logAxisSplits(u, 1, min, max, incr, space);
 	assert.deepEqual(axis._splits, splits, 'native log split positions and density');
 	const wholePower = v => Math.abs(v / log ** Math.round(exponent(v)) - 1) < 1e-12;

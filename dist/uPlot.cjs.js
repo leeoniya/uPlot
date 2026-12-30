@@ -1091,7 +1091,9 @@ function legendStroke(self, seriesIdx) {
 function legendFill(self, seriesIdx) {
 	return self.series[seriesIdx].fill(self, seriesIdx);
 }
-const detailOpts = {
+const makeDetailOpts = (show, asTable) => ({
+	show,
+	asTable,
 	transpose: false,
 	filter: null,
 	sort: null,
@@ -1105,21 +1107,19 @@ const detailOpts = {
 		dash: "solid"
 	},
 	idx: null
-};
-const legendOpts = {
-	...detailOpts,
-	show: true,
-	live: true,
-	asTable: null,
-	side: 2,
-	isolate: false
-};
-const tooltipOpts = {
-	...detailOpts,
-	show: false,
-	asTable: true,
-	gap: 12
-};
+});
+function makeLegendOpts() {
+	let opts = makeDetailOpts(true, null);
+	opts.live = true;
+	opts.side = 2;
+	opts.isolate = false;
+	return opts;
+}
+function makeTooltipOpts() {
+	let opts = makeDetailOpts(false, true);
+	opts.gap = 12;
+	return opts;
+}
 function cursorPointShow(self, si) {
 	let o = self.cursor.points;
 	let pt = placeDiv();
@@ -1156,7 +1156,12 @@ function filtTarg(self, targ, handle, onlyTarg = true) {
 		(!onlyTarg || e.target == targ) && handle(e);
 	};
 }
-const cursorOpts = {
+function dragClick(self, e) {
+	e.stopPropagation();
+	e.stopImmediatePropagation();
+}
+const focusDist = (self, seriesIdx, dataIdx, valPos, curPos) => valPos - curPos;
+const makeCursorOpts = (mode) => ({
 	show: true,
 	x: true,
 	y: true,
@@ -1183,18 +1188,15 @@ const cursorOpts = {
 		setRange: true,
 		setScale: null,
 		x: true,
-		y: false,
+		y: mode == 2,
 		dist: 0,
 		uni: null,
-		click: (self, e) => {
-			e.stopPropagation();
-			e.stopImmediatePropagation();
-		},
+		click: dragClick,
 		_x: false,
 		_y: false
 	},
 	focus: {
-		dist: (self, seriesIdx, dataIdx, valPos, curPos) => valPos - curPos,
+		dist: focusDist,
 		prox: -1,
 		bias: 0
 	},
@@ -1210,59 +1212,56 @@ const cursorOpts = {
 	idxs: null,
 	trackDists: false,
 	dists: null,
+	sync: void 0,
 	event: null
-};
-const axisLines = {
-	show: true,
-	stroke: "rgba(0,0,0,0.07)",
-	width: 2
-};
-const grid = assign({}, axisLines, { filter: retArg1 });
-const ticks = assign({}, grid, { size: 10 });
-const border = assign({}, axisLines, { show: false });
+});
+function makeAxisLines(show, size) {
+	let lines = {
+		show,
+		stroke: "rgba(0,0,0,0.07)",
+		width: 2
+	};
+	if (show) lines.filter = retArg1;
+	if (size != null) lines.size = size;
+	return lines;
+}
 const font = "12px system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Noto Sans\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"";
 const labelFont = "bold " + font;
 const lineGap = 1.5;
-const nice = {
-	dst: true,
-	first: false
-};
-const xAxisOpts = {
+const yAxisSpace = 30;
+const makeAxisOpts = (i) => ({
 	show: true,
 	dom: true,
-	scale: "x",
+	scale: i == 0 ? "x" : "y",
 	stroke: hexBlack,
-	space: 50,
-	nice,
+	space: i == 0 ? 50 : 30,
+	nice: {
+		dst: true,
+		first: false
+	},
 	gap: 5,
 	alignTo: 1,
+	label: void 0,
 	labelFont,
-	side: 2,
-	grid,
-	ticks,
-	border,
+	labelGap: void 0,
+	labelSize: void 0,
+	side: i == 0 ? 2 : 3,
+	ramp: i == 0 ? void 0 : 1,
+	exact: i == 0 ? void 0 : false,
+	size: void 0,
+	incrs: void 0,
+	splits: void 0,
+	values: void 0,
+	filter: void 0,
+	grid: makeAxisLines(true),
+	ticks: makeAxisLines(true, 10),
+	border: makeAxisLines(false),
 	font,
 	lineGap,
 	rotate: 0
-};
-const yAxisSpace = 30;
-const yAxisOpts = {
-	...xAxisOpts,
-	scale: "y",
-	space: 30,
-	ramp: 1,
-	exact: false,
-	side: 3
-};
+});
 const numSeriesLabel = "Value";
 const timeSeriesLabel = "Time";
-const xSeriesOpts = {
-	show: true,
-	scale: "x",
-	sorted: 1,
-	min: inf,
-	max: -inf
-};
 function makeNumAxisVals(format) {
 	return (self, splits) => {
 		let dec = numDec(splits);
@@ -1400,39 +1399,60 @@ function seriesPointsShow(self, si) {
 	let maxPts = (self._ptSpan ??= abs(self.valToPos(xData[idxs[0]], scale, true) - self.valToPos(xData[idxs[1]], scale, true))) / (self.series[si].points.space * self.pxRatio);
 	return idxs[1] - idxs[0] <= maxPts;
 }
-const facet = {
-	scale: null,
+const makeFacet = (scale) => ({
+	scale,
 	sorted: 0,
 	min: inf,
 	max: -inf
-};
+});
 const gaps = (self, seriesIdx, idx0, idx1, nullGaps) => nullGaps;
-const xySeriesOpts = {
+const makeDataSeriesOpts = (points) => ({
 	show: true,
 	sorted: 0,
 	gaps,
 	alpha: 1,
-	facets: [assign({}, facet, { scale: "x" }), assign({}, facet, { scale: "y" })]
-};
-const ySeriesOpts = {
-	scale: "y",
-	sorted: 0,
-	show: true,
-	spanGaps: false,
-	gaps,
-	alpha: 1,
-	points: { show: seriesPointsShow },
-	values: null,
-	min: inf,
-	max: -inf,
-	path: null,
-	clip: null
-};
+	scan: void 0,
+	label: void 0,
+	value: void 0,
+	stroke: void 0,
+	fill: void 0,
+	width: void 0,
+	paths: void 0,
+	fillTo: void 0,
+	pxAlign: void 0,
+	points
+});
+function makeXYSeriesOpts(i) {
+	if (i == 0) return null;
+	let s = makeDataSeriesOpts();
+	s.facets = [makeFacet("x"), makeFacet("y")];
+	return s;
+}
+function makeSeriesOpts(i) {
+	if (i == 0) return {
+		show: true,
+		scale: "x",
+		sorted: 1,
+		scan: void 0,
+		label: void 0,
+		value: void 0,
+		min: inf,
+		max: -inf
+	};
+	let s = makeDataSeriesOpts({ show: seriesPointsShow });
+	s.scale = "y";
+	s.spanGaps = false;
+	s.values = null;
+	s.min = inf;
+	s.max = -inf;
+	s.clip = s.path = null;
+	return s;
+}
 function clampScale(self, val, scaleMin, scaleMax, scaleKey) {
 	return scaleMin / 10;
 }
-const xScaleOpts = {
-	time: true,
+const makeScaleOpts = (isX) => ({
+	time: isX && true,
 	auto: true,
 	range: void 0,
 	scan: void 0,
@@ -1445,11 +1465,7 @@ const xScaleOpts = {
 	min: null,
 	max: null,
 	dir: 1,
-	ori: 0
-};
-const yScaleOpts = assign({}, xScaleOpts, {
-	time: false,
-	ori: 1
+	ori: isX ? 0 : 1
 });
 
 // src/rangeY.js
@@ -3107,12 +3123,12 @@ if (domEnv) {
 		uPlot.pxRatio = pxRatio;
 	});
 }
-function setDefaults(opts, x, y, required) {
+function setDefaults(opts, make, required) {
 	const defs = opts.map((o, i) => {
-		const defaults = i == 0 ? x : y;
-		return defaults == null ? {} : assign({}, defaults, o);
+		const defaults = make(i);
+		return defaults == null ? {} : assign(defaults, o);
 	});
-	for (let i = 0; i < required; i++) defs[i] ??= assign({}, i == 0 ? x : y);
+	for (let i = 0; i < required; i++) defs[i] ??= make(i);
 	return defs;
 }
 const emptyColumn = () => [];
@@ -3270,7 +3286,7 @@ function uPlot(opts, data, then) {
 		let title = placeDiv(TITLE, root);
 		title.textContent = opts.title;
 	}
-	const hasLegend = true && (opts.legend?.show ?? legendOpts.show);
+	const hasLegend = true && (opts.legend?.show ?? true);
 	let wrap = domRoot && (opts.title || hasLegend) ? placeDiv(WRAP, root) : root;
 	if (domRoot && wrap == root) setClass(wrap, WRAP);
 	const under = self.under = domRoot && opts.dom?.under !== false ? placeDiv(UNDER, wrap) : null;
@@ -3282,10 +3298,9 @@ function uPlot(opts, data, then) {
 	const pxRound = pxRoundGen(pxAlign);
 	const ms = opts.ms || .001;
 	const snapTimeX = makeSnapX(ms);
-	const xOpts = mode == 1 ? xSeriesOpts : null;
-	const yOpts = mode == 1 ? ySeriesOpts : xySeriesOpts;
-	const series = self.series = setDefaults(opts.series || EMPTY_ARR, xOpts, yOpts, mode == 1 ? 1 : 0);
-	const axes = self.axes = setDefaults(opts.axes || EMPTY_ARR, xAxisOpts, yAxisOpts, 2);
+	const makeSeries = mode == 1 ? makeSeriesOpts : makeXYSeriesOpts;
+	const series = self.series = setDefaults(opts.series || EMPTY_ARR, makeSeries, mode == 1 ? 1 : 0);
+	const axes = self.axes = setDefaults(opts.axes || EMPTY_ARR, makeAxisOpts, 2);
 	const scales = self.scales = {};
 	const stackGroups = mode == 1 ? opts.stack?.groups || EMPTY_ARR : EMPTY_ARR;
 	const hasStack = stackGroups.length > 0;
@@ -3328,15 +3343,16 @@ function uPlot(opts, data, then) {
 		let sc = scales[scaleKey];
 		if (sc == null) {
 			let scaleOpts = opts.scales?.[scaleKey] || EMPTY_OBJ;
+			sc = makeScaleOpts(scaleKey == xScaleKey);
 			if (scaleOpts.from != null) {
 				initScale(scaleOpts.from);
 				let parent = scales[scaleOpts.from];
 				parent._policy = null;
-				sc = assign({}, parent, scaleOpts, { key: scaleKey });
-				scales[scaleKey] = sc;
-			} else {
-				sc = scales[scaleKey] = assign({}, scaleKey == xScaleKey ? xScaleOpts : yScaleOpts, scaleOpts);
-				sc.key = scaleKey;
+				assign(sc, parent);
+			}
+			scales[scaleKey] = assign(sc, scaleOpts);
+			sc.key = scaleKey;
+			if (sc.from == null) {
 				let isTime = true && sc.time;
 				let rn = sc.range;
 				let rangeYPolicy = rn == null ? rangeYAuto : null;
@@ -3418,10 +3434,10 @@ function uPlot(opts, data, then) {
 	const _fmtDate = true && (opts.fmtDate || fmtDate);
 	let _timeAxisSplits, _timeAxisVals, _timeSeriesVal;
 	const activeIdxs = [];
-	const legend = true && (self.legend = assign({}, legendOpts, opts.legend));
-	const tooltips = true && true && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], tooltipOpts, tooltipOpts, 1));
-	const cursor = self.cursor = assign({}, cursorOpts, { drag: { y: mode == 2 } }, opts.cursor);
-	const showLegend = true && (legend.show = domRoot && (legend.show ?? legendOpts.show));
+	const legend = true && (self.legend = assign(makeLegendOpts(), opts.legend));
+	const tooltips = true && true && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], makeTooltipOpts, 1));
+	const cursor = self.cursor = assign(makeCursorOpts(mode), opts.cursor);
+	const showLegend = true && (legend.show = domRoot && hasLegend);
 	const showCursor = cursor.show = over != null && cursor.show;
 	function selectionBuffer(view) {
 		return view.filter != null || view.sort != null || view.limit != null ? [] : null;
@@ -3935,7 +3951,7 @@ function uPlot(opts, data, then) {
 	}
 	function addSeries(opts, si) {
 		si ??= series.length;
-		opts = assign({}, si == 0 ? xOpts : yOpts, opts);
+		opts = assign(makeSeries(si) ?? {}, opts);
 		clearDispCache();
 		series.splice(si, 0, opts);
 		invalidateBandGroups();

@@ -1,0 +1,80 @@
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import '../scripts/instrument.mjs';
+import uPlot from '../src/uPlot.js';
+
+function chart(t, opts) {
+	const u = new uPlot({ width: 400, height: 200, ...opts });
+	t.after(() => u.destroy());
+	u.batch(() => {});
+	return u;
+}
+
+it('fills required slots without filling optional holes', t => {
+	const u = chart(t, { series: Array(1), axes: Array(3), tooltips: [], drawOrder: [] });
+	assert.equal(u.series[0].scale, 'x');
+	assert.equal(u.axes[0].scale, 'x');
+	assert.equal(u.axes[1].scale, 'y');
+	assert.equal(u.axes.length, 3);
+	assert.equal(2 in u.axes, false);
+	assert.equal(u.tooltips.length, 1);
+	assert.equal(u.tooltip.show, false);
+});
+
+it('keeps the same property order for common overrides and added series', t => {
+	const opts = { label: 'A', width: 2, stroke: 'red', dash: [2, 4], points: { size: 7 } };
+	const u = chart(t, {
+		series: [{}, opts, { dash: [3, 5], stroke: 'blue', fill: 'green', label: 'B' }],
+		axes: [{}, { size: 42, label: 'A' }, { label: 'B', values: () => [], size: 50 }],
+	});
+	u.addSeries(opts);
+	const [, a, b, added] = u.series;
+	assert.deepEqual(Object.keys(a), Object.keys(b));
+	assert.deepEqual(Object.keys(a), Object.keys(added));
+	assert.deepEqual(Object.keys(u.axes[1]), Object.keys(u.axes[2]));
+	assert.deepEqual(added.dash, opts.dash);
+	assert.notEqual(added.dash, opts.dash);
+	assert.equal(added.points.show, a.points.show);
+	assert.equal(added.points.size, 7);
+	assert.notEqual(added.points, a.points);
+	assert.notEqual(added.points, opts.points);
+	assert.deepEqual(opts.points, { size: 7 });
+});
+
+it('merges nested overrides without sharing mutable defaults', t => {
+	const opts = {
+		axes: [{ grid: { width: 3 }, nice: { first: true } }],
+		cursor: { dataIdx: () => null, drag: { x: false } },
+		tooltips: [{ markers: { show: false } }, {}],
+	};
+	const a = chart(t, opts), b = chart(t, opts);
+	assert.equal(a.axes[0].nice.dst, true);
+	assert.equal(a.axes[0].grid.width, 3);
+	assert.equal(a.axes[0].ticks.width, 2);
+	assert.equal(a.axes[1].grid.width, 2);
+	for (const key of ['grid', 'ticks', 'border', 'nice']) {
+		assert.notEqual(a.axes[0][key], a.axes[1][key]);
+		assert.notEqual(a.axes[0][key], b.axes[0][key]);
+	}
+	for (const key of ['points', 'bind', 'drag', 'focus', 'hover'])
+		assert.notEqual(a.cursor[key], b.cursor[key]);
+	assert.notEqual(a.cursor.hover.skip, b.cursor.hover.skip);
+	assert.equal(a.cursor.drag.click, b.cursor.drag.click);
+	assert.equal(a.cursor.focus.dist, b.cursor.focus.dist);
+	assert.equal(a.cursor.drag.y, false);
+	assert.equal(a.tooltip.markers.show, false);
+	assert.equal(a.tooltips[1].markers.show, true);
+	assert.equal(a.legend.markers.show, true);
+	assert.notEqual(a.legend.markers, b.legend.markers);
+});
+
+it('ignores mode 2 slot zero and creates independent facets for each series', t => {
+	const u = chart(t, { mode: 2, series: [{ label: 'ignored' }, {}, {}] });
+	assert.equal(u.series[0].label, undefined);
+	assert.equal(u.cursor.drag.y, true);
+	u.addSeries({});
+	const facets = u.series.slice(1).map(s => s.facets);
+	assert.equal(new Set(facets.flat()).size, 6);
+	for (const pair of facets)
+		assert.deepEqual(pair.map(f => f.scale), ['x', 'y']);
+});
