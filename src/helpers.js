@@ -221,7 +221,7 @@ export function ordinalTicks(indices, data0) {
 	return [splits, splits[1] - splits[0]];
 }
 
-export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
+export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys) {
 	self.axes.forEach((axis, i) => {
 		if (axis.side % 2 != ori)
 			return;
@@ -243,6 +243,8 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 		if (!axis._show)
 			return;
 
+		let prevSpace = axis._space;
+		let prevFound = axis._found;
 		let found;
 		if (lo == null || fullDim <= 0)
 			found = [0, axis._space = 0];
@@ -254,7 +256,6 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 			found = findIncr(lo, hi, incrs, fullDim, minSpace, axis._log);
 		}
 
-		let prev = axis._found?.[0] == found[0] ? axis._splits : null;
 		let [_incr, _space] = axis._found = found;
 
 		if (_space == 0) {
@@ -267,11 +268,28 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 		let ordinal = scale.distr == 2;
 		// After a pan, keep the increment but do not move the grid with the viewport.
 		let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
-		let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
+		let splits = prevFound?.[0] == _incr ? axis._splits : null;
+		let key = splitKeys[i];
+		// Built-in generators do not use pixel spacing once the increment is known.
+		let same = splits != null && key.min == lo && key.max == hi && key.forceMin == forceMin && key.asinh == scale._asinh &&
+			(!key.custom || prevFound[1] == _space && prevSpace == axis._space);
 
-		let same = prev?.length == splits.length;
-		for (let j = 0; same && j < splits.length; j++)
-			same = splits[j] === prev[j];
+		if (!same) {
+			let prev = splits;
+			splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
+			key.min = lo;
+			key.max = hi;
+			key.forceMin = forceMin;
+			key.asinh = scale._asinh;
+
+			// A pan can move the bounds without changing any visible tick.
+			same = prev === splits;
+			if (!same) {
+				same = prev?.length == splits.length;
+				for (let j = 0; same && j < splits.length; j++)
+					same = splits[j] === prev[j];
+			}
+		}
 
 		// Label filters can depend on pixel spacing or the visible data, not just the ticks.
 		let filter = axis.filter !== retArg1;

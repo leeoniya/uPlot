@@ -294,12 +294,9 @@ export function midnightOffset(date) {
 	return (mins >= 720 ? 1440 : 0) - mins;
 }
 
-// get start of period for a local Date or DateZoned
-export function floorSOP(dz, per) {
-	let ts = dz.getTime();
-
-	// initial guess (assumes no DST)
-	let ts2 = ts - (
+// Start of the period at the input date's UTC offset, before DST correction.
+export function guessSOP(dz, per) {
+	return dz.getTime() - (
 		dz.getMilliseconds()       +
 		getSeconds(dz)      * 1e3 +
 		getMinutes(dz) * 60 * 1e3 +
@@ -313,17 +310,17 @@ export function floorSOP(dz, per) {
 			* 24 * 3600 * 1e3
 		)
 	);
+}
 
-	// if (ts2 == ts)
-		// return dz;
+export function resolveMidnight(ts, tz) {
+	let date = tzDate(ts, tz);
+	let adjust = midnightOffset(date);
+	return adjust ? tzDate(ts + adjust * 60 * 1e3, tz) : date;
+}
 
-	let dz2 = tzDate(ts2, dz.tz);
-
-	let adjust = midnightOffset(dz2);
-	if (adjust)
-		dz2 = tzDate(ts2 + adjust * 60 * 1e3, dz.tz);
-
-	return dz2;
+// get start of period for a local Date or DateZoned
+export function floorSOP(dz, per) {
+	return resolveMidnight(guessSOP(dz, per), dz.tz);
 }
 
 // tweaks the time by +/- 1hr to make sure it lands on 12am

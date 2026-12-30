@@ -49,6 +49,8 @@ import {
 	getHours,
 	getMinutes,
 	getSeconds,
+	guessSOP,
+	resolveMidnight,
 	floorSOP,
 	midnightOffset,
 	PERIOD_DAY,
@@ -163,21 +165,19 @@ function genTimeStuffs(ms) {
 
 	// Align ticks to calendar boundaries in the axis time zone.
 	function timeAxisSplits(tzDate) {
+		let cached, prevIncr, prevStart, prevOffset, before, after;
+
 		return (self, axisIdx, scaleMin, scaleMax, foundIncr) => {
 			// Only custom time increments can be finer than a Date. Align these to numeric timestamps.
 			if (foundIncr < ms)
 				return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
 
-			let nice = self.axes[axisIdx].nice;
-			let splits = [];
-			let period = foundIncr >= y ? PERIOD_YEAR : foundIncr >= mo ? PERIOD_MONTH : null;
-			let isDays = period == null && foundIncr >= d;
 			let minDate = tzDate(scaleMin);
-			let start = floorSOP(minDate, period != null ? PERIOD_YEAR : isDays ? PERIOD_MONTH : PERIOD_DAY);
-			let split = roundDec(start * ms, 3);
 
 			// Hourly and finer ticks need no calendar correction after the first tick.
 			if (foundIncr <= h) {
+				let splits = [];
+				let split = roundDec(floorSOP(minDate, PERIOD_DAY) * ms, 3);
 				split += incrRoundUp(roundDec(minDate * ms, 3) - split, foundIncr);
 				for (; split <= scaleMax; split += foundIncr) {
 					if (split >= scaleMin)
@@ -186,6 +186,13 @@ function genTimeStuffs(ms) {
 				return splits;
 			}
 
+			let axis = self.axes[axisIdx];
+			let nice = axis.nice;
+			let period = foundIncr >= y ? PERIOD_YEAR : foundIncr >= mo ? PERIOD_MONTH : null;
+			let isDays = period == null && foundIncr >= d;
+			let start = guessSOP(minDate, period != null ? PERIOD_YEAR : isDays ? PERIOD_MONTH : PERIOD_DAY);
+			let offset = 0;
+			let stride = foundIncr;
 			let step;
 			if (period == PERIOD_YEAR) {
 				let years = foundIncr / y;
@@ -194,21 +201,33 @@ function genTimeStuffs(ms) {
 					// Aim a week into the target year before floorSOP. The Gregorian mean
 					// limits leap-day drift, and the margin covers backward offset changes.
 					let intoYear = n => (n * 365.2425 + 7) * d;
-					split += intoYear(ceil(year / years) * years - year);
-					foundIncr = intoYear(years);
+					offset = intoYear(ceil(year / years) * years - year);
+					stride = intoYear(years);
 				}
 				else
-					foundIncr = years * 366 * d;
+					stride = years * 366 * d;
 			}
 			else if (period == PERIOD_MONTH)
-				foundIncr = foundIncr / mo * 32 * d;
+				stride = foundIncr / mo * 32 * d;
 			else {
 				step = foundIncr / (isDays ? d : h);
-				split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
+				offset = foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 			}
 
+			// Check the alignment before resolving midnight in the chart's time zone.
+			// The excluded ticks bound the pan even across DST and variable-length months.
+			if (cached && cached === axis._splits && prevIncr == foundIncr && prevStart == start && prevOffset == offset &&
+				before < scaleMin && scaleMin <= cached[0] && cached.at(-1) <= scaleMax && scaleMax < after)
+				return cached;
+
+			prevIncr = foundIncr;
+			prevStart = start;
+			prevOffset = offset;
+			before = -inf;
+			let splits = [];
+			let split = roundDec(resolveMidnight(start, minDate.tz) * ms, 3) + offset;
 			let prev = -inf;
-			for (;; split += foundIncr) {
+			for (;; split += stride) {
 				if (period != null)
 					split = floorSOP(tzDate(split), period).getTime() * ms;
 				else if (isDays) {
@@ -245,9 +264,12 @@ function genTimeStuffs(ms) {
 					break;
 				if (split >= scaleMin)
 					splits.push(split);
+				else
+					before = split;
 			}
 
-			return splits;
+			after = split;
+			return cached = splits;
 		}
 	}
 
@@ -510,11 +532,13 @@ export const makeAxisOpts = i => ({
 	side: i ? 3 : 2,
 	ramp: i ? 1 : undef,
 	exact: i ? false : undef,
+	logExp: undef,
 	size: undef,
 	incrs: undef,
 	splits: undef,
 	values: undef,
 	filter: undef,
+	emph: undef,
 	grid: makeAxisLines(true),
 	ticks: makeAxisLines(true, 10),
 	border: makeAxisLines(false),

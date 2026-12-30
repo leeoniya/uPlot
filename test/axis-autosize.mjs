@@ -218,10 +218,12 @@ function assertFrozenSelection(u, events) {
 	}
 }
 
-function singlePass(events, count) {
+function singlePass(events, count, reusedSplits = []) {
 	for (let index = 0; index < count; index++) {
-		for (const kind of ['space', 'incrs', 'splits', 'filter', 'values'])
-			assert.equal(events.filter(e => e.index === index && e.kind === kind).length, 1, `${kind} axis ${index}`);
+		for (const kind of ['space', 'incrs', 'splits', 'filter', 'values']) {
+			const expected = kind === 'splits' && reusedSplits.includes(index) ? 0 : 1;
+			assert.equal(events.filter(e => e.index === index && e.kind === kind).length, expected, `${kind} axis ${index}`);
+		}
 	}
 }
 
@@ -1142,7 +1144,7 @@ describe('automatic axis size and overflow padding', () => {
 					u.setSize({ width, height: 300 });
 					await Promise.resolve();
 				}
-				singlePass(events, 3);
+				singlePass(events, 3, width === 360 ? [1] : []);
 				const firstSize = events.findIndex(e => e.kind === 'size');
 				for (const index of [0, 2]) {
 					for (const kind of ['space', 'incrs', 'splits', 'filter', 'values'])

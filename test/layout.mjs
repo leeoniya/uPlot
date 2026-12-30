@@ -156,11 +156,15 @@ function plot(options = {}, values = data, trackCanvasState = false) {
 	return { u, bitmap, sizes, canvasState };
 }
 
-function layoutCheck(u, events, reused = []) {
+function layoutCheck(u, events, reusedValues = [], reusedSplits = []) {
 	const active = u.axes.flatMap((axis, i) => axis._show ? [i] : []);
 	const vertical = active.filter(i => u.axes[i].side % 2 == 1);
 	const horizontal = active.filter(i => u.axes[i].side % 2 == 0);
-	const ticks = i => reused.includes(i) ? [['space', i], ['splits', i]] : [['space', i], ['splits', i], ['values', i]];
+	const ticks = i => [
+		['space', i],
+		...reusedSplits.includes(i) ? [] : [['splits', i]],
+		...reusedValues.includes(i) ? [] : [['values', i]],
+	];
 	assert.deepEqual(events.filter(e => e.i != null).map(e => [e.type, e.i]), [
 		...vertical.flatMap(ticks),
 		...vertical.map(i => ['measure', i]),
@@ -169,7 +173,7 @@ function layoutCheck(u, events, reused = []) {
 	for (const i of vertical) {
 		const values = events.find(e => e.i == i && e.type == 'measure').values;
 		assert.ok(Array.isArray(values));
-		if (!reused.includes(i))
+		if (!reusedValues.includes(i))
 			assert.equal(values, events.find(e => e.i == i && e.type == 'values').values);
 		assert.equal(values, u.axes[i]._values);
 	}
@@ -546,7 +550,10 @@ describe('single-pass layout', () => {
 					assert.deepEqual(tracker.snapshot(), before);
 					continue;
 				}
-				layoutCheck(u, events, step == 'unchanged layout' || step == 'internal resize' ? [] : [0, 1, 2]);
+				if (step == 'unchanged layout' || step == 'internal resize')
+					layoutCheck(u, events);
+				else
+					layoutCheck(u, events, [0, 1, 2], step == 'height resize' ? [1, 2] : [0]);
 				assert.equal(measured.length, 1, 'only custom vertical measurement uses the drawing canvas');
 				assert.deepEqual(u._padding, [0, 35, 0, 5], 'automatic overflow includes both horizontal fonts and the final vertical width');
 				assert.equal(tracker.counts.font - fonts, resized ? 4 : 3,
@@ -675,6 +682,38 @@ describe('single-pass layout', () => {
 		}
 	});
 
+	it('reuses custom splits until spacing, data or the scale changes', async t => {
+		let minSpace = 40, calls = 0, formats = 0;
+		const { u } = plot({
+			axes: [{
+				incrs: [50], space: () => minSpace,
+				splits(self) { calls++; return self.data[0].slice(); },
+				values(self, splits) { formats++; return splits.map(String); },
+			}, { size: 50 }],
+		});
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.deepEqual([calls, formats], [1, 1]);
+		u.batch(() => u.setRange('y', 1, 101));
+		u.batch(() => u.setPxRatio(2));
+		assert.deepEqual([calls, formats], [1, 1]);
+		minSpace = 45;
+		u.batch(() => u.setRange('y', 2, 102));
+		assert.deepEqual([calls, formats], [2, 1]);
+		u.batch(() => u.setSize({ width: 610, height: 400 }));
+		assert.deepEqual([calls, formats], [3, 1]);
+		u.batch(() => {
+			u.setData([[0, 25, 100], data[1]], false);
+			u.setRange('y', 3, 103);
+		});
+		assert.deepEqual([calls, formats], [4, 2]);
+		assert.deepEqual(u.axes[0]._values, ['0', '25', '100']);
+		u.batch(() => u.setRange('x', -1, 99));
+		assert.deepEqual([calls, formats], [5, 2]);
+		u.batch(() => u.redraw(false, true));
+		assert.deepEqual([calls, formats], [6, 3]);
+	});
+
 	it('resolves tuple padding from current horizontal labels, freezes ticks, and draws at final positions', async () => {
 		const events = [];
 		const { u } = plot({
@@ -690,7 +729,8 @@ describe('single-pass layout', () => {
 					u.setScale('x', { min: 0, max });
 					await Promise.resolve();
 				}
-				layoutCheck(u, events, max == 100 ? [] : [1]);
+				const reused = max == 100 ? [] : [1];
+				layoutCheck(u, events, reused, reused);
 				for (const event of events.filter(event => event.type == 'space' && u.axes[event.i].side % 2 == 0))
 					assert.equal(event.dim, 520, 'horizontal selection uses baseline padding');
 				for (const event of events.filter(event => event.type == 'values' && u.axes[event.i].side % 2 == 0)) {
@@ -829,7 +869,7 @@ describe('single-pass layout', () => {
 							await Promise.resolve();
 						}
 						// In batch mode every assertion here runs before yielding to a microtask.
-						layoutCheck(u, events.filter(event => event.type != 'draw'), [0, 1]);
+						layoutCheck(u, events.filter(event => event.type != 'draw'), [0, 1], width == 600 ? [0, 1] : []);
 						assert.equal(events.filter(event => event.type == 'draw').length, 1, 'only the final requested geometry is drawn');
 						assert.deepEqual(sizes, [u.bbox], 'outer dirty state fires one hook even when resizing back to the completed size');
 						const roundHalf = value => Math.round(value * pxRatio * 2) / 2;

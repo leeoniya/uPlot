@@ -41,6 +41,18 @@ it('keeps the same property order for common overrides and added series', t => {
 	assert.deepEqual(opts.points, { size: 7 });
 });
 
+it('keeps the same axis property order with emphasis and exponent ticks', t => {
+	const u = chart(t, {
+		series: [{}, {}],
+		data: [[0, 3600], [1, 100]],
+		scales: { y: { distr: 3 } },
+		axes: [{ emph: { show: true } }, {}, { side: 1, logExp: true }],
+	});
+	const [emph, plain, log] = u.axes;
+	assert.deepEqual(Object.keys(emph), Object.keys(plain));
+	assert.deepEqual(Object.keys(log), Object.keys(plain));
+});
+
 it('keeps data series keys stable as bar, asinh and band caches fill', t => {
 	const u = chart(t, {
 		scales: { x: { time: false }, z: { distr: 4 } },

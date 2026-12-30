@@ -51,9 +51,28 @@ Without the hint, the proposed alternative keeps `axis.size` as a number or func
 | `_mark` | `axesCalc()` classifies splits directly, without a callback closure per axis. |
 | `_marks` | `_emphs` holds the result. `axis.emph` holds the options. |
 
+## Split reuse
+
+[`axesCalc()`](../../src/helpers.js) checks the inputs to `splits` after increment selection. Each axis has one entry in the chart’s private `splitKeys` array. It stores the previous bounds, `forceMin`, the asinh threshold, and whether the axis has a custom split generator. `_found` and `_space` already supply the previous increment and spacing. `_splits` holds the only copy of the result.
+
+| Change | Work on the next layout |
+|---|---|
+| No change to split inputs | Reuse `_splits` without a call to `splits` or a comparison of individual ticks. |
+| Only the minimum or actual pixel spacing changes | Run custom split generators. The built-in generators use the selected increment, not pixel spacing. |
+| Bounds, `forceMin`, or asinh threshold change | Call `splits`. If the increment matches, compare the ticks only if the generator returns a different array. |
+| Selected increment changes | Generate splits and update emphasis and values, even for identical ticks. |
+| `setData()` on a non-ordinal chart | Run custom split generators because they can read the data. |
+| `redraw(false, true)` or ordinal `setData()` | Discard the previous splits and update emphasis and values. |
+
+### Time-axis pans
+
+For increments longer than one hour, each built-in [time split generator](../../src/opts.js) tracks its own calendar alignment and two excluded ticks. A pan can leave the first tick unchanged but add a tick at the other end. The generator checks both limits against the actual ticks, not the nominal increment. For example, the next midnight can be 23 or 25 hours away.
+
+The generator calls `tzDate(scaleMin)` once to check the alignment. It compares the increment, the estimated start of the period, and the offset within that period. If the alignment matches and neither edge crosses a tick, the generator returns `_splits` before it resolves midnight. Layout then skips the comparison of individual ticks. An explicit refresh clears `_splits` and prevents reuse.
+
 ## Widths and emphasis
 
-[`axesCalc()`](../../src/helpers.js) compares the new splits and selected increment with `_splits` and `_found[0]` from the previous layout. A match skips `emph.show` and, on unfiltered axes, `values`. Pixel spacing can change independently, so rotation and sizing still run. An explicit `redraw(false, true)` or an ordinal `setData()` bypasses reuse.
+If the splits and increment match, layout skips `emph.show` and, on unfiltered axes, `values`. Pixel spacing can change independently, so rotation and sizing still run.
 
 Label filters still run before `values` on each layout. The [candlestick demo](../../demos/candlestick.js) filters volume ticks by the visible maximum. Log filters depend on pixel spacing. Neither result follows from the splits and increment alone.
 
@@ -61,7 +80,17 @@ Label filters still run before `values` on each layout. The [candlestick demo](.
 
 For new ticks, `axesCalc()` resolves ordinal values, then classifies each split before it filters or formats values. Measurement, text, ticks, and grid lines share `_emphs`. Automatic emphasis selects zero on numeric axes. On time axes, the [tick increment](../../src/opts.js) determines the calendar boundary. For example, two-hour ticks emphasize midnight, and two-month ticks emphasize January 1.
 
-A 240-frame pan of a 24-hour window at 2 CSS pixels per frame reused the X values on 227 frames. The plot width was 936 CSS pixels, with two-hour ticks and automatic emphasis. Reuse reduced `tzDate()` calls from 9,372 to 3,924. Split generation still calls `tzDate()` on each layout.
+The following counts cover 240 updates per chart with automatic emphasis in `America/New_York`. The 24-hour window used two-hour ticks. The seven-day window used 12-hour ticks. Each X pan started at a plot width of 936 CSS pixels.
+
+| Update (CSS pixels per frame) | Window | Frames that reused X splits | `tzDate()` callbacks before split reuse | `tzDate()` callbacks after split reuse |
+|---|---|---:|---:|---:|
+| Pan X by 2 | 24 hours | 227 | 3,924 | 746 |
+| Pan X by 10 | 24 hours | 203 | 4,500 | 1,658 |
+| Pan X by 2 | 7 days | 231 | 4,334 | 638 |
+| Pan Y by 2 | 24 hours | 240 | 3,600 | 0 |
+| Increase width by 1 | 24 hours | 240 | 3,600 | 0 |
+
+The baseline already reuses emphasis and values. Without that optimization, the first X pan took 9,372 calls to `tzDate()`.
 
 ## Tick selection
 

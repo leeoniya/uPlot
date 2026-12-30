@@ -94,6 +94,65 @@ for (const ms of [1, 1e-3]) {
 			});
 		}
 
+		it('reuses two-hour ticks with one zone lookup until either end crosses a tick', async t => {
+			const start = timestamp('2025-01-13T10:00:00-06:00');
+			const end = start + day * ms;
+			const step = 2 * hour * ms;
+			const zones = t.mock.method(DateZoned.prototype, 'setTimeZone').mock;
+			const u = new uPlot({
+				width: 1000, height: 300, ms, dom: { uplot: false },
+				cursor: { show: false }, legend: { show: false },
+				tzDate: chicago,
+				axes: [{ incrs: [step], emph: { show: true } }, { show: false }],
+				series: [{}, {}],
+			}, [[start, end + step], [0, 1]], document.body);
+			t.after(() => u.destroy());
+			await Promise.resolve();
+			const axis = u.axes[0];
+			const pan = minutes => {
+				const delta = minutes * 60000 * ms;
+				zones.resetCalls();
+				u.batch(() => u.setRange('x', start + delta, end + delta));
+				return axis._splits;
+			};
+			const ticks = pan(1);
+			assert.equal(ticks.length, 12);
+			for (const minutes of [30, 10, 119]) {
+				assert.equal(pan(minutes), ticks);
+				assert.equal(zones.callCount(), 1);
+			}
+			assert.deepEqual(pan(120), [...ticks, end + step], 'only the right edge gains a tick');
+			assert.deepEqual(pan(119), ticks);
+			assert.deepEqual(pan(0), [start, ...ticks], 'only the left edge gains a tick');
+			const current = pan(1);
+			zones.resetCalls();
+			u.batch(() => u.redraw(false, true));
+			assert.ok(zones.callCount() > 1);
+			assert.notEqual(axis._splits, current);
+			assert.deepEqual(axis._splits, ticks);
+		});
+
+		it('uses the actual next tick across DST and a leap-year February', () => {
+			for (const { min, max, incr = day } of [
+				...transitions,
+				{ min: '2024-02-01T00:00:00-06:00', max: '2024-03-01T00:00:00-06:00', incr: 30 * day },
+			]) {
+				const axis = { nice: { dst: true, first: false } };
+				const chart = { axes: [axis] };
+				const generate = generator(chicago);
+				const first = timestamp(min), next = timestamp(max);
+				const pan = hours => {
+					const delta = hours * hour * ms;
+					return axis._splits = generate(chart, 0, first - hour * ms - delta, next - delta, incr * ms);
+				};
+				const ticks = pan(2);
+				assert.deepEqual(ticks, [first]);
+				assert.equal(pan(1), ticks);
+				assert.deepEqual(pan(0), [first, next]);
+				assert.deepEqual(pan(1), [first]);
+			}
+		});
+
 		for (const example of monthCases) {
 			for (const nice of flags) {
 				it(`${example.days}-day month rollover: ${JSON.stringify(nice)}`, () => {

@@ -823,12 +823,16 @@ function midnightOffset(date) {
 	let mins = getHours(date) * 60 + getMinutes(date);
 	return (mins >= 720 ? 1440 : 0) - mins;
 }
+function guessSOP(dz, per) {
+	return dz.getTime() - (dz.getMilliseconds() + getSeconds(dz) * 1e3 + getMinutes(dz) * 60 * 1e3 + getHours(dz) * 3600 * 1e3 + (per == 4 ? getDate(dz) - 1 : per == 5 ? getDayOfYear(dz) - 1 : 0) * 24 * 3600 * 1e3);
+}
+function resolveMidnight(ts, tz) {
+	let date = tzDate(ts, tz);
+	let adjust = midnightOffset(date);
+	return adjust ? tzDate(ts + adjust * 60 * 1e3, tz) : date;
+}
 function floorSOP(dz, per) {
-	let ts2 = dz.getTime() - (dz.getMilliseconds() + getSeconds(dz) * 1e3 + getMinutes(dz) * 60 * 1e3 + getHours(dz) * 3600 * 1e3 + (per == 4 ? getDate(dz) - 1 : per == 5 ? getDayOfYear(dz) - 1 : 0) * 24 * 3600 * 1e3);
-	let dz2 = tzDate(ts2, dz.tz);
-	let adjust = midnightOffset(dz2);
-	if (adjust) dz2 = tzDate(ts2 + adjust * 60 * 1e3, dz.tz);
-	return dz2;
+	return resolveMidnight(guessSOP(dz, per), dz.tz);
 }
 
 // src/opts.js
@@ -858,36 +862,47 @@ const _ = null;
 function genTimeStuffs(ms) {
 	let s = ms * 1e3, m = s * 60, h = m * 60, d = h * 24, mo = d * 30, y = d * 365;
 	function timeAxisSplits(tzDate) {
+		let cached, prevIncr, prevStart, prevOffset, before, after;
 		return (self, axisIdx, scaleMin, scaleMax, foundIncr) => {
 			if (foundIncr < ms) return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
-			let nice = self.axes[axisIdx].nice;
-			let splits = [];
-			let period = foundIncr >= y ? 5 : foundIncr >= mo ? 4 : null;
-			let isDays = period == null && foundIncr >= d;
 			let minDate = tzDate(scaleMin);
-			let start = floorSOP(minDate, period != null ? 5 : isDays ? 4 : 3);
-			let split = roundDec(start * ms, 3);
 			if (foundIncr <= h) {
+				let splits = [];
+				let split = roundDec(floorSOP(minDate, 3) * ms, 3);
 				split += incrRoundUp(roundDec(minDate * ms, 3) - split, foundIncr);
 				for (; split <= scaleMax; split += foundIncr) if (split >= scaleMin) splits.push(split);
 				return splits;
 			}
+			let axis = self.axes[axisIdx];
+			let nice = axis.nice;
+			let period = foundIncr >= y ? 5 : foundIncr >= mo ? 4 : null;
+			let isDays = period == null && foundIncr >= d;
+			let start = guessSOP(minDate, period != null ? 5 : isDays ? 4 : 3);
+			let offset = 0;
+			let stride = foundIncr;
 			let step;
 			if (period == 5) {
 				let years = foundIncr / y;
 				if (onlyWhole(years)) {
 					let year = getFullYear(minDate);
 					let intoYear = (n) => (n * 365.2425 + 7) * d;
-					split += intoYear(ceil(year / years) * years - year);
-					foundIncr = intoYear(years);
-				} else foundIncr = years * 366 * d;
-			} else if (period == 4) foundIncr = foundIncr / mo * 32 * d;
+					offset = intoYear(ceil(year / years) * years - year);
+					stride = intoYear(years);
+				} else stride = years * 366 * d;
+			} else if (period == 4) stride = foundIncr / mo * 32 * d;
 			else {
 				step = foundIncr / (isDays ? d : h);
-				split += foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
+				offset = foundIncr * floor((isDays ? getDate(minDate) - 1 : getHours(minDate)) / step);
 			}
+			if (cached && cached === axis._splits && prevIncr == foundIncr && prevStart == start && prevOffset == offset && before < scaleMin && scaleMin <= cached[0] && cached.at(-1) <= scaleMax && scaleMax < after) return cached;
+			prevIncr = foundIncr;
+			prevStart = start;
+			prevOffset = offset;
+			before = -inf;
+			let splits = [];
+			let split = roundDec(resolveMidnight(start, minDate.tz) * ms, 3) + offset;
 			let prev = -inf;
-			for (;; split += foundIncr) {
+			for (;; split += stride) {
 				if (period != null) split = floorSOP(tzDate(split), period).getTime() * ms;
 				else if (isDays) {
 					let date = tzDate(split);
@@ -909,8 +924,10 @@ function genTimeStuffs(ms) {
 				} else if (nice.dst && getHours(tzDate(split)) % step > 0) split += getHours(tzDate(split - h)) % step == 0 ? -h : h;
 				if (split > scaleMax) break;
 				if (split >= scaleMin) splits.push(split);
+				else before = split;
 			}
-			return splits;
+			after = split;
+			return cached = splits;
 		};
 	}
 	function timeAxisMark(date, incr) {
@@ -1229,11 +1246,13 @@ const makeAxisOpts = (i) => ({
 	side: i ? 3 : 2,
 	ramp: i ? 1 : undef,
 	exact: i ? false : undef,
+	logExp: undef,
 	size: undef,
 	incrs: undef,
 	splits: undef,
 	values: undef,
 	filter: undef,
+	emph: undef,
 	grid: makeAxisLines(true),
 	ticks: makeAxisLines(true, 10),
 	border: makeAxisLines(false),
@@ -3047,7 +3066,7 @@ function ordinalTicks(indices, data0) {
 	let splits = indices.map((i) => data0[i]);
 	return [splits, splits[1] - splits[0]];
 }
-function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
+function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys) {
 	self.axes.forEach((axis, i) => {
 		if (axis.side % 2 != ori) return;
 		let scale = self.scales[axis.scale];
@@ -3059,6 +3078,8 @@ function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 			if (!scale._lock || fullDim / grid.count != axis._space || mag / grid.incr >= 1e15 || abs(hi - lo - (grid.max - grid.min)) > tol) grid = scale._grid = null;
 		}
 		if (!axis._show) return;
+		let prevSpace = axis._space;
+		let prevFound = axis._found;
 		let found;
 		if (lo == null || fullDim <= 0) found = [0, axis._space = 0];
 		else if (grid) found = [grid.incr, axis._space = fullDim / grid.count];
@@ -3066,7 +3087,6 @@ function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 			let minSpace = axis._space = axis.space(self, i, lo, hi, fullDim);
 			found = findIncr(lo, hi, axis.incrs(self, i, lo, hi, fullDim, minSpace), fullDim, minSpace, axis._log);
 		}
-		let prev = axis._found?.[0] == found[0] ? axis._splits : null;
 		let [_incr, _space] = axis._found = found;
 		if (_space == 0) {
 			axis._emphs = axis._valueWidths = null;
@@ -3076,9 +3096,22 @@ function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 		}
 		let ordinal = scale.distr == 2;
 		let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
-		let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
-		let same = prev?.length == splits.length;
-		for (let j = 0; same && j < splits.length; j++) same = splits[j] === prev[j];
+		let splits = prevFound?.[0] == _incr ? axis._splits : null;
+		let key = splitKeys[i];
+		let same = splits != null && key.min == lo && key.max == hi && key.forceMin == forceMin && key.asinh == scale._asinh && (!key.custom || prevFound[1] == _space && prevSpace == axis._space);
+		if (!same) {
+			let prev = splits;
+			splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
+			key.min = lo;
+			key.max = hi;
+			key.forceMin = forceMin;
+			key.asinh = scale._asinh;
+			same = prev === splits;
+			if (!same) {
+				same = prev?.length == splits.length;
+				for (let j = 0; same && j < splits.length; j++) same = splits[j] === prev[j];
+			}
+		}
 		let filter = axis.filter !== retArg1;
 		if (!same || filter) {
 			if (ordinal) [splits, _incr] = ordinalTicks(splits, data0);
@@ -3433,7 +3466,7 @@ function uPlot(opts, data, then) {
 	const _numSeriesVal = _fmtNum == null ? numSeriesVal : makeNumSeriesVal(_fmtNum);
 	const _tzDate = true && (opts.tzDate || ((ts) => new Date(round(ts / ms))));
 	const _fmtDate = true && (opts.fmtDate || fmtDate);
-	let _timeAxisSplits, _timeAxisVals, _timeSeriesVal;
+	let _timeAxisVals, _timeSeriesVal;
 	const activeIdxs = [];
 	const legend = true && (self.legend = assign(makeLegendOpts(), opts.legend));
 	const tooltips = true && true && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], makeTooltipOpts, 1));
@@ -3723,6 +3756,7 @@ function uPlot(opts, data, then) {
 			shouldSelectLegend ||= liveCandidates != null;
 		}
 	}
+	const splitKeys = [];
 	function calcTicks(ori, sizes, changedY) {
 		let dim = calcPlotDim(ori, sizes);
 		for (let k in scales) {
@@ -3740,7 +3774,7 @@ function uPlot(opts, data, then) {
 				changedY.push(k);
 			}
 		}
-		axesCalc(self, ori, dim, data0, _tzDate, ms == 1 ? timeAxisMarkMs : timeAxisMarkS);
+		axesCalc(self, ori, dim, data0, _tzDate, ms == 1 ? timeAxisMarkMs : timeAxisMarkS, splitKeys);
 	}
 	function updateLayout() {
 		let pxRatioChanged = pxRatio$1 != self.pxRatio;
@@ -4005,7 +4039,8 @@ function uPlot(opts, data, then) {
 			axis.rotate = fnOrSelf(axis.rotate);
 			let logExp = axis._log = distr == 3 && axis.logExp && (log == 2 ? log2 : log10);
 			axis.incrs = fnOrSelf(axis.incrs || (logExp ? log == 2 ? binIncrs : log10ExpIncrs : distr == 2 ? wholeIncrs : isTime ? ms == 1 ? timeIncrsMs : timeIncrsS : numIncrs));
-			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ? _timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) : distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
+			splitKeys[i] = { custom: isFn(axis.splits) };
+			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ? (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) : distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
 			initAxisStroke(axis);
 			initAxisStroke(axis.grid);
 			initAxisStroke(axis.ticks);
@@ -4098,6 +4133,9 @@ function uPlot(opts, data, then) {
 		requestLegendUpdate();
 		fire("setData");
 		if (xScaleDistr == 2) forceAxes = true;
+		else splitKeys.forEach((key) => {
+			if (key.custom) key.min = null;
+		});
 		if (_resetScales !== false) {
 			if (scaleX.auto(self, viaAutoScaleX)) autoScaleX();
 			else reuseX(false);

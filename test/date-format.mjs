@@ -152,6 +152,39 @@ it('classifies original time splits before filtering and formatting labels', asy
 	}
 });
 
+it('skips time split generation on a Y pan and a resize at the same cadence', async t => {
+	const start = Date.UTC(2025, 0, 13, 15) / 1000;
+	let dates = 0;
+	const u = new uPlot({
+		width: 1000, height: 400, dom: { uplot: false }, legend: { show: false }, cursor: { show: false },
+		tzDate: ts => { dates++; return uPlot.tzDate(ts * 1000, 'America/New_York'); },
+		axes: [{ emph: { show: true } }, { size: 50 }],
+		series: [{}, {}],
+	}, [[start, start + 86400], [0, 100]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	const axis = u.axes[0];
+	const { _splits, _values, _emphs, _found } = axis;
+	assert.ok(dates > 0 && _emphs);
+	dates = 0;
+	u.setRange('y', 1, 101);
+	await Promise.resolve();
+	assert.equal(axis._splits, _splits);
+	u.setSize({ width: 1001, height: 400 });
+	await Promise.resolve();
+	assert.notEqual(axis._found[1], _found[1]);
+	assert.equal(axis._splits, _splits);
+	assert.equal(axis._values, _values);
+	assert.equal(axis._emphs, _emphs);
+	assert.equal(dates, 0);
+
+	u.setSize({ width: 400, height: 400 });
+	await Promise.resolve();
+	assert.notEqual(axis._found[0], _found[0]);
+	assert.notDeepEqual(axis._splits, _splits);
+	assert.ok(dates > 0);
+});
+
 it('reuses time values and emphasis until the splits or increment change or the caller forces a refresh', async t => {
 	const xs = [0, 3600, 7200];
 	let ticks = xs, incr = 3600;

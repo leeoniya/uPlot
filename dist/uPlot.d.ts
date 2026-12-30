@@ -75,7 +75,7 @@ declare class uPlot {
 	readonly under: HTMLDivElement | null;
 
 	/** Clears and redraws the canvas. With rebuildPaths = false, reuses valid paths and rebuilds missing paths.
-	 * Set recalcAxes = true to refresh axis values and emphasis even if the splits and increment stay the same. */
+	 * Set recalcAxes = true to refresh splits, values, and emphasis even if the scale bounds stay the same. */
 	redraw(rebuildPaths?: boolean, recalcAxes?: boolean): void;
 
 	/** batches operations synchronously, without the implicit microtask queue */
@@ -1429,6 +1429,8 @@ declare namespace uPlot {
 
 		export type Incrs = number[] | ((self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, fullDim: number, minSpace: number) => number[]);
 
+		/** uPlot reuses splits for the same bounds, increment, pixel spacing, forceMin, and asinh threshold.
+		 * After setData(), the callback runs again on the next layout. For changes to other inputs, call redraw(false, true). */
 		export type SplitsCallback = (self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, foundIncr: number, foundSpace: number, forceMin?: boolean) => number[];
 
 		export type Splits = number[] | SplitsCallback;

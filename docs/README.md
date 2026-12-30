@@ -807,9 +807,11 @@ let opts = {
   - For other selection rules, use `show: (u, value, idx, splits) => boolean`. To calculate emphasis, uPlot calls `show` once per split before it filters or formats labels. The callback receives a number or a `Date` in the chart time zone. `splits[idx]` retains the original numeric value, even for a hidden label.
   - `font` changes the selected labels, not the line height. `stroke`, `width`, and `dash` override the corresponding tick and grid styles. The border keeps its own style.
 
-**Axis callback reuse:** Each layout generates splits. If the splits and selected increment match the previous layout, uPlot skips `emph.show` and reuses the formatted values. A change in pixel spacing alone does not invalidate these results. An axis with a label filter still runs `filter` and `values` because the filter can depend on the visible data or pixel spacing. On ordinal charts, `setData()` forces a refresh because the same indices can refer to different values.
+**Axis callback reuse:** uPlot reuses splits when the scale bounds, selected increment, `forceMin`, and asinh threshold stay the same. For custom `splits` callbacks, the minimum and actual pixel spacing must also match. After `setData()`, uPlot calls custom `splits` again on the next layout. On ordinal charts, `setData()` forces a refresh because the same indices can refer to different values.
 
-If `values` or `emph.show` depends on other state, call `u.redraw(false, true)` after that state changes. When you toggle the units in the [label rotation demo](../demos/axis-label-rotation-line.html), it refreshes the Y labels.
+A pan can change the scale bounds but leave the same ticks in view. If the splits and selected increment match the previous layout, uPlot skips `emph.show` and reuses the formatted values. Axes with a label filter still run `filter` and `values` because the filter can depend on visible data or pixel spacing.
+
+If `splits`, `values`, or `emph.show` depends on other state, call `u.redraw(false, true)` after that state changes. For example, the [label rotation demo](../demos/axis-label-rotation-line.html) refreshes the Y labels when you change units.
 
 ---
 #### Axis Layout & Padding

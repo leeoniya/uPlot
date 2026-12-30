@@ -699,7 +699,7 @@ export default function uPlot(opts, data, then) {
 	const _tzDate  = FEAT_TIME && (opts.tzDate || (ts => new Date(round(ts / ms))));
 	const _fmtDate = FEAT_TIME && (opts.fmtDate || fmtDate);
 
-	let _timeAxisSplits, _timeAxisVals, _timeSeriesVal;
+	let _timeAxisVals, _timeSeriesVal;
 
 	const activeIdxs = [];
 
@@ -1063,6 +1063,8 @@ export default function uPlot(opts, data, then) {
 			shouldSelectLegend ||= liveCandidates != null;
 	}
 
+	const splitKeys = [];
+
 	function calcTicks(ori, sizes, changedY) {
 		let dim = calcPlotDim(ori, sizes);
 
@@ -1086,7 +1088,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		axesCalc(self, ori, dim, data0, _tzDate, ms == 1 ? timeAxisMarkMs : timeAxisMarkS);
+		axesCalc(self, ori, dim, data0, _tzDate, ms == 1 ? timeAxisMarkMs : timeAxisMarkS, splitKeys);
 	}
 
 	function updateLayout() {
@@ -1463,8 +1465,9 @@ export default function uPlot(opts, data, then) {
 
 			axis.incrs = fnOrSelf(axis.incrs || (logExp ? (log == 2 ? binIncrs : log10ExpIncrs) :
 				distr == 2 ? wholeIncrs : isTime ? (ms == 1 ? timeIncrsMs : timeIncrsS) : numIncrs));
+			splitKeys[i] = { custom: isFn(axis.splits) };
 			axis.splits = fnOrSelf(axis.splits || (isTime && distr == 1 ?
-				(_timeAxisSplits ??= (ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate)) :
+				(ms == 1 ? timeAxisSplitsMs : timeAxisSplitsS)(_tzDate) :
 				distr == 3 ? logAxisSplits : distr == 4 ? asinhAxisSplits : numAxisSplits));
 
 			initAxisStroke(axis);
@@ -1608,6 +1611,13 @@ export default function uPlot(opts, data, then) {
 		// The same ordinal indices can refer to different values after setData().
 		if (xScaleDistr == 2)
 			forceAxes = true;
+		else {
+			// Custom splits can read the data even when the bounds stay the same.
+			splitKeys.forEach(key => {
+				if (key.custom)
+					key.min = null;
+			});
+		}
 
 		if (_resetScales !== false) {
 			if (scaleX.auto(self, viaAutoScaleX))
