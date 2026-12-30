@@ -7,23 +7,29 @@ function percentToPos(pct, scale, dim, off) {
 }
 
 function findColSpan(dataX, dataY, xValue) {
+	// Keep the call site monomorphic when unary and discrete offsets share a chart.
+	let kind = xValue == null ? 3 : xValue === retArg0 ? 1 : 2;
+
 	// Use the full domain for stable widths across zooms. Only undefined marks an alignment gap.
-	let prev = NaN, minDelta = inf, from, to;
+	let prev = NaN, minDelta = inf, from = 0, to = 0;
 
 	for (let i = 0; i < dataY.length; i++) {
 		if (dataY[i] !== undefined) {
-			let x = xValue == null ? dataX[i] : xValue(dataX, i);
+			// Keep each reader branch and both saved endpoints numeric to avoid boxing doubles in V8.
+			let x = kind == 2 ? +xValue(dataX, i) : kind == 1 ? +dataX : +dataX[i];
 			let delta = abs(x - prev);
 			if (delta < minDelta) {
 				minDelta = delta;
 				from = prev;
 				to = x;
+				if (delta == 0)
+					break;
 			}
 			prev = x;
 		}
 	}
 
-	return [from, to];
+	return minDelta < inf ? [from, to] : [undefined, undefined];
 }
 
 export function bars(opts) {

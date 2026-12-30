@@ -2692,18 +2692,20 @@ function percentToPos(pct, scale, dim, off) {
 	return off + pct * dim;
 }
 function findColSpan(dataX, dataY, xValue) {
-	let prev = NaN, minDelta = inf, from, to;
+	let kind = xValue == null ? 3 : xValue === retArg0 ? 1 : 2;
+	let prev = NaN, minDelta = inf, from = 0, to = 0;
 	for (let i = 0; i < dataY.length; i++) if (dataY[i] !== void 0) {
-		let x = xValue == null ? dataX[i] : xValue(dataX, i);
+		let x = kind == 2 ? +xValue(dataX, i) : kind == 1 ? +dataX : +dataX[i];
 		let delta = abs(x - prev);
 		if (delta < minDelta) {
 			minDelta = delta;
 			from = prev;
 			to = x;
+			if (delta == 0) break;
 		}
 		prev = x;
 	}
-	return [from, to];
+	return minDelta < 1e400 ? [from, to] : [void 0, void 0];
 }
 function bars(opts) {
 	opts = opts || EMPTY_OBJ;
