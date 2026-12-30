@@ -1151,6 +1151,7 @@ var uPlot = (function() {
 		e.stopImmediatePropagation();
 	}
 	const focusDist = (self, seriesIdx, dataIdx, valPos, curPos) => valPos - curPos;
+	let undef;
 	const makeCursorOpts = (mode) => ({
 		show: true,
 		x: true,
@@ -1191,7 +1192,7 @@ var uPlot = (function() {
 			bias: 0
 		},
 		hover: {
-			skip: [void 0],
+			skip: [undef],
 			prox: null,
 			bias: 0
 		},
@@ -1202,7 +1203,7 @@ var uPlot = (function() {
 		idxs: null,
 		trackDists: false,
 		dists: null,
-		sync: void 0,
+		sync: undef,
 		event: null
 	});
 	function makeAxisLines(show, size) {
@@ -1216,32 +1217,31 @@ var uPlot = (function() {
 		return lines;
 	}
 	const font = "12px system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Noto Sans\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\", \"Noto Color Emoji\"";
-	const labelFont = "bold " + font;
 	const lineGap = 1.5;
 	const makeAxisOpts = (i) => ({
 		show: true,
 		dom: true,
-		scale: i == 0 ? "x" : "y",
+		scale: i ? "y" : "x",
 		stroke: hexBlack,
-		space: i == 0 ? 50 : 30,
+		space: i ? 30 : 50,
 		nice: {
 			dst: true,
 			first: false
 		},
 		gap: 5,
 		alignTo: 1,
-		label: void 0,
-		labelFont,
-		labelGap: void 0,
-		labelSize: void 0,
-		side: i == 0 ? 2 : 3,
-		ramp: i == 0 ? void 0 : 1,
-		exact: i == 0 ? void 0 : false,
-		size: void 0,
-		incrs: void 0,
-		splits: void 0,
-		values: void 0,
-		filter: void 0,
+		label: undef,
+		labelFont: "bold " + font,
+		labelGap: undef,
+		labelSize: undef,
+		side: i ? 3 : 2,
+		ramp: i ? 1 : undef,
+		exact: i ? false : undef,
+		size: undef,
+		incrs: undef,
+		splits: undef,
+		values: undef,
+		filter: undef,
 		grid: makeAxisLines(true),
 		ticks: makeAxisLines(true, 10),
 		border: makeAxisLines(false),
@@ -1397,15 +1397,15 @@ var uPlot = (function() {
 		sorted: 0,
 		gaps,
 		alpha: 1,
-		scan: void 0,
-		label: void 0,
-		value: void 0,
-		stroke: void 0,
-		fill: void 0,
-		width: void 0,
-		paths: void 0,
-		fillTo: void 0,
-		pxAlign: void 0,
+		scan: undef,
+		label: undef,
+		value: undef,
+		stroke: undef,
+		fill: undef,
+		width: undef,
+		paths: undef,
+		fillTo: undef,
+		pxAlign: undef,
 		points
 	});
 	function makeXYSeriesOpts(i) {
@@ -1419,9 +1419,9 @@ var uPlot = (function() {
 			show: true,
 			scale: "x",
 			sorted: 1,
-			scan: void 0,
-			label: void 0,
-			value: void 0,
+			scan: undef,
+			label: undef,
+			value: undef,
 			min: inf,
 			max: -1e400
 		};
@@ -1440,11 +1440,11 @@ var uPlot = (function() {
 	const makeScaleOpts = (isX) => ({
 		time: isX && true,
 		auto: true,
-		range: void 0,
-		scan: void 0,
-		clamp: void 0,
-		from: void 0,
-		axis: void 0,
+		range: undef,
+		scan: undef,
+		clamp: undef,
+		from: undef,
+		axis: undef,
 		distr: 1,
 		log: 10,
 		asinh: null,

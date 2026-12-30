@@ -440,6 +440,9 @@ function dragClick(self, e) {
 
 const focusDist = (self, seriesIdx, dataIdx, valPos, curPos) => valPos - curPos;
 
+// Keep one binding instead of repeating void 0 in every minified factory.
+let undef;
+
 export const makeCursorOpts = mode => ({
 	show: true,
 	x: true,
@@ -485,7 +488,7 @@ export const makeCursorOpts = mode => ({
 	},
 
 	hover: {
-		skip: [void 0],
+		skip: [undef],
 		prox: null,
 		bias: 0,
 	},
@@ -498,7 +501,7 @@ export const makeCursorOpts = mode => ({
 	trackDists: false,
 	dists: null,
 
-	sync: undefined,
+	sync: undef,
 	event: null,
 });
 
@@ -511,8 +514,7 @@ function makeAxisLines(show, size) {
 	return lines;
 }
 
-const font      = '12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
-const labelFont = "bold " + font;
+const font = '12px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
 const lineGap = 1.5;	// font-size multiplier
 
 export const yAxisSpace = 30;
@@ -520,24 +522,24 @@ export const yAxisSpace = 30;
 export const makeAxisOpts = i => ({
 	show: true,
 	dom: true,
-	scale: i == 0 ? "x" : "y",
+	scale: i ? "y" : "x",
 	stroke: hexBlack,
-	space: i == 0 ? 50 : yAxisSpace,
+	space: i ? yAxisSpace : 50,
 	nice: {dst: true, first: false},
 	gap: 5,
 	alignTo: 1,
-	label: undefined,
-	labelFont,
-	labelGap: undefined,
-	labelSize: undefined,
-	side: i == 0 ? 2 : 3,
-	ramp: i == 0 ? undefined : 1,
-	exact: i == 0 ? undefined : false,
-	size: undefined,
-	incrs: undefined,
-	splits: undefined,
-	values: undefined,
-	filter: undefined,
+	label: undef,
+	labelFont: "bold " + font,
+	labelGap: undef,
+	labelSize: undef,
+	side: i ? 3 : 2,
+	ramp: i ? 1 : undef,
+	exact: i ? false : undef,
+	size: undef,
+	incrs: undef,
+	splits: undef,
+	values: undef,
+	filter: undef,
 	grid: makeAxisLines(true),
 	ticks: makeAxisLines(true, 10),
 	border: makeAxisLines(false),
@@ -783,15 +785,15 @@ const makeDataSeriesOpts = points => ({
 	sorted: 0,
 	gaps,
 	alpha: 1,
-	scan: undefined,
-	label: undefined,
-	value: undefined,
-	stroke: undefined,
-	fill: undefined,
-	width: undefined,
-	paths: undefined,
-	fillTo: undefined,
-	pxAlign: undefined,
+	scan: undef,
+	label: undef,
+	value: undef,
+	stroke: undef,
+	fill: undef,
+	width: undef,
+	paths: undef,
+	fillTo: undef,
+	pxAlign: undef,
 	points,
 });
 
@@ -810,9 +812,9 @@ export function makeSeriesOpts(i) {
 			show: true,
 			scale: "x",
 			sorted: 1,
-			scan: undefined,
-			label: undefined,
-			value: undefined,
+			scan: undef,
+			label: undef,
+			value: undef,
 			min: inf,
 			max: -inf,
 		};
@@ -844,11 +846,11 @@ export const makeScaleOpts = isX => ({
 	time: isX && FEAT_TIME,
 	auto: true,
 	// Reserve these slots before merging options so scales share a property order.
-	range: undefined,
-	scan: undefined,
-	clamp: undefined,
-	from: undefined,
-	axis: undefined,
+	range: undef,
+	scan: undef,
+	clamp: undef,
+	from: undef,
+	axis: undef,
 	distr: 1,
 	log: 10,
 	asinh: null,
