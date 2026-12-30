@@ -74,7 +74,8 @@ declare class uPlot {
 	/** .u-under dom element */
 	readonly under: HTMLDivElement | null;
 
-	/** Clears and redraws the canvas. With rebuildPaths = false, reuses valid paths and rebuilds missing paths. */
+	/** Clears and redraws the canvas. With rebuildPaths = false, reuses valid paths and rebuilds missing paths.
+	 * Set recalcAxes = true to refresh axis values and emphasis even if the splits and increment stay the same. */
 	redraw(rebuildPaths?: boolean, recalcAxes?: boolean): void;
 
 	/** batches operations synchronously, without the implicit microtask queue */
@@ -1434,6 +1435,8 @@ declare namespace uPlot {
 
 		export type StaticValues = (string | number | null)[];
 
+		/** Without a label filter, uPlot reuses values for the same splits and increment, even if foundSpace changes.
+		 * For changes to other inputs, call redraw(false, true). */
 		export type DynamicValues = (self: uPlot, splits: number[], axisIdx: number, foundSpace: number, foundIncr: number) => StaticValues;
 
 		export type TimeValuesConfig = (string | number | null)[][];
@@ -1488,10 +1491,11 @@ declare namespace uPlot {
 		export interface Border extends OrthoLines {}
 
 		export interface Emphasis {
-			/** Select unfiltered splits. The callback receives a number on numeric scales and a Date in the chart time zone on time scales.
+			/** Select splits before label filtering and formatting. The callback receives a number on numeric scales and a Date in the chart time zone on time scales.
 			 * splits[idx] always contains the original numeric value in the scale's units.
-			 * With a time stamp table, true selects rollovers. The first split must fall on a configured calendar boundary.
-			 * On numeric scales, true selects zero if it is a split. For custom time formats, use a callback. */
+			 * uPlot reuses emphasis for the same splits and increment. For changes to other inputs, call redraw(false, true).
+			 * On time scales, true selects the start of the next larger unit, such as midnight for hourly ticks.
+			 * On numeric scales, true selects zero if it is a split. */
 			show: boolean | ((self: uPlot, value: number | Date, idx: number, splits: readonly number[]) => boolean);
 			/** Font for the selected labels. The base font sets the line height. */
 			font?: CanvasRenderingContext2D['font'];
@@ -1596,7 +1600,7 @@ declare namespace uPlot {
 		 */
 		filter?: Axis.Filter;
 
-		/** formats values for rendering. return a new array when labels change. */
+		/** formats values for rendering */
 		values?: Axis.Values;
 
 		/** values rotation in degrees off horizontal (only bottom axes w/ side: 2) */

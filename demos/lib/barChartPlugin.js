@@ -251,8 +251,8 @@ export function barChartPlugin({
 		const axis = plot?.axes[0];
 		let label = '';
 		let width = 0;
-		for (let i = 0; i < (axis?._labelWidths?.length ?? 0); i++) {
-			const labelWidth = axis._labelWidths[i];
+		for (let i = 0; i < (axis?._valueWidths?.length ?? 0); i++) {
+			const labelWidth = axis._valueWidths[i];
 			if (labelWidth > width) {
 				width = labelWidth;
 				label = axis._values[i];

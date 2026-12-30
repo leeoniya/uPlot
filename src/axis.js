@@ -1,4 +1,4 @@
-import { PI, abs, ceil, clamp, cos, isArr, max, round, sin } from './utils.js';
+import { PI, abs, ceil, clamp, cos, isArr, max, round, sin, EMPTY_ARR } from './utils.js';
 
 const measureContexts = new Map();
 
@@ -27,40 +27,42 @@ function textWidth(ctx, text) {
 }
 
 function measureAxisLabels(axis, pxRatio) {
-	let values = axis._values;
-	// Both fonts are fixed. Layout clears _labelValues and a DPR change also clears _textKeys.
-	if (axis._labelValues === values)
+	// Sizing and overflow can both request widths in the same layout.
+	if (axis._valueWidths && !axis._prevValues)
 		return;
 
-	let texts = axis._textKeys ??= [];
-	let widths = axis._labelWidths ??= [];
-	let alt = axis._emphFont;
-	let byText, ctx, emphCtx;
+	let values = axis._values;
+	let widths = axis._valueWidths ??= [];
+	let alt = axis.emph?.show && axis.emph.font;
+	// Emphasis can change the font without changing the formatted value.
+	let prev = !alt && (axis._prevValues ?? EMPTY_ARR);
+	let byValue, baseCtx, emphCtx;
 	for (let i = 0; i < values.length; i++) {
-		let text = values[i] == null ? null : '' + values[i];
-		let emph = alt && axis._marks?.[i];
-		// Leave normal labels untouched unless they start with the reserved prefix.
-		let key = alt && text != null && (emph || text[0] == '\0') ? (emph ? '\0e' : '\0n') + text : text;
-		if (key === texts[i])
-			continue;
+		let value = values[i];
+		if (prev) {
+			if (value === prev[i])
+				continue;
 
-		// Index the previous view once, before overwriting its first changed slot.
-		if (byText == null) {
-			byText = new Map();
-			for (let j = 0; j < texts.length; j++)
-				byText.set(texts[j], widths[j]);
+			// Index the previous view before overwriting its first changed width.
+			if (!byValue) {
+				byValue = new Map();
+				for (let j = 0; j < prev.length; j++)
+					byValue.set(prev[j], widths[j]);
+			}
 		}
-		let width = byText.get(key);
+
+		let width = value == null ? 0 : byValue?.get(value);
 		if (width == null) {
-			width = text == null ? 0 : textWidth(emph ?
-				(emphCtx ??= measureContext(alt[0])) : (ctx ??= measureContext(axis.font[0])), text) / pxRatio;
-			byText.set(key, width);
+			let ctx = alt && axis._emphs?.[i] ?
+				(emphCtx ??= measureContext(alt[0])) :
+				(baseCtx ??= measureContext(axis.font[0]));
+			width = textWidth(ctx, '' + value) / pxRatio;
+			byValue?.set(value, width);
 		}
-		texts[i] = key;
 		widths[i] = width;
 	}
-	texts.length = widths.length = values.length;
-	axis._labelValues = values;
+	widths.length = values.length;
+	axis._prevValues = null;
 }
 
 // Keep exact right angles from adding an extra pixel when the result is rounded up.
@@ -95,12 +97,12 @@ export function axisSize(self, values, axisIdx) {
 
 	if (vertical || rotate != 0) {
 		measureAxisLabels(axis, pxRatio);
-		let { _values, _labelWidths } = axis;
+		let { _values, _valueWidths } = axis;
 		// A blank label has zero width but still reserves height; hidden labels do not.
 		let width = -1;
-		for (let i = 0; i < _labelWidths.length; i++) {
+		for (let i = 0; i < _valueWidths.length; i++) {
 			if (_values[i] != null)
-				width = max(width, _labelWidths[i]);
+				width = max(width, _valueWidths[i]);
 		}
 		if (width >= 0)
 			extent = vertical ? width : width * abs(rotation(rotate, sin)) + height / 2 * rotation(rotate, cos);
@@ -112,20 +114,20 @@ export function axisSize(self, values, axisIdx) {
 }
 
 function axisOverflow(axis, scale, pxRatio, minWidth, leftBase, rightBase, padding) {
-	let { _values, _labelWidths, _splits } = axis;
+	let { _values, _valueWidths, _splits } = axis;
 	let rotate = axis._rotate || 0;
 	let cosine = rotation(rotate, cos);
 	let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cosine : 0;
 	let rightFactor = rotate == 0 ? .5 : rotate < 0 ? cosine : 0;
 	let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotation(rotate, sin));
 
-	for (let i = 0; i < _labelWidths.length; i++) {
+	for (let i = 0; i < _valueWidths.length; i++) {
 		if (_values[i] == null)
 			continue;
 		let fraction = minWidth > 0 ? scale.valToPct(_splits[i]) : 0;
 		if (scale.dir == -1)
 			fraction = 1 - fraction;
-		let width = _labelWidths[i];
+		let width = _valueWidths[i];
 		padding[3] = max(padding[3], leftBase + width * leftFactor + heightExtent - fraction * minWidth);
 		padding[1] = max(padding[1], rightBase + width * rightFactor + heightExtent - (1 - fraction) * minWidth);
 	}

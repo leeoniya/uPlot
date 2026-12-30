@@ -809,7 +809,7 @@ describe('candlestick demo behavior', () => {
 			for (const u of plots) for (const axis of u.axes.slice(1).filter(axis => axis._show)) {
 				assert.equal(axis.size, uPlot.axisSize);
 				assert.ok(Number.isFinite(axis._size));
-				assert.ok(axis._size >= Math.max(...axis._labelWidths) + axis.gap + axis.ticks.size);
+				assert.ok(axis._size >= Math.max(...axis._valueWidths) + axis.gap + axis.ticks.size);
 			}
 			const combined = plots[0], volume = plots[3];
 			assert.deepEqual([combined.scales.volume.min, combined.scales.volume.max], [0, combined.series[fields.volume].max * 7]);

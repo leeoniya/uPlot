@@ -2,7 +2,7 @@
 
 With 15 of 16 labels unchanged, the automatic default measured one label per update. The old `'auto'` measured all 16. This change reduced axis sizing time but did not consistently reduce total update time.
 
-The original measurements below used a map that marked live entries and removed stale ones. See [Cache simplification](#cache-simplification) for the comparison with the current implementation.
+The original measurements below used a map that marked live entries and removed stale ones. See [Cache simplification](#cache-simplification) for the comparison with the array cache.
 
 ## Update time
 
@@ -57,7 +57,9 @@ The timer covered the API call, the chart commit, canvas draw submission, and a 
 
 ## Cache simplification
 
-The current cache keeps two arrays per measured axis: label text and width, in tick order. If the text matches at the same index, the width is already in place. At the first mismatch, the code indexes the previous view in a temporary map before it overwrites any slots. This lookup also serves duplicate new labels. Both arrays end at the current tick count. No map survives the call. Unchanged text and a shorter matching prefix need no map.
+The array cache in this benchmark kept separate arrays for label text and width. The current code uses the previous formatted values directly instead of a separate text array. With `emph.font`, it reuses widths until the formatter runs again or the pixel ratio changes.
+
+Otherwise, a match at the same index needs no work. At the first mismatch, the code indexes the previous view in a temporary map before it overwrites any widths. This lookup also serves duplicate new labels. No map survives the call. Unchanged values and a shorter matching prefix need no map.
 
 We compared the original cache (`11336dc998f1`) directly with the array cache (`e32dc871f14e`) in Chrome Headless Shell 158. The table shows microseconds per call to the built-in axis size callback. Each value is the median of the batch means. Each of four fresh browsers ran six paired blocks after warmup, alternating the order of the two builds.
 

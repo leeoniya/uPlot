@@ -2067,8 +2067,7 @@ describe('barChartPlugin', () => {
 			assert.deepEqual(axis._splits ?? [], selected, 'splits honor the core-selected increment');
 			assert.deepEqual(axis._values ?? [], selected.map(i => labels[i]), 'only selected labels are formatted');
 			assert.equal(axis.space(u, 0), Math.max(1, threshold));
-			assert.deepEqual(axis._labelWidths ?? [], selected.map(i => width(u, labels[i])));
-			assert.deepEqual(axis._labelValues ?? [], axis._values ?? [], 'core caches selected formatted values');
+			assert.deepEqual(axis._valueWidths ?? [], selected.map(i => width(u, labels[i])), 'widths match the selected labels');
 			return stride;
 		}
 
@@ -2591,7 +2590,7 @@ for (const options of [{}, { labelRotation: 45 }, { orientation: 'horizontal' }]
 		const { u, plugin, measurements } = mount([['Alpha', 'Beta'], [1, 2]], options);
 		await Promise.resolve();
 		const axis = u.axes[0];
-		const widths = axis._labelWidths;
+		const widths = axis._valueWidths;
 		const before = measurements.length;
 		assert.ok(widths.length > 0);
 		const redraw = u.redraw;
@@ -2611,7 +2610,7 @@ for (const options of [{}, { labelRotation: 45 }, { orientation: 'horizontal' }]
 			await Promise.resolve();
 			assert.deepEqual(requests, Array.from({ length: expected }, () => [false, true]));
 			assert.deepEqual(axis._values, ['Alpha', 'Beta']);
-			assert.equal(axis._labelWidths, widths, 'unchanged output retains the measured widths');
+			assert.equal(axis._valueWidths, widths, 'unchanged output retains the measured widths');
 			assert.equal(measurements.length, before, 'layout does not measure unchanged output again');
 			assertMetrics(u, plugin);
 		}
@@ -2701,8 +2700,8 @@ it('rejects invalid method inputs without changing the current settings or redra
 		await Promise.resolve();
 		const axis = u.axes[0];
 		assert.deepEqual(axis._values, ['tiny', 'longer\nshort', '', '']);
-		assert.deepEqual(axis._labelWidths, [width(u, 'tiny'), width(u, 'longer'), 0, 0]);
-				assert.ok(axis._labelWidths.every(value => typeof value === 'number'));
+		assert.deepEqual(axis._valueWidths, [width(u, 'tiny'), width(u, 'longer'), 0, 0]);
+				assert.ok(axis._valueWidths.every(value => typeof value === 'number'));
 		assertMetrics(u, plugin);
 		const before = measurements.length;
 		for (let i = 0; i < 3; i++)

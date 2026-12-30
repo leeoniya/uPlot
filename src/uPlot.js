@@ -161,6 +161,8 @@ import {
 
 	timeAxisSplitsMs,
 	timeAxisSplitsS,
+	timeAxisMarkMs,
+	timeAxisMarkS,
 
 	numAxisSplits,
 	logAxisSplits,
@@ -295,19 +297,23 @@ function snapAsinh(self, dataMin, dataMax, key) {
 const snapNumX = makeSnapX();
 const snapNumY = makeSnapNum(rangeYAuto);
 
-function syncFontSize(axis, pxRatio) {
-	for (let key of ['font', 'labelFont', '_emphFont']) {
-		let f = axis[key];
-		if (f) {
-			let init = isStr(f);
-			if (init)
-				f = axis[key] = [f];
-			// Always scale the original CSS size, not the previous rounded size.
-			f[0] = f[0].replace(/(\d*\.?\d+)px\b/, (_, n) => {
-				return (f[1] = roundDec((f[2] ??= +n) * pxRatio, init ? 0 : 1)) + 'px';
-			});
-		}
+function syncFontSize(opts, key, pxRatio) {
+	let f = opts?.[key];
+	if (f) {
+		let init = isStr(f);
+		if (init)
+			f = opts[key] = [f];
+		// Always scale the original CSS size, not the previous rounded size.
+		f[0] = f[0].replace(/(\d*\.?\d+)px\b/, (_, n) => {
+			return (f[1] = roundDec((f[2] ??= +n) * pxRatio, init ? 0 : 1)) + 'px';
+		});
 	}
+}
+
+function syncAxisFonts(axis, pxRatio) {
+	syncFontSize(axis, 'font', pxRatio);
+	syncFontSize(axis, 'labelFont', pxRatio);
+	syncFontSize(axis.emph, 'font', pxRatio);
 }
 
 function cacheExtrema(target, min, max, minAbs) {
@@ -972,6 +978,7 @@ export default function uPlot(opts, data, then) {
 	let shouldSetScales = false;
 	let shouldSetCanvas = false;
 	let shouldLayout = false;
+	let forceAxes = false;
 	let shouldSetCursor = true;
 	let shouldSetLegend = true;
 
@@ -1079,7 +1086,7 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		axesCalc(self, ori, dim, data0);
+		axesCalc(self, ori, dim, data0, _tzDate, ms == 1 ? timeAxisMarkMs : timeAxisMarkS);
 	}
 
 	function updateLayout() {
@@ -1089,8 +1096,8 @@ export default function uPlot(opts, data, then) {
 			pxRatio = self.pxRatio;
 			axes.forEach(axis => {
 				if (axis.show)
-					syncFontSize(axis, pxRatio);
-				axis._textKeys = null;
+					syncAxisFonts(axis, pxRatio);
+				axis._valueWidths = null;
 			});
 		}
 
@@ -1108,9 +1115,12 @@ export default function uPlot(opts, data, then) {
 			let show = axis.show && (sc._raw != null ? sc._raw[0] : sc.min) != null;
 			axesChanged = axesChanged || axis._show != show;
 			axis._show = show;
-			axis._splits = axis._values = axis._marks = axis._labelValues = null;
+			if (!show)
+				axis._splits = axis._values = axis._emphs = axis._valueWidths = null;
+			else {
+				if (forceAxes)
+					axis._splits = null;
 
-			if (show) {
 				let hint = axis._sizeHint;
 				early ||= hint == null;
 				if ((hint ?? axisSizeHint) > 0 || axis.label != null && axis.labelSize > 0)
@@ -1142,7 +1152,7 @@ export default function uPlot(opts, data, then) {
 
 		let plotChanged = plotLftCss != prevLeft || plotTopCss != prevTop || plotWidCss != prevWidth || plotHgtCss != prevHeight;
 		let resized = shouldSetCanvas;
-		shouldLayout = shouldSetCanvas = false;
+		forceAxes = shouldLayout = shouldSetCanvas = false;
 
 		if (resized)
 			setCanvasSize();
@@ -1180,25 +1190,21 @@ export default function uPlot(opts, data, then) {
 		let changed = false;
 		let offsets = [plotTopCss, plotLftCss + plotWidCss, plotTopCss + plotHgtCss, plotLftCss];
 
-		function incrOffset(side, size) {
-			let pos = offsets[side];
-			offsets[side] += side == 0 || side == 3 ? -size : size;
-			return pos;
-		}
-
-		axes.forEach((axis, i) => {
-			// A hidden axis or a layout that no longer needs widths has no reusable labels.
-			if (axis._labelValues == null)
-				axis._textKeys = axis._labelWidths = null;
+		axes.forEach(axis => {
+			// Release stale widths if this layout skipped measurement.
+			if (axis._prevValues)
+				axis._prevValues = axis._valueWidths = null;
 
 			if (axis._show) {
 				let side = axis.side;
+				let dir = side == 0 || side == 3 ? -1 : 1;
+				let pos = offsets[side];
+				offsets[side] += axis._size * dir;
+				if (axis.label != null)
+					offsets[side] += axis.labelSize * dir;
 
-				let pos = incrOffset(side, axis._size);
-				let lpos = axis.label != null ? incrOffset(side, axis.labelSize) : null;
-				changed = changed || pos != axis._pos || lpos != axis._lpos;
+				changed ||= pos != axis._pos;
 				axis._pos = pos;
-				axis._lpos = lpos;
 			}
 		});
 
@@ -1474,41 +1480,27 @@ export default function uPlot(opts, data, then) {
 				timeAxisVals(_tzDate, timeAxisStamps(isStr(av) ? [[0, av]] : av, _fmtDate)) :
 				(_timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate)));
 
-			if (emph?.show) {
-				// Reuse one array, leaving _marks null when nothing matches. Only custom
-				// time formatters need a separate date conversion here.
-				let flags = [];
-				axis._timed = timed;
-				axis._mark = (value, i, splits, rollover) => {
-					flags[i] = emph.show === true ? (isTime ? !!rollover : value === 0) :
-						emph.show(self, isTime && !timed ? _tzDate(value) : value, i, splits);
-					if (flags[i])
-						axis._marks = flags;
-				};
-
-				axis._emphFont = emph.font;
-
-				if (emph.stroke != null)
-					initAxisStroke(emph);
-			}
+			if (emph?.show && emph.stroke != null)
+				initAxisStroke(emph);
 
 			axis.filter ||= !logExp && (distr == 3 || distr == 4)
 				? (log == 2 ? log2AxisValsFilt : log10AxisValsFilt)
 				: retArg1;
 
-			syncFontSize(axis, pxRatio);
+			syncAxisFonts(axis, pxRatio);
 			axis.labelGap  ??= isVt ? 8 : 0;
 			axis.labelSize ??= isVt ? (axis.labelFont[2] ?? 12) + axis.labelGap : 30;
 
-			axis._size   = 0;
+			axis._size = 0;
 
 			axis._space  =
 			axis._rotate =
 			axis._found  =	// foundIncrSpace
 			axis._splits =
+			axis._emphs =
 			axis._values =
-			axis._labelValues =
-			axis._labelWidths = null;
+			axis._prevValues =
+			axis._valueWidths = null;
 
 			if (domRoot && axis.dom && (dynamic || size > 0))
 				axis._el = placeDiv(AXIS, wrap);
@@ -1613,10 +1605,9 @@ export default function uPlot(opts, data, then) {
 		requestLegendUpdate();
 		fire("setData");
 
-		// forces x axis tick values to re-generate when neither x scale nor y scale changes
-		// in ordinal mode, scale range is by index, so will not change if new data has same length, but tick values are from data
+		// The same ordinal indices can refer to different values after setData().
 		if (xScaleDistr == 2)
-			shouldLayout = true;
+			forceAxes = true;
 
 		if (_resetScales !== false) {
 			if (scaleX.auto(self, viaAutoScaleX))
@@ -2289,6 +2280,8 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
+	const canOffs = [];
+
 	function drawAxesGrid() {
 		for (let i = 0; i < axes.length; i++) {
 			let axis = axes[i];
@@ -2309,8 +2302,8 @@ export default function uPlot(opts, data, then) {
 
 			// axis label
 			if (axis.label != null) {
-				let shiftAmt = axis.labelGap * shiftDir;
-				let baseLpos = round((axis._lpos + shiftAmt) * pxRatio);
+				let lpos = axis._pos + axis._size * shiftDir;
+				let baseLpos = round((lpos + axis.labelGap * shiftDir) * pxRatio);
 
 				setFontStyle(axis.labelFont[0], fillStyle, "center", side == 2 ? TOP : BOTTOM);
 
@@ -2366,19 +2359,19 @@ export default function uPlot(opts, data, then) {
 			x = y = basePos + (tickSize + axisGap) * shiftDir;
 
 			let font         = axis.font;
-			let marks        = axis._marks;
-			let emph         = marks && axis._emphFont;
+			let _emphs       = axis._emphs;
+			let emph         = _emphs && axis.emph;
+			let alt          = emph?.font;
 			let align        = axis.align || (angle > 0 || side == 1 ? 1 : angle < 0 || side == 3 ? 2 : 0);
 			let textAlign    = align == 1 ? LEFT : align == 2 ? RIGHT : "center";
 			let textBaseline = angle ||
 			                   ori == 1 ? "middle" : side == 2 ? TOP   : BOTTOM;
 
-			if (!emph)
+			if (!alt)
 				setFontStyle(font[0], fillStyle, textAlign, textBaseline);
 
 			let lineHeight = font[1] * axis.lineGap;
 
-			let canOffs = axis._offs ??= [];
 			canOffs.length = _splits.length;
 			for (let j = 0; j < canOffs.length; j++)
 				canOffs[j] = pxRound(getPos(_splits[j], scale, plotDim, plotOff));
@@ -2389,8 +2382,8 @@ export default function uPlot(opts, data, then) {
 				let val = _values[i];
 
 				if (val != null) {
-					if (emph)
-						setFontStyle((marks[i] ? emph : font)[0], fillStyle, textAlign, textBaseline);
+					if (alt)
+						setFontStyle((_emphs[i] ? alt : font)[0], fillStyle, textAlign, textBaseline);
 
 					if (ori == 0)
 						x = canOffs[i];
@@ -2417,8 +2410,7 @@ export default function uPlot(opts, data, then) {
 				}
 			}
 
-			let style = marks && axis.emph;
-			let flags = style && (style.stroke || style.width != null || style.dash) ? marks : null;
+			let flags = emph && (emph.stroke || emph.width != null || emph.dash) ? _emphs : null;
 
 			if (ticks.show)
 				drawOrthoLines(ticks, i, canOffs, ticks.filter(self, splits, i, _space, _incr), ori, basePos, tickSize * shiftDir, flags);
@@ -2706,7 +2698,7 @@ export default function uPlot(opts, data, then) {
 			return;
 		}
 
-		if (shouldLayout)
+		if (shouldLayout || forceAxes)
 			updateLayout();
 
 		let didDraw = hasSize && (!ctx.isContextLost?.() || replaceLostCanvas());
@@ -2814,7 +2806,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	self.redraw = (rebuildPaths, recalcAxes) => {
-		shouldLayout ||= recalcAxes;
+		forceAxes ||= recalcAxes;
 
 		if (rebuildPaths !== false)
 			reuseX(scaleX._raw != null);

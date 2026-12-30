@@ -78,6 +78,7 @@ function profileBundle(code) {
 
 // Serialized into the browser page. No CDP round trips, fixture construction, RAF waits or logging in the timed interval.
 async function benchmark({ variants, profile, paced, idleMs, rounds, updates, fixtureUpdates, warmup }) {
+	const widthKey = axis => '_valueWidths' in axis ? '_valueWidths' : '_labelWidths';
 	const frame = () => new Promise(requestAnimationFrame);
 	const now = () => performance.now();
 	const check = (condition, message) => { if (!condition) throw Error(message); };
@@ -154,7 +155,8 @@ async function benchmark({ variants, profile, paced, idleMs, rounds, updates, fi
 					check(variant == 'static50' ? y._size == 50 : y._size > 0 && y._size != 50, `${variant}: expected ${variant == 'static50' ? 'static' : 'automatic'} width, got ${y._size}; check final source/build`);
 					await frame();
 					window.probe = zero();
-					let prev = y._values, widths = y._labelWidths, replacements = 0, plotWidth = u.bbox.width, resizes = 0;
+					const key = widthKey(y);
+					let prev = y._values, widths = y[key], replacements = 0, plotWidth = u.bbox.width, resizes = 0;
 					const us = new Array(updates), gapsMs = [];
 					for (let k = 0; k < updates; k++) {
 						const i = prime + 1 + k;
@@ -182,8 +184,8 @@ async function benchmark({ variants, profile, paced, idleMs, rounds, updates, fi
 							prev = values;
 							resizes += plotWidth != u.bbox.width ? 1 : 0;
 							plotWidth = u.bbox.width;
-							replacements += widths !== y._labelWidths ? 1 : 0;
-							widths = y._labelWidths;
+							replacements += widths !== y[key] ? 1 : 0;
+							widths = y[key];
 						}
 					}
 					const block = { ...summary(us), width: y._size };
@@ -208,10 +210,10 @@ async function benchmark({ variants, profile, paced, idleMs, rounds, updates, fi
 	if (profile) {
 		const collect = async () => { await frame(); gc(); await frame(); gc(); };
 		for (const variant of variants) {
-			const samples = { _values: [], _labelWidths: [] }, seen = new WeakSet();
 			const data = i => [x, x.map(j => base + 10000 + i * 16 + (j >> 4))];
 			let u = makePlot(variant, false, data(0));
 			await Promise.resolve();
+			const samples = { _values: [], [widthKey(u.axes[1])]: [] }, seen = new WeakSet();
 			const chart = new WeakRef(u);
 			let maxDirectAxisMapEntries = 0;
 			function sample(axis) {

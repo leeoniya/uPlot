@@ -1,5 +1,7 @@
 # Internal properties: inventory and consolidation review
 
+The [final axis assessment](axis-bookkeeping.md) supersedes the axis inventory and recommendations in this snapshot.
+
 The current code uses **59 internal properties in eight groups**, with **53 distinct names**. The chart, scales, and axes account for 35 properties. Of these, 21 are new since `1.6.32`.
 
 Both recommended changes are in production. Neither adds a loop over ticks or samples. Neither adds an allocation during a draw or resize.

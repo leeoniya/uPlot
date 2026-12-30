@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 import { DateZoned, floorSOP, PERIOD_YEAR } from '../src/fmtDate.js';
-import { timeAxisStamps, timeAxisVals } from '../src/opts.js';
+import { timeAxisMarkMs, timeAxisStamps, timeAxisVals } from '../src/opts.js';
 
 it('formats all 24 hours on a 12-hour clock without masking an invalid date', () => {
 	const stamp = uPlot.fmtDate('{h}:{mm}{aa}');
@@ -91,13 +91,9 @@ it('floors March dates to the start of the UTC year across leap-century boundari
 	}
 });
 
-it('uses the first changed calendar field and remembers all six when tzDate reuses a Date', () => {
-	const date = new Date();
+it('uses the first changed calendar field for each time stamp', () => {
 	const stamps = timeAxisStamps([[1, 'base', 'Y', 'M', 'D', 'h', 'm', 's', 0]], uPlot.fmtDate);
-	const values = timeAxisVals(ts => {
-		date.setTime(ts);
-		return date;
-	}, stamps);
+	const values = timeAxisVals(ts => new Date(ts), stamps);
 	const start = new Date(2024, 0, 1).getTime();
 	const ticks = [start - 1, start, start + 1, start + 1000, start + 60000, start + 3600000,
 		new Date(2024, 0, 2).getTime(), new Date(2024, 1, 1).getTime()];
@@ -125,7 +121,7 @@ it('applies custom time stamps at year boundaries and passes the chosen interval
 	assert.ok(labels.includes('x in 60s intervals'));
 });
 
-it('passes a zoned date and the original splits to emphasis with built-in and custom time labels', async t => {
+it('classifies original time splits before filtering and formatting labels', async t => {
 	const midnight = Date.UTC(2024, 0, 1) / 1000;
 	const xs = [midnight - 3600, midnight, midnight + 3600];
 	for (const values of [undefined, '{HH}:{mm}', [[3600, '{HH}', '{YYYY}']], () => ['a', 'b', 'c']]) {
@@ -136,6 +132,11 @@ it('passes a zoned date and the original splits to emphasis with built-in and cu
 			tzDate: ts => { calls++; return uPlot.tzDate(ts * 1000, 'UTC'); },
 			axes: [{
 				incrs: [3600], splits: xs, values,
+				filter(self, splits) {
+					assert.equal(calls, xs.length);
+					assert.deepEqual(self.axes[0]._emphs, [false, true, false]);
+					return splits;
+				},
 				emph: { font: 'bold 12px serif', show(self, date, i, splits) {
 					assert.equal(i, seen.length);
 					assert.equal(splits, self.axes[0]._splits);
@@ -147,10 +148,53 @@ it('passes a zoned date and the original splits to emphasis with built-in and cu
 		}, [xs, [1, 2, 3]], document.body);
 		t.after(() => u.destroy());
 		await Promise.resolve();
-		assert.equal(calls, 3);
 		assert.deepEqual(seen, [[xs[0], 23], [xs[1], 0], [xs[2], 1]]);
-		assert.deepEqual(u.axes[0]._marks, [false, true, false]);
 	}
+});
+
+it('reuses time values and emphasis until the splits or increment change or the caller forces a refresh', async t => {
+	const xs = [0, 3600, 7200];
+	let ticks = xs, incr = 3600;
+	let dates = 0, marks = 0, formats = 0;
+	const u = new uPlot({
+		width: 500, height: 300, dom: { uplot: false }, legend: { show: false },
+		tzDate: ts => { dates++; return uPlot.tzDate(ts * 1000, 'Asia/Kathmandu'); },
+		axes: [{
+			incrs: () => [incr], splits: () => ticks.slice(),
+			emph: { show(self, date) { marks++; return date.getHours() === 6; } },
+			values(self, splits, i, space, step) { formats++; return splits.map(v => String(v / step)); },
+		}, { show: false }],
+		series: [{}, {}],
+	}, [xs, [1, 2, 3]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	const axis = u.axes[0], values = axis._values, flags = axis._emphs;
+	assert.deepEqual([dates, marks, formats], [3, 3, 1]);
+	const spacing = axis._found[1];
+	u.setSize({ width: 510, height: 300 });
+	await Promise.resolve();
+	assert.notEqual(axis._found[1], spacing);
+	assert.equal(axis._values, values);
+	assert.equal(axis._emphs, flags);
+	assert.deepEqual([dates, marks, formats], [3, 3, 1]);
+
+	ticks = [0, 5400, 7200];
+	u.setRange('x', -100, 7300);
+	await Promise.resolve();
+	assert.deepEqual(axis._values, ['0', '1.5', '2']);
+	assert.equal(axis._emphs, null);
+	assert.deepEqual([dates, marks, formats], [6, 6, 2]);
+
+	incr = 1800;
+	u.setRange('x', -200, 7400);
+	await Promise.resolve();
+	assert.deepEqual(axis._values, ['0', '3', '4']);
+	assert.deepEqual([dates, marks, formats], [9, 9, 3]);
+
+	u.setSize({ width: 520, height: 300 });
+	u.redraw(false, true);
+	await Promise.resolve();
+	assert.deepEqual([dates, marks, formats], [12, 12, 4]);
 });
 
 it('preserves sub-millisecond splits for emphasis when a label filter edits its input', async t => {
@@ -174,49 +218,90 @@ it('preserves sub-millisecond splits for emphasis when a label filter edits its 
 	assert.deepEqual(seen, [[3600, 1], [7200.0001, 2], [10800, 3]]);
 	assert.deepEqual(u.axes[0]._values, ['01', null, '03']);
 	assert.deepEqual(u.axes[0]._splits, xs);
-	assert.deepEqual(u.axes[0]._marks, [false, true, false]);
+	assert.deepEqual(u.axes[0]._emphs, [false, true, false]);
 });
 
-it('keeps the first date for context but only emphasizes real rollovers with show: true', async t => {
+it('selects the next larger calendar unit for automatic emphasis', () => {
+	const day = 86400000;
+	for (const [incr, boundary] of [
+		[250,      new Date(2024, 2, 2, 3, 4, 5)],
+		[15000,    new Date(2024, 2, 2, 3, 4)],
+		[15*60000, new Date(2024, 2, 2, 3)],
+		[6*3600e3, new Date(2024, 2, 2)],
+		[day,      new Date(2024, 2, 1)],
+		[30*day,   new Date(2024, 0, 1)],
+	]) {
+		assert.equal(timeAxisMarkMs(boundary, incr), true);
+		assert.equal(timeAxisMarkMs(new Date(+boundary + incr), incr), false);
+	}
+	assert.equal(timeAxisMarkMs(new Date(2024, 0, 1), 365 * day), false);
+});
+
+it('emphasizes midnight on six-hour ticks even when it becomes the first tick', async t => {
 	const midnight = Date.UTC(2024, 0, 3);
-	const xs = [midnight - 3600000, midnight, midnight + 3600000];
-	const date = new Date();
+	const step = 6 * 3600000;
+	const xs = [midnight - step, midnight, midnight + step];
 	let splits = xs;
 	const u = new uPlot({
 		width: 500, height: 300, ms: 1, dom: { uplot: false },
-		tzDate: ts => { date.setTime(ts); return uPlot.tzDate(date, 'UTC'); },
-		axes: [{ incrs: [3600000], splits: () => splits, emph: { show: true, font: 'bold 12px serif' } }],
+		tzDate: ts => uPlot.tzDate(ts, 'UTC'),
+		axes: [{ incrs: [step], splits: () => splits, emph: { show: true, font: 'bold 12px serif' } }],
 		series: [{}, {}],
 	}, [xs, [1, 2, 3]], document.body);
 	t.after(() => u.destroy());
 	await Promise.resolve();
 	assert.match(u.axes[0]._values[0], /\n1\/2\/24$/);
-	assert.deepEqual(u.axes[0]._marks, [false, true, false]);
+	assert.deepEqual(u.axes[0]._emphs, [false, true, false]);
 
 	splits = xs.slice(1);
 	u.redraw(false, true);
 	await Promise.resolve();
-	assert.deepEqual(u.axes[0]._marks, [true, false]);
+	assert.deepEqual(u.axes[0]._emphs, [true, false]);
+
+	splits = xs.map(ts => ts + 3600000);
+	u.redraw(false, true);
+	await Promise.resolve();
+	assert.match(u.axes[0]._values[1], /\n1\/3$/);
+	assert.equal(u.axes[0]._emphs, null);
 });
 
-it('checks the first split against the configured rollover unit in the chart time zone', () => {
-	const zone = 'Asia/Kathmandu';
-	const start = Date.UTC(2024, 0, 1) - (5 * 60 + 45) * 60000;
-	const units = [31 * 86400000, 86400000, 3600000, 60000, 1000, 1];
-	for (const [i, offset] of units.entries()) {
-		const row = [1, 'base', null, null, null, null, null, null, 0];
-		row[i + 2] = 'context';
-		let calls = 0;
-		const values = timeAxisVals(ts => { calls++; return uPlot.tzDate(ts, zone); }, timeAxisStamps([row], uPlot.fmtDate));
-		for (const [split, expected] of [[start, true], [start + offset, false]]) {
-			const xs = [split];
-			let marked;
-			const labels = values(null, xs, 0, 0, 1, xs, (date, idx, splits, rollover) => { marked = !!rollover; });
-			assert.deepEqual(labels, ['context']);
-			assert.equal(marked, expected, `stamp column ${i + 2} at ${split}`);
-		}
-		assert.equal(calls, 2);
+it('emphasizes the local first of the month on daily ticks regardless of the formatter', async t => {
+	const day = 86400;
+	const start = Date.parse('2024-01-31T00:00:00+05:45') / 1000;
+	const xs = [start, start + day, start + 2 * day];
+	for (const values of [undefined, '{D}', [[day, '{D}', ' {YYYY}']], (u, splits) => splits.map(String)]) {
+		const u = new uPlot({
+			width: 500, height: 300, dom: { uplot: false }, legend: { show: false },
+			tzDate: ts => uPlot.tzDate(ts * 1000, 'Asia/Kathmandu'),
+			axes: [{ incrs: [day], splits: xs, values, emph: { show: true } }, { show: false }],
+			series: [{}, {}],
+		}, [xs, [1, 2, 3]], document.body);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.deepEqual(u.axes[0]._emphs, [false, true, false]);
 	}
+});
+
+it('keeps year context without emphasizing a weekly tick that skips January 1', async t => {
+	const day = 86400;
+	const min = Date.UTC(2024, 11, 29) / 1000;
+	const max = min + 21 * day;
+	const u = new uPlot({
+		width: 500, height: 300, dom: { uplot: false },
+		tzDate: ts => uPlot.tzDate(ts * 1000, 'UTC'),
+		axes: [{ incrs: [7 * day], emph: { show: true } }],
+		series: [{}, {}],
+	}, [[min, max], [1, 2]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	const axis = u.axes[0];
+	assert.equal(axis._values[1], '1/5\n2025');
+	assert.equal(axis._emphs, null);
+
+	u.setScale('x', { min: min + day, max: max + day });
+	await Promise.resolve();
+	assert.equal(axis._values[0], '1/5\n2025');
+	assert.equal(axis._emphs, null);
 });
 
 it('compiles a static time-axis template once with the chart formatter', async () => {

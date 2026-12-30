@@ -156,11 +156,11 @@ function plot(options = {}, values = data, trackCanvasState = false) {
 	return { u, bitmap, sizes, canvasState };
 }
 
-function layoutCheck(u, events) {
+function layoutCheck(u, events, reused = []) {
 	const active = u.axes.flatMap((axis, i) => axis._show ? [i] : []);
 	const vertical = active.filter(i => u.axes[i].side % 2 == 1);
 	const horizontal = active.filter(i => u.axes[i].side % 2 == 0);
-	const ticks = i => [['space', i], ['splits', i], ['values', i]];
+	const ticks = i => reused.includes(i) ? [['space', i], ['splits', i]] : [['space', i], ['splits', i], ['values', i]];
 	assert.deepEqual(events.filter(e => e.i != null).map(e => [e.type, e.i]), [
 		...vertical.flatMap(ticks),
 		...vertical.map(i => ['measure', i]),
@@ -169,7 +169,8 @@ function layoutCheck(u, events) {
 	for (const i of vertical) {
 		const values = events.find(e => e.i == i && e.type == 'measure').values;
 		assert.ok(Array.isArray(values));
-		assert.equal(values, events.find(e => e.i == i && e.type == 'values').values);
+		if (!reused.includes(i))
+			assert.equal(values, events.find(e => e.i == i && e.type == 'values').values);
 		assert.equal(values, u.axes[i]._values);
 	}
 }
@@ -283,7 +284,7 @@ describe('single-pass layout', () => {
 					}
 					for (let i = 0; i < hz._values.length; i++) {
 						const value = hz._values[i];
-						if (value == null) continue;
+						assert.equal(value, uPlot.fmtNum(hz._splits[i]), 'X labels use the default numeric format');
 						const draw = text.find(draw => draw.args[0] == String(value) && draw.state.textAlign == 'center' && draw.state.textBaseline == 'top');
 						assert.ok(draw, `horizontal label ${value} is drawn`);
 						assert.equal(draw.args[1], Math.round(u.valToPos(hz._splits[i], hz.scale, true)), 'drawing uses final geometry');
@@ -293,6 +294,8 @@ describe('single-pass layout', () => {
 				}
 				function checkLayouts() {
 					assert.equal(plots[0].u.data, plots[1].u.data, 'both charts use the same data');
+					const x = plots[0].u.data[0];
+					assert.equal(x.at(-1), (x.length - 1) * demo.mult, 'the multiplier scales the X data');
 					plots.forEach(checkLayout);
 					const ranged = plots[1].u;
 					const ticks = ranged.axes[1]._splits;
@@ -543,7 +546,7 @@ describe('single-pass layout', () => {
 					assert.deepEqual(tracker.snapshot(), before);
 					continue;
 				}
-				layoutCheck(u, events);
+				layoutCheck(u, events, step == 'unchanged layout' || step == 'internal resize' ? [] : [0, 1, 2]);
 				assert.equal(measured.length, 1, 'only custom vertical measurement uses the drawing canvas');
 				assert.deepEqual(u._padding, [0, 35, 0, 5], 'automatic overflow includes both horizontal fonts and the final vertical width');
 				assert.equal(tracker.counts.font - fonts, resized ? 4 : 3,
@@ -565,7 +568,8 @@ describe('single-pass layout', () => {
 
 	it('reserves top and bottom, measures all vertical axes, then selects horizontal ticks once', async () => {
 		const events = [];
-		const { u } = plot({
+		const { u, canvasState } = plot({
+			pxRatio: 1.5,
 			axes: [
 				axis(events, 2, 30, { label: 'bottom', labelSize: 12 }),
 				axis(events, 3, () => 60, { label: 'left', labelSize: 8 }),
@@ -575,7 +579,7 @@ describe('single-pass layout', () => {
 				axis(events, 1, () => 500, { show: false }),
 			],
 			padding: [5, 7, 11, 13],
-		});
+		}, data, true);
 		try {
 			await Promise.resolve();
 			for (let pass = 0; pass < 2; pass++) {
@@ -584,6 +588,12 @@ describe('single-pass layout', () => {
 				for (const event of events.filter(event => event.type == 'space'))
 					assert.equal(event.dim, u.axes[event.i].side % 2 ? 312 : 437, `axis ${event.i} tick-selection dimension`);
 				assert.deepEqual(u.axes.slice(0, 5).map(axis => axis._pos), [347, 110, 547, 35, 42]);
+				for (const [i, pos] of [377, 42, 595, 15, 9].entries()) {
+					const { side, label } = u.axes[i];
+					const title = canvasState.draws.find(d => d.name == 'fillText' && d.args[0] == label);
+					assert.equal(side % 2 ? title.state.transform[4] : title.args[2], Math.round(pos * u.pxRatio), label);
+				}
+				canvasState.draws.length = 0;
 				assert.ok(!events.some(event => event.i == 5), 'hidden axis has no callbacks');
 				events.length = 0;
 				if (pass == 0) {
@@ -680,7 +690,7 @@ describe('single-pass layout', () => {
 					u.setScale('x', { min: 0, max });
 					await Promise.resolve();
 				}
-				layoutCheck(u, events);
+				layoutCheck(u, events, max == 100 ? [] : [1]);
 				for (const event of events.filter(event => event.type == 'space' && u.axes[event.i].side % 2 == 0))
 					assert.equal(event.dim, 520, 'horizontal selection uses baseline padding');
 				for (const event of events.filter(event => event.type == 'values' && u.axes[event.i].side % 2 == 0)) {
@@ -726,7 +736,7 @@ describe('single-pass layout', () => {
 						assert.equal(cssBox(u).width, lastWidth, 'setSize leaves completed geometry visible');
 					}
 					await Promise.resolve();
-					layoutCheck(u, events);
+					layoutCheck(u, events, lastWidth ? [0, 1, 2] : []);
 					const plotHeight = height - 30 - 5 - 11;
 					const baselineWidth = width - measured - 20 - 7 - 13;
 					for (const event of events.filter(event => ['space', 'splits', 'values', 'measure'].includes(event.type))) {
@@ -819,7 +829,7 @@ describe('single-pass layout', () => {
 							await Promise.resolve();
 						}
 						// In batch mode every assertion here runs before yielding to a microtask.
-						layoutCheck(u, events.filter(event => event.type != 'draw'));
+						layoutCheck(u, events.filter(event => event.type != 'draw'), [0, 1]);
 						assert.equal(events.filter(event => event.type == 'draw').length, 1, 'only the final requested geometry is drawn');
 						assert.deepEqual(sizes, [u.bbox], 'outer dirty state fires one hook even when resizing back to the completed size');
 						const roundHalf = value => Math.round(value * pxRatio * 2) / 2;
@@ -892,7 +902,7 @@ describe('single-pass layout', () => {
 					resize();
 					await Promise.resolve();
 				}
-				layoutCheck(u, events.filter(event => event.type != 'draw'));
+				layoutCheck(u, events.filter(event => event.type != 'draw'), [0, 1]);
 				assert.deepEqual(u.bbox, { left: 80, top: 0, width: 1200, height: 780 });
 				assertBitmap(bitmap, [1280], [840]);
 				assert.equal(u.axes[0].font[1], 32, 'font uses only the final DPR');

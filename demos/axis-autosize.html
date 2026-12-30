@@ -38,7 +38,7 @@
 				];
 
 				for (let x = 0; x < max; x++) {
-					data[0][x] = x;
+					data[0][x] = x * mult;
 					data[1][x] = f(x) * mult;
 				}
 
@@ -71,9 +71,6 @@
 						size: uPlot.axisSize,
 						label: "X Axis Label",
 						labelSize: 20,
-						values(self, splits) {
-							return splits.map(s => s * mult);
-						}
 					},
 					{
 						label: "Y Axis Label",

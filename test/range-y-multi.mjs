@@ -69,7 +69,10 @@ function makePlot({ count = 2, pxRatio = 1, opposite = false, plotData, shared =
 
 	return {
 		u, keys, scans, values, sizes, events,
-		clear() { scans.length = values.length = sizes.length = events.length = 0; },
+		clear() {
+			this.previous = u.axes.map(axis => axis._values);
+			scans.length = values.length = sizes.length = events.length = 0;
+		},
 	};
 }
 
@@ -157,7 +160,11 @@ function assertLayout(f, extrema, height = cssHeight(f.u)) {
 	const { u, keys, values, sizes } = f;
 	assert.equal(cssHeight(u), height);
 	const visible = keys.filter((_, i) => extrema[i][0] != null);
-	assert.deepEqual(values.map(call => call.key).sort(), visible.slice().sort(), 'one values call per visible Y axis');
+	const formatted = visible.filter(key => {
+		const index = u.scales[key].axis;
+		return u.axes[index]._values !== f.previous?.[index];
+	});
+	assert.deepEqual(values.map(call => call.key).sort(), formatted.sort(), 'one values call per new set of labels');
 	assert.deepEqual(sizes.map(call => call.key).sort(), visible.slice().sort(), 'one size call per visible Y axis');
 
 	let aligned;
@@ -192,7 +199,9 @@ function assertLayout(f, extrema, height = cssHeight(f.u)) {
 			positions.forEach((pos, j) => assert.ok(Math.abs(pos - aligned[j]) < 1e-8, 'independent axes align geometrically'));
 		}
 		aligned = positions;
-		assert.deepEqual(values.find(call => call.key == key).ticks, ticks);
+		if (formatted.includes(key))
+			assert.deepEqual(values.find(call => call.key == key).ticks, ticks);
+		assert.deepEqual(axis._values, ticks.map(String));
 		assert.deepEqual(sizes.find(call => call.key == key).labels, axis._values);
 	});
 

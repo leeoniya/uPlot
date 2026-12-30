@@ -802,9 +802,14 @@ let opts = {
   - a callback `(self, splits, axisIdx, foundSpace, foundIncr) => labels` that formats the tick values in `splits`.
   - for a time axis, a [date template](#date-formatting) or a table of templates with breakpoints.
 - `emph` highlights selected labels, ticks, and grid lines without adding splits. See the [axis emphasis demo](../demos/axis-emphasis.html).
-  - `emph: {show: true, stroke: 'blue', width: 2}` highlights zero on numeric axes. With a time stamp table, `true` selects calendar rollovers. The first split must fall on a configured boundary.
-  - For custom time labels or other selection rules, use `show: (u, value, idx, splits) => boolean`. The callback runs before label filtering. It receives a number or a `Date` in the chart time zone. `splits[idx]` retains the original numeric value.
+  - `emph: {show: true, stroke: 'blue', width: 2}` highlights zero on numeric axes.
+  - On time axes, `show: true` highlights ticks at the exact start of the next larger unit in the chart time zone. The units are milliseconds, seconds, minutes, hours, days, months, and years. For example, six-hour ticks highlight midnight. Daily and weekly ticks highlight the first of the month. Yearly ticks have no automatic emphasis.
+  - For other selection rules, use `show: (u, value, idx, splits) => boolean`. To calculate emphasis, uPlot calls `show` once per split before it filters or formats labels. The callback receives a number or a `Date` in the chart time zone. `splits[idx]` retains the original numeric value, even for a hidden label.
   - `font` changes the selected labels, not the line height. `stroke`, `width`, and `dash` override the corresponding tick and grid styles. The border keeps its own style.
+
+**Axis callback reuse:** Each layout generates splits. If the splits and selected increment match the previous layout, uPlot skips `emph.show` and reuses the formatted values. A change in pixel spacing alone does not invalidate these results. An axis with a label filter still runs `filter` and `values` because the filter can depend on the visible data or pixel spacing. On ordinal charts, `setData()` forces a refresh because the same indices can refer to different values.
+
+If `values` or `emph.show` depends on other state, call `u.redraw(false, true)` after that state changes. When you toggle the units in the [label rotation demo](../demos/axis-label-rotation-line.html), it refreshes the Y labels.
 
 ---
 #### Axis Layout & Padding
@@ -825,6 +830,7 @@ For a fixed width or height on any side, set `size` to a number in CSS pixels. F
 The default vertical `labelSize` uses the nominal `px` size in `labelFont`, not the tick font (`axis.font`). If uPlot cannot read a `px` size from `labelFont`, it uses 12 CSS pixels for the font size. It then adds the actual `labelGap`. For example, `labelFont: "16px Arial"` and `labelGap: 0` give a default `labelSize` of 16. An explicit `labelSize` sets the total title space. A value of `0` reserves none.
 
 To keep the former vertical title spacing, set `labelGap: 0` and `labelSize: 30`.
+
 
 **Size callbacks:** On either orientation, uPlot calls `axis.size(self, values, axisIdx)` once per active axis per layout. `values` contains the formatted tick labels, or `[]` if there are no ticks. A callback can add space to the automatic size:
 
@@ -890,9 +896,13 @@ Identical `setSize()` or `setPxRatio()` requests are no-ops. For an explicit axi
 
 Multiple size changes before a commit produce one `setSize` notification, even if the final size matches the previous layout.
 
+**Axis fonts:** The `font`, `labelFont`, and `emph.font` options accept CSS font strings. For fonts with a `px` size, `u.axes[i]` stores each font as `[canvasFont, canvasPx, cssPx]`.
+
 **Canvas state:** uPlot invalidates its canvas state cache only when it resets the canvas backing store. Callbacks must preserve `self.ctx` state. Automatic sizing measures label widths on a separate canvas. Unrotated horizontal sizing needs only the label height.
 
-Each axis reuses widths for text from its previous layout, even if the tick positions change. It discards widths for labels that leave the view. A font or pixel-ratio change invalidates the widths. Updates that skip axis layout do not measure tick labels.
+By default, an axis reuses widths for matching formatted values from the previous layout, even if the ticks move. The axis discards widths for labels that leave the view. A pixel ratio change invalidates all widths.
+
+With `emph.font`, the axis reuses widths until it runs `values` again or the pixel ratio changes. Sizing and padding share those measurements.
 
 See [axis sizing performance](investigations/axis-size-performance.md) for zoom and data update measurements.
 

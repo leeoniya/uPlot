@@ -251,15 +251,27 @@ function genTimeStuffs(ms) {
 		}
 	}
 
+	// Only mark the exact start of the next larger unit, even if ticks skip a boundary.
+	function timeAxisMark(date, incr) {
+		return incr < y &&
+			(incr < mo || getMonth(date)   == 0) &&
+			(incr < d  || getDate(date)    == 1) &&
+			(incr < h  || getHours(date)   == 0) &&
+			(incr < m  || getMinutes(date) == 0) &&
+			(incr < s  || getSeconds(date) == 0) &&
+			date.getMilliseconds() == 0;
+	}
+
 	return [
 		timeIncrs,
 		_timeAxisStamps,
 		timeAxisSplits,
+		timeAxisMark,
 	];
 }
 
-export const [ timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs ] = FEAT_TIME ? genTimeStuffs(1) : [];
-export const [ timeIncrsS,  _timeAxisStampsS,  timeAxisSplitsS  ] = FEAT_TIME ? genTimeStuffs(1e-3) : [];
+export const [ timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs, timeAxisMarkMs ] = FEAT_TIME ? genTimeStuffs(1) : [];
+export const [ timeIncrsS,  _timeAxisStampsS,  timeAxisSplitsS,  timeAxisMarkS  ] = FEAT_TIME ? genTimeStuffs(1e-3) : [];
 
 // base 2
 export const binIncrs = genIncrs(2, -53, 53, [1]);
@@ -274,64 +286,27 @@ export function timeAxisStamps(stampCfg, fmtDate) {
 // TODO: will need to accept spaces[] and pull incr into the loop when grid will be non-uniform, eg for log scales.
 // currently we ignore this for months since they're *nearly* uniform and the added complexity is not worth it
 export function timeAxisVals(tzDate, stamps) {
-	return (self, splits, axisIdx, foundSpace, foundIncr, filtered, mark) => {
+	return (self, splits, axisIdx, foundSpace, foundIncr) => {
 		let row = stamps.find(s => foundIncr >= s[0]) || stamps[stamps.length - 1];
 		let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] = row;
+		let prev;
 
-		// NaN keeps comparisons numeric and makes every field roll over on the first tick.
-		let prevYear = NaN;
-		let prevMnth = NaN;
-		let prevDate = NaN;
-		let prevHour = NaN;
-		let prevMins = NaN;
-		let prevSecs = NaN;
+		return splits.map(split => {
+			if (split == null)
+				return null;
 
-		return splits.map((split, i) => {
 			let date = tzDate(split);
-			let rollover;
+			// The first visible tick uses the coarsest configured context.
+			let stamp =
+				fmtYear   && (!prev || getFullYear(date) != getFullYear(prev)) ? fmtYear :
+				fmtMonth  && (!prev || getMonth(date)    != getMonth(prev))    ? fmtMonth :
+				fmtDay    && (!prev || getDate(date)     != getDate(prev))     ? fmtDay :
+				fmtHour   && (!prev || getHours(date)    != getHours(prev))    ? fmtHour :
+				fmtMinute && (!prev || getMinutes(date)  != getMinutes(prev))  ? fmtMinute :
+				fmtSecond && (!prev || getSeconds(date)  != getSeconds(prev))  ? fmtSecond : fmt;
 
-			// A single template has no rollovers and needs no calendar fields.
-			if (row.length > 2) {
-				// Keep the calls direct: a loop over the six readers slows down native Dates.
-				let newYear = getFullYear(date);
-				let newMnth = getMonth(date);
-				let newDate = getDate(date);
-				let newHour = getHours(date);
-				let newMins = getMinutes(date);
-				let newSecs = getSeconds(date);
-
-				rollover = (
-					newYear != prevYear && fmtYear ||
-					newMnth != prevMnth && fmtMonth ||
-					newDate != prevDate && fmtDay ||
-					newHour != prevHour && fmtHour ||
-					newMins != prevMins && fmtMinute ||
-					newSecs != prevSecs && fmtSecond
-				);
-
-				prevYear = newYear;
-				prevMnth = newMnth;
-				prevDate = newDate;
-				prevHour = newHour;
-				prevMins = newMins;
-				prevSecs = newSecs;
-			}
-
-			if (mark) {
-				// The first stamp also supplies context. Walk up from milliseconds until
-				// a configured unit matches or a field rules out all coarser boundaries.
-				let boundary = i ? rollover : rollover && !date.getMilliseconds() &&
-					(fmtSecond || !prevSecs &&
-					(fmtMinute || !prevMins &&
-					(fmtHour   || !prevHour &&
-					(fmtDay    || prevDate == 1 &&
-					(fmtMonth  || !prevMnth)))));
-				mark(date, i, splits, boundary);
-				if (filtered[i] == null)
-					return null;
-			}
-
-			return (rollover || fmt)(date);
+			prev = date;
+			return stamp(date);
 		});
 	}
 }

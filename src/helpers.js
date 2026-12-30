@@ -221,7 +221,7 @@ export function ordinalTicks(indices, data0) {
 	return [splits, splits[1] - splits[0]];
 }
 
-export function axesCalc(self, ori, fullDim, data0) {
+export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 	self.axes.forEach((axis, i) => {
 		if (axis.side % 2 != ori)
 			return;
@@ -254,9 +254,11 @@ export function axesCalc(self, ori, fullDim, data0) {
 			found = findIncr(lo, hi, incrs, fullDim, minSpace, axis._log);
 		}
 
+		let prev = axis._found?.[0] == found[0] ? axis._splits : null;
 		let [_incr, _space] = axis._found = found;
 
 		if (_space == 0) {
+			axis._emphs = axis._valueWidths = null;
 			axis._splits = axis._values = [];
 			axis._rotate = 0;
 			return;
@@ -267,25 +269,43 @@ export function axesCalc(self, ori, fullDim, data0) {
 		let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
 		let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
 
-		if (ordinal)
-			[splits, _incr] = ordinalTicks(splits, data0);
+		let same = prev?.length == splits.length;
+		for (let j = 0; same && j < splits.length; j++)
+			same = splits[j] === prev[j];
 
-		// Classify real splits, not the nulls in the label filter. Built-in time
-		// formatters can classify each split while they have its zoned date.
-		let mark = axis._mark;
-		let timed = axis._timed;
-		if (mark && !timed)
-			splits.forEach(mark);
+		// Label filters can depend on pixel spacing or the visible data, not just the ticks.
+		let filter = axis.filter !== retArg1;
+		if (!same || filter) {
+			if (ordinal)
+				[splits, _incr] = ordinalTicks(splits, data0);
 
-		// Only a non-default filter can edit the splits in place.
-		let filtered = axis.filter === retArg1 ? splits : axis.filter(self, mark ? splits.slice() : splits, i, _space, _incr);
-		let values = axis._values = timed ? axis.values(self, splits, i, _space, _incr, filtered, mark) :
-			axis.values(self, filtered, i, _space, _incr);
-		if (axis._marks)
-			axis._marks.length = splits.length;
+			// Classify the final splits before the label filter can hide any of them.
+			let emph = axis.emph;
+			if (!same && emph?.show) {
+				let time = tzDate && scale.time;
+				let _emphs = axis._emphs ?? [];
+				let any = false;
+				_emphs.length = splits.length;
+				for (let j = 0; j < splits.length; j++) {
+					// TODO: Explore sharing DateZoned instances across split generation, emphasis, and formatting.
+					let value = time ? tzDate(splits[j]) : splits[j];
+					_emphs[j] = emph.show === true ? (time ? timeMark(value, _incr) : value === 0) :
+						emph.show(self, value, j, splits);
+					any ||= _emphs[j];
+				}
+				axis._emphs = any ? _emphs : null;
+			}
 
-		// rotating of labels only supported on bottom x axis
-		axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
+			if (filter)
+				splits = axis.filter(self, emph?.show ? splits.slice() : splits, i, _space, _incr);
+
+			// Until measurement, the widths still correspond to the previous values.
+			axis._prevValues = axis._valueWidths && axis._values;
+			axis._values = axis.values(self, splits, i, _space, _incr);
+		}
+
+		// Rotation can change with pixel spacing even when the values do not.
+		axis._rotate = axis.side == 2 ? axis.rotate(self, axis._values, i, _space) : 0;
 
 	});
 }

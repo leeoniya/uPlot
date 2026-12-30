@@ -904,6 +904,9 @@ var uPlot = (function() {
 				return splits;
 			};
 		}
+		function timeAxisMark(date, incr) {
+			return incr < y && (incr < mo || getMonth(date) == 0) && (incr < d || getDate(date) == 1) && (incr < h || getHours(date) == 0) && (incr < m || getMinutes(date) == 0) && (incr < s || getSeconds(date) == 0) && date.getMilliseconds() == 0;
+		}
 		return [
 			(ms == 1 ? wholeIncrs : decIncrs).filter((i) => i >= ms && i < s).concat([
 				s,
@@ -1026,48 +1029,26 @@ var uPlot = (function() {
 					1
 				]
 			],
-			timeAxisSplits
+			timeAxisSplits,
+			timeAxisMark
 		];
 	}
-	const [timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs] = genTimeStuffs(1);
-	const [timeIncrsS, _timeAxisStampsS, timeAxisSplitsS] = genTimeStuffs(.001);
+	const [timeIncrsMs, _timeAxisStampsMs, timeAxisSplitsMs, timeAxisMarkMs] = genTimeStuffs(1);
+	const [timeIncrsS, _timeAxisStampsS, timeAxisSplitsS, timeAxisMarkS] = genTimeStuffs(.001);
 	const binIncrs = genIncrs(2, -53, 53, [1]);
 	function timeAxisStamps(stampCfg, fmtDate) {
 		return stampCfg.map((s) => s.map((v, i) => i == 0 || i == 8 || v == null ? v : fmtDate(i == 1 || s[8] == 0 ? v : s[1] + v)));
 	}
 	function timeAxisVals(tzDate, stamps) {
-		return (self, splits, axisIdx, foundSpace, foundIncr, filtered, mark) => {
-			let row = stamps.find((s) => foundIncr >= s[0]) || stamps[stamps.length - 1];
-			let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] = row;
-			let prevYear = NaN;
-			let prevMnth = NaN;
-			let prevDate = NaN;
-			let prevHour = NaN;
-			let prevMins = NaN;
-			let prevSecs = NaN;
-			return splits.map((split, i) => {
+		return (self, splits, axisIdx, foundSpace, foundIncr) => {
+			let [, fmt, fmtYear, fmtMonth, fmtDay, fmtHour, fmtMinute, fmtSecond] = stamps.find((s) => foundIncr >= s[0]) || stamps[stamps.length - 1];
+			let prev;
+			return splits.map((split) => {
+				if (split == null) return null;
 				let date = tzDate(split);
-				let rollover;
-				if (row.length > 2) {
-					let newYear = getFullYear(date);
-					let newMnth = getMonth(date);
-					let newDate = getDate(date);
-					let newHour = getHours(date);
-					let newMins = getMinutes(date);
-					let newSecs = getSeconds(date);
-					rollover = newYear != prevYear && fmtYear || newMnth != prevMnth && fmtMonth || newDate != prevDate && fmtDay || newHour != prevHour && fmtHour || newMins != prevMins && fmtMinute || newSecs != prevSecs && fmtSecond;
-					prevYear = newYear;
-					prevMnth = newMnth;
-					prevDate = newDate;
-					prevHour = newHour;
-					prevMins = newMins;
-					prevSecs = newSecs;
-				}
-				if (mark) {
-					mark(date, i, splits, i ? rollover : rollover && !date.getMilliseconds() && (fmtSecond || !prevSecs && (fmtMinute || !prevMins && (fmtHour || !prevHour && (fmtDay || prevDate == 1 && (fmtMonth || !prevMnth))))));
-					if (filtered[i] == null) return null;
-				}
-				return (rollover || fmt)(date);
+				let stamp = fmtYear && (!prev || getFullYear(date) != getFullYear(prev)) ? fmtYear : fmtMonth && (!prev || getMonth(date) != getMonth(prev)) ? fmtMonth : fmtDay && (!prev || getDate(date) != getDate(prev)) ? fmtDay : fmtHour && (!prev || getHours(date) != getHours(prev)) ? fmtHour : fmtMinute && (!prev || getMinutes(date) != getMinutes(prev)) ? fmtMinute : fmtSecond && (!prev || getSeconds(date) != getSeconds(prev)) ? fmtSecond : fmt;
+				prev = date;
+				return stamp(date);
 			});
 		};
 	}
@@ -1932,31 +1913,30 @@ var uPlot = (function() {
 		return width;
 	}
 	function measureAxisLabels(axis, pxRatio) {
+		if (axis._valueWidths && !axis._prevValues) return;
 		let values = axis._values;
-		if (axis._labelValues === values) return;
-		let texts = axis._textKeys ??= [];
-		let widths = axis._labelWidths ??= [];
-		let alt = axis._emphFont;
-		let byText, ctx, emphCtx;
+		let widths = axis._valueWidths ??= [];
+		let alt = axis.emph?.show && axis.emph.font;
+		let prev = !alt && (axis._prevValues ?? EMPTY_ARR);
+		let byValue, baseCtx, emphCtx;
 		for (let i = 0; i < values.length; i++) {
-			let text = values[i] == null ? null : "" + values[i];
-			let emph = alt && axis._marks?.[i];
-			let key = alt && text != null && (emph || text[0] == "\0") ? (emph ? "\0e" : "\0n") + text : text;
-			if (key === texts[i]) continue;
-			if (byText == null) {
-				byText = /* @__PURE__ */ new Map();
-				for (let j = 0; j < texts.length; j++) byText.set(texts[j], widths[j]);
+			let value = values[i];
+			if (prev) {
+				if (value === prev[i]) continue;
+				if (!byValue) {
+					byValue = /* @__PURE__ */ new Map();
+					for (let j = 0; j < prev.length; j++) byValue.set(prev[j], widths[j]);
+				}
 			}
-			let width = byText.get(key);
+			let width = value == null ? 0 : byValue?.get(value);
 			if (width == null) {
-				width = text == null ? 0 : textWidth(emph ? emphCtx ??= measureContext(alt[0]) : ctx ??= measureContext(axis.font[0]), text) / pxRatio;
-				byText.set(key, width);
+				width = textWidth(alt && axis._emphs?.[i] ? emphCtx ??= measureContext(alt[0]) : baseCtx ??= measureContext(axis.font[0]), "" + value) / pxRatio;
+				byValue?.set(value, width);
 			}
-			texts[i] = key;
 			widths[i] = width;
 		}
-		texts.length = widths.length = values.length;
-		axis._labelValues = values;
+		widths.length = values.length;
+		axis._prevValues = null;
 	}
 	function rotation(rotate, trig) {
 		let value = trig(-rotate * PI / 180);
@@ -1982,25 +1962,25 @@ var uPlot = (function() {
 		let extent = 0;
 		if (vertical || rotate != 0) {
 			measureAxisLabels(axis, pxRatio);
-			let { _values, _labelWidths } = axis;
+			let { _values, _valueWidths } = axis;
 			let width = -1;
-			for (let i = 0; i < _labelWidths.length; i++) if (_values[i] != null) width = max(width, _labelWidths[i]);
+			for (let i = 0; i < _valueWidths.length; i++) if (_values[i] != null) width = max(width, _valueWidths[i]);
 			if (width >= 0) extent = vertical ? width : width * abs(rotation(rotate, sin)) + height / 2 * rotation(rotate, cos);
 		} else extent = labelHeight(axis, height);
 		return (axis.ticks.show ? axis.ticks.size : 0) + axis.gap + extent;
 	}
 	function axisOverflow(axis, scale, pxRatio, minWidth, leftBase, rightBase, padding) {
-		let { _values, _labelWidths, _splits } = axis;
+		let { _values, _valueWidths, _splits } = axis;
 		let rotate = axis._rotate || 0;
 		let cosine = rotation(rotate, cos);
 		let leftFactor = rotate == 0 ? .5 : rotate > 0 ? cosine : 0;
 		let rightFactor = rotate == 0 ? .5 : rotate < 0 ? cosine : 0;
 		let heightExtent = axis.font[1] / pxRatio / 2 * abs(rotation(rotate, sin));
-		for (let i = 0; i < _labelWidths.length; i++) {
+		for (let i = 0; i < _valueWidths.length; i++) {
 			if (_values[i] == null) continue;
 			let fraction = minWidth > 0 ? scale.valToPct(_splits[i]) : 0;
 			if (scale.dir == -1) fraction = 1 - fraction;
-			let width = _labelWidths[i];
+			let width = _valueWidths[i];
 			padding[3] = max(padding[3], leftBase + width * leftFactor + heightExtent - fraction * minWidth);
 			padding[1] = max(padding[1], rightBase + width * rightFactor + heightExtent - (1 - fraction) * minWidth);
 		}
@@ -3013,7 +2993,7 @@ var uPlot = (function() {
 		let splits = indices.map((i) => data0[i]);
 		return [splits, splits[1] - splits[0]];
 	}
-	function axesCalc(self, ori, fullDim, data0) {
+	function axesCalc(self, ori, fullDim, data0, tzDate, timeMark) {
 		self.axes.forEach((axis, i) => {
 			if (axis.side % 2 != ori) return;
 			let scale = self.scales[axis.scale];
@@ -3032,8 +3012,10 @@ var uPlot = (function() {
 				let minSpace = axis._space = axis.space(self, i, lo, hi, fullDim);
 				found = findIncr(lo, hi, axis.incrs(self, i, lo, hi, fullDim, minSpace), fullDim, minSpace, axis._log);
 			}
+			let prev = axis._found?.[0] == found[0] ? axis._splits : null;
 			let [_incr, _space] = axis._found = found;
 			if (_space == 0) {
+				axis._emphs = axis._valueWidths = null;
 				axis._splits = axis._values = [];
 				axis._rotate = 0;
 				return;
@@ -3041,14 +3023,29 @@ var uPlot = (function() {
 			let ordinal = scale.distr == 2;
 			let forceMin = ordinal || grid != null && lo == grid.min && hi == grid.max;
 			let splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
-			if (ordinal) [splits, _incr] = ordinalTicks(splits, data0);
-			let mark = axis._mark;
-			let timed = axis._timed;
-			if (mark && !timed) splits.forEach(mark);
-			let filtered = axis.filter === retArg1 ? splits : axis.filter(self, mark ? splits.slice() : splits, i, _space, _incr);
-			let values = axis._values = timed ? axis.values(self, splits, i, _space, _incr, filtered, mark) : axis.values(self, filtered, i, _space, _incr);
-			if (axis._marks) axis._marks.length = splits.length;
-			axis._rotate = axis.side == 2 ? axis.rotate(self, values, i, _space) : 0;
+			let same = prev?.length == splits.length;
+			for (let j = 0; same && j < splits.length; j++) same = splits[j] === prev[j];
+			let filter = axis.filter !== retArg1;
+			if (!same || filter) {
+				if (ordinal) [splits, _incr] = ordinalTicks(splits, data0);
+				let emph = axis.emph;
+				if (!same && emph?.show) {
+					let time = tzDate && scale.time;
+					let _emphs = axis._emphs ?? [];
+					let any = false;
+					_emphs.length = splits.length;
+					for (let j = 0; j < splits.length; j++) {
+						let value = time ? tzDate(splits[j]) : splits[j];
+						_emphs[j] = emph.show === true ? time ? timeMark(value, _incr) : value === 0 : emph.show(self, value, j, splits);
+						any ||= _emphs[j];
+					}
+					axis._emphs = any ? _emphs : null;
+				}
+				if (filter) splits = axis.filter(self, emph?.show ? splits.slice() : splits, i, _space, _incr);
+				axis._prevValues = axis._valueWidths && axis._values;
+				axis._values = axis.values(self, splits, i, _space, _incr);
+			}
+			axis._rotate = axis.side == 2 ? axis.rotate(self, axis._values, i, _space) : 0;
 		});
 	}
 	const emptySelect = {
@@ -3112,21 +3109,20 @@ var uPlot = (function() {
 	}
 	const snapNumX = makeSnapX();
 	const snapNumY = makeSnapNum(rangeYAuto);
-	function syncFontSize(axis, pxRatio) {
-		for (let key of [
-			"font",
-			"labelFont",
-			"_emphFont"
-		]) {
-			let f = axis[key];
-			if (f) {
-				let init = isStr(f);
-				if (init) f = axis[key] = [f];
-				f[0] = f[0].replace(/(\d*\.?\d+)px\b/, (_, n) => {
-					return (f[1] = roundDec((f[2] ??= +n) * pxRatio, init ? 0 : 1)) + "px";
-				});
-			}
+	function syncFontSize(opts, key, pxRatio) {
+		let f = opts?.[key];
+		if (f) {
+			let init = isStr(f);
+			if (init) f = opts[key] = [f];
+			f[0] = f[0].replace(/(\d*\.?\d+)px\b/, (_, n) => {
+				return (f[1] = roundDec((f[2] ??= +n) * pxRatio, init ? 0 : 1)) + "px";
+			});
 		}
+	}
+	function syncAxisFonts(axis, pxRatio) {
+		syncFontSize(axis, "font", pxRatio);
+		syncFontSize(axis, "labelFont", pxRatio);
+		syncFontSize(axis.emph, "font", pxRatio);
 	}
 	function cacheExtrema(target, min, max, minAbs) {
 		target.min = min;
@@ -3594,6 +3590,7 @@ var uPlot = (function() {
 		let shouldSetScales = false;
 		let shouldSetCanvas = false;
 		let shouldLayout = false;
+		let forceAxes = false;
 		let shouldSetCursor = true;
 		let shouldSetLegend = true;
 		function setSize({ width, height }) {
@@ -3676,15 +3673,15 @@ var uPlot = (function() {
 					changedY.push(k);
 				}
 			}
-			axesCalc(self, ori, dim, data0);
+			axesCalc(self, ori, dim, data0, _tzDate, ms == 1 ? timeAxisMarkMs : timeAxisMarkS);
 		}
 		function updateLayout() {
 			let pxRatioChanged = pxRatio$1 != self.pxRatio;
 			if (pxRatioChanged) {
 				pxRatio$1 = self.pxRatio;
 				axes.forEach((axis) => {
-					if (axis.show) syncFontSize(axis, pxRatio$1);
-					axis._textKeys = null;
+					if (axis.show) syncAxisFonts(axis, pxRatio$1);
+					axis._valueWidths = null;
 				});
 			}
 			let prevLeft = plotLftCss;
@@ -3705,8 +3702,9 @@ var uPlot = (function() {
 				let show = axis.show && (sc._raw != null ? sc._raw[0] : sc.min) != null;
 				axesChanged = axesChanged || axis._show != show;
 				axis._show = show;
-				axis._splits = axis._values = axis._marks = axis._labelValues = null;
-				if (show) {
+				if (!show) axis._splits = axis._values = axis._emphs = axis._valueWidths = null;
+				else {
+					if (forceAxes) axis._splits = null;
 					let hint = axis._sizeHint;
 					early ||= hint == null;
 					if ((hint ?? axisSizeHint) > 0 || axis.label != null && axis.labelSize > 0) sidesWithAxes |= 1 << axis.side;
@@ -3730,7 +3728,7 @@ var uPlot = (function() {
 			axesChanged = calcAxesRects() || axesChanged;
 			let plotChanged = plotLftCss != prevLeft || plotTopCss != prevTop || plotWidCss != prevWidth || plotHgtCss != prevHeight;
 			let resized = shouldSetCanvas;
-			shouldLayout = shouldSetCanvas = false;
+			forceAxes = shouldLayout = shouldSetCanvas = false;
 			if (resized) setCanvasSize();
 			if (plotChanged || pxRatioChanged) resetYSeries(false);
 			else if (changedY.length) {
@@ -3756,20 +3754,16 @@ var uPlot = (function() {
 				plotTopCss + plotHgtCss,
 				plotLftCss
 			];
-			function incrOffset(side, size) {
-				let pos = offsets[side];
-				offsets[side] += side == 0 || side == 3 ? -size : size;
-				return pos;
-			}
-			axes.forEach((axis, i) => {
-				if (axis._labelValues == null) axis._textKeys = axis._labelWidths = null;
+			axes.forEach((axis) => {
+				if (axis._prevValues) axis._prevValues = axis._valueWidths = null;
 				if (axis._show) {
 					let side = axis.side;
-					let pos = incrOffset(side, axis._size);
-					let lpos = axis.label != null ? incrOffset(side, axis.labelSize) : null;
-					changed = changed || pos != axis._pos || lpos != axis._lpos;
+					let dir = side == 0 || side == 3 ? -1 : 1;
+					let pos = offsets[side];
+					offsets[side] += axis._size * dir;
+					if (axis.label != null) offsets[side] += axis.labelSize * dir;
+					changed ||= pos != axis._pos;
 					axis._pos = pos;
-					axis._lpos = lpos;
 				}
 			});
 			return changed;
@@ -3949,24 +3943,14 @@ var uPlot = (function() {
 				initAxisStroke(axis.border);
 				let av = axis.values;
 				let emph = axis.emph;
-				let timed = isTime && (isArr(av) ? isArr(av[0]) : !isFn(av));
-				axis.values = !timed ? fnOrSelf(av || _numAxisVals) : av != null ? timeAxisVals(_tzDate, timeAxisStamps(isStr(av) ? [[0, av]] : av, _fmtDate)) : _timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate));
-				if (emph?.show) {
-					let flags = [];
-					axis._timed = timed;
-					axis._mark = (value, i, splits, rollover) => {
-						flags[i] = emph.show === true ? isTime ? !!rollover : value === 0 : emph.show(self, isTime && !timed ? _tzDate(value) : value, i, splits);
-						if (flags[i]) axis._marks = flags;
-					};
-					axis._emphFont = emph.font;
-					if (emph.stroke != null) initAxisStroke(emph);
-				}
+				axis.values = !(isTime && (isArr(av) ? isArr(av[0]) : !isFn(av))) ? fnOrSelf(av || _numAxisVals) : av != null ? timeAxisVals(_tzDate, timeAxisStamps(isStr(av) ? [[0, av]] : av, _fmtDate)) : _timeAxisVals ??= timeAxisVals(_tzDate, timeAxisStamps(ms == 1 ? _timeAxisStampsMs : _timeAxisStampsS, _fmtDate));
+				if (emph?.show && emph.stroke != null) initAxisStroke(emph);
 				axis.filter ||= !logExp && (distr == 3 || distr == 4) ? log == 2 ? log2AxisValsFilt : log10AxisValsFilt : retArg1;
-				syncFontSize(axis, pxRatio$1);
+				syncAxisFonts(axis, pxRatio$1);
 				axis.labelGap ??= isVt ? 8 : 0;
 				axis.labelSize ??= isVt ? (axis.labelFont[2] ?? 12) + axis.labelGap : 30;
 				axis._size = 0;
-				axis._space = axis._rotate = axis._found = axis._splits = axis._values = axis._labelValues = axis._labelWidths = null;
+				axis._space = axis._rotate = axis._found = axis._splits = axis._emphs = axis._values = axis._prevValues = axis._valueWidths = null;
 				if (domRoot && axis.dom && (dynamic || size > 0)) axis._el = placeDiv(AXIS, wrap);
 			}
 		}
@@ -4042,7 +4026,7 @@ var uPlot = (function() {
 			if (reselect || showTooltip) refreshDataCursorAndLegend();
 			requestLegendUpdate();
 			fire("setData");
-			if (xScaleDistr == 2) shouldLayout = true;
+			if (xScaleDistr == 2) forceAxes = true;
 			if (_resetScales !== false) {
 				if (scaleX.auto(self, viaAutoScaleX)) autoScaleX();
 				else reuseX(false);
@@ -4463,6 +4447,7 @@ var uPlot = (function() {
 				translateOffset(-offset);
 			}
 		}
+		const canOffs = [];
 		function drawAxesGrid() {
 			for (let i = 0; i < axes.length; i++) {
 				let axis = axes[i];
@@ -4474,8 +4459,8 @@ var uPlot = (function() {
 				let shiftDir = side == 0 || side == 3 ? -1 : 1;
 				let [_incr, _space] = axis._found;
 				if (axis.label != null) {
-					let shiftAmt = axis.labelGap * shiftDir;
-					let baseLpos = round((axis._lpos + shiftAmt) * pxRatio$1);
+					let lpos = axis._pos + axis._size * shiftDir;
+					let baseLpos = round((lpos + axis.labelGap * shiftDir) * pxRatio$1);
 					setFontStyle(axis.labelFont[0], fillStyle, "center", side == 2 ? "top" : BOTTOM);
 					ctx.save();
 					if (ori == 1) {
@@ -4506,21 +4491,21 @@ var uPlot = (function() {
 				let basePos = pxRound(axis._pos * pxRatio$1);
 				x = y = basePos + (tickSize + axisGap) * shiftDir;
 				let font = axis.font;
-				let marks = axis._marks;
-				let emph = marks && axis._emphFont;
+				let _emphs = axis._emphs;
+				let emph = _emphs && axis.emph;
+				let alt = emph?.font;
 				let align = axis.align || (angle > 0 || side == 1 ? 1 : angle < 0 || side == 3 ? 2 : 0);
 				let textAlign = align == 1 ? LEFT : align == 2 ? RIGHT : "center";
 				let textBaseline = angle || ori == 1 ? "middle" : side == 2 ? "top" : BOTTOM;
-				if (!emph) setFontStyle(font[0], fillStyle, textAlign, textBaseline);
+				if (!alt) setFontStyle(font[0], fillStyle, textAlign, textBaseline);
 				let lineHeight = font[1] * axis.lineGap;
-				let canOffs = axis._offs ??= [];
 				canOffs.length = _splits.length;
 				for (let j = 0; j < canOffs.length; j++) canOffs[j] = pxRound(getPos(_splits[j], scale, plotDim, plotOff));
 				let _values = axis._values;
 				for (let i = 0; i < _values.length; i++) {
 					let val = _values[i];
 					if (val != null) {
-						if (emph) setFontStyle((marks[i] ? emph : font)[0], fillStyle, textAlign, textBaseline);
+						if (alt) setFontStyle((_emphs[i] ? alt : font)[0], fillStyle, textAlign, textBaseline);
 						if (ori == 0) x = canOffs[i];
 						else y = canOffs[i];
 						val = "" + val;
@@ -4537,8 +4522,7 @@ var uPlot = (function() {
 						}
 					}
 				}
-				let style = marks && axis.emph;
-				let flags = style && (style.stroke || style.width != null || style.dash) ? marks : null;
+				let flags = emph && (emph.stroke || emph.width != null || emph.dash) ? _emphs : null;
 				if (ticks.show) drawOrthoLines(ticks, i, canOffs, ticks.filter(self, splits, i, _space, _incr), ori, basePos, tickSize * shiftDir, flags);
 				let grid = axis.grid;
 				if (grid.show) drawOrthoLines(grid, i, canOffs, grid.filter(self, splits, i, _space, _incr), ori, ori == 0 ? plotTop : plotLft, ori == 0 ? plotHgt : plotWid, flags);
@@ -4749,7 +4733,7 @@ var uPlot = (function() {
 				queuedCommit = false;
 				return;
 			}
-			if (shouldLayout) updateLayout();
+			if (shouldLayout || forceAxes) updateLayout();
 			let didDraw = hasSize && (!ctx.isContextLost?.() || replaceLostCanvas());
 			if (didDraw) {
 				ctx.clearRect(0, 0, can.width, can.height);
@@ -4826,7 +4810,7 @@ var uPlot = (function() {
 			shouldSetScales = true;
 		}
 		self.redraw = (rebuildPaths, recalcAxes) => {
-			shouldLayout ||= recalcAxes;
+			forceAxes ||= recalcAxes;
 			if (rebuildPaths !== false) reuseX(scaleX._raw != null);
 			else usePathCache ??= true;
 			commit();

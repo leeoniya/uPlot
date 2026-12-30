@@ -27,14 +27,18 @@ let checksum = 0;
 
 function axes(rotate, hidden = false) {
 	const values = Array.from({ length: 50 }, (_, i) => hidden && i % 5 === 0 ? null : 'label-' + i);
-	return Array.from({ length: 16 }, (_, set) => ({
-		_rotate: rotate,
-		font: ['12px sans-serif', 12],
-		_values: values,
-		_labelValues: values, // Historical baseline.
-		_labelWidths: Array.from({ length: 50 }, (_, i) => hidden && i % 5 === 0 ? 0 : 24 + ((i * 37 + set * 19) % 177) + .25),
-		_splits: Array.from({ length: 50 }, (_, i) => i),
-	}));
+	return Array.from({ length: 16 }, (_, set) => {
+		const widths = Array.from({ length: 50 }, (_, i) => hidden && i % 5 === 0 ? 0 : 24 + ((i * 37 + set * 19) % 177) + .25);
+		return {
+			_rotate: rotate,
+			font: ['12px sans-serif', 12],
+			_values: values,
+			_valueWidths: widths,
+			_labelValues: values, // Historical baseline.
+			_labelWidths: widths,
+			_splits: Array.from({ length: 50 }, (_, i) => i),
+		};
+	});
 }
 
 function runner(variant, full) {

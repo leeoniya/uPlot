@@ -351,10 +351,13 @@ describe('mode 2 tick-aware ranging', () => {
 			await tick();
 			const ai = u.scales[horizontal].axis;
 			const vi = u.scales[vertical].axis;
-			const check = () => {
+			const check = (initial = false) => {
 				const provisionalWidth = u.width - u.axes[vi]._sizeHint;
-				assert.deepEqual(events, [['horizontal-values', provisionalWidth], ['vertical-values'], ['vertical-size']],
-					'one horizontal tick selection precedes vertical ranging and measurement');
+				const expected = [['horizontal-values', provisionalWidth]];
+				if (initial)
+					expected.push(['vertical-values']);
+				expected.push(['vertical-size']);
+				assert.deepEqual(events, expected, 'width-only resizes reuse vertical labels before measurement');
 				assert.ok(u.axes[ai]._size > 0, 'multiline labels reserve horizontal axis height');
 				assert.equal(u.bbox.height / u.pxRatio, u.height - u.axes[ai]._size);
 				assert.equal(u.bbox.width / u.pxRatio, u.width - 80);
@@ -362,7 +365,7 @@ describe('mode 2 tick-aware ranging', () => {
 				assertRange(u, horizontal, [13, 87], provisionalWidth);
 				assertRange(u, vertical, [13, 87]);
 			};
-			check();
+			check(true);
 			const initial = { bbox: { ...u.bbox }, horizontal: { ...u.scales[horizontal]._grid }, vertical: { ...u.scales[vertical]._grid } };
 			reset();
 			for (const width of [700, 400]) {

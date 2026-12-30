@@ -445,7 +445,7 @@ describe('bar chart plugin demo', () => {
 		assert.deepEqual(axis._splits, indices, 'ticks honor the core-selected increment');
 		assert.deepEqual(axis.ticks.filter(u, axis._splits, 0, axis._space, 1), indices);
 		assert.deepEqual(axis._values, indices.map(i => labels[i]), 'unselected categories have no label entries');
-		assert.deepEqual(axis._labelWidths, axis._values.map(labelWidth));
+		assert.deepEqual(axis._valueWidths, axis._values.map(labelWidth));
 		assertReadout();
 		assert.equal(input('label-spacing-value').textContent, `${spacing}px`);
 	}
@@ -504,7 +504,7 @@ describe('bar chart plugin demo', () => {
 		assert.ok(scale.min <= Math.min(0, ...u.data.slice(1).flat()));
 		assert.ok(scale.max >= Math.max(0, ...u.data.slice(1).flat()));
 		const widths = axis._values.map(label => label == null ? 0 : String(label).length * parseFloat(axis.font[0]) / 2 / u.pxRatio);
-		assert.deepEqual(axis._labelWidths, widths, 'each formatted Y label has its width, including reused labels');
+		assert.deepEqual(axis._valueWidths, widths, 'each formatted Y label has its width, including reused labels');
 		assert.equal(axis._size, Math.ceil(Math.max(0, ...widths) + axis.ticks.size + axis.gap), 'Y size measures formatted labels');
 		assertPadding();
 	}

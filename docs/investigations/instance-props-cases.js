@@ -124,7 +124,7 @@ async function verify(name, args, keys) {
 			check(width === u.width && height === u.height && u.bbox.width > 0 && u.bbox.height > 0, `geometry: ${note}`);
 			const state = JSON.stringify([width, height, u.bbox, u._padding,
 				Object.values(u.scales).map(s => [s.min, s.max, s._asinh, s._raw ?? s._rawY, s._grid ?? s._rangeY]),
-				u.axes.map(a => [a._show, a._size, a._pos, a._rotate, a._found, a._splits, a._values, a._marks ?? a._emph, a._labelWidths]),
+				u.axes.map(a => [a._show, a._size, a._pos, a._rotate, a._found, a._splits, a._values, a._emphs ?? a._marks ?? a._emph, a._valueWidths ?? a._labelWidths]),
 			]);
 			states[i] ??= state;
 			check(states[i] === state, `state: ${note}`);

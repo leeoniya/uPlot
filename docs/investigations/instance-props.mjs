@@ -27,12 +27,12 @@ const second = await rolldown({
 
 const fixed = {
 	_ranges: '_a', _scanAbs: '_b', _ptSpan: '_c', _scanOff: '_d',
-	_log: '_f', _timed: '_g', _mark: '_h',
+	_log: '_f',
 };
 const narrow = Object.keys(fixed);
-const wider = [...narrow, '_disp', '_absCut', '_tickFit', '_raw', '_grid', '_sizeHint', '_marks', '_textKeys', '_labelValues'];
+const wider = [...narrow, '_disp', '_absCut', '_tickFit', '_raw', '_grid', '_sizeHint', '_emphs', '_textKeys', '_labelValues'];
 const nested = ['_band', '_bandFill', '_bandClip', '_barSpan', '_isolated', '_area', '_hi', '_lo', '_shape', '_width'];
-const external = ['_base', '_asinh', '_lock', '_policy', '_labelWidths'];
+const external = ['_base', '_asinh', '_lock', '_policy', '_valueWidths'];
 const names = keys => new RegExp(`^(?:${keys.join('|')})$`);
 const trials = {
 	baseline: null,

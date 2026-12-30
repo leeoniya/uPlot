@@ -197,6 +197,7 @@ Log scales accept positive soft limits but ignore linear `pad` and `zeroIf`. For
 ### Layout and padding
 
 - Each layout selects ticks once per axis. Vertical axes fit their labels by default. Horizontal axes opt in with `size: uPlot.axisSize`.
+- For unchanged splits and increments, uPlot reuses emphasis and unfiltered axis values. Label filters still run with their formatters. If other inputs change, call `u.redraw(false, true)` to refresh the axes.
 - Each occupied left or right side adds 12 CSS pixels of outer padding. Vertical titles reserve the title font size plus an 8-pixel gap by default.
 - Left and right `[min, max]` padding bounds reserve space for labels that extend past the plot. Top and bottom tuples use only `min`.
 - Automatic sizing accounts for multiline labels and rotated single-line labels on the bottom axis with the default alignment.
@@ -207,8 +208,8 @@ Log scales accept positive soft limits but ignore linear `pad` and `zeroIf`. For
 - [`axis.emph`](../../demos/axis-emphasis.html) styles selected labels, ticks, and grid lines without adding ticks ([#1175](https://github.com/leeoniya/uPlot/issues/1175)).
   `font` sets the label font. The base font determines line height. `stroke`, `width`, and `dash` override the tick and grid styles.
 - If a numeric axis has a tick at zero, `emph: {show: true, width: 2}` highlights that tick and its grid line.
-- On time axes, `show: true` selects calendar rollovers from the time stamp table. The first tick qualifies only at a configured calendar boundary.
-- For custom time labels or other rules, `show(u, value, idx, splits)` returns a boolean for each unfiltered split.
+- On time axes, `show: true` selects ticks at the start of the next larger unit, regardless of the label format. For example, hourly ticks highlight midnight. Daily ticks highlight the first of the month.
+- For other rules, `show(u, value, idx, splits)` returns a boolean for each unfiltered split.
   `value` is a number or a `Date` in the chart time zone. `splits[idx]` retains the original numeric value.
 
 ### Floating-point rounding and tick selection

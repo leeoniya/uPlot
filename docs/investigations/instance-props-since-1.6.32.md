@@ -1,5 +1,7 @@
 # Instance, scale, and axis properties since 1.6.32
 
+The [final axis assessment](axis-bookkeeping.md) supersedes the axis inventory and recommendations in this snapshot.
+
 **Resolved:** nine private renames, one fewer axis property, one fewer band array per chart, and two fewer style references per axis with line overrides. Each fully automatic tick-aware scan also allocates one fewer object. No direct public keys on the instance, scales, or axes changed. The direct internal count fell from 22 to **21**. Direct name sites fell from 87 to 79, and their names fell from 638 to 540 bytes.
 
 | Object | New direct public keys | New direct internal keys | Internal name sites | Name bytes |

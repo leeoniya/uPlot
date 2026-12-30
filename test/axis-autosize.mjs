@@ -411,7 +411,7 @@ describe('automatic axis size and overflow padding', () => {
 
 	it('fits selected labels, ticks, and gap without an extra axis padding allowance', async () => {
 		const vertical = ['ab', 'abcdefgh\nxy', null];
-		const horizontal = ['one', 'two\nthree', null];
+		let horizontal = ['one', 'two\nthree', null];
 		const u = await chart([
 			tickAxis(2, () => horizontal, { lineGap: 1.5, label: 'X title', labelSize: 17 }),
 			tickAxis(3, vertical, { label: 'Y title', labelSize: 19 }),
@@ -419,18 +419,18 @@ describe('automatic axis size and overflow padding', () => {
 		assert.equal(u.axes[0]._size, 35, '7 tick + 3 gap + 10 font + 15 line advance');
 		assert.equal(u.axes[1]._size, 50, '7 tick + 3 gap + 40 maximum line width');
 		assert.deepEqual(measured(testFont), ['ab', 'abcdefgh', 'xy']);
-		assert.deepEqual(u.axes[1]._labelWidths, [10, 40, 0]);
-		assert.equal(u.axes[1]._labelValues, u.axes[1]._values);
+		assert.deepEqual(u.axes[1]._valueWidths, [10, 40, 0]);
+		assert.equal(u.axes[0]._valueWidths, null);
 		assert.equal(u.bbox.left, 69);
 		assert.equal(u.bbox.height, 248);
 		assert.notEqual(fontContexts.find(ctx => ctx.font === testFont), u.ctx);
-		const widths = u.axes[1]._labelWidths;
+		const widths = u.axes[1]._valueWidths;
 		const count = measured(testFont).length;
-		horizontal[1] = 'two\nthree\nfour';
+		horizontal = ['one', 'two\nthree\nfour', null];
 		u.redraw(false, true);
 		await Promise.resolve();
 		assert.equal(u.axes[0]._size, 50, 'another line increases height without measuring horizontal widths');
-		assert.equal(u.axes[1]._labelWidths, widths);
+		assert.equal(u.axes[1]._valueWidths, widths);
 		assert.equal(measured(testFont).length, count);
 	});
 
@@ -441,7 +441,7 @@ describe('automatic axis size and overflow padding', () => {
 		]);
 		assert.equal(u.axes[0]._size, 13);
 		assert.equal(u.axes[1]._size, 18);
-		assert.deepEqual(u.axes[1]._labelWidths, [5, 15, 0]);
+		assert.deepEqual(u.axes[1]._valueWidths, [5, 15, 0]);
 	});
 
 	for (const rotate of [-90, -33, 33, 90]) {
@@ -458,7 +458,7 @@ describe('automatic axis size and overflow padding', () => {
 			assert.deepEqual(u._padding, [0, rotate < 0 ? far : near, 0, rotate > 0 ? far : near]);
 			assert.equal(u.axes[0]._rotate, rotate);
 			assert.equal(u.axes[0]._size, Math.ceil(10 + 80 * sin + 5 * cos));
-			assert.deepEqual(u.axes[0]._labelWidths, [80, 0, 80]);
+			assert.deepEqual(u.axes[0]._valueWidths, [80, 0, 80]);
 			for (const draw of textDraws(u)) {
 				assert.equal(draw.align, rotate > 0 ? 'right' : 'left');
 				assert.equal(draw.baseline, 'middle');
@@ -492,7 +492,7 @@ describe('automatic axis size and overflow padding', () => {
 				const near = visible ? Math.ceil(4 + 5 * sin) : 4;
 				const far = visible ? Math.ceil(4 + width * cos + 5 * sin) : 4;
 				assert.deepEqual(u.axes[0]._values, hidden ? [null, null, null] : labels);
-				assert.deepEqual(u.axes[0]._labelWidths, [width, 0, width]);
+				assert.deepEqual(u.axes[0]._valueWidths, [width, 0, width]);
 				assert.equal(u.axes[0]._size, Math.ceil(10 + (visible ? width * sin + 5 * cos : 0)));
 				assert.deepEqual(u._padding, [0, rotate < 0 ? far : near, 0, rotate > 0 ? far : near]);
 			}
@@ -561,50 +561,49 @@ describe('automatic axis size and overflow padding', () => {
 		});
 	}
 
-	it('measures lazily for rotation and never validates stale widths while measurement is skipped', async () => {
-		let enabled = false;
-		let labels = ['old', null, 'old'];
-
+	it('measures widths on first rotation and reuses them across rotation changes', async () => {
 		const u = await chart([
-			tickAxis(2, () => labels, { rotate: () => enabled ? 90 : 0 }),
+			tickAxis(2, ['first', null, 'last'], { rotate: u => u.width < 400 ? 90 : 0 }),
 			{ show: false },
 		]);
 		const axis = u.axes[0];
 		assert.equal(axis._size, 20);
 		assert.deepEqual(measured(testFont), []);
-		assert.equal(fontContexts.filter(ctx => ctx.font === testFont).length, 0);
 
-		for (const text of ['abcdefgh', 'abcdefghijklmnopqrst']) {
-			enabled = false;
-			const count = measured(testFont).length;
-			labels = [text, null, text];
-			u.redraw(false, true);
-			await Promise.resolve();
-			assert.equal(axis._values, labels);
-			assert.equal(axis._size, 20);
-			assert.deepEqual(u._padding, [0, 0, 0, 0]);
-			assert.equal(measured(testFont).length, count, 'changed formatted strings do not trigger unused width measurements');
-			assert.equal(axis._textKeys, null, 'layouts that do not use widths release the previous labels');
+		u.setSize({ width: 300, height: 300 });
+		await Promise.resolve();
+		assert.equal(axis._size, 35);
+		assert.deepEqual(axis._valueWidths, [25, 0, 20]);
 
-			enabled = true;
-			u.redraw(false, true);
-			await Promise.resolve();
-			const width = text.length * 5;
-			assert.deepEqual(axis._labelWidths, [width, 0, width]);
-			assert.equal(axis._labelValues, labels);
-			assert.deepEqual(measured(testFont).slice(count), [text], 'measure each distinct current string once');
-			assert.equal(axis._size, 10 + width);
-			assert.deepEqual(u._padding, [0, 0, 0, 0]);
+		u.setSize({ width: 400, height: 300 });
+		await Promise.resolve();
+		assert.equal(axis._size, 20);
+		u.setSize({ width: 300, height: 300 });
+		await Promise.resolve();
+		assert.equal(axis._size, 35);
+		assert.deepEqual(measured(testFont), ['first', 'last']);
+	});
 
-			const widths = axis._labelWidths;
-			const measuredCount = measured(testFont).length;
-			labels = labels.slice();
-			u.redraw(false, true);
-			await Promise.resolve();
-			assert.equal(axis._labelValues, labels);
-			assert.equal(axis._labelWidths, widths, 'fresh equal arrays reuse measured widths');
-			assert.equal(measured(testFont).length, measuredCount);
-		}
+	it('measures rotated labels for overflow when a wrapped size callback skips autosizing', async () => {
+		let labels = ['ab', null, 'end'];
+		let fit = true;
+		const u = await chart([
+			tickAxis(2, () => labels, {
+				rotate: 45,
+				size: (self, values, i) => fit ? uPlot.axisSize(self, values, i) : 40,
+			}),
+			{ show: false },
+		], { padding: [0, 0, 0, marginPadding(0)] });
+		const widths = u.axes[0]._valueWidths;
+		assert.deepEqual(widths, [10, 0, 15]);
+		fit = false;
+		labels = ['abcd', null, 'end'];
+		u.redraw(false, true);
+		await Promise.resolve();
+		assert.equal(u.axes[0]._valueWidths, widths);
+		assert.deepEqual(widths, [20, 0, 15]);
+		assert.equal(u._padding[3], 18);
+		assert.deepEqual(measured(testFont), ['ab', 'end', 'abcd']);
 	});
 
 	it('measures formatted and filtered labels rather than source values', async () => {
@@ -615,7 +614,7 @@ describe('automatic axis size and overflow padding', () => {
 			}),
 		]);
 		assert.deepEqual(u.axes[1]._values, ['0', null, '10']);
-		assert.deepEqual(u.axes[1]._labelWidths, [5, 0, 10]);
+		assert.deepEqual(u.axes[1]._valueWidths, [5, 0, 10]);
 		assert.equal(u.axes[1]._size, 20);
 		assert.deepEqual(measured(testFont), ['0', '10']);
 	});
@@ -627,70 +626,66 @@ describe('automatic axis size and overflow padding', () => {
 			tickAxis(2, ['1', '2', '3'], { splits: [1, 2, 3], emph }),
 			tickAxis(3, ['0', '50', '100'], { emph }),
 		]);
+		assert.equal(emph.font, font);
+		assert.deepEqual(u.axes[1].emph.font, [font, 20, 20]);
 		assert.deepEqual(u.axes[0]._splits, [1, 2, 3]);
 		assert.deepEqual(textDraws(u, font).map(d => d.text), ['0']);
 	});
 
-	it('measures and draws the same label in both fonts, reusing widths when emphasis moves', async () => {
-		let major = 50;
+	it('measures emphasized endpoints once per layout for rotation and padding', async () => {
 		const font = testFont.replace('10px', '20px');
-		const labels = ['same', 'same', 'same'];
-		const u = await chart([{ show: false }, tickAxis(3, () => labels, {
-			emph: { font, show: (self, value) => value === major },
-		})]);
-		const axis = u.axes[1];
-		assert.deepEqual(axis._labelWidths, [20, 40, 20]);
-		assert.equal(axis._size, 50);
-		assert.equal(textDraws(u, font).length, 1);
-		assert.equal(textDraws(u).length, 2);
-		major = 0;
-		u.redraw(false, true);
+		const u = await chart([tickAxis(2, undefined, {
+			incrs: [50], splits: numAxisSplits, rotate: 45,
+			emph: { font, show: (u, value, i, splits) => i === 0 || i === splits.length - 1 },
+		}), { show: false }], {
+			scales: { x: { time: false } },
+			padding: [0, 0, 0, marginPadding(0)],
+		});
+		const axis = u.axes[0];
+		assert.deepEqual(axis._valueWidths, [10, 10, 30]);
+		assert.deepEqual(textDraws(u, font).map(d => d.text), ['0', '100']);
+
+		u.setScale('x', { min: 50, max: 150 });
 		await Promise.resolve();
-		assert.deepEqual(axis._labelWidths, [40, 20, 20]);
-		assert.deepEqual(measured(testFont), ['same']);
-		assert.deepEqual(measured(font), ['same']);
-		major = null;
-		u.redraw(false, true);
-		await Promise.resolve();
-		assert.equal(axis._size, 30);
-		major = 100;
+		assert.deepEqual(axis._valueWidths, [20, 15, 30]);
+		assert.deepEqual(measured(testFont), ['50', '100']);
+		assert.deepEqual(measured(font), ['0', '100', '50', '150']);
+
 		u.setPxRatio(1.25);
 		await Promise.resolve();
-		assert.deepEqual(axis._labelWidths, [20, 20, 40]);
-		assert.equal(textDraws(u, font.replace('20px', '25px')).length, 1);
+		assert.deepEqual(axis._valueWidths, [20, 15, 30]);
+		assert.deepEqual(axis.emph.font, [font.replace('20px', '25px'), 25, 20]);
+		assert.equal(textDraws(u, axis.emph.font[0]).length, 2);
 	});
 
-	it('reuses splits and emphasis flags without mixing widths when matches appear and disappear', async () => {
+	it('moves ticks without measuring either font again during a pan between tick boundaries', async () => {
 		const font = testFont.replace('10px', '20px');
-		let splits = [0, 50];
-		const u = await chart([{ show: false }, tickAxis(3, (self, values) => {
-			assert.equal(values, self.axes[1]._splits);
-			return values.map(s => s === 50 ? '\0eA' : 'A');
-		}, {
-			splits: () => splits,
-			emph: { font, show: (self, s) => s === 100 },
-		})]);
-		const axis = u.axes[1];
-		assert.equal(axis._marks, null);
-		assert.equal(axis._textKeys[0], 'A');
-		assert.deepEqual(axis._labelWidths, [5, 15]);
+		const u = await chart([tickAxis(2, undefined, {
+			incrs: [50], splits: numAxisSplits, rotate: 45, emph: { show: true, font },
+		}), { show: false }], { scales: { x: { time: false } } });
+		u.setRange('x', -10, 110);
+		await Promise.resolve();
+		const axis = u.axes[0], values = axis._values;
+		const before = textDraws(u, font).at(-1).anchor[0];
+		u.setRange('x', -5, 115);
+		await Promise.resolve();
+		assert.equal(axis._values, values);
+		assert.deepEqual(measured(font), ['0']);
+		assert.deepEqual(measured(testFont), ['50', '100']);
+		assert.notEqual(textDraws(u, font).at(-1).anchor[0], before);
+	});
 
-		splits = [0, 50, 100];
-		u.redraw(false, true);
+	it('refreshes filtered values without reclassifying the same splits', async () => {
+		let calls = 0;
+		const u = await chart([{ show: false }, tickAxis(3, (self, splits) => splits, {
+			emph: { show(self, value) { calls++; return value === 0; } },
+			filter: (self, splits) => splits.map(v => v <= self.series[1].max ? v : null),
+		})], { scales: { x: { time: false }, y: { range: () => [0, 100] } } });
+		assert.deepEqual(u.axes[1]._values, [0, 50, 100]);
+		u.setRange('x', 0, 50);
 		await Promise.resolve();
-		const flags = axis._marks;
-		assert.deepEqual(axis._labelWidths, [5, 15, 10]);
-		splits = [0, 50];
-		u.redraw(false, true);
-		await Promise.resolve();
-		assert.equal(axis._marks, null, 'discard the match beyond the shorter split list');
-		assert.deepEqual(measured(testFont), ['A', '\0eA']);
-
-		splits = [0, 100];
-		u.redraw(false, true);
-		await Promise.resolve();
-		assert.equal(axis._marks, flags);
-		assert.deepEqual(axis._labelWidths, [5, 10]);
+		assert.deepEqual(u.axes[1]._values, [0, 50, null]);
+		assert.equal(calls, 3);
 	});
 
 	it('adds a second pass only for emphasized ticks and grid lines, never the border', async () => {
@@ -757,76 +752,67 @@ describe('automatic axis size and overflow padding', () => {
 		labels = ['z'];
 		u.redraw(false, true);
 		await Promise.resolve();
-		assert.equal(u.axes[1]._labelValues, labels);
-		assert.deepEqual(u.axes[1]._labelWidths, [5]);
+		assert.equal(u.axes[1]._values, labels);
+		assert.deepEqual(u.axes[1]._valueWidths, [5]);
 		assert.equal(u.axes[1]._size, 15);
 		assert.ok(measured(testFont).length > count);
 		labels = [];
 		u.redraw(false, true);
 		await Promise.resolve();
-		assert.equal(u.axes[1]._labelValues, labels);
-		assert.deepEqual(u.axes[1]._labelWidths, []);
+		assert.equal(u.axes[1]._values, labels);
+		assert.deepEqual(u.axes[1]._valueWidths, []);
 	});
 
-	it('keeps only the current view between layouts, even when a formatter mutates its array', async () => {
-		const labels = ['old', 'two\nlines', 17, null];
-		const u = await chart([{ show: false }, tickAxis(3, () => labels, { splits: [0, 25, 50, 100] })], {
-			scales: { x: { time: false }, y: {} },
-		});
-		const axis = u.axes[1];
-		const widths = axis._labelWidths;
-		const texts = axis._textKeys;
-		assert.deepEqual(measured(testFont), ['old', 'two', 'lines', '17']);
+	it('reuses widths across pans when emphasis only affects lines', async () => {
+		const u = await chart([tickAxis(2, undefined, {
+			incrs: [50], splits: numAxisSplits, rotate: 45,
+			emph: { show: true, width: 2 },
+		}), { show: false }], { scales: { x: { time: false } } });
+		const axis = u.axes[0];
+		assert.deepEqual(axis._emphs, [true, false, false]);
+		assert.deepEqual(axis._valueWidths, [5, 10, 15]);
 
-		for (const [next, expected, misses] of [
-			[['17', 'new', 'two\nlines', 'new'], [10, 15, 25, 15], ['new']],
-			[['17', 'new', '17'], [10, 15, 10], []], // a changed slot reuses text from the unchanged prefix
-			[['17'], [10], []],
-			[['17', 'new'], [10, 15], ['new']],    // shrinking the tail evicted 'new'
-			[['old'], [15], ['old']],  // 'old' fell out of the previous view
-			[[], [], []],
-			[['old'], [15], ['old']],
-		]) {
-			const count = measured(testFont).length;
-			labels.splice(0, labels.length, ...next);
-			u.redraw(false, true);
-			await Promise.resolve();
-			assert.equal(axis._labelWidths, widths);
-			assert.equal(axis._textKeys, texts);
-			assert.deepEqual(widths, expected);
-			assert.deepEqual(texts, next);
-			assert.deepEqual(measured(testFont).slice(count), misses);
-		}
-
-		u.setSeries(1, { show: false });
+		u.setScale('x', { min: 50, max: 150 });
 		await Promise.resolve();
-		assert.equal(axis._show, false);
-		assert.equal(axis._textKeys, null);
-		assert.equal(axis._labelValues, null);
-		assert.equal(axis._labelWidths, null);
+		assert.equal(axis._emphs, null);
+		assert.deepEqual(axis._valueWidths, [10, 15, 15]);
+		assert.deepEqual(measured(testFont), ['0', '50', '100', '150']);
+
+		u.setScale('x', { min: 0, max: 100 });
+		await Promise.resolve();
+		assert.deepEqual(axis._emphs, [true, false, false]);
+		assert.deepEqual(axis._valueWidths, [5, 10, 15]);
+		assert.deepEqual(measured(testFont), ['0', '50', '100', '150', '0']);
 	});
 
 	it('reuses widths for fresh elementwise-equal arrays and tracks the latest values reference', async () => {
 		const labels = ['abcd', 'ef\nghijk', null, 123];
-		const u = await chart([{ show: false }, tickAxis(3, () => labels.slice(), { splits: [0, 25, 50, 100] })]);
+		const u = await chart([{ show: false }, tickAxis(3, () => labels.slice(), { splits: [0, 25, 50, 100] })], {
+			scales: { x: { time: false }, y: {} },
+		});
 		const axis = u.axes[1];
-		const widths = axis._labelWidths;
+		const widths = axis._valueWidths;
 		assert.deepEqual(widths, [20, 25, 0, 15]);
 		assert.ok(widths.every(width => typeof width === 'number'));
 		const count = measured(testFont).length;
 		for (const width of [600, 400, 400]) {
 			const previous = axis._values;
-			if (width === u.width)
+			const force = width === u.width;
+			if (force)
 				u.redraw(false, true);
 			else
 				u.setSize({ width, height: 300 });
 			await Promise.resolve();
-			assert.notEqual(axis._values, previous);
+			assert.equal(axis._values === previous, !force);
 			assert.deepEqual(axis._values, previous);
-			assert.equal(axis._labelValues, axis._values);
-			assert.equal(axis._labelWidths, widths);
+			assert.equal(axis._valueWidths, widths);
 			assert.equal(measured(testFont).length, count);
 		}
+
+		u.setSeries(1, { show: false });
+		await Promise.resolve();
+		assert.equal(axis._show, false);
+		assert.equal(axis._valueWidths, null);
 	});
 
 	it('measures default vertical axes without OffscreenCanvas', async () => {
@@ -857,7 +843,7 @@ describe('automatic axis size and overflow padding', () => {
 		assert.deepEqual(fontContexts.filter(ctx => ctx.font === testFont), [context]);
 		assert.equal(context.assignments.length, 1);
 		assert.equal(context.measurements.length, count + 3);
-		assert.deepEqual(next.axes[1]._labelWidths, [20, 20, 15]);
+		assert.deepEqual(next.axes[1]._valueWidths, [20, 20, 15]);
 		assert.notEqual(next.ctx, first.ctx);
 	});
 
@@ -884,7 +870,6 @@ describe('automatic axis size and overflow padding', () => {
 		u.setPxRatio(2);
 		await Promise.resolve();
 		assert.deepEqual(geometry(u), first);
-		assert.equal(u.axes[1]._labelValues, u.axes[1]._values);
 		assert.ok(fontContexts.reduce((sum, ctx) => sum + ctx.measurements.length, 0) > before);
 		u.setPxRatio(1);
 		await Promise.resolve();
@@ -920,7 +905,7 @@ describe('automatic axis size and overflow padding', () => {
 		assert.deepEqual(u._padding, [2, 7, 2, 7]);
 		assert.equal(u.bbox.left - 5, 2);
 		assert.equal(u.width - (u.bbox.left + u.bbox.width + 5), 2);
-		assert.deepEqual(u.axes[0]._labelWidths, [10, 0, 10]);
+		assert.deepEqual(u.axes[0]._valueWidths, [10, 0, 10]);
 
 	});
 
@@ -936,7 +921,7 @@ describe('automatic axis size and overflow padding', () => {
 					tickAxis(2, ['x'.repeat(40)], { size: 20, splits: [split] }),
 					{ show: false },
 				], { width: oppositeTuple ? 500 : 400, padding });
-				assert.deepEqual(u.axes[0]._labelWidths, [200]);
+				assert.deepEqual(u.axes[0]._valueWidths, [200]);
 				assert.ok(u._padding[tupleSide] >= 10);
 				assert.ok(u._padding[oppositeSide] >= 200);
 				if (!oppositeTuple)

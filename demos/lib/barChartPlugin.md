@@ -373,11 +373,11 @@ Core shares measurement contexts across axes and charts. It keeps up to 16 fonts
 Each context keeps its font. Measurement does not change the chart context.
 Unrotated horizontal autosizing reads the current label strings for height without measurement of their widths.
 Core measures widths only for vertical or rotated sizing, or automatic padding.
-After layout, `axis._labelWidths[i]` holds the width of `axis._values[i]` in CSS pixels.
-If the layout does not need widths, core releases the width cache.
+After layout, `axis._valueWidths[i]` holds the width of `axis._values[i]` in CSS pixels.
+If the formatter runs again and layout does not need widths, core releases the width cache.
 Each width is the maximum unrotated line width for that label. Hidden `null` labels have width zero.
 
-Unchanged selected labels reuse their measurements after truncation changes, rotation, and resize.
-If a resize changes the selection, core measures only labels absent from the previous layout.
+By default, core reuses widths for unchanged labels after truncation changes, rotation, and resize.
+With `emph.font`, core reuses widths until the formatter runs again or the pixel ratio changes.
 Core invalidates measurements centrally when the pixel ratio changes.
 Runtime changes to axis fonts, `lineGap`, or sides are unsupported. In-place mutation of the formatted values array is also unsupported.
