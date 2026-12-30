@@ -384,6 +384,19 @@ describe('scale scan', () => {
 		}
 	});
 
+	it('returns empty bounds in the init hook before the first setData', async t => {
+		let duringInit;
+		const u = new uPlot({
+			...plotOptions,
+			series: [{}, {}],
+			hooks: { init: [u => { duringInit = uPlot.scan(u, 'y'); }] },
+		}, initialData);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		assert.deepStrictEqual(duringInit, [null, null]);
+		assert.deepStrictEqual(uPlot.scan(u, 'y'), [10, 30]);
+	});
+
 	it('scans aligned scale data without mutating series extrema', async () => {
 		const u = new uPlot({
 			...plotOptions,

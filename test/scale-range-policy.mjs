@@ -170,6 +170,18 @@ describe('scale range policy', () => {
 			}
 		});
 
+		it('clears log bounds for a nonpositive scan minimum or hard maximum', async t => {
+			for (const y of [
+				{ distr: 3, range: {}, scan: () => [0, 30] },
+				{ distr: 3, range: { max: { hard: 0 } } },
+			]) {
+				const u = makePlot({ scales: { y } });
+				t.after(() => u.destroy());
+				await nextCommit();
+				assert.deepEqual([u.scales.y.min, u.scales.y.max], [null, null]);
+			}
+		});
+
 		it('keeps flat and fully clipped ranges usable and clears empty log data', async t => {
 			const range = { min: { hard: 2 }, max: { hard: 60 } };
 			const u = makePlot({ scales: { y: { distr: 3, range } } });

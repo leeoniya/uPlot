@@ -84,6 +84,18 @@ describe('axis.logExp', () => {
 		finally { u.destroy(); }
 	});
 
+	it('omits ticks when distinct bounds round to the same exponent', async () => {
+		const range = [2 ** 52, 2 ** 52 + 1];
+		const u = plot(2, range, 400, { logExp: true });
+		try {
+			await Promise.resolve();
+			assert.deepEqual([u.scales.y.min, u.scales.y.max], range);
+			assert.deepEqual(u.axes[1]._found, [0, 0]);
+			assert.deepEqual(u.axes[1]._splits, []);
+		}
+		finally { u.destroy(); }
+	});
+
 	it('emits distinct data values when multiple exponents round to the same subnormal', async () => {
 		const range = [Number.MIN_VALUE, 2 * Number.MIN_VALUE];
 		const u = plot(2, range, 400, { logExp: true });
