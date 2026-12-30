@@ -4,7 +4,8 @@ const GAP = 1, PRESENT = 2;
 
 // Keep the dense sample loop independent of chart-specific projection and drawing functions.
 function scanBucket(dataY, i, end, dir, bucket) {
-	let inY;
+	// A numeric initializer keeps V8 from boxing the first sample of each bucket.
+	let inY = 0;
 	let flags = 0;
 
 	for (; i != end; i += dir) {

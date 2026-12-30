@@ -39,11 +39,12 @@ var uPlot = (function() {
 		_i1 = lastValidIdx(data, _i0, _i1, log);
 		if (sorted == 1) return [data[_i0], data[_i1]];
 		if (sorted == -1) return [data[_i1], data[_i0]];
-		let _min = data[_i0];
+		let _min = +data[_i0];
 		let _max = _min;
 		for (let i = _i0 + 1; i <= _i1; i++) {
 			let v = data[i];
 			if (v != null) {
+				v = +v;
 				if (v < _min) {
 					if (!log || v > 0) _min = v;
 				} else if (v > _max) _max = v;
@@ -58,6 +59,7 @@ var uPlot = (function() {
 		for (let i = i0; i <= i1; i++) {
 			let v = data[i];
 			if (v != null) {
+				v = +v;
 				if (v < _min) _min = v;
 				if (v > _max) _max = v;
 				let a = abs(v);
@@ -2476,7 +2478,7 @@ var uPlot = (function() {
 	}
 	const GAP = 1, PRESENT = 2;
 	function scanBucket(dataY, i, end, dir, bucket) {
-		let inY;
+		let inY = 0;
 		let flags = 0;
 		for (; i != end; i += dir) {
 			inY = dataY[i];
@@ -2784,11 +2786,11 @@ var uPlot = (function() {
 		return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
 			const { series, paths, xs, ys, first, last, dir } = line;
 			let gapStart, path;
-			let x0, y0, dx, d, m;
+			let x0 = 0, y0 = 0, dx = 0, d = 0, m = 0;
 			let x1 = line.x0 = pixelForX(xs[first]);
 			let y1 = pixelForY(ys[first]);
 			let count = 1;
-			function curve(nextM) {
+			function curve(x0, y0, x1, y1, dx, m, nextM) {
 				bezierCurveTo(path, x0 + dx / 3, y0 + m * dx / 3, x1 - dx / 3, y1 - nextM * dx / 3, x1, y1);
 			}
 			for (let i = first + dir, stop = last + dir; i != stop; i += dir) {
@@ -2810,7 +2812,7 @@ var uPlot = (function() {
 						nextM = 3 * (dx + nextDx) / ((2 * nextDx + dx) / d + (nextDx + 2 * dx) / nextD);
 						if (!isFinite(nextM)) nextM = 0;
 					}
-					curve(nextM);
+					curve(x0, y0, x1, y1, dx, m, nextM);
 					m = nextM;
 				}
 				x0 = x1;
@@ -2823,7 +2825,7 @@ var uPlot = (function() {
 			}
 			line.x1 = x1;
 			if (count == 2) lineTo(path, x1, y1);
-			else if (count > 2) curve(d);
+			else if (count > 2) curve(x0, y0, x1, y1, dx, m, d);
 			if (gapStart != null && !series.spanGaps) resolveGaps(line, pixelForX, gapStart);
 		});
 	}

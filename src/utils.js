@@ -53,12 +53,14 @@ export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
 		return [data[_i1], data[_i0]];
 
 	// A log scan starts with a positive value, so only a new minimum needs a positivity check.
-	let _min = data[_i0];
+	// Coerce both the seed and each update to keep extrema numeric on nullable columns.
+	let _min = +data[_i0];
 	let _max = _min;
 	for (let i = _i0 + 1; i <= _i1; i++) {
 		let v = data[i];
 
 		if (v != null) {
+			v = +v;
 			if (v < _min) {
 				if (!log || v > 0)
 					_min = v;
@@ -81,6 +83,7 @@ export function getMinMaxAsinh(data, i0, i1, cutoff = 0) {
 		let v = data[i];
 
 		if (v != null) {
+			v = +v;
 			if (v < _min)
 				_min = v;
 			if (v > _max)

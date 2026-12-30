@@ -6,13 +6,14 @@ export function monotoneCubic(opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
 		const { series, paths, xs, ys, first, last, dir } = line;
 		let gapStart, path;
-		let x0, y0, dx, d, m;
+		// Initialize and pass segment values explicitly so V8 can keep them unboxed.
+		let x0 = 0, y0 = 0, dx = 0, d = 0, m = 0;
 		let x1 = line.x0 = pixelForX(xs[first]);
 		let y1 = pixelForY(ys[first]);
 		let count = 1;
 
 		// One sample of lookahead determines the tangent at the pending segment's end.
-		function curve(nextM) {
+		function curve(x0, y0, x1, y1, dx, m, nextM) {
 			bezierCurveTo(path, x0 + dx / 3, y0 + m * dx / 3,
 				x1 - dx / 3, y1 - nextM * dx / 3, x1, y1);
 		}
@@ -40,7 +41,7 @@ export function monotoneCubic(opts) {
 					if (!isFinite(nextM))
 						nextM = 0;
 				}
-				curve(nextM);
+				curve(x0, y0, x1, y1, dx, m, nextM);
 				m = nextM;
 			}
 			x0 = x1;
@@ -56,7 +57,7 @@ export function monotoneCubic(opts) {
 		if (count == 2)
 			lineTo(path, x1, y1);
 		else if (count > 2)
-			curve(d);
+			curve(x0, y0, x1, y1, dx, m, d);
 
 		if (gapStart != null && !series.spanGaps)
 			resolveGaps(line, pixelForX, gapStart);
