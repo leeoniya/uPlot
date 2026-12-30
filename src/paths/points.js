@@ -37,8 +37,8 @@ export function points(opts) {
 				return null;
 			const sizeSpan = sizeRange == null ? 0 : sizeRange[1] - sizeRange[0];
 			const cullPad = sizeRange == null ? 0 : sizeRange[1] * pxRatio / 2;
-			let rad = (points.size - points.width) / 2 * pxRatio;
-			const clipPad = sizes != null ? 0 : disp == null ? roundDec(rad * 2, 3) : points.size * pxRatio / 2;
+			const defaultRad = (points.size - points.width) / 2 * pxRatio;
+			const clipPad = sizes != null ? 0 : disp == null ? roundDec(defaultRad * 2, 3) : points.size * pxRatio / 2;
 
 			let fill = singlePath ? new Path2D() : null;
 			let clip = new Path2D();
@@ -87,6 +87,8 @@ export function points(opts) {
 				if (sizeRange != null && (x < xMin || x > xMax || y < yMin || y > yMax))
 					return;
 
+				// Unary + lets V8 keep the local radius unboxed across both branches.
+				let rad = +defaultRad;
 				if (sizes != null) {
 					let size = sizeValue(sizes, pi);
 					if (sizeScale != null) {
@@ -101,21 +103,29 @@ export function points(opts) {
 				const cx = horizontal ? x : y;
 				const cy = horizontal ? y : x;
 
+				let path = fill, colorFill, colorStroke;
 				if (colors != null) {
-					const path = colors.group(pi).path;
+					path = colors.group(pi).path;
 					if (path == null)
 						return;
-
-					drawShape(path, cx, cy, rad);
 				}
-				else if (!singlePath) {
-					const colorFill = colorAt(fills, pi, fillStyle);
-					const colorStroke = colorAt(strokes, pi, strokeStyle);
+				else if (!batch) {
+					colorFill = colorAt(fills, pi, fillStyle);
+					colorStroke = colorAt(strokes, pi, strokeStyle);
 					if (colorFill == null && (width <= 0 || colorStroke == null))
 						return;
 
 					ctx.beginPath();
-					drawShape(ctx, cx, cy, rad);
+					path = ctx;
+				}
+
+				// Reuse the original fixed radius when drawShape isn't inlined.
+				if (sizes == null)
+					drawShape(path, cx, cy, defaultRad);
+				else
+					drawShape(path, cx, cy, rad);
+
+				if (!batch) {
 					if (colorFill != null) {
 						ctx.fillStyle = colorFill;
 						ctx.fill();
@@ -125,8 +135,6 @@ export function points(opts) {
 						ctx.stroke();
 					}
 				}
-				else
-					drawShape(fill, cx, cy, rad);
 
 				if (each != null) {
 					const outer = rad + width / 2;

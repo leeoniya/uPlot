@@ -2393,8 +2393,8 @@ var uPlot = (function() {
 				if (sizeScale != null && (sizeScale.min == null || sizeScale.max == null)) return null;
 				const sizeSpan = sizeRange == null ? 0 : sizeRange[1] - sizeRange[0];
 				const cullPad = sizeRange == null ? 0 : sizeRange[1] * pxRatio / 2;
-				let rad = (points.size - points.width) / 2 * pxRatio;
-				const clipPad = sizes != null ? 0 : disp == null ? roundDec(rad * 2, 3) : points.size * pxRatio / 2;
+				const defaultRad = (points.size - points.width) / 2 * pxRatio;
+				const clipPad = sizes != null ? 0 : disp == null ? roundDec(defaultRad * 2, 3) : points.size * pxRatio / 2;
 				let fill = singlePath ? new Path2D() : null;
 				let clip = new Path2D();
 				let { left: lft, top, width: wid, height: hgt } = u.bbox;
@@ -2425,6 +2425,7 @@ var uPlot = (function() {
 					let x = pxRound(valToPosX(xVal, scaleX, xDim, xOff));
 					let y = pxRound(valToPosY(yVal, scaleY, yDim, yOff));
 					if (sizeRange != null && (x < xMin || x > xMax || y < yMin || y > yMax)) return;
+					let rad = +defaultRad;
 					if (sizes != null) {
 						let size = sizeValue(sizes, pi);
 						if (sizeScale != null) {
@@ -2436,16 +2437,20 @@ var uPlot = (function() {
 					}
 					const cx = horizontal ? x : y;
 					const cy = horizontal ? y : x;
+					let path = fill, colorFill, colorStroke;
 					if (colors != null) {
-						const path = colors.group(pi).path;
+						path = colors.group(pi).path;
 						if (path == null) return;
-						drawShape(path, cx, cy, rad);
-					} else if (!singlePath) {
-						const colorFill = colorAt(fills, pi, fillStyle);
-						const colorStroke = colorAt(strokes, pi, strokeStyle);
+					} else if (!batch) {
+						colorFill = colorAt(fills, pi, fillStyle);
+						colorStroke = colorAt(strokes, pi, strokeStyle);
 						if (colorFill == null && (width <= 0 || colorStroke == null)) return;
 						ctx.beginPath();
-						drawShape(ctx, cx, cy, rad);
+						path = ctx;
+					}
+					if (sizes == null) drawShape(path, cx, cy, defaultRad);
+					else drawShape(path, cx, cy, rad);
+					if (!batch) {
 						if (colorFill != null) {
 							ctx.fillStyle = colorFill;
 							ctx.fill();
@@ -2454,7 +2459,7 @@ var uPlot = (function() {
 							ctx.strokeStyle = colorStroke;
 							ctx.stroke();
 						}
-					} else drawShape(fill, cx, cy, rad);
+					}
 					if (each != null) {
 						const outer = rad + width / 2;
 						each(u, seriesIdx, pi, cx + offset - outer, cy + offset - outer, outer * 2, outer * 2);
