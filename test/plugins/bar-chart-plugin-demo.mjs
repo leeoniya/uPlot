@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import '../../scripts/instrument.mjs';
 import { withSeededRandom } from '../../scripts/withSeededRandom.mjs';
+import { barRects, recordPaths } from '../helpers/bar-paths.mjs';
 import { createDemo } from '../../demos/bar-chart-plugin.js';
 import { withBarTotals } from '../../demos/lib/barTotals.js';
 import { createBarControls } from '../../demos/lib/barControls.js';
@@ -132,8 +133,7 @@ describe('bar chart plugin demo', () => {
 	function trackPlot() {
 		if (demo && u !== demo.plot) {
 			u = demo.plot;
-			// Request retention before the new chart's queued initial draw.
-			u.redraw(false);
+			u.hooks.draw.push(recordPaths);
 		}
 	}
 
@@ -263,8 +263,7 @@ describe('bar chart plugin demo', () => {
 		assert.ok(input('stats').textContent.startsWith(`Items: ${u.data[0].length} | Longest label: ${longest} (${labelWidth(longest).toFixed(1)}px) |`));
 	}
 
-	const rects = seriesIdx => u.series[seriesIdx]._paths.fill.log
-		.filter(entry => entry[0] == 'rect').flatMap(entry => entry.slice(1));
+	const rects = seriesIdx => barRects(u, seriesIdx);
 
 	function valueTexts() {
 		const log = u.ctx.log;
@@ -336,7 +335,7 @@ describe('bar chart plugin demo', () => {
 		assertBars();
 	}
 
-	// Geometry lives in series._paths; these helpers need only the next canvas frame.
+
 	function clearDrawLog() {
 		if (u)
 			u.ctx.log.length = 0;
@@ -1576,7 +1575,7 @@ describe('bar chart plugin demo', () => {
 				await toggle('horizontal', true);
 			const current = u;
 			const geometry = [rects(1), rects(2)];
-			const paths = u.series.slice(1).map(series => series._paths);
+
 			hoverBar();
 			assertHoverMode('bar');
 			const before = u.ctx.log.length;
@@ -1593,7 +1592,7 @@ describe('bar chart plugin demo', () => {
 				assert.equal(u.data, data);
 				assert.deepEqual(data, original);
 				assert.deepEqual([rects(1), rects(2)], geometry);
-				assert.ok(paths.every((path, i) => path === u.series[i + 1]._paths));
+
 				assert.equal(redraws, 0, 'hover mode does not redraw');
 				assert.equal(u.ctx.log.length, before, 'hover mode does not touch the canvas');
 			}

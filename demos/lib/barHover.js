@@ -1,11 +1,11 @@
 // Final bar bounds, grouped by category for constant-time category lookup.
-export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = false) {
+export function createBarHover(horizontal, groupFocusOnly = false) {
 	let plot = null;
 	let over = null;
 	let band = null;
 	let mode = 'bar';
 	let pointerInside = false;
-	let hasVisibleSeries = false;
+
 	let bandVisible = false;
 	let bandStart = -1;
 	let bandSize = -1;
@@ -14,8 +14,9 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 	let categoryStart = 0;
 	let categoryStep = 0;
 	let seriesCount = 0;
-	const hovered = { seriesIdx: 0, dataIdx: null, left: 0, top: 0, width: 0, height: 0 };
+	let hoveredIdx = null;
 	const emptyBox = { left: -10, top: -10, width: 0, height: 0 };
+	let box = emptyBox;
 
 	function refreshCursor() {
 		plot.setCursor(plot.cursor, false, false);
@@ -36,7 +37,7 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 
 	function mouseLeave() {
 		pointerInside = false;
-		hovered.dataIdx = null;
+		hoveredIdx = null;
 		showBand(false);
 	}
 
@@ -55,7 +56,7 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 	function updateBand(u) {
 		if (band == null)
 			return;
-		const di = hovered.dataIdx;
+		const di = hoveredIdx;
 		const show = mode == 'group' && pointerInside && di != null && inPlot(u);
 		if (show) {
 			const span = horizontal ? u.bbox.height : u.bbox.width;
@@ -75,8 +76,8 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 	}
 
 	function lookup(u) {
-		hovered.dataIdx = null;
-		if (categoryCount == 0 || !hasVisibleSeries || !inPlot(u))
+		hoveredIdx = null;
+		if (categoryCount == 0 || seriesCount == 0 || !inPlot(u))
 			return;
 
 		const pxRatio = u.pxRatio;
@@ -87,7 +88,7 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 		const position = categoryCount == 1 ? 0 : ((horizontal ? y : x) - categoryStart) / categoryStep;
 		const di = Math.max(0, Math.min(categoryCount - 1, Math.round(position)));
 		if (mode == 'group') {
-			hovered.dataIdx = di;
+			hoveredIdx = di;
 			return;
 		}
 		if (lookupCategory(di, x, y, pxRatio))
@@ -111,14 +112,14 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 		for (let si = seriesCount; si > 0; si--) {
 			const off = start + (si - 1) * 4;
 			if (contains(off, x, y)) {
-				const left = rects[off], top = rects[off + 1];
-				const right = rects[off + 2], bottom = rects[off + 3];
-				hovered.seriesIdx = si;
-				hovered.dataIdx = di;
-				hovered.left = left / pxRatio;
-				hovered.top = top / pxRatio;
-				hovered.width = (right - left) / pxRatio;
-				hovered.height = (bottom - top) / pxRatio;
+				hoveredIdx = di;
+				if (box.seriesIdx != si || box.dataIdx != di) {
+					const left = rects[off], top = rects[off + 1];
+					box = {
+						seriesIdx: si, dataIdx: di, left: left / pxRatio, top: top / pxRatio,
+						width: (rects[off + 2] - left) / pxRatio, height: (rects[off + 3] - top) / pxRatio,
+					};
+				}
 				return true;
 			}
 		}
@@ -140,8 +141,8 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 			if (seriesIdx == 0)
 				lookup(u);
 			if (mode == 'group')
-				return seriesIdx <= seriesCount && (seriesIdx == 0 || u.series[seriesIdx].show) ? hovered.dataIdx : null;
-			return seriesIdx == 0 || seriesIdx == hovered.seriesIdx ? hovered.dataIdx : null;
+				return seriesIdx <= seriesCount && (seriesIdx == 0 || u.series[seriesIdx].show) ? hoveredIdx : null;
+			return seriesIdx == 0 || seriesIdx == box.seriesIdx ? hoveredIdx : null;
 		},
 		dist(u, seriesIdx, dataIdx) {
 			if (groupFocusOnly && mode != 'group')
@@ -149,7 +150,7 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 			const off = (dataIdx * seriesCount + seriesIdx - 1) * 4;
 			return seriesIdx <= seriesCount && contains(off, u.cursor.left * u.pxRatio, u.cursor.top * u.pxRatio) ? 0 : Infinity;
 		},
-		bbox: (u, seriesIdx) => mode == 'bar' && hovered.dataIdx != null && seriesIdx == hovered.seriesIdx ? hovered : emptyBox,
+		bbox: (u, seriesIdx) => mode == 'bar' && hoveredIdx != null && seriesIdx == box.seriesIdx ? box : emptyBox,
 		each(u, seriesIdx, dataIdx, left, top, width, height) {
 			const off = (dataIdx * seriesCount + seriesIdx - 1) * 4;
 			rects[off] = left - u.bbox.left;
@@ -171,27 +172,19 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 			over.addEventListener('mouseenter', mouseEnter, true);
 			over.addEventListener('mouseleave', mouseLeave);
 		},
-		reset(u, paths, firstCenter, step, groupPaths) {
+		reset(u, lastVisible, firstCenter, step) {
 			categoryCount = u.data[0].length;
 			const span = horizontal ? u.bbox.height : u.bbox.width;
 			categoryStart = firstCenter * span;
 			categoryStep = step * span;
-			seriesCount = u.series.length - 1 - ignoreCount;
-			hasVisibleSeries = false;
-			for (let si = 1; si <= seriesCount; si++) {
-				const s = u.series[si];
-				if (s.show && (s.paths == paths || groupPaths != null && s.paths == groupPaths)) {
-					hasVisibleSeries = true;
-					// Cached paths do not call each(); refresh bounds and value-label geometry together.
-					s._paths = null;
-				}
-			}
+			seriesCount = lastVisible;
 			const size = categoryCount * seriesCount * 4;
 			if (rects.length < size)
 				rects = new Float64Array(size);
 			else
 				rects.fill(0, 0, size);
-			hovered.dataIdx = null;
+			hoveredIdx = null;
+			box = emptyBox;
 		},
 		draw() {
 			// Recheck a stationary pointer after the chart finishes drawing the new geometry.
@@ -204,8 +197,8 @@ export function createBarHover(horizontal, ignoreCount = 0, groupFocusOnly = fal
 			band.remove();
 			plot = over = band = null;
 			rects = new Float64Array(0);
-			hovered.dataIdx = null;
-			pointerInside = bandVisible = hasVisibleSeries = false;
+			hoveredIdx = null;
+			pointerInside = bandVisible = false;
 			bandStart = bandSize = -1;
 			seriesCount = categoryCount = 0;
 		},

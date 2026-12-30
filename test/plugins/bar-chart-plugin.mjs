@@ -1,6 +1,8 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import uPlot from '../helpers/with-path-cache.mjs';
+import '../../scripts/instrument.mjs';
+import uPlot from '../../src/uPlot.js';
+import { barRects as rects, drawnPaths, recordPaths } from '../helpers/bar-paths.mjs';
 import { rangeY } from '../../src/rangeY.js';
 
 import { barChartPlugin } from '../../demos/lib/barChartPlugin.js';
@@ -73,6 +75,7 @@ describe('barChartPlugin', () => {
 			...chartOptions,
 			plugins: [plugin, {
 				hooks: {
+					draw: recordPaths,
 					init(u) {
 						// Select the current chart before measurement on every layout, even with cached global contexts.
 						for (const axis of u.axes) {
@@ -97,8 +100,7 @@ describe('barChartPlugin', () => {
 
 	const width = (u, label, axisIdx = 0) => label == null ? 0 : Math.max(...String(label).split('\n').map(line => line.length)) * parseFloat(u.axes[axisIdx].font[0]) / 2 / u.pxRatio;
 	const fullLabels = u => u.data[0];
-	const rects = (u, seriesIdx) => u.series[seriesIdx]._paths.fill.log
-		.filter(entry => entry[0] === 'rect').flatMap(entry => entry.slice(1));
+
 
 	function assertCategories(u, labels, horizontal = false) {
 		assert.equal(u.mode, 1);
@@ -285,14 +287,20 @@ describe('barChartPlugin', () => {
 					const reference = mount(data.slice(0, 3), { orientation, showValues: true }, chartOptions()).u;
 					const opts = chartOptions();
 					const linePaths = uPlot.paths.linear();
+					opts.cache = { paths: true };
 					opts.series.push({ scale: 'line', paths: linePaths, stroke: 'darkorange', width: 2, points: { show: true } }, { scale: 'line', stroke: 'royalblue' });
 					const { u } = mount(data, { orientation, ignore: [3, 4], showValues: true }, opts);
 					await Promise.resolve();
+					const line = drawnPaths.get(u.series[3]);
+					u.redraw(false);
+					await Promise.resolve();
+					assert.notEqual(drawnPaths.get(u.series[3]), line, 'redraw(false) also rebuilds the ignored line');
 					enter(u);
 					assert.equal(u.series[3].paths, linePaths);
 					assert.equal(u.series[3].points.show(u, 3), true);
-					assert.ok(u.series[3]._paths.stroke.log.some(entry => entry[0] === 'lineTo'), 'ignored series still renders its line');
-					assert.ok(u.series[3].points._paths.fill.log.some(entry => entry[0] === 'arc'), 'ignored points still render');
+					assert.ok(drawnPaths.get(u.series[3]).stroke.log.some(entry => entry[0] === 'lineTo'), 'ignored series still renders its line');
+					assert.ok(drawnPaths.get(u.series[3].points).fill.log.some(entry => entry[0] === 'arc'), 'ignored points still render');
+					assert.ok(u.series.slice(1).every(s => s._paths === null && s.points._paths === null), 'the plugin disables path retention chart-wide');
 					assert.deepEqual(drawnValues(u), drawnValues(reference), 'ignored lines have no bar value labels or totals');
 					for (const si of [1, 2]) {
 						assert.deepEqual(rects(u, si), rects(reference, si), 'ignored lines consume no bar or stack slots');
@@ -358,18 +366,19 @@ describe('barChartPlugin', () => {
 					await Promise.resolve();
 					enter(u);
 					const emptyBox = u.cursor.points.bbox(u, 1);
-					let hoverBox;
+					const hits = [];
 					for (const [rectIdx, dataIdx] of [[0, 0], [1, 2]]) {
 						const bbox = hoverRect(u, 1, rectIdx);
 						assert.deepEqual(u.cursor.idxs, [dataIdx, dataIdx]);
 						const actual = u.cursor.points.bbox(u, 1);
-						hoverBox ??= actual;
-						assert.equal(actual, hoverBox, 'hover updates reuse the same object');
+						hits.push([actual, { ...actual }]);
 						for (const key of Object.keys(bbox))
 							assert.equal(actual[key], bbox[key]);
 					}
 					u.setCursor({ left: 0, top: 0 });
 					assert.deepEqual(u.cursor.idxs, [null, null], 'zero-sized placeholders cannot hover');
+					for (const [box, before] of hits)
+						assert.deepEqual(box, before, 'later hits and misses preserve published bounds');
 					assert.equal(u.cursor.points.bbox(u, 1), emptyBox, 'misses reuse the empty bounding box');
 					assert.equal(emptyBox.width, 0);
 					assert.equal(u.over.querySelector('.u-cursor-pt').style.borderRadius, 'unset');
@@ -1327,16 +1336,16 @@ describe('barChartPlugin', () => {
 					await Promise.resolve();
 					u.over.dispatchEvent(new MouseEvent('mouseenter'));
 					for (const si of [1, 2]) {
-						// Use the rendered center so this regression isolates the second builder's reset path.
+
 						const pos = horizontal ? 1 : 0, rect = rects(u, si)[1];
 						const category = (rect[pos] + rect[pos + 2] / 2 - (horizontal ? u.bbox.top : u.bbox.left)) / pxRatio;
 						assertHit(u, horizontal, category, u.data[si][1] / 2, si, 1);
-						const before = [u.series[1]._paths, u.series[2]._paths];
+						const before = [1, 2].map(i => drawnPaths.get(u.series[i]));
 						const box = { ...u.cursor.points.bbox(u, si) };
 						u.redraw(false);
 						await settleHover();
 						for (const total of [1, 2])
-							assert.notEqual(u.series[total]._paths, before[total - 1], `total ${total} rebuilds cached paths`);
+							assert.notEqual(drawnPaths.get(u.series[total]), before[total - 1], `total ${total} rebuilds its paths`);
 						assert.deepEqual(u.cursor.idxs, [1, si === 1 ? 1 : null, si === 2 ? 1 : null, null, null, null]);
 						assert.deepEqual(u.cursor.points.bbox(u, si), box);
 						assertHit(u, horizontal, category, u.data[si][1] / 2, si, 1);
@@ -1457,7 +1466,7 @@ describe('barChartPlugin', () => {
 				assert.deepEqual(draws, [1, 2, 3, 4, 5]);
 				const fills = u.ctx.log.slice(u.ctx.log.findLastIndex(entry => entry[0] === 'clearRect'))
 					.filter(entry => entry[0] === 'fill').flatMap(entry => entry.slice(1))
-					.map(args => u.series.findIndex(s => s._paths?.fill === args[0])).filter(si => si > 0);
+					.map(args => u.series.findIndex(s => drawnPaths.get(s)?.fill === args[0])).filter(si => si > 0);
 				assert.deepEqual(fills, [1, 2, 3, 4, 5], 'canvas fills retain caller series order');
 				assertGeometry(u, horizontal, [5, 2]);
 				// A late total is topmost too: the plugin must not sort group series behind components.
@@ -1732,7 +1741,7 @@ describe('barChartPlugin', () => {
 				await Promise.resolve();
 				for (const si of [1, 2]) {
 					for (const channel of channels) {
-						const paths = u.series[si]._paths[channel];
+						const paths = drawnPaths.get(u.series[si])[channel];
 						assert.ok(paths instanceof Map);
 						assert.deepEqual([...paths.keys()].sort(), [...colors[channel]].sort());
 						for (const [di, color] of colors[channel].entries()) {
@@ -1767,8 +1776,9 @@ describe('barChartPlugin', () => {
 		};
 		try {
 			const plugin = barChartPlugin({ bars });
-			const opts = { axes: [{}, {}], series: [{}, {}, {}] };
+			const opts = { axes: [{}, {}], series: [{}, {}, {}], cache: { data: false } };
 			const configured = plugin.opts({ data: [['A', 'B'], [1, 2], [3, 4]] }, opts) ?? opts;
+			assert.deepEqual(configured.cache, { data: false, paths: false });
 			assert.ok(calls.length > 0);
 			for (const options of calls) {
 				for (const key of Object.keys(bars))
@@ -1960,8 +1970,9 @@ describe('barChartPlugin', () => {
 		assert.equal(width, .1);
 		assert.equal(disp.size.values(u, 2), width);
 		assert.equal(disp.size.values(u, 3), width);
-		assert.equal(disp.x0.values(u, 1), disp.x0.values(u, 3), 'non-adjacent stack members share offsets');
-		assert.notEqual(disp.x0.values(u, 1), disp.x0.values(u, 2));
+		const offsets = disp.x0.values(u, 1);
+		assert.equal(offsets, disp.x0.values(u, 3), 'non-adjacent stack members share offsets');
+		assert.notEqual(offsets, disp.x0.values(u, 2));
 		u.setSeries(2, { show: false });
 		await Promise.resolve();
 		assert.equal(disp.size.values(u, 1), .2);
@@ -1970,6 +1981,7 @@ describe('barChartPlugin', () => {
 		u.setData([[], [], [], []]);
 		await Promise.resolve();
 		assert.equal(disp.size.values(u, 1), 0);
+		assert.equal(offsets.length, 3, 'empty data leaves the previous offsets intact');
 	});
 
 	for (const orientation of ['vertical', 'horizontal']) {

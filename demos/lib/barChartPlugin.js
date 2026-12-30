@@ -62,16 +62,14 @@ export function barChartPlugin({
 	let barWidthFactor;
 	let firstGroupCenter = 0;
 	let groupStep = 0;
-	let paths;
-	let groupPaths;
 	let seriesEnd;
-	const groupOffsets = [];
+	let groupOffsets;
 	let groupSize = 0;
 	const groupForSeries = [];
 	const slots = [];
-	const barOffsets = [];
+	const slotForSeries = [];
 	let barWidth = 0;
-	const hover = createBarHover(horizontal, ignore.length, groupFocusOnly);
+	const hover = createBarHover(horizontal, groupFocusOnly);
 	hover.setMode(hoverMode);
 	const values = createBarValues(horizontal);
 	let valuesShown = false;
@@ -96,30 +94,33 @@ export function barChartPlugin({
 		return [-offset, max + offset];
 	}
 
-	function distributeBars(u) {
+	function prepareBars(u) {
 		const count = u.data[0].length;
 		const groups = [];
 		let slotCount = 0;
-		barOffsets.length = u.series.length;
-		barOffsets.fill(null);
-		barWidth = groupSize = 0;
-		groupOffsets.length = count;
-		firstGroupCenter = groupStep = 0;
+		let lastVisible = 0;
+		slotForSeries.fill(null);
 		for (let si = 1; si < seriesEnd; si++) {
-			const series = u.series[si];
-			if (!series.show || series.paths != paths)
+			if (!u.series[si].show)
 				continue;
+			lastVisible = si;
 			const group = groupForSeries[si];
-			let offsets = groups[group];
-			if (offsets == null) {
-				// Reuse storage by visible slot, even if another group now occupies it.
-				offsets = slots[slotCount] ??= [];
-				offsets.length = count;
-				groups[group] = offsets;
-				slotCount++;
-			}
-			barOffsets[si] = offsets;
+			if (group != null)
+				slotForSeries[si] = groups[group] ??= slotCount++;
 		}
+
+		// Fractional offsets depend on slot count, not which series occupy the slots.
+		if (groupOffsets?.length != count || slots.length != slotCount)
+			distributeBars(count, slotCount);
+
+		hover.reset(u, lastVisible, firstGroupCenter, groupStep);
+		values.reset(u, valuesShown);
+	}
+
+	function distributeBars(count, slotCount) {
+		barWidth = groupSize = 0;
+		firstGroupCenter = groupStep = 0;
+		groupOffsets = Array(count);
 		slots.length = slotCount;
 
 		distr(count, groupWidth, justify, null, (di, groupOff, size) => {
@@ -132,11 +133,11 @@ export function barChartPlugin({
 				groupStep = (center - firstGroupCenter) / (count - 1);
 		});
 
-		if (count > 0 && slots.length > 0) {
+		if (slotCount > 0) {
 			const size = groupSize;
-			distr(slots.length, barWidthFactor, barJustify, null, (slot, off, width) => {
+			distr(slotCount, barWidthFactor, barJustify, null, (slot, off, width) => {
 				barWidth = size * width;
-				const offsets = slots[slot];
+				const offsets = slots[slot] = Array(count);
 				const offset = size * off;
 				for (let di = 0; di < count; di++)
 					offsets[di] = groupOffsets[di] + offset;
@@ -145,11 +146,8 @@ export function barChartPlugin({
 	}
 
 	function refreshDistribution() {
-		if (plot != null) {
-			plot.setScale('x', { min: null, max: null });
-			// Width can change without changing the range, especially with SPACE_AROUND.
-			plot.redraw(true, true);
-		}
+		groupOffsets = null;
+		plot?.setScale('x', { min: null, max: null });
 	}
 
 	function setDistribution(value) {
@@ -172,7 +170,8 @@ export function barChartPlugin({
 		checkDistribution(value, 'Bar distribution');
 		if (barJustify != value) {
 			barJustify = value;
-			plot?.redraw(true);
+			groupOffsets = null;
+			plot?.redraw(false);
 		}
 	}
 
@@ -180,7 +179,8 @@ export function barChartPlugin({
 		checkWidth(fraction, 'Bar');
 		if (barWidthFactor != fraction) {
 			barWidthFactor = fraction;
-			plot?.redraw(true);
+			groupOffsets = null;
+			plot?.redraw(false);
 		}
 	}
 
@@ -284,6 +284,8 @@ export function barChartPlugin({
 			getLabelMetrics,
 		},
 		opts(u, opts) {
+			// Hover bounds and value labels need the bar builder's each() on every draw.
+			opts.cache = { ...opts.cache, paths: false };
 			opts.padding = [inset, [inset, Infinity], inset, [inset, Infinity]];
 			opts.cursor = uPlot.assign({}, {
 				points: { fill: 'rgba(255,255,255,0.3)' },
@@ -346,9 +348,10 @@ export function barChartPlugin({
 					groupForSeries[si] = gi;
 				}
 			}
+			// Full-width bars participate in hover but do not occupy a slot.
 			for (let si = 1; si < seriesEnd; si++) {
 				if (stackGroups.length == 0)
-					groupForSeries[si] = si;
+					groupForSeries[si] = fullGroupSeries.has(si) ? null : si;
 				else if (groupForSeries[si] == null)
 					throw new RangeError('Stack groups must include all value series.');
 			}
@@ -357,15 +360,16 @@ export function barChartPlugin({
 				hover.each(u, si, di, left, top, width, height);
 				values.each(u, si, di, left, top, width, height);
 			};
-			paths = uPlot.paths.bars({
+			const paths = uPlot.paths.bars({
 				...bars,
 				disp: {
 					...bars.disp,
-					x0: { unit: 2, values: (u, si) => barOffsets[si] },
+					x0: { unit: 2, values: (u, si) => slots[slotForSeries[si]] ?? null },
 					size: { kind: 1, unit: 2, values: () => barWidth },
 				},
 				each,
 			});
+			let groupPaths;
 			if (fullGroupSeries.size > 0) {
 				groupPaths = uPlot.paths.bars({
 					...bars,
@@ -383,7 +387,7 @@ export function barChartPlugin({
 				const series = opts.series[si];
 				const scale = series.scale ?? 'y';
 				opts.scales[scale] = { ...opts.scales[scale], ori: horizontal ? 0 : 1 };
-				series.paths = fullGroupSeries.has(si) ? groupPaths : paths;
+				series.paths = groupForSeries[si] == null ? groupPaths : paths;
 				series.width ??= 0;
 				series.fill ??= series.stroke ?? 'royalblue';
 				series.points = { ...series.points, show: false };
@@ -398,11 +402,7 @@ export function barChartPlugin({
 			},
 			setData: () => values.invalidate(),
 			setCursor: hover.update,
-			drawClear: u => {
-				distributeBars(u);
-				hover.reset(u, paths, firstGroupCenter, groupStep, groupPaths);
-				values.reset(u, valuesShown);
-			},
+			drawClear: prepareBars,
 			draw: u => {
 				hover.draw();
 				values.draw(u);
@@ -410,12 +410,11 @@ export function barChartPlugin({
 			destroy: () => {
 				hover.destroy();
 				values.destroy();
-				plot = paths = groupPaths = null;
+				plot = null;
 				fullGroupSeries.clear();
-				groupOffsets.length = 0;
+				groupOffsets = null;
 				bars = {};
-				groupForSeries.length = slots.length = barOffsets.length = 0;
-
+				groupForSeries.length = slots.length = slotForSeries.length = 0;
 			},
 		},
 	};

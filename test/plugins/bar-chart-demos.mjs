@@ -6,10 +6,7 @@ import barsGroupedStacked from '../../demos/bars-grouped-stacked.js';
 import multiBars from '../../demos/multi-bars.js';
 import { getDemoSteps } from '../../scripts/demoSteps.mjs';
 import { withSeededRandom } from '../../scripts/withSeededRandom.mjs';
-
-const drawnPaths = new WeakMap();
-const rects = (plot, si) => drawnPaths.get(plot.series[si]).fill.log
-	.filter(entry => entry[0] === 'rect').flatMap(entry => entry.slice(1));
+import { barRects as rects, drawnPaths } from '../helpers/bar-paths.mjs';
 
 function valueLabels(plot) {
 	const { left, top, width, height } = plot.bbox;

@@ -70,8 +70,7 @@ Grouped charts give each visible component series a separate slot. Stacked chart
 Hidden series do not reserve slots. Multiple independent stack groups appear side by side.
 Stack groups must include every bar series, including hidden series, but must exclude ignored series. Mixed stacked and unstacked bars are not supported.
 The plugin records series-to-group membership once during initialization, rather than searching the groups on each redraw.
-Each layout calculates the category distribution once and the inner slot distribution once, then fills the per-slot offset arrays.
-This avoids repeated slot-distribution calculations inside the category loop. It does not add a layout cache.
+The plugin shares one offset array per visible slot. It recalculates offsets only for changes to category count, slot count, widths, or distribution.
 
 Set `stack` on the uPlot options, not on the plugin:
 
@@ -177,8 +176,12 @@ Orientation changes preserve component and total visibility. Copy-link URLs cont
 | `inset` | `8` | The minimum outer padding in CSS pixels. Axis sizes do not include this padding. |
 | `bars` | `{}` | Options for `uPlot.paths.bars()`. Custom `disp` accepts only `fill` and `stroke`. The plugin supplies positions, widths, and `each`. |
 
-Ignored series retain their paths and point options. They do not occupy bar slots or participate in bar labels and hover selection.
+Ignored series keep their path builders and point options. They do not occupy bar slots or participate in bar labels and hover selection.
 All bar series must precede ignored series. An `ignore` list cannot contain gaps or include indices from `groupSeries` or stack groups.
+
+The plugin sets `cache.paths: false` for the entire chart, even if the caller requests path retention.
+Each draw needs the bar builder's `each()` callback for hover bounds and value labels.
+uPlot discards series and point paths after each draw, including those of ignored series. The plugin leaves `cache.data` unchanged.
 
 Category labels come directly from `data[0]`. uPlot's ordinal scale assigns their numeric positions internally.
 The plugin converts X values to strings for display. Null entries become empty strings.
@@ -246,8 +249,8 @@ Zero-length segments contribute to totals without measurement of their inside la
 
 The `createBarHover()` closure in `demos/lib/barHover.js` owns a reusable rectangle buffer, lookup state, and pointer listeners.
 The bar pathbuilder calls `each()` to store final bounds in a flat numeric buffer, grouped by category.
-Each value series has a fixed buffer slot within each category. Hidden series and skipped bars leave zero-sized rectangles, which cannot produce a hit.
-Redraws rebuild the bar paths and refill the buffer. The buffer grows only when the required capacity increases.
+Each category has one slot per series index through the last visible bar series. Hidden series and skipped bars leave zero-sized rectangles, which cannot produce a hit.
+Each draw refills the buffer. The buffer grows only when the required capacity increases.
 
 In bar mode, the lookup calculates the nearest category from the group centers and spacing.
 It scans that category's series slots and checks the exact rectangle bounds.
@@ -259,7 +262,7 @@ The lookup scans series in reverse order so that shared edges select the last-dr
 Hover lookup works after a draw, without prior pointer entry or a spatial-index build.
 Pointer entry and exit listeners track whether redraws must refresh a stationary cursor. The plugin removes these listeners on chart destruction.
 After a hit, the helper converts the selected bounds to CSS pixels once.
-The cursor highlight reuses one mutable hover object and one empty bounding box.
+Until the next draw, the cursor reuses the box for the same bar. A miss returns the empty box.
 Only that bar supplies a Y legend value. Gaps do not select a nearby bar. Cursor crosshairs are disabled.
 Hover bounds use CSS pixels and support both orientations and the chart's pixel ratio.
 

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import uPlot from './helpers/with-path-cache.mjs';
+import { barRects, recordPaths } from './helpers/bar-paths.mjs';
 import { barChartPlugin } from '../demos/lib/barChartPlugin.js';
 import { panZoomPlugin } from '../demos/lib/panZoomPlugin.js';
 import { scatterPlugin } from '../demos/lib/scatterPlugin.js';
@@ -23,7 +24,7 @@ function ranges(u) {
 	return { x: [u.scales.x.min, u.scales.x.max], y: [u.scales.y.min, u.scales.y.max] };
 }
 
-async function loadDemo(filename) {
+async function loadDemo(filename, draw) {
 	const html = readFileSync(new URL(filename, demoDir), 'utf8');
 	const fixture = document.createElement('div');
 	const [, body, module, script] = html.match(/<body>([\s\S]*?)<script( type="module")?>([\s\S]*?)<\/script>/);
@@ -34,6 +35,8 @@ async function loadDemo(filename) {
 	const Plot = new Proxy(uPlot, {
 		construct(target, args) {
 			const plot = Reflect.construct(target, args);
+			if (draw)
+				plot.hooks.draw.push(draw);
 			plots.push(plot);
 			return plot;
 		},
@@ -343,7 +346,7 @@ describe('standalone issue demos', () => {
 	});
 
 	it('#1079 draws both groups with independent Y ticks and only the frequency grid', async t => {
-		const f = await loadDemo('issue-1079-grouped-bars.html');
+		const f = await loadDemo('issue-1079-grouped-bars.html', recordPaths);
 		t.after(() => f.destroy());
 		const { u } = f;
 		const [, left, right] = u.axes;
@@ -353,7 +356,7 @@ describe('standalone issue demos', () => {
 			const axis = u.axes[i], series = u.series[i];
 			assert.equal(axis.scale, series.scale);
 			assert.equal(axis.stroke(u, i), series.fill(u, i));
-			const rects = series._paths.fill.log.find(([op]) => op == 'rect').slice(1);
+			const rects = barRects(u, i);
 			assert.equal(rects.length, 2);
 			assert.ok(rects.every(([, , w, h]) => w > 0 && h > 0));
 		}
