@@ -217,6 +217,10 @@ function log(name, args) {
 }
 
 const emptySelect = {width: 0, height: 0, left: 0, top: 0};
+// A different getter per chart pushes subsequent instances into dictionary mode in V8.
+const rectProp = {
+	get() { return this._rect(); },
+};
 const rectInvalidators = new Set();
 let mouseOwner = null;
 
@@ -3538,14 +3542,14 @@ export default function uPlot(opts, data, then) {
 
 	let rect = null;
 
-	Object.defineProperty(self, 'rect', {
-		get() {
-			if (rect == null)
-				syncRect(false);
+	const getRect = self._rect = () => {
+		if (rect == null)
+			syncRect();
 
-			return rect;
-		},
-	});
+		return rect;
+	};
+
+	Object.defineProperty(self, 'rect', rectProp);
 
 	function syncRect(defer = false) {
 		if (over == null)
@@ -3582,8 +3586,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function cacheMouse(e, initial, snap, src, _l, _t, _w, _h) {
-		if (rect == null)
-			syncRect(false);
+		getRect();
 
 		cursor.event = e;
 

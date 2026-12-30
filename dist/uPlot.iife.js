@@ -3028,6 +3028,9 @@ var uPlot = (function() {
 		left: 0,
 		top: 0
 	};
+	const rectProp = { get() {
+		return this._rect();
+	} };
 	const rectInvalidators = /* @__PURE__ */ new Set();
 	let mouseOwner = null;
 	function invalidateRects() {
@@ -5268,10 +5271,11 @@ var uPlot = (function() {
 			_fire !== false && fire("setCursor");
 		}
 		let rect = null;
-		Object.defineProperty(self, "rect", { get() {
-			if (rect == null) syncRect(false);
+		const getRect = self._rect = () => {
+			if (rect == null) syncRect();
 			return rect;
-		} });
+		};
+		Object.defineProperty(self, "rect", rectProp);
 		function syncRect(defer = false) {
 			if (over == null) return;
 			if (defer) rect = null;
@@ -5291,7 +5295,7 @@ var uPlot = (function() {
 			return pos <= 1 ? 0 : pos >= dim - 1 ? dim : pos;
 		}
 		function cacheMouse(e, initial, snap, src, _l, _t, _w, _h) {
-			if (rect == null) syncRect(false);
+			getRect();
 			cursor.event = e;
 			if (e != null) {
 				_l = e.clientX - rect.left;
