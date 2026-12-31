@@ -27,10 +27,11 @@ function prepData(packed) {
 }
 
 function makeChart(data, host, wait) {
-	return makeDeckChart(data, host, wait, globalThis.deck);
+	return makeDeckChart(data, host, wait, 'webgl');
 }
 
-async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
+async function makeDeckChart(data, host, wait, deviceType) {
+	const webgpu = deviceType === 'webgpu';
 	const width = 1920;
 	const height = 600;
 	const margin = {left: 70, right: 80, top: 60, bottom: 40};
@@ -69,8 +70,8 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 			.style('position', 'absolute')
 			.style('left', `${margin.left}px`).style('top', `${margin.top}px`)
 			.style('width', `${plotWidth}px`).style('height', `${plotHeight}px`);
-		const gl = chart.context = webgpuAdapter ? null : canvas.node().getContext('webgl2', {antialias: true, depth: false});
-		if (!webgpuAdapter && !gl)
+		const gl = chart.context = webgpu ? null : canvas.node().getContext('webgl2', {antialias: true, depth: false});
+		if (!webgpu && !gl)
 			throw new Error('deck.gl benchmark requires WebGL2.');
 
 		const svg = chart.svg = d3.select(element).append('svg')
@@ -105,9 +106,10 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 				const color = d3.color(colors[i]);
 				return new deck.PathLayer({
 					id: `series-${i}`, data: xs.length ? [path] : [], getPath: path => path,
-					positionFormat: 'XY', coordinateSystem: deck.COORDINATE_SYSTEM.CARTESIAN,
+					positionFormat: 'XY', coordinateSystem: 'cartesian',
 					getColor: [color.r, color.g, color.b, 255],
-					widthUnits: 'pixels', getWidth: 1 / ratio, widthMinPixels: 0,
+					// WebGPU has no multisampled canvas. Smooth thin lines in the layer instead.
+					widthUnits: 'pixels', getWidth: 1 / ratio, widthMinPixels: 0, antialiasing: webgpu,
 					pickable: false, parameters: {depthCompare: 'always', depthWriteEnabled: false},
 				});
 			});
@@ -232,28 +234,28 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 			if (gl) canvas.on('webglcontextlost.benchmark', () => onError(new Error('deck.gl WebGL2 context was lost.')));
 			chart.deck = new deck.Deck({
 				canvas: canvas.node(), width: plotWidth, height: plotHeight,
-				// Public in 9.x, though deprecated: attaching gl prevents backend fallback.
-				...(webgpuAdapter ? {deviceProps: {type: 'webgpu', adapters: [webgpuAdapter]},
-					onDeviceInitialized(device) {
-						chart.gpuDevice = device;
-						if (device.type !== 'webgpu' || !device.handle?.queue)
-													return onError(new Error('deck.gl requires WebGPU without fallback.'));
-						chart.getWebGPUDevices = () => chart.gpuDevice ? [chart.gpuDevice.handle] : [];
-						chart.onGPUError = event => onError(event.error);
-												device.handle.addEventListener('uncapturederror', chart.onGPUError);
-					}} : {gl}), useDevicePixels: ratio,
+				deviceProps: {type: deviceType}, useDevicePixels: ratio,
+				onDeviceInitialized(device) {
+					if (!webgpu) return;
+					if (device.type !== 'webgpu' || !device.handle?.queue)
+						return onError(new Error('deck.gl requires WebGPU without fallback.'));
+					chart.gpuDevice = device;
+					chart.getWebGPUDevices = () => chart.gpuDevice ? [chart.gpuDevice.handle] : [];
+					chart.onGPUError = event => onError(event.error);
+					device.handle.addEventListener('uncapturederror', chart.onGPUError);
+				},
 				views: new deck.OrthographicView({id: 'plot', flipY: true}),
 				viewState: {target: [plotWidth / 2, plotHeight / 2, 0], zoom: 0},
 				controller: false, layers,
 				onError,
-				onAfterRender({gl: renderedGL}) {
+				onAfterRender({device}) {
 					if (chart.destroyed || (ready && !pendingRenders.has(chart))) return;
 					try {
-						if (webgpuAdapter) {
-							if (!chart.gpuDevice || chart.deck.device !== chart.gpuDevice) throw new Error('deck.gl did not render on the WebGPU device.');
+						if (webgpu) {
+							if (!chart.gpuDevice || device !== chart.gpuDevice) throw new Error('deck.gl did not render on the WebGPU device.');
 						}
 						else {
-							if (renderedGL !== gl || gl.isContextLost())
+							if (device.type !== 'webgl' || device.handle !== gl || gl.isContextLost())
 								throw new Error('deck.gl did not render with the supplied WebGL2 context.');
 							gl.flush();
 							if (gl.getError() !== gl.NO_ERROR)
@@ -275,7 +277,7 @@ async function makeDeckChart(data, host, wait, deck, webgpuAdapter) {
 			});
 		});
 		// Also catch an error reported in the same turn after the first render.
-		if (webgpuAdapter) await chart.gpuDevice.handle.queue.onSubmittedWorkDone();
+		if (webgpu) await chart.gpuDevice.handle.queue.onSubmittedWorkDone();
 		if (initialError) throw initialError;
 		ready = true;
 		if (wait) wait.textContent = 'Done!';
@@ -332,8 +334,8 @@ function destroyChart(chart) {
 	cleanup(() => chart.canvas?.on('.benchmark', null));
 	if (chart.onGPUError) cleanup(() => chart.gpuDevice.handle.removeEventListener('uncapturederror', chart.onGPUError));
 	chart.onGPUError = null;
+	// Deck owns the device it created, but not the canvas's WebGL2 context.
 	cleanup(() => chart.deck?.finalize());
-	cleanup(() => chart.gpuDevice?.destroy());
 	chart.gpuDevice = null;
 	cleanup(() => chart.context?.getExtension('WEBGL_lose_context')?.loseContext());
 	cleanup(() => chart.element.remove());

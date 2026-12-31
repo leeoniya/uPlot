@@ -107,16 +107,17 @@ function deckMock() {
 	return {Deck: class {
 		constructor(props) {
 			this.props = {};
-			this.device = {getDefaultCanvasContext: () => ({setDrawingBufferSize() {}})};
+			this.device = {type: props.deviceProps.type, handle: props.canvas.getContext('webgl2'),
+							getDefaultCanvasContext: () => ({setDrawingBufferSize() {}})};
 			this.setProps(props);
 		}
 		setProps(props) {
 			Object.assign(this.props, props);
 			this.width = this.props.width; this.height = this.props.height;
-			queueMicrotask(() => this.props.onAfterRender({gl: this.props.gl}));
+			queueMicrotask(() => this.props.onAfterRender({device: this.device}));
 		}
 		finalize() {}
-	}, PathLayer: class {}, OrthographicView: class {}, COORDINATE_SYSTEM: {CARTESIAN: 0}};
+	}, PathLayer: class {}, OrthographicView: class {}};
 }
 function data() {
 	const xs = Array.from({length: 55550}, (_, i) => 1600000000000 + i * 60000);

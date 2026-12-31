@@ -82,14 +82,19 @@ function fcMock() {
 function deckMock() {
 	const control = {auto: true};
 	class Deck {
-		constructor(props) { control.instance = this; this.props = {}; this.setProps(props); }
+		constructor(props) {
+					control.instance = this;
+					this.device = {type: props.deviceProps.type, handle: props.canvas.getContext('webgl2')};
+					this.props = {};
+					this.setProps(props);
+				}
 		setProps(props) {
 			Object.assign(this.props, props);
-			if (control.auto) queueMicrotask(() => this.props.onAfterRender({gl: this.props.gl}));
+			if (control.auto) queueMicrotask(() => this.props.onAfterRender({device: this.device}));
 		}
 		finalize() { this.finalized = true; }
 	}
-	return Object.assign(control, {Deck, PathLayer: class { constructor(props) { this.props = props; } }, OrthographicView: class {}, COORDINATE_SYSTEM: {CARTESIAN: 1}});
+	return Object.assign(control, {Deck, PathLayer: class { constructor(props) { this.props = props; } }, OrthographicView: class {}});
 }
 function lightweightMock() {
 	const control = {LineSeries: {}, LastPriceAnimationMode: {Disabled: 0}};

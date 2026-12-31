@@ -18,9 +18,9 @@ Each adapter receives all 55,550 timestamps and three lines. CPU and RAM share t
 | [webgl-plot](https://github.com/danchitnis/webgl-plot) 1.1.2 | `webgl-plot` | D3 draws both y axes. `UnifiedLinePlot.initLines()` replaces the GPU buffers on the existing plotter. Relative seconds preserve timestamp precision in Float32 buffers. |
 | [Chartist](https://chartist.dev/) 2.4.0 | `chartist` | Two line layers bind to named y axes. The x axis uses numeric timestamps, not category indices. `update()` replaces the data. |
 | [Victory](https://github.com/FormidableLabs/victory) 38.2.1 | `victory` | Victory’s `Wrapper.getDomain()` calculates one time domain and separate Y domains for percentages and MB. React updates the mounted chart. |
-| [Elastic Charts](https://github.com/elastic/elastic-charts) 74.3.0 | `elastic` | React 18 and two axis groups. The adapter waits for the native render callback. The production bundle pins `d3-array` 2.12.1 for `quantileSorted`. |
-| [VisActor VChart](https://github.com/VisActor/VChart) 2.2.2 | `vchart` | Three lines share a named dataset. Series IDs select the y axes. `updateDataSync()` replaces the data. Native LTTB sampling can omit extrema. |
-| [vis-timeline Graph2d](https://visjs.github.io/vis-timeline/docs/graph2d/) 8.7.0 | `graph2d` | Groups select the left or right axis. `setItems()` replaces the items. Native sampling remains on. |
+| [Elastic Charts](https://github.com/elastic/elastic-charts) 74.4.0 | `elastic` | React 18 and two axis groups. The adapter waits for the native render callback. The production bundle pins `d3-array` 2.12.1 for `quantileSorted`. |
+| [VisActor VChart](https://github.com/VisActor/VChart) 2.2.3 | `vchart` | Three lines share a named dataset. Series IDs select the y axes. `updateDataSync()` replaces the data. Native LTTB sampling can omit extrema. |
+| [vis-timeline Graph2d](https://visjs.github.io/vis-timeline/docs/graph2d/) 8.8.6 | `graph2d` | Groups select the left or right axis. `setItems()` replaces the items. Native sampling remains on. |
 | [C3.js](https://c3js.org/samples/axes_y2.html) 0.7.20 | `c3` | C3 uses D3 5, a time axis, and native `y2`. `load()` replaces named columns. Points, transitions, and the per-timestamp interaction layer are off. |
 
 Observable Plot reports `update: 'rebuild'` and `resize: 'rebuild'`. Its **update ms** includes plot removal, construction, and rendering under the same timing rules as other updates. A stable adapter handle does not imply a retained Plot figure. None of these variants implements the separate ten-point hover measurement.

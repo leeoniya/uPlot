@@ -345,7 +345,7 @@ describe('benchmark trace availability checks', () => {
 		}
 	});
 
-	for (const id of ['chartgpu', 'deckgl', 'swiftplot', 'g2-webgl']) {
+	for (const id of ['chartgpu', 'deckgl', 'deckgl-webgpu', 'swiftplot', 'g2-webgl']) {
 		it(`permits explicitly selected ${id}`, async () => {
 			assert.deepEqual([...await check(id)], [id]);
 		});

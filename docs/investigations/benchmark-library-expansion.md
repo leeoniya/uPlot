@@ -30,7 +30,7 @@ Separate image checks confirmed three line colors after resize on all four backe
 | Library and current backend | Alternative | Decision for this fixture |
 | --- | --- | --- |
 | ECharts 6.1.0, Canvas 2D | `echarts-gl` | ECharts GL 2.1.0 draws three full Cartesian polylines. The adapter calculates axis ranges during initialization and update. It does not use min/max sampling. See the [range probe](#echarts-gl). |
-| deck.gl 9.4.3, WebGL2 | `deckgl-webgpu` | Both adapters use the same D3 projection, axes, and `PathLayer`. The [WebGPU backend](https://github.com/visgl/deck.gl/blob/v9.4.3/docs/developer-guide/webgpu.md) requires matching deck.gl and luma.gl modules. The adapter checks the actual device and waits for the initial queue submission to finish. Trace and memory runs also check queue completion after each draw. |
+| deck.gl 10.0.0, WebGL2 | `deckgl-webgpu` | Both adapters use the same bundle, D3 projection, axes, and `PathLayer`. The bundle includes the [WebGPU backend](https://github.com/visgl/deck.gl/blob/v10.0.0/docs/developer-guide/webgpu.md). The adapter checks the actual device and waits for the initial queue submission to finish. Trace and memory runs also check queue completion after each draw. |
 | Victory 38.2.1, SVG | `victory-canvas` | Each `VictoryLine` uses a native `CanvasGroup` and `CanvasCurve`. The adapter starts a new path before each draw because the curve clears pixels but retains the previous path. Native canvases use DPR 1. The [guide](https://github.com/FormidableLabs/victory/blob/main/website/docs/api/victory-canvas.mdx) advises against production use. |
 | visx 4.0.0, SVG | `visx-canvas` | Both adapters share visx scales and SVG axes. The Canvas adapter calls the [visx `line()` factory](https://cdn.jsdelivr.net/npm/@visx/shape@4.0.0/esm/util/D3ShapeFactories.js) and draws all three paths on one DPR-scaled canvas. This is a composition, not a built-in renderer switch. |
 | AntV G2 5.4.9, Canvas 2D | `g2-webgl` | The default single-chart suite includes both renderers. The [G2 guide](https://github.com/antvis/G2/blob/v5.4.9/site/docs/manual/extra-topics/plugin/renderer.en.md) documents Canvas, SVG, and WebGL. The lower-level [`@antv/g-webgpu`](https://www.npmjs.com/package/@antv/g-webgpu) package alone does not establish G2 line support or completion on this fixture. |
@@ -42,7 +42,7 @@ Several fast paths already run under the plain library ID. `plotly` uses WebGL, 
 `timechart`, `webgl-plot`, and `scichart` use WebGL2. `chartgpu` and `vertexa` use WebGPU.
 The [manifest](../../bench/demo-dependencies.mjs) distinguishes the series renderer from sampling and lists the other Canvas adapters.
 
-No documented Canvas or GPU **line** backend turned up for the pinned [Observable Plot](https://github.com/observablehq/plot/blob/v0.6.19/src/marks/line.js), [Unovis](https://cdn.jsdelivr.net/npm/@unovis/ts@1.9.0/components/line/index.js), [Recharts](https://cdn.jsdelivr.net/npm/recharts@3.11.3/es6/shape/Curve.js), [C3](https://cdn.jsdelivr.net/npm/c3@0.7.20/src/shape.line.ts), [Chartist](https://github.com/chartist-js/chartist/blob/v2.4.0/packages/chartist/src/layers/line.ts), or [Graph2d](https://github.com/visjs/vis-timeline/blob/v8.7.0/lib/timeline/component/graph2d_types/line.js) adapters. Their line implementations draw SVG paths. This finding does not rule out third-party plug-ins.
+No documented Canvas or GPU **line** backend turned up for the pinned [Observable Plot](https://github.com/observablehq/plot/blob/v0.6.19/src/marks/line.js), [Unovis](https://cdn.jsdelivr.net/npm/@unovis/ts@1.9.0/components/line/index.js), [Recharts](https://cdn.jsdelivr.net/npm/recharts@3.11.3/es6/shape/Curve.js), [C3](https://cdn.jsdelivr.net/npm/c3@0.7.20/src/shape.line.ts), [Chartist](https://github.com/chartist-js/chartist/blob/v2.4.0/packages/chartist/src/layers/line.ts), or [Graph2d](https://github.com/visjs/vis-timeline/blob/v8.8.6/lib/timeline/component/graph2d_types/line.js) adapters. Their line implementations draw SVG paths. This finding does not rule out third-party plug-ins.
 
 ### D3 and deck.gl
 
@@ -105,33 +105,33 @@ Average aggregation can attenuate or remove peaks. LTTB can omit one of two oppo
 
 ### SwiftPlot
 
-The [single-chart adapter](../../bench/swiftplot.mjs) uses `plot()` and three `line()` marks from the [SwiftPlot 0.20.0 core API](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/index.d.ts).
+The [single-chart adapter](../../bench/swiftplot.mjs) uses `plot()` and three `line()` marks from the [SwiftPlot 0.25.1 core API](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/index.d.ts).
 All three lines share the full `Float64Array` of timestamps in epoch milliseconds. CPU and RAM use the percentage axis. TCP Out uses `y2` in megabytes.
 The [dashboard adapter](../../bench/dashboard/swiftplot.mjs) passes five full lines and checks their source columns through `api.marks()` after updates.
 
-The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/marks/line.js) calls the [`columns()` reducer](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/marks/common.js).
+The [Canvas 2D line renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/marks/line.js) calls the [`columns()` reducer](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/marks/common.js).
 For each run of finite projected y values, `columns()` groups consecutive samples by the nearest device-pixel column.
 The linear path uses the first sample’s projected x for the first y, last y, and both extrema in each group.
 The `minmax` label describes the drawn path, not a reduction of the input columns. It does not guarantee the order or exact timestamps of peaks within a column.
-The [automatic numeric scale](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/scale.js) can omit crowded tick labels and keep their grid lines.
+The [automatic numeric scale](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/scale.js) can omit crowded tick labels and keep their grid lines.
 
 **Hover changed in 0.14.0.** The [0.13.2 x tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.13.2/dist/features/tooltip.js) also drew a crosshair and focused the series under the pointer.
-The adapters use [`hover(options)`](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/features/hover.js) to combine `tooltip()`, `crosshair()`, and `hoverFocus()`.
+The adapters use [`hover(options)`](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/features/hover.js) to combine `tooltip()`, `crosshair()`, and `hoverFocus()`.
 The single-chart adapter’s `snap` callback selects the nearest source timestamp, not a vertex from the reduced path.
-In 0.20.0, the [tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/features/tooltip.js) shows the series label and value in separate cells.
+In 0.25.1, the [tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/features/tooltip.js) shows the series label and value in separate cells.
 
 The [sine stream](../../bench/SwiftPlot-sine-stream.html) still uses `area({x, y})` for the fill to zero and `line()` for the stroke. Each frame supplies fresh typed-array views to `update()` without copying the buffers.
-The [heatmap demo](../../demos/heatmap-cells-swiftplot.js) uses `onHover()`, not the tooltip. Its [Canvas 2D renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.20.0/dist/marks/heatmap.js) still skips nonfinite cells and selects the highest finite value per raster pixel.
+The [heatmap demo](../../demos/heatmap-cells-swiftplot.js) uses `onHover()`, not the tooltip. Its [Canvas 2D renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/marks/heatmap.js) still skips nonfinite cells and selects the highest finite value per raster pixel.
 The color lookup and `hit.row` both use that cell. A pixel with no finite cell stays transparent and returns no hit.
 
 ### ApexCharts
 
 The base adapter disables `chart.dataReducer`. The sampled adapter enables scalar-line LTTB.
-ApexCharts 8.10.1 calls `Data.lttbDownsample()` directly for scalar-y lines and supplies no `name: 'minmax'` selection.
+ApexCharts 8.10.2 calls `Data.lttbDownsample()` directly for scalar-y lines and supplies no `name: 'minmax'` selection.
 Range and OHLC inputs use different aggregators, but those data shapes change the workload.
 No width-derived LTTB target guarantees preservation of opposite extrema.
 
-References: [Data.js](https://github.com/apexcharts/apexcharts.js/blob/v8.10.1/src/modules/Data.js) and [type declarations](https://github.com/apexcharts/apexcharts.js/blob/v8.10.1/types/apexcharts.d.ts).
+References: [Data.js](https://github.com/apexcharts/apexcharts.js/blob/v8.10.2/src/modules/Data.js) and [type declarations](https://github.com/apexcharts/apexcharts.js/blob/v8.10.2/types/apexcharts.d.ts).
 
 ### Grouping
 

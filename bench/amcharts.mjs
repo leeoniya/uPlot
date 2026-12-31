@@ -114,7 +114,7 @@ export async function updateChart(root, input, host, wait) {
 		const axis = chart.xAxes.getIndex(0);
 		const regroup = axis.get('groupData') && chart.series.getIndex(0).data.values.length > 0;
 		chart.series.each(series => series.data.setAll(input));
-		// 5.25.4 picks the interval before it updates the visible range. Recheck it before reporting readiness.
+		// amCharts picks the interval before it updates the visible range. Recheck it before reporting readiness.
 		if (regroup) root.events.once('frameended', () => axis.markDirtyValues());
 	});
 	if (wait) wait.textContent = 'Done!';

@@ -109,12 +109,12 @@ function vendors() {
 	const min = a => a.reduce((a, b) => Math.min(a, b), Infinity), max = a => a.reduce((a, b) => Math.max(a, b), -Infinity);
 	globalThis.d3 = {select: selection, scaleTime: scale, scaleLinear: scale, extent: a => [min(a), max(a)], min, max,
 		axisLeft: axisFn, axisRight: axisFn, axisBottom: axisFn, color: () => ({r: 1, g: 2, b: 3})};
-	globalThis.deck = {COORDINATE_SYSTEM: {CARTESIAN: 0}, OrthographicView: class {}, PathLayer: class { constructor(props) { this.props = props; } },
+	globalThis.deck = {OrthographicView: class {}, PathLayer: class { constructor(props) { this.props = props; } },
 		Deck: class {
 			constructor(props) { state.created++; this.props = {}; this.setProps(props); }
 			setProps(props) {
 				Object.assign(this.props, props);
-				if (!state.held) queueMicrotask(() => this.props.onAfterRender({gl: state.context}));
+				if (!state.held) queueMicrotask(() => this.props.onAfterRender({device: {type: 'webgl', handle: state.context}}));
 			}
 			finalize() { state.destroyed++; }
 		},
@@ -249,7 +249,7 @@ describe('benchmark lifecycle core exports', () => {
 				assert.equal(done, false);
 				chart.renderInstructionsCompleted.emit(false);
 			}
-			else if (id === 'deckgl') chart.deck.props.onAfterRender({gl: state.context});
+			else if (id === 'deckgl') chart.deck.props.onAfterRender({device: {type: 'webgl', handle: state.context}});
 			else if (id === 'highcharts') {
 				chart.series[0].events.renderedCanvas.emit();
 				await turn();

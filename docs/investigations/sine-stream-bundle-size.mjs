@@ -20,7 +20,7 @@ const sizes = data => ({
 });
 const expected = {
 	d3: '7.9.2',
-	'chart.js': '4.6.3',
+	'chart.js': '4.6.4',
 	'chartjs-adapter-date-fns': '3.0.0',
 	'@date-fns/cdn': '4.4.0',
 	'date-fns': '4.4.0',

@@ -78,7 +78,7 @@ Some renderers require explicit inputs:
 
 The separate sine-stream demos use a fixed Y range of `[-6, 6]`. Each library generates its own ticks.
 uPlot and Chart.js use 300-pixel X spacing hints. D3 and ECharts derive a tick count hint from the plot width and that spacing.
-SwiftPlot 0.20.0 has no equivalent hint for time axes, so it selects its own time intervals.
+SwiftPlot 0.25.1 has no equivalent hint for time axes, so it selects its own time intervals.
 
 ## Pinned dependencies and chart configuration
 
@@ -89,31 +89,30 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | --- | --- |
 | `uplot` | Local production assets in `dist/` |
 | `uplot-release` | `uplot` 1.6.32, production JS and CSS |
-| `swiftplot` | `swiftplot` 0.20.0, production ESM through esm.sh |
-| `chartjs` | `chart.js` 4.6.3, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
+| `swiftplot` | `swiftplot` 0.25.1, production ESM through esm.sh |
+| `chartjs` | `chart.js` 4.6.4, `@date-fns/cdn` 4.4.0, `chartjs-adapter-date-fns` 3.0.0 |
 | `d3`, `d3-minmax`, `d3-svg`, `d3-svg-minmax` | `d3` 7.9.2 |
 | `echarts` | `echarts` 6.1.0 |
-| `flot` | `flot` 4.2.6, `jquery` 3.7.1 |
+| `flot` | `flot` 4.2.6, `jquery` 3.8.0 |
 | `dygraphs` | `dygraphs` 2.2.2 |
-| `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.10.1, including `dist/features/renderer-canvas.js` |
+| `apexcharts`, `apexcharts-sampled` | `apexcharts` 8.10.2, including `dist/features/renderer-canvas.js` |
 | `highcharts`, `highcharts-svg` | `highcharts` 13.1.1, including `modules/boost.js` |
 | `lightweight` | `lightweight-charts` 5.4.0 |
 | `plotly`, `plotly-svg` | `plotly.js-dist-min` 4.4.0 |
 | `canvasjs` | `@canvasjs/charts` 3.18.4 |
 | `zingchart` | `zingchart` 2.9.16-1 |
-| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.25.4, `index.js` and `xy.js` |
+| `amcharts`, `amcharts-sampled` | GitHub `amcharts/amcharts5-dist` tag 5.26.0, `index.js` and `xy.js` |
 | `bokeh`, `bokeh-canvas` | `@bokeh/bokehjs` 3.10.2, core, GL, and plotting API bundles |
 | `d3fc`, `d3fc-canvas` | `d3fc` 15.2.13 and `d3` 7.9.2 |
-| `deckgl` | `d3` 7.9.2, then `deck.gl` 9.4.3, `dist.min.js` |
-| `deckgl-webgpu` | `d3` 7.9.2, `@deck.gl/core` and `@deck.gl/layers` 9.4.3, `@luma.gl/webgpu` and its luma.gl peers 9.4.3 |
+| `deckgl`, `deckgl-webgpu` | `d3` 7.9.2, then `deck.gl` 10.0.0, `dist.min.js` with both backends |
 | `agcharts` | `ag-charts-community` 15.0.0, Community UMD bundle |
-| `vega` | `vega` 6.4.3, `build/vega.min.js` |
+| `vega` | `vega` 6.5.0, `build/vega.min.js` |
 | `scichart` | `scichart` 6.1.1, `index.min.js` and SIMD/non-SIMD WASM assets |
 | `lightningchart` | `@lightningchart/lcjs` 9.1.1, `dist/lcjs.iife.es2019.js` |
 | `billboard` | `billboard.js` 4.2.1, packaged D3 bundle and CSS |
 | `g2` | `@antv/g2` 5.4.9, Canvas bundle |
 | `g2-webgl` | `@antv/g2` 5.4.9, `@antv/g-lite` 2.7.3, `@antv/g-webgl` 2.1.4, production UMD bundles in that order |
-| `syncfusion` | `@syncfusion/ej2-charts` 36.1.30 and its global dependencies at 36.1.28 or 36.1.30 |
+| `syncfusion` | `@syncfusion/ej2-charts` 36.1.32 and its global dependencies at 36.1.28, 36.1.30, or 36.1.32 |
 | `devextreme`, `devextreme-sampled` | DevExpress 26.2.3, production `dx.viz.js` |
 | `jscharting` | `jscharting` 3.4.0, minified `dist/jscharting.js`, reported build `3.4.0.20230215`. Standalone only. |
 | `kendo` | `@progress/kendo-ui` 2026.4.1214, `umd/kendo.dataviz.min.js`, with jQuery 4.1.0 |
@@ -121,7 +120,7 @@ Google Charts is an exception: frozen version `52` uses a mutable loader and rem
 | `anychart`, `anychart-sampled` | `anychart` 9.0.0, core and stock bundles |
 | `fusiontime`, `fusiontime-sampled` | `fusioncharts` 4.3.0, core and timeseries bundles |
 | `googlecharts` | Frozen `52`, `corechart`, mutable `https://www.gstatic.com/charts/loader.js` |
-| `elastic` | `@elastic/charts` 74.3.0 and its light theme, `moment` 2.31.0, `moment-timezone` 0.5.48, `d3-array` 2.12.1 |
+| `elastic` | `@elastic/charts` 74.4.0 and its light theme, `moment` 2.31.0, `moment-timezone` 0.5.48, `d3-array` 2.12.1 |
 | `victory`, `victory-canvas` | `victory` 38.2.1 |
 | `recharts` | `recharts` 3.11.3 |
 | `muicharts` | `@mui/x-charts` 9.20.0, `LineChart` entry |
@@ -218,7 +217,7 @@ Gaps restart the path, even within a column. The reducer projects Y only for ver
 Full-resolution data remains available for cursor lookup and automatic axis ranges.
 Reduction costs belong to chart initialization, updates, and resize, not data preparation. This reduction preserves column extrema, not necessarily identical rasterized pixels.
 
-ApexCharts 8.10.1 does not support `dataReducer.name: 'minmax'`.
+ApexCharts 8.10.2 does not support `dataReducer.name: 'minmax'`.
 Its scalar-line path calls LTTB directly, regardless of a supplied reducer name.
 The base demo disables reduction because LTTB can omit one of two opposite extrema in a bucket.
 For the base variant, the harness checks that all three parsed series contain 55,550 values after initialization, outside the chart timing window.
@@ -243,8 +242,10 @@ The `deckgl` adapter is a deck.gl+D3 composition, not a complete chart API from 
 D3 supplies the automatic time scale, calendar ticks, independent percentage and MB scales, SVG axes, grid, legend, and cursor.
 Inside `makeChart()`, D3 scales every point in double precision before the adapter passes screen coordinates to three deck.gl `PathLayer` objects.
 Each path contains all 55,550 points. Path construction, scaling, and native deck.gl tessellation remain inside initialization, not data preparation.
-The adapter applies no sampling. It explicitly creates and supplies a WebGL2 context, without a backend fallback.
-The metadata is `{sampling: 'none', context: 'webgl2', lossy: false}`. These labels describe configuration, not measured visual accuracy.
+Neither variant samples the data. Both use the same production bundle and set `deviceProps.type` to prevent backend fallback.
+`deckgl` requests `webgl` and checks that Deck uses the canvas's WebGL2 context.
+`deckgl-webgpu` requests `webgpu` and enables `PathLayer` antialiasing for one-pixel lines because the WebGPU canvas lacks multisampling.
+The metadata records `webgl2` or `webgpu`, `sampling: 'none'`, and `lossy: false`. These labels describe configuration, not measured visual accuracy.
 
 
 ```sh
@@ -307,7 +308,7 @@ Both variants receive all 55,550 rows across three series. No custom reduction o
 | `anychart-sampled` | Native main and scroller grouping defaults, without the base grouping-disable calls. Average mappings and `xScale('scatter')` remain unchanged. The visible scroller stays disabled. | `avg (calendar)` |
 | `fusiontime-sampled` | Omission of `xAxis.binning` selects default calendar bins. Average aggregation remains enabled. The base restricts bins to one minute. | `avg (calendar)` |
 
-After data replacement, amCharts 5.25.4 can keep the old grouping interval until resize.
+After data replacement, amCharts can keep the old grouping interval until resize.
 The sampled adapter calls `DateAxis.markDirtyValues()` after the first frame. This lets amCharts select the interval for the new range during the update.
 
 LTTB can lose one of two opposite extrema within a bucket. Average aggregation can attenuate or remove peaks.
@@ -372,7 +373,7 @@ These references describe the supported data formats and configuration:
 - [Chart.js performance](https://www.chartjs.org/docs/latest/general/performance.html) and [sampling requirements](https://www.chartjs.org/docs/latest/configuration/decimation.html).
 - [ECharts dataset formats](https://echarts.apache.org/handbook/en/concepts/dataset/) and [6.1.0 typed-data implementation](https://github.com/apache/echarts/blob/6.1.0/src/data/helper/dataProvider.ts).
 - [Flot data and axis API](https://www.flotcharts.org/flot/docs/API/) and [Dygraphs native formats](https://dygraphs.com/data.html).
-- [ApexCharts canvas renderer](https://apexcharts.com/docs/options/chart/renderer/) and [8.10.1 data-reduction implementation](https://cdn.jsdelivr.net/npm/apexcharts@8.10.1/src/modules/Data.js).
+- [ApexCharts canvas renderer](https://apexcharts.com/docs/options/chart/renderer/) and [8.10.2 data-reduction implementation](https://cdn.jsdelivr.net/npm/apexcharts@8.10.2/src/modules/Data.js).
 - [Highcharts Boost guidance](https://www.highcharts.com/docs/advanced-chart-features/boost-module) and [Plotly initialization API](https://plotly.com/javascript/plotlyjs-function-reference/).
 - [CanvasJS data formats](https://canvasjs.com/docs/charts/basics-of-creating-html5-chart/working-with-data/) and [Lightweight Charts time-scale configuration](https://tradingview.github.io/lightweight-charts/docs/api/interfaces/TimeScaleOptions).
 - [amCharts grouping guidance](https://www.amcharts.com/docs/v5/charts/xy-chart/axes/date-axis/#Performance_implications).

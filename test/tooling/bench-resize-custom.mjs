@@ -206,15 +206,16 @@ function deckMock() {
 	class Deck {
 		constructor(props) {
 			this.props = props; this.width = props.width; this.height = props.height; this.buffers = [];
-			this.device = {getDefaultCanvasContext: () => ({setDrawingBufferSize: (...size) => this.buffers.push(size)})};
+			this.device = {type: props.deviceProps.type, handle: props.canvas.getContext('webgl2'),
+							getDefaultCanvasContext: () => ({setDrawingBufferSize: (...size) => this.buffers.push(size)})};
 			instances.push(this); queueMicrotask(() => this.renderFrame());
 		}
 		setProps(props) { Object.assign(this.props, props); queueMicrotask(() => this.renderFrame()); }
-		renderFrame() { this.props.onAfterRender({gl: this.props.gl}); }
+		renderFrame() { this.props.onAfterRender({device: this.device}); }
 		finishResize() { this.width = this.props.width; this.height = this.props.height; this.renderFrame(); }
 		finalize() {}
 	}
-	return {instances, Deck, PathLayer: class { constructor(props) { this.props = props; } }, OrthographicView: class {}, COORDINATE_SYSTEM: {CARTESIAN: 0}};
+	return {instances, Deck, PathLayer: class { constructor(props) { this.props = props; } }, OrthographicView: class {}};
 }
 test('Deck: retains wrapper/context, rebuilds paths and waits for the resized viewport draw', async () => {
 	const deck = deckMock(), adapter = load('deckgl', {d3, deck, devicePixelRatio: 2}), input = columns(data()), host = node();

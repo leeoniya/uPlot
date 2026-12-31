@@ -56,7 +56,7 @@ if (typeof Path2D !== 'function' ||
 	VARIANTS.includes('lightningchart') && !globalThis.lcjs?.lightningChart ||
 	VARIANTS.some(id => id === 'bokeh' || id === 'bokeh-canvas') && !globalThis.Bokeh?.Plotting ||
 	VARIANTS.includes('d3fc') && !globalThis.fc?.seriesWebglLine ||
-		VARIANTS.includes('deckgl') && (!globalThis.deck?.Deck || !globalThis.deck?.PathLayer || !globalThis.d3?.scaleTime) ||
+	VARIANTS.some(id => id === 'deckgl' || id === 'deckgl-webgpu') && (!globalThis.deck?.Deck || !globalThis.deck?.PathLayer || !globalThis.d3?.scaleTime) ||
 		VARIANTS.includes('d3fc-canvas') && !globalThis.fc?.seriesCanvasLine ||
 		VARIANTS.some(id => id === 'g2' || id === 'g2-webgl') && !globalThis.G2?.Chart ||
 		VARIANTS.includes('g2-webgl') && !globalThis.G?.WebGL?.Renderer ||

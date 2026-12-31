@@ -343,7 +343,7 @@ describe('benchmark demo asset loader', () => {
 
 	it('loads the pinned SwiftPlot module without a chart wrapper or framework', () => {
 		const {dependencies} = loadBenchDemoSources(root, 'swiftplot');
-		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.20.0', 'module']]);
+		assert.deepEqual(dependencies.map(({name, version, type}) => [name, version, type]), [['swiftplot', '0.25.1', 'module']]);
 		assert.equal(dependencies[0].url, `https://esm.sh/swiftplot@${dependencies[0].version}?bundle&target=es2022&exports=hover,legend,line,plot,time`);
 		assert.deepEqual(loadBenchDemoSources(root, 'swiftplot', {dashboard: true}).dependencies, dependencies);
 	});
@@ -359,9 +359,9 @@ describe('benchmark demo asset loader', () => {
 	it('preserves the old six pinned production dependency order and style types', () => {
 		const dependencies = demos.flatMap(([id]) => loadBenchDemoSources(root, id).dependencies);
 		assert.deepEqual(dependencies.map(({name, version}) => [name, version]), [
-			['d3', '7.9.2'], ['chart.js', '4.6.3'], ['@date-fns/cdn', '4.4.0'],
+			['d3', '7.9.2'], ['chart.js', '4.6.4'], ['@date-fns/cdn', '4.4.0'],
 			['chartjs-adapter-date-fns', '3.0.0'], ['echarts', '6.1.0'],
-			['jquery', '3.7.1'], ['flot', '4.2.6'],
+			['jquery', '3.8.0'], ['flot', '4.2.6'],
 			['dygraphs', '2.2.2'], ['dygraphs', '2.2.2'],
 		]);
 		assert.equal(new Set(dependencies.map(dep => dep.route)).size, dependencies.length);
@@ -385,8 +385,8 @@ describe('benchmark demo asset loader', () => {
 		assert.equal(new Set(dependencies.map(dep => dep.cacheName)).size, dependencies.length);
 		const amcharts = loadBenchDemoSources(root, 'amcharts').dependencies;
 		assert.deepEqual(amcharts.map(dep => dep.url), [
-			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.4/index.js',
-			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.4/xy.js',
+			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.26.0/index.js',
+			'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.26.0/xy.js',
 		]);
 		for (const dep of dependencies) {
 			assert.equal(dep.route, '/bench/vendor/' + dep.cacheName);
@@ -405,11 +405,11 @@ describe('benchmark demo asset loader', () => {
 		assert.deepEqual(d3fc.map(dep => dep.name), ['d3', 'd3fc']);
 		assert.deepEqual(d3fc[0], d3[0]);
 		const deckgl = loadBenchDemoSources(root, 'deckgl');
-		assert.deepEqual(deckgl.dependencies.map(dep => [dep.name, dep.version]), [['d3', '7.9.2'], ['deck.gl', '9.4.3']]);
+		assert.deepEqual(deckgl.dependencies.map(dep => [dep.name, dep.version]), [['d3', '7.9.2'], ['deck.gl', '10.0.0']]);
 		assert.deepEqual(deckgl.dependencies[0], d3[0]);
-		assert.equal(deckgl.dependencies[1].url, 'https://cdn.jsdelivr.net/npm/deck.gl@9.4.3/dist.min.js');
-		assert.equal(deckgl.dependencies[1].cacheName, 'deck.gl-9.4.3-dist.min.js');
-		assert.equal(deckgl.dependencies[1].route, '/bench/vendor/deck.gl-9.4.3-dist.min.js');
+		assert.equal(deckgl.dependencies[1].url, 'https://cdn.jsdelivr.net/npm/deck.gl@10.0.0/dist.min.js');
+		assert.equal(deckgl.dependencies[1].cacheName, 'deck.gl-10.0.0-dist.min.js');
+		assert.equal(deckgl.dependencies[1].route, '/bench/vendor/deck.gl-10.0.0-dist.min.js');
 		assert.equal(deckgl.files.has('/bench/deckgl.mjs'), true);
 		assert.equal(deckgl.files.has('/bench/d3.mjs'), false);
 		assert.equal(deckgl.files.has('/bench/d3fc.mjs'), false);
@@ -419,16 +419,11 @@ describe('benchmark demo asset loader', () => {
 		assert.ok(all.findIndex(dep => dep.name === 'd3') < all.findIndex(dep => dep.name === 'deck.gl'));
 	});
 
-	it('shares one set of deck.gl and luma.gl pins across the WebGPU modules', () => {
-		const [, core, layers, gpu] = loadBenchDemoSources(root, 'deckgl-webgpu').dependencies;
-		const deck = demoDependencies.deckgl[1].version;
-		assert.deepEqual([core.version, layers.version, gpu.version], [deck, deck, '9.4.3']);
-		const pins = [`@deck.gl/core@${deck}`, ...['core', 'engine', 'shadertools', 'gpgpu', 'webgl'].map(pkg => `@luma.gl/${pkg}@${gpu.version}`)];
-		for (const {url, name, version} of [core, layers, gpu]) {
-			const entry = new URL(url);
-			assert.equal(entry.pathname, `/${name}@${version}`);
-			assert.deepEqual(entry.searchParams.get('deps').split(','), pins);
-		}
+	it('loads the same deck.gl distribution for WebGL2 and WebGPU', () => {
+		const gpu = loadBenchDemoSources(root, 'deckgl-webgpu');
+		assert.deepEqual(gpu.dependencies, loadBenchDemoSources(root, 'deckgl').dependencies);
+		assert.ok(gpu.files.has('/bench/deckgl.mjs'));
+		assert.ok(gpu.files.has('/bench/deckgl-webgpu.mjs'));
 	});
 
 	it('keeps framework modules variant-scoped with explicit namespace globals and pinned remote URLs', () => {

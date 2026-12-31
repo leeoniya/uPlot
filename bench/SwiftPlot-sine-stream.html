@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<title>Sine Stream (SwiftPlot 0.20.0)</title>
+		<title>Sine Stream (SwiftPlot 0.25.1)</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 	</head>
 	<body>
@@ -10,7 +10,7 @@
 		<p>Same workload as the <a href="../demos/sine-stream.html">uPlot sine stream</a>.</p>
 		<div id="chart"></div>
 		<script type="module">
-			import {area, hover, legend, line, plot, time} from 'https://esm.sh/swiftplot@0.20.0?bundle&target=es2022&exports=area,hover,legend,line,plot,time';
+			import {area, hover, legend, line, plot, time} from 'https://esm.sh/swiftplot@0.25.1?bundle&target=es2022&exports=area,hover,legend,line,plot,time';
 
 			const count = 600, last = count - 1, interval = 5 * 60 * 1000;
 			const start = Math.floor(Date.now() / 1000) * 1000;
@@ -79,7 +79,7 @@
 
 			const chart = plot(document.getElementById('chart'), {
 				width: 1920, height: 600,
-				// SwiftPlot 0.20 time axes have no pixel spacing or tick count hint.
+				// SwiftPlot time axes have no pixel spacing or tick count hint.
 				x: time({label: '', utc: false}),
 				y: {label: '', domain: [-6, 6]},
 				use: [legend(), hover({mode: 'x', title: x => new Date(x).toLocaleString(), value: y => y.toFixed(2),

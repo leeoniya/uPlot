@@ -2,6 +2,7 @@ import {describe, it, beforeEach, afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as adapter from '../../bench/deckgl.mjs';
+import {makeChart as makeWebGPUChart} from '../../bench/deckgl-webgpu.mjs';
 
 const {prepData, makeChart, destroyChart} = adapter;
 
@@ -116,7 +117,7 @@ function vendor(options = {}) {
 		},
 	};
 	const deck = {
-		COORDINATE_SYSTEM: {CARTESIAN: 0},
+
 		OrthographicView: class { constructor(props) { this.props = props; } },
 		PathLayer: class {
 			constructor(props) {
@@ -131,7 +132,7 @@ function vendor(options = {}) {
 				if (options.constructorError) throw options.constructorError;
 				state.instances.push(this);
 				if (options.syncError) props.onError(options.syncError);
-				if (options.syncRender) props.onAfterRender({gl});
+				if (options.syncRender) props.onAfterRender({device: {type: 'webgl', handle: gl}});
 			}
 			finalize() {
 				state.finalized++;
@@ -145,7 +146,7 @@ function vendor(options = {}) {
 	Object.assign(globalThis, {d3, deck});
 	return Object.assign(state, {
 		host, gl,
-		render: (context = gl) => state.props.onAfterRender({gl: context}),
+		render: (context = gl) => state.props.onAfterRender({device: {type: 'webgl', handle: context}}),
 		fail: error => state.props.onError(error),
 	});
 }
@@ -202,7 +203,8 @@ describe('deck.gl benchmark adapter (no browser)', () => {
 			const pending = makeChart(data, state.host);
 			const {props, layers, scales: [x, pct, mb]} = state;
 			assert.deepEqual(state.contextRequest, {type: 'webgl2', attributes: {antialias: true, depth: false}});
-			assert.equal(props.gl, state.gl);
+			assert.deepEqual(props.deviceProps, {type: 'webgl'});
+						assert.equal(props.gl, undefined);
 			assert.equal(props.device, undefined);
 			assert.equal(props.useDevicePixels, ratio);
 			assert.equal(props.width, 1770);
@@ -222,10 +224,11 @@ describe('deck.gl benchmark adapter (no browser)', () => {
 			for (let i = 0; i < 3; i++) {
 				const p = layers[i].props;
 				assert.equal(p.positionFormat, 'XY');
-				assert.equal(p.coordinateSystem, deck.COORDINATE_SYSTEM.CARTESIAN);
+				assert.equal(p.coordinateSystem, 'cartesian');
 				assert.equal(p.widthUnits, 'pixels');
 				assert.equal(p.getWidth * ratio, 1);
 				assert.equal(p.widthMinPixels, 0);
+								assert.equal(p.antialiasing, false);
 				assert.equal(p._pathType, undefined);
 				assert.equal(p.data.attributes, undefined);
 				assert.equal(p.pickable, false);
@@ -318,7 +321,7 @@ describe('deck.gl benchmark adapter (no browser)', () => {
 		let finished = false;
 		const pending = makeChart(data, state.host, wait).then(chart => { finished = true; return chart; });
 		state.props.onLoad?.();
-		state.props.onWebGLInitialized?.(state.gl);
+		state.props.onDeviceInitialized({type: 'webgl', handle: state.gl});
 		await Promise.resolve();
 		assert.equal(finished, false);
 		assert.equal(wait.textContent, 'Rendering...');
@@ -368,6 +371,46 @@ describe('deck.gl benchmark adapter (no browser)', () => {
 			assertClean(state);
 		});
 	}
+
+	it('uses the bundled WebGPU backend, waits for its queue and leaves device disposal to Deck', async () => {
+		const state = vendor();
+		const {promise, resolve} = Promise.withResolvers();
+		const listeners = new Map();
+		const handle = {
+			queue: {onSubmittedWorkDone: () => promise},
+			addEventListener: (name, listener) => listeners.set(name, listener),
+			removeEventListener(name, listener) { assert.equal(listener, listeners.get(name)); listeners.delete(name); },
+		};
+		const device = {type: 'webgpu', handle, destroy: () => assert.fail('Deck owns this device')};
+		const wait = {textContent: 'Rendering...'};
+		const pending = makeWebGPUChart(data, state.host, wait);
+		assert.equal(state.contextRequest, undefined);
+		assert.deepEqual(state.props.deviceProps, {type: 'webgpu'});
+		assert.ok(state.layers.every(layer => layer.props.antialiasing));
+		state.props.onDeviceInitialized(device);
+		state.props.onAfterRender({device});
+		await Promise.resolve();
+		assert.equal(wait.textContent, 'Rendering...');
+		resolve();
+		const chart = await pending;
+		assert.equal(wait.textContent, 'Done!');
+		assert.deepEqual(chart.getWebGPUDevices(), [handle]);
+		assert.deepEqual(chart.getWebGLContexts(), []);
+		assert.ok(listeners.has('uncapturederror'));
+		destroyChart(chart);
+		assert.equal(listeners.size, 0);
+		assert.equal(state.finalized, 1);
+		assert.deepEqual(chart.getWebGPUDevices(), []);
+	});
+
+	it('rejects a WebGL fallback for the WebGPU variant', async () => {
+		const state = vendor();
+		const pending = makeWebGPUChart(data, state.host);
+		state.props.onDeviceInitialized({type: 'webgl', handle: state.gl});
+		await assert.rejects(pending, /WebGPU without fallback/);
+		assert.equal(state.finalized, 1);
+		assert.equal(state.host.children.length, 0);
+	});
 
 	it('fails explicitly without WebGL2 and removes its canvas/container', async () => {
 		const state = vendor({noContext: true});

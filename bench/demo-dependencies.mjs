@@ -1,7 +1,5 @@
 import {frameworkDependencies, moduleDependency} from './framework-runtime.mjs';
 
-const deckVersion = '9.4.3';
-const lumaVersion = '9.4.3';
 
 export const demoDependencies = {
 	uplot: [
@@ -13,14 +11,14 @@ export const demoDependencies = {
 		{name: 'uplot', version: '1.6.32', path: 'dist/uPlot.min.css', type: 'style'},
 	],
 	swiftplot: [
-		{name: 'swiftplot', version: '0.20.0', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
-			url: 'https://esm.sh/swiftplot@0.20.0?bundle&target=es2022&exports=hover,legend,line,plot,time'},
+		{name: 'swiftplot', version: '0.25.1', path: 'index.mjs', type: 'module', global: 'benchmarkSwiftplot',
+			url: 'https://esm.sh/swiftplot@0.25.1?bundle&target=es2022&exports=hover,legend,line,plot,time'},
 	],
 	d3: [
 		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
 	],
 	chartjs: [
-		{name: 'chart.js', version: '4.6.3', path: 'dist/chart.umd.min.js'},
+		{name: 'chart.js', version: '4.6.4', path: 'dist/chart.umd.min.js'},
 		{name: '@date-fns/cdn', version: '4.4.0', path: 'cdn.min.js'},
 		{name: 'chartjs-adapter-date-fns', version: '3.0.0', path: 'dist/chartjs-adapter-date-fns.min.js'},
 	],
@@ -29,7 +27,7 @@ export const demoDependencies = {
 	],
 	flot: [
 		// The production bundle includes the time plugin and requires jQuery 3.x.
-		{name: 'jquery', version: '3.7.1', path: 'dist/jquery.min.js'},
+		{name: 'jquery', version: '3.8.0', path: 'dist/jquery.min.js'},
 		{name: 'flot', version: '4.2.6', path: 'dist/es5/jquery.flot.js'},
 	],
 	dygraphs: [
@@ -38,8 +36,8 @@ export const demoDependencies = {
 		{path: 'fmtDate.js'},
 	],
 	apexcharts: [
-		{name: 'apexcharts', version: '8.10.1', path: 'dist/apexcharts.min.js'},
-		{name: 'apexcharts', version: '8.10.1', path: 'dist/features/renderer-canvas.js'},
+		{name: 'apexcharts', version: '8.10.2', path: 'dist/apexcharts.min.js'},
+		{name: 'apexcharts', version: '8.10.2', path: 'dist/features/renderer-canvas.js'},
 	],
 	highcharts: [
 		{name: 'highcharts', version: '13.1.1', path: 'highcharts.js'},
@@ -58,8 +56,8 @@ export const demoDependencies = {
 		{name: 'zingchart', version: '2.9.16-1', path: 'zingchart.min.js'},
 	],
 	amcharts: [
-		{name: 'amcharts5-dist', version: '5.25.4', path: 'index.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.4/index.js'},
-		{name: 'amcharts5-dist', version: '5.25.4', path: 'xy.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.25.4/xy.js'},
+		{name: 'amcharts5-dist', version: '5.26.0', path: 'index.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.26.0/index.js'},
+		{name: 'amcharts5-dist', version: '5.26.0', path: 'xy.js', url: 'https://cdn.jsdelivr.net/gh/amcharts/amcharts5-dist@5.26.0/xy.js'},
 	],
 	bokeh: [
 		{name: '@bokeh/bokehjs', version: '3.10.2', path: 'build/js/bokeh.min.js'},
@@ -72,13 +70,13 @@ export const demoDependencies = {
 	],
 	deckgl: [
 		{name: 'd3', version: '7.9.2', path: 'dist/d3.min.js'},
-		{name: 'deck.gl', version: deckVersion, path: 'dist.min.js'},
+		{name: 'deck.gl', version: '10.0.0', path: 'dist.min.js'},
 	],
 	agcharts: [
 		{name: 'ag-charts-community', version: '15.0.0', path: 'dist/umd/ag-charts-community.min.js'},
 	],
 	vega: [
-		{name: 'vega', version: '6.4.3', path: 'build/vega.min.js'},
+		{name: 'vega', version: '6.5.0', path: 'build/vega.min.js'},
 	],
 	scichart: [
 		{name: 'scichart', version: '6.1.1', path: 'index.min.js'},
@@ -97,12 +95,12 @@ export const demoDependencies = {
 		{name: '@antv/g2', version: '5.4.9', path: 'dist/g2.min.js'},
 	],
 	syncfusion: [
-		['base', '36.1.28'], ['data', '36.1.30'], ['svg-base', '36.1.30'],
-		['buttons', '36.1.30'], ['popups', '36.1.28'], ['lists', '36.1.30'],
-		['splitbuttons', '36.1.28'], ['inputs', '36.1.30'], ['calendars', '36.1.30'],
+		['base', '36.1.32'], ['data', '36.1.30'], ['svg-base', '36.1.30'],
+		['buttons', '36.1.32'], ['popups', '36.1.28'], ['lists', '36.1.30'],
+		['splitbuttons', '36.1.28'], ['inputs', '36.1.32'], ['calendars', '36.1.30'],
 		['file-utils', '36.1.28'], ['compression', '36.1.28'], ['pdf-export', '36.1.30'],
-		['notifications', '36.1.28'], ['navigations', '36.1.30'], ['excel-export', '36.1.30'],
-		['charts', '36.1.30'],
+		['notifications', '36.1.28'], ['navigations', '36.1.32'], ['excel-export', '36.1.30'],
+		['charts', '36.1.32'],
 	].map(([module, version]) => ({name: `@syncfusion/ej2-${module}`, version, path: `dist/global/ej2-${module}.min.js`})),
 	devextreme: [
 		{name: 'devextreme', version: '26.2.3', path: 'js/dx.viz.js', url: 'https://cdn3.devexpress.com/jslib/26.2.3/js/dx.viz.js'},
@@ -135,20 +133,11 @@ export const demoDependencies = {
 };
 
 // These adapters run the single-chart workload only.
-// Deck's UMD embeds its own luma classes. The WebGPU adapter must share the same ESM classes as PathLayer.
-const deckPins = [`@deck.gl/core@${deckVersion}`,
-	...['core', 'engine', 'shadertools', 'gpgpu', 'webgl'].map(pkg => `@luma.gl/${pkg}@${lumaVersion}`)].join(',');
-const deckModule = (name, version, global) => ({
-	name, version, type: 'module', global, path: 'index.mjs', url: `https://esm.sh/${name}@${version}?target=es2022&deps=${deckPins}`,
-});
+
 Object.assign(demoDependencies, {
 	'visx-canvas': frameworkDependencies.visx,
 	'victory-canvas': frameworkDependencies.victory,
-	'deckgl-webgpu': [...demoDependencies.d3,
-		deckModule('@deck.gl/core', deckVersion, 'benchmarkDeckCore'),
-		deckModule('@deck.gl/layers', deckVersion, 'benchmarkDeckLayers'),
-		deckModule('@luma.gl/webgpu', lumaVersion, 'benchmarkDeckGPU'),
-	],
+	'deckgl-webgpu': demoDependencies.deckgl,
 	'echarts-gl': [...demoDependencies.echarts, {name: 'echarts-gl', version: '2.1.0', path: 'dist/echarts-gl.min.js'}],
 	'nivo-canvas': frameworkDependencies.nivo,
 	'observable-plot': [...demoDependencies.d3, {name: '@observablehq/plot', version: '0.6.19', path: 'dist/plot.umd.min.js'}],
@@ -163,10 +152,10 @@ Object.assign(demoDependencies, {
 	'webgl-plot': [...demoDependencies.d3, {name: 'webgl-plot', version: '1.1.2', path: 'dist/webglplot.umd.js'}],
 	chartist: [moduleDependency('chartist', '2.4.0', 'benchmarkChartist'),
 		{name: 'chartist', version: '2.4.0', path: 'dist/index.min.css', type: 'style'}],
-	vchart: [{name: '@visactor/vchart', version: '2.2.2', path: 'build/index.min.js'}],
+	vchart: [{name: '@visactor/vchart', version: '2.2.3', path: 'build/index.min.js'}],
 	graph2d: [
-		{name: 'vis-timeline', version: '8.7.0', path: 'standalone/umd/vis-timeline-graph2d.min.js'},
-		{name: 'vis-timeline', version: '8.7.0', path: 'styles/vis-timeline-graph2d.min.css', type: 'style'},
+		{name: 'vis-timeline', version: '8.8.6', path: 'standalone/umd/vis-timeline-graph2d.min.js'},
+		{name: 'vis-timeline', version: '8.8.6', path: 'styles/vis-timeline-graph2d.min.css', type: 'style'},
 	],
 	c3: [
 		{name: 'd3', version: '5.16.0', path: 'dist/d3.min.js'},

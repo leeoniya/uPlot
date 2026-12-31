@@ -19,7 +19,7 @@ function layers(chart, input) {
 		const c = d3.color(color);
 		return new deck.PathLayer({
 			id: `${chart.element.id}-${id}`, data: [path], getPath: path => path,
-			positionFormat: 'XY', coordinateSystem: deck.COORDINATE_SYSTEM.CARTESIAN,
+			positionFormat: 'XY', coordinateSystem: 'cartesian',
 			getColor: [c.r, c.g, c.b, 255], widthUnits: 'pixels', getWidth: 1 / chart.ratio, widthMinPixels: 0,
 			pickable: false, parameters: {depthCompare: 'always', depthWriteEnabled: false},
 		});
@@ -27,11 +27,11 @@ function layers(chart, input) {
 }
 
 function rendered(chart, resolve) {
-	return ({gl}) => {
+	return ({device}) => {
 		try {
-			if (gl !== chart.context) throw new Error('deck.gl did not use the supplied WebGL2 context.');
+			if (device.type !== 'webgl' || device.handle !== chart.context) throw new Error('deck.gl did not use the supplied WebGL2 context.');
 			live(chart);
-			gl.flush();
+			chart.context.flush();
 			resolve();
 		}
 		catch (error) { chart.fail(error); }
@@ -52,7 +52,7 @@ export async function makeChart(input, host, wait) {
 			return () => { chart.onRender = null; };
 		}, () => {
 			chart.instance = new deck.Deck({
-				canvas: node, gl, width: PLOT_WIDTH, height: PLOT_HEIGHT, useDevicePixels: chart.ratio,
+				canvas: node, deviceProps: {type: 'webgl'}, width: PLOT_WIDTH, height: PLOT_HEIGHT, useDevicePixels: chart.ratio,
 				views: new deck.OrthographicView({id: `${chart.element.id}-view`, flipY: true}),
 				viewState: {target: [PLOT_WIDTH / 2, PLOT_HEIGHT / 2, 0], zoom: 0},
 				controller: false, layers: layers(chart, input), onError: chart.fail,

@@ -140,7 +140,7 @@ async function chartSample(rows, ratio) {
 			check(layer.id === `series-${i}` && p.data.length === 1 && !p.data.attributes, 'Not a single complete native path');
 			const path = p.getPath(p.data[0]);
 			check(path instanceof Float64Array && path.length === rows * 2 && !p._pathType, 'Path shortened or native normalization bypassed');
-			check(p.positionFormat === 'XY' && p.coordinateSystem === deck.COORDINATE_SYSTEM.CARTESIAN, 'Non-Cartesian path');
+			check(p.positionFormat === 'XY' && p.coordinateSystem === 'cartesian', 'Non-Cartesian path');
 			check(p.widthUnits === 'pixels' && p.getWidth * ratio === 1 && p.widthScale === 1 && p.widthMinPixels === 0, 'Line must be one physical pixel');
 			for (let j = 0; j < rows; j++) {
 				check(near(path[j * 2], x(data.x[j])) && near(path[j * 2 + 1], scale(column[j])), `Incorrect path ${i} point ${j}`);
@@ -228,7 +228,7 @@ async function chartSample(rows, ratio) {
 	it('checks native readiness, full paths, axes, fences and teardown at DPR 1 and 2 within 5s per sample', {timeout: 55000}, async function(t) {
 		let browser, client, server, profile, totalTimer, sampleTimer;
 		let phase = 'loading cache', log = '';
-		const report = {package: 'deck.gl', version: '9.4.3', status: 'running', sampleMs, samples: [], exceptions: []};
+		const report = {package: 'deck.gl', version: '10.0.0', status: 'running', sampleMs, samples: [], exceptions: []};
 		let rejectFailure;
 		const failure = new Promise((_, reject) => { rejectFailure = reject; });
 		failure.catch(() => {});
@@ -248,7 +248,7 @@ async function chartSample(rows, ratio) {
 			assert.ok(version, `No Chrome version in ${versionOutput.trim()}`);
 			const {files, dependencies} = loadBenchDemoSources(root, 'deckgl');
 			assert.deepEqual(dependencies.map(({name, version, cacheName}) => [name, version, cacheName]), [
-				['d3', '7.9.2', 'd3-7.9.2-dist-d3.min.js'], ['deck.gl', report.version, 'deck.gl-9.4.3-dist.min.js'],
+				['d3', '7.9.2', 'd3-7.9.2-dist-d3.min.js'], ['deck.gl', report.version, `deck.gl-${report.version}-dist.min.js`],
 			]);
 			const assets = new Map([['/', '<!doctype html><meta charset="utf-8"><title>deck.gl hardware smoke</title><style>body{margin:0;background:white}</style>'],
 				['/bench/deckgl.mjs', files.get('/bench/deckgl.mjs')], ['/bench/hover.mjs', files.get('/bench/hover.mjs')]]);

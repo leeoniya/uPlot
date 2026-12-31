@@ -196,14 +196,14 @@ No runtime performance benchmark accompanied this size assessment.
 
 ## Measure the current checkout
 
-The D3 page now uses 7.9.2. The Chart.js page loads three scripts: `chart.js@4.6.3`, `@date-fns/cdn@4.4.0`, and the unbundled `chartjs-adapter-date-fns@3.0.0`.
+The D3 page now uses 7.9.2. The Chart.js page loads three scripts: `chart.js@4.6.4`, `@date-fns/cdn@4.4.0`, and the unbundled `chartjs-adapter-date-fns@3.0.0`.
 The script measures those files separately and adds their sizes for the distribution total. The ESM builds import `date-fns` through the adapter.
 The ECharts 6.1.0 demo now passes named columns to its dataset instead of packing a typed array.
 
 From the repository root, install the locked project tools with `npm ci`. Then install the measurement dependencies and run the script:
 
 ```sh
-npm install --prefix .cache/sine-stream-size --save-exact --ignore-scripts --no-audit --no-fund d3@7.9.2 chart.js@4.6.3 @date-fns/cdn@4.4.0 chartjs-adapter-date-fns@3.0.0 date-fns@4.4.0 echarts@6.1.0
+npm install --prefix .cache/sine-stream-size --save-exact --ignore-scripts --no-audit --no-fund d3@7.9.2 chart.js@4.6.4 @date-fns/cdn@4.4.0 chartjs-adapter-date-fns@3.0.0 date-fns@4.4.0 echarts@6.1.0
 node docs/investigations/sine-stream-bundle-size.mjs
 ```
 

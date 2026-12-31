@@ -996,7 +996,7 @@ describe('benchmark metadata snapshots', () => {
 				assert.equal(version, benchmarkVariantMetadata(benchmarkLibraryName(variant)).version, variant);
 		}
 		for (const [variant, name] of [['flot', 'flot'], ['d3fc', 'd3fc'], ['syncfusion', '@syncfusion/ej2-charts'],
-			['muicharts', '@mui/x-charts'], ['deckgl-webgpu', '@deck.gl/core'], ['echarts-gl', 'echarts']])
+			['muicharts', '@mui/x-charts'], ['deckgl-webgpu', 'deck.gl'], ['echarts-gl', 'echarts']])
 			assert.equal(benchmarkVariantMetadata(variant).version, demoDependencies[variant].find(dep => dep.name === name).version, variant);
 		assert.ok(demoDependencies.vertexa.some(dep => dep.path === `vendor/vertexa-${benchmarkVariantMetadata('vertexa').version}.min.js`));
 	});
@@ -1010,17 +1010,18 @@ describe('benchmark metadata snapshots', () => {
 	});
 
 	it('recovers older versions from captured assets without substituting current pins', () => {
-		const reports = ['plotly-svg', 'vertexa', 'flot', 'chartjs'].map(id => browser(id));
+		const reports = ['plotly-svg', 'vertexa', 'flot', 'chartjs', 'deckgl-webgpu'].map(id => browser(id));
 		for (const {runner} of reports) delete runner.benchmark.version;
 		reports[0].runner.dependencies = [{name: 'virtual-webgl', version: '1.0.7'}, {name: 'plotly.js-dist-min', version: '3.1.2'}];
 		reports[1].runner.sourceSha256 = {'/bench/vendor/vertexa-0.1.0.min.js': 'hash'};
 		reports[2].runner.dependencies = [{name: 'jquery', version: '3.7.1'}];
+		reports[4].runner.dependencies = [{name: 'd3', version: '7.9.2'}, {name: '@deck.gl/core', version: '9.4.3'}];
 		const input = savedReport(reports);
 		input.variantMetadata.chartjs.version = 'not the captured version';
 		input.failures = [{variant: 'scichart', error: 'failed'}];
 		const summary = offline(input);
 		assert.deepEqual(Object.fromEntries(summary.tables[0].map(row => [row.variant, row.version])), {
-			plotly: '3.1.2', vertexa: '0.1.0', flot: 'unavailable', chartjs: 'unavailable', scichart: 'unavailable',
+			plotly: '3.1.2', vertexa: '0.1.0', flot: 'unavailable', chartjs: 'unavailable', deckgl: '9.4.3', scichart: 'unavailable',
 		});
 		assert.deepEqual(summary.result.reports, reports);
 	});

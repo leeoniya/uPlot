@@ -62,7 +62,7 @@ const dashboardPlotlyVirtualWebGL = Object.freeze({version: '1.0.7', path: 'src/
 const libraryPackages = new Map([
 	['chartjs', 'chart.js'], ['lightweight', 'lightweight-charts'], ['plotly', 'plotly.js-dist-min'],
 	['canvasjs', '@canvasjs/charts'], ['amcharts', 'amcharts5-dist'], ['bokeh', '@bokeh/bokehjs'],
-	['deckgl', 'deck.gl'], ['deckgl-webgpu', '@deck.gl/core'], ['agcharts', 'ag-charts-community'],
+	['deckgl', 'deck.gl'], ['agcharts', 'ag-charts-community'],
 	['lightningchart', '@lightningchart/lcjs'], ['billboard', 'billboard.js'], ['g2', '@antv/g2'],
 	['syncfusion', '@syncfusion/ej2-charts'], ['kendo', '@progress/kendo-ui'], ['fusiontime', 'fusioncharts'],
 	['elastic', '@elastic/charts'], ['nivo', '@nivo/line'], ['muicharts', '@mui/x-charts'],
@@ -79,7 +79,8 @@ function libraryVersion(variant, dependencies = [], sourceSha256 = {}) {
 	}
 	const library = benchmarkLibraryName(variant);
 	const name = libraryPackages.get(variant) ?? libraryPackages.get(library) ?? library;
-	return dependencies.find(dep => dep.name === name)?.version;
+	// Before deck.gl 10, the WebGPU adapter loaded separate ESM packages.
+	return dependencies.find(dep => dep.name === name || (variant === 'deckgl-webgpu' && dep.name === '@deck.gl/core'))?.version;
 }
 
 export function benchmarkVariantMetadata(variant, {dashboard = false} = {}) {
