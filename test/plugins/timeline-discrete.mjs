@@ -71,7 +71,7 @@ describe('timeline/discrete hover', () => {
 	});
 
 
-	it('reuses the rectangle and does not re-scan active spans or gaps', async () => {
+	it('preserves earlier bounds and does not re-scan active spans or gaps', async () => {
 		await mount(timeline());
 		let reads = 0;
 		u.data[1] = new Proxy(u.data[1], {
@@ -90,11 +90,14 @@ describe('timeline/discrete hover', () => {
 			assert.equal(reads, 0);
 		}
 
-		hover(2);
+		assert.equal(hover(2), 1);
 		const box = u.cursor.points.bbox(u, 1);
-		hover(7);
-		assert.equal(u.cursor.points.bbox(u, 1), box);
-		assert.equal(box.didx, 6);
+		const before = { ...box };
+		assert.equal(hover(7), 6);
+		const next = u.cursor.points.bbox(u, 1);
+		assert.equal(next.didx, 6);
+		assert.equal(next.left, Math.round((Math.round(u.valToPos(6, 'x', true)) - u.bbox.left) / u.pxRatio));
+		assert.deepEqual(box, before);
 	});
 
 	it('refreshes cached spans and geometry after data, scale, and size changes', async () => {
@@ -134,15 +137,20 @@ describe('timeline/discrete hover', () => {
 	});
 
 	for (const align of [-1, 0, 1]) {
-		it(`checks matrix bounds and reuses the rectangle with alignment ${align}`, async () => {
+		it(`checks matrix bounds and preserves earlier hits with alignment ${align}`, async () => {
 			await mount([[0, 1, 2, 3], ['a', null, 'b', 'c']], { mode: 2, size: [.9, Infinity], align });
 			const shift = align * .7;
 			assert.equal(hover(2 + shift), 2);
 			const box = u.cursor.points.bbox(u, 1);
+			const before = { ...box };
 			assert.equal(hover(1 + shift) ?? null, null);
 			assert.equal(hover(2 + (align == 0 ? .49 : -align * .1)) ?? null, null);
-			assert.equal(hover(align == -1 ? 3 + shift : shift), align == -1 ? 3 : 0);
-			assert.equal(u.cursor.points.bbox(u, 1), box);
+			const idx = align == -1 ? 3 : 0;
+			assert.equal(hover(idx + shift), idx);
+			const next = u.cursor.points.bbox(u, 1);
+			assert.equal(next.didx, idx);
+			assert.ok(idx == 3 ? next.left > box.left : next.left < box.left);
+			assert.deepEqual(box, before);
 		});
 	}
 });

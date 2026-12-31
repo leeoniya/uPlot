@@ -169,8 +169,8 @@ describe('precision: fixedDec generation and lookup', () => {
 		});
 	}
 
-	it('registers newly returned increments when a callback reuses its array', async () => {
-		const increments = [.003];
+	it('registers new increments when a callback replaces its array', async () => {
+		let increments = [.003];
 		fixedDec.delete(.003);
 		fixedDec.delete(.006);
 		const u = new uPlot({
@@ -184,7 +184,7 @@ describe('precision: fixedDec generation and lookup', () => {
 			await Promise.resolve();
 			assert.equal(u.axes[1]._found[0], .003);
 			assert.equal(fixedDec.has(.006), false);
-			increments[0] = .006;
+			increments = [.006];
 			u.redraw(false, true);
 			await Promise.resolve();
 			assert.equal(fixedDec.get(.006), 3);

@@ -24,12 +24,8 @@
 				return Math.round(x/incr)*incr;
 			}
 
-			const moveTuple = [0,0];
-
 			function cursorMove(self, left, top) {
-				moveTuple[0] = roundIncr(left, 10);
-				moveTuple[1] = roundIncr(top, 10);
-				return moveTuple;
+				return [roundIncr(left, 10), roundIncr(top, 10)];
 			}
 
 			const opts = {

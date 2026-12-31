@@ -1231,14 +1231,14 @@ describe('bar chart plugin demo', () => {
 		await Promise.resolve();
 		assert.equal(u._padding[3], withAxis);
 
-		u.axes[1].show = false;
-		u.redraw(false, true);
+		u.setSeries(null, { show: false });
 		await Promise.resolve();
+		assert.equal(u.axes[1]._show, false);
 		assertPadding();
 		assert.ok(u._padding[3] > withAxis);
-		u.axes[1].show = true;
-		u.redraw(false, true);
+		u.setSeries(null, { show: true });
 		await Promise.resolve();
+		assert.equal(u.axes[1]._show, true);
 		assert.equal(u._padding[3], withAxis);
 		assertPadding();
 		assertInitialXMeasurements();

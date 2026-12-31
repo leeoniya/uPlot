@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import '../scripts/instrument.mjs';
 import uPlot from '../src/uPlot.js';
 
-function plot(t, factor, { mode = 2, x = 'x', y = 'y', sync } = {}) {
+function plot(t, factor, { mode = 2, x = 'x', y = 'y', sync, lock = false } = {}) {
 	const series = mode == 1 ? [{ scale: x }, { scale: y }] :
 		x == 'x' && y == 'y' ? [{}, {}] : [{}, { facets: [{ scale: x }, { scale: y }] }];
 	const data = mode == 1 ? [[0, 10], [0, 100]] : [null, [[0, 10], [0, 100]]];
 	const u = new uPlot({
 		mode, width: 200, height: 200, axes: [{ show: false }, { show: false }], padding: [0, 0, 0, 0],
 		legend: { show: false },
-		cursor: { sync: { key: t.name, ...sync } },
+		cursor: { lock, sync: { key: t.name, ...sync } },
 		scales: { [x]: { time: false, min: 0, max: 10 * factor }, [y]: { min: 0, max: 100 * factor } },
 		series,
 	}, data, document.body);
@@ -54,6 +54,29 @@ for (const scales of [[null, 'y'], ['x', null]]) {
 		assert.equal(peer.cursor.top, scales[1] == null ? -10 : peer.valToPos(30, 'y'));
 	});
 }
+
+it('#921 preserves a near-edge X and hides unmatched Y on lock and cross-plot unlock', async t => {
+	const ram = plot(t, 1, { mode: 1, lock: true });
+	const tcp = plot(t, 4, { mode: 1, lock: true, y: 'mb' });
+	await Promise.resolve();
+	const locks = [];
+	ram.hooks.setCursor = [u => locks.push(u.cursor._lock)];
+
+	// Two pixels on RAM project to half a pixel on TCP. Only RAM can snap this click.
+	mouse(ram, 'mousedown', 2, 100);
+	mouse(ram, 'mouseup', 2, 100);
+	assert.equal(locks.at(-1), true);
+	assert.equal(tcp.cursor._lock, true);
+	assert.equal(tcp.cursor.left, 0.5);
+	assert.ok(tcp.root.querySelector('.u-cursor-y').classList.contains('u-off'));
+
+	mouse(tcp, 'mousedown', 25, 100);
+	mouse(tcp, 'mouseup', 25, 100);
+	assert.equal(locks.at(-1), false);
+	assert.equal(tcp.cursor._lock, false);
+	assert.equal(ram.cursor.left, 100);
+	assert.ok(ram.root.querySelector('.u-cursor-y').classList.contains('u-off'));
+});
 
 it('syncs mode 2 drag selection and zoom by Y facet value', async t => {
 	const opts = { x: 'distance', y: 'speed' };

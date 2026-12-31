@@ -248,17 +248,13 @@ describe('integrated stacking', () => {
 				await frame();
 				checkShown();
 
-				for (const deferHooks of [false, true]) {
-					resetCounts();
-					u.batch(() => {
-						u.setSeries(null, {show: false});
-						members.forEach(si => u.setSeries(si, {show: true}));
-						assert.equal(reads, 0);
-					}, deferHooks);
-					assert.equal(reads, members.length * data[0].length);
-					await frame();
-					checkShown();
-				}
+				resetCounts();
+				u.batch(() => {
+					u.setSeries(null, {show: false});
+					members.forEach(si => u.setSeries(si, {show: true}));
+					assert.equal(reads, 0);
+				});
+				checkShown();
 
 				for (const resetScales of [true, false]) {
 					resetCounts();

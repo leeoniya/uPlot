@@ -804,8 +804,12 @@ describe('band-local drawing', () => {
 			const data = f.u.data.slice();
 			data.splice(2, 0, [2, 3, 2]);
 			f.events.length = 0;
-			// Reuse the labeled path factories; they receive the current series index.
-			f.u.addSeries({ ...f.u.series[1], points: { ...f.u.series[1].points } }, 2);
+			// Reuse only the labeled builders, not the live series and its band links.
+			const { paths, points } = f.u.series[1];
+			f.u.addSeries({
+				fill: 'silver', stroke: 'black', width: 2, paths,
+				points: { show: true, fill: 'white', stroke: 'black', width: 1, paths: points.paths },
+			}, 2);
 			assertLinksCleared(f.u);
 			f.u.setData(data);
 			await Promise.resolve();

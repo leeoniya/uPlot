@@ -494,11 +494,11 @@ for (const table of [false, true]) {
 			}
 		});
 
-		it('detects later series and column changes in reused records after a prior render', async () => {
+		it('renders changes in later series and columns once and skips unchanged results', async () => {
 			const u = await plot();
 			u.setLegend({ idx: 0 });
 			await commit();
-			const records = u.legend.values.map(record => record == null ? null : { ...record });
+			const records = u.legend.values.map(record => record == null ? null : Object.freeze({ ...record }));
 			const indices = table ? [1, 2] : [0, 1, 2];
 			const calls = [];
 			for (const si of indices) {
@@ -507,7 +507,7 @@ for (const table of [false, true]) {
 					return table ? records[si] : records[si]._;
 				};
 			}
-			// Publish the retained records before mutating them after a completed render.
+
 			u.setLegend({ idx: 0 });
 			await commit();
 			let rowReads = 0;
@@ -517,17 +517,20 @@ for (const table of [false, true]) {
 				for (const [si, column] of [[2, table ? 'Double' : '_'], [1, table ? 'Value' : '_']]) {
 					rowReads = 0;
 					calls.length = 0;
-					records[si][column] = 'changed';
+					records[si] = Object.freeze({ ...records[si], [column]: 'changed' });
 					u.setLegend({ idx: 0 });
 					assert.deepEqual(calls, indices, 'a changed value does not skip later formatters');
 					assert.equal(u.legend.values[si][column], 'changed');
 					if (table)
 						assert.equal(u.legend.values[si], records[si]);
 					assert.equal(rowReads, 1);
-					assert.equal(frames.queued.length, 0);
-					assert.equal(frames.pending.size, 0);
 					for (const i of [1, 2])
 						assert.deepEqual([...row(u, i).querySelectorAll('td')].map(cell => cell.textContent), Object.values(records[i]));
+
+					u.setLegend({ idx: 0 });
+					assert.equal(rowReads, 1, 'unchanged results do not reconcile again');
+					assert.equal(frames.queued.length, 0);
+					assert.equal(frames.pending.size, 0);
 				}
 			}
 			finally {
@@ -818,12 +821,13 @@ for (const table of [false, true]) {
 				rowReads, u.cursor.idxs.slice(), u.series[1]._focus, u.series[2]._focus,
 				values(u), u.series.slice(1).map(s => s.show),
 			];
-			const source = await plot({ cursor: { sync: { setSeries: true, filters: {
+			const key = `legend-moves-${table}`;
+			const source = await plot({ cursor: { sync: { key, setSeries: true, filters: {
 				pub(type, u) {
 					publications.push(type);
 					events.push(`pub:${type}`);
 					snapshots.push(snapshot(u));
-					return false;
+					return type == 'mousemove';
 				},
 			} } } });
 			trackOrder(source, () => rowReads++);
@@ -832,6 +836,14 @@ for (const table of [false, true]) {
 			source.setCursor({ left: -10, top: -10 });
 			assert.deepEqual(publications, [], 'programmatic focus and hidden clears do not publish');
 			await commit();
+
+			let receivedPublications = 0;
+			const peer = await plot({ cursor: { sync: { key, setSeries: true, filters: {
+				pub: () => (receivedPublications++, false),
+			} } } });
+			peer.setSeries(2, { focus: true });
+			const focused = [];
+			peer.hooks.setSeries = [(u, si) => focused.push(si)];
 
 			for (const name of ['setSeries', 'setLegend', 'setCursor']) {
 				source.hooks[name] = [u => {
@@ -856,16 +868,6 @@ for (const table of [false, true]) {
 			assertRowFocus(row(source, 1), true);
 			assertRowFocus(row(source, 2), false);
 
-			let receivedPublications = 0;
-			const peer = await plot({ cursor: { sync: { setSeries: true, filters: {
-				pub: () => (receivedPublications++, false),
-			} } } });
-			peer.setSeries(2, { focus: true });
-			const focused = [];
-			peer.hooks.setSeries = [(u, si) => focused.push(si)];
-			// Direct delivery avoids shared sync keys; supply the values normally cached by publication.
-			source.cursor.sync.values = [1, 20];
-			peer.pub('mousemove', source, left, top, source.bbox.width, source.bbox.height, 1);
 			assert.deepEqual(values(peer), ['v=20', 'v=50']);
 			assert.deepEqual(peer.cursor.idxs, [1, 1, 1]);
 			assert.deepEqual(peer.series.slice(1).map(s => s._focus), [false, true]);
@@ -875,7 +877,7 @@ for (const table of [false, true]) {
 			assertRowFocus(row(peer, 2), true);
 			assert.deepEqual(focused, [], 'received visible moves do not select local focus');
 			for (let i = 0; i < 2; i++)
-				peer.pub('mousemove', source, -10, -10, source.bbox.width, source.bbox.height, null);
+				source.setCursor({ left: -10, top: -10 }, true, true);
 			assert.deepEqual(focused, [null]);
 			assert.deepEqual(peer.series.slice(1).map(s => s._focus), [null, null]);
 			assert.deepEqual(values(peer), ['--', '--']);

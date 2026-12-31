@@ -31,7 +31,7 @@ plot.setData(frame.data);
 
 Without a new config, the plugin compares the heatmap facet tuple (`frame.data[1]`) by reference. If the tuple is the same object, the plugin reuses the prepared heatmap. A new tuple triggers preparation, even with the original columns. A new `config()` call forces preparation at the next data update, even with the original tuple.
 
-For a label-only change, stage the updated grid before you call `plot.setData(frame.data)`. If you use `plot.batch()`, keep hook deferral off.
+For a label-only change, stage the updated grid before you call `plot.setData(frame.data)`.
 
 The `setData` hook prepares the frame before scale calculation. If labels or log ticks change, the hook calls [`plot.redraw(false, true)`](../../docs/README.md#hooks-and-option-callbacks) to refresh the axes in the same commit. Count-only updates do not request axis layout.
 

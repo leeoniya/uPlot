@@ -326,7 +326,7 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 			}
 
 			if (filter)
-				splits = axis.filter(self, emph?.show ? splits.slice() : splits, i, _space, _incr);
+				splits = axis.filter(self, splits, i, _space, _incr);
 
 			// Until measurement, the widths still correspond to the previous values.
 			axis._prevValues = axis._valueWidths && values;

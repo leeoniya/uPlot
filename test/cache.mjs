@@ -151,7 +151,7 @@ describe('cache categories', () => {
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[0][0]]);
 			assert.equal(p._paths, full);
-			indices[0] = 2;
+			indices = [2];
 			u.redraw(false);
 			await Promise.resolve();
 			assert.deepEqual(arcs().map(a => a[0]), [initial[2][0]]);

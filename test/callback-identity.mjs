@@ -104,11 +104,11 @@ describe('callback identity', () => {
 	});
 
 	it('does not retain filtered geometry, even when the filter selects every point', t => {
-		const indices = [0, 1, 2];
+		let indices = [0, 1, 2];
 		const u = chart(t, { series: { points: { show: true, filter: () => indices } } });
 		assert.ok(lastFill(u).log.some(([op]) => op === 'arc'));
 		assert.equal(u.series[1].points._paths, null);
-		indices.length = 0;
+		indices = [];
 		u.batch(() => u.redraw(false));
 		assert.equal(lastFill(u).log.length, 0);
 		assert.equal(u.series[1].points._paths, null);
@@ -158,7 +158,7 @@ describe('callback identity', () => {
 		lo = 1; redraw(2);
 		hi = 1; redraw(1);
 		indices = [0, 2]; redraw(2);
-		indices.pop(); redraw(1);
+		indices = [0]; redraw(1);
 		indices = null; redraw(1, true);
 		redraw(1, false, true);
 	});

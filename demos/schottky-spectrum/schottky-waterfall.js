@@ -136,6 +136,10 @@ function projectTrace(trace, y) {
   return peak;
 }
 
+function updatePeak(peaks, i, peak) {
+  if (peaks[i][0] !== peak) peaks[i] = [peak];
+}
+
 class SchottkyWaterfall extends HTMLElement {
   constructor() {
     super();
@@ -527,9 +531,9 @@ class SchottkyWaterfall extends HTMLElement {
       data = [x, live, medium, slow, live, medium, slow];
     }
 
-    peaks[0][0] = projectTrace(spectrum, data[1]);
-    peaks[1][0] = projectTrace(this.hold1, data[2]);
-    peaks[2][0] = projectTrace(this.hold2, data[3]);
+    updatePeak(peaks, 0, projectTrace(spectrum, data[1]));
+    updatePeak(peaks, 1, projectTrace(this.hold1, data[2]));
+    updatePeak(peaks, 2, projectTrace(this.hold2, data[3]));
     this.spectrumChart.setData(data);
   }
 

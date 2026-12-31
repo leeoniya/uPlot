@@ -5,6 +5,9 @@ declare const aligned: uPlot.AlignedData;
 const xs = Float64Array.of(1, 2);
 const plot = new uPlot(opts, [xs, null, [3, null], undefined]);
 plot.setData(aligned);
+plot.batch(() => plot.setData(aligned));
+// @ts-expect-error batch accepts only the transaction.
+plot.batch(() => plot.setData(aligned), true);
 plot.setData([]);
 plot.setData(null);
 plot.setData();

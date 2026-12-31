@@ -345,14 +345,14 @@ describe('shared cursor point ownership', () => {
 	});
 
 	it('does not fall back when a valid winner returns an empty bbox', async t => {
-		const winnerBox = { left: 20, top: 10, width: 8, height: 8 };
+		let winnerBox = { left: 20, top: 10, width: 8, height: 8 };
 		const u = await sharedPlot(t, {
 			focus: { prox: -2 },
 			bbox: (u, si) => si == 2 ? winnerBox : { left: 10, top: 10, width: 8, height: 8 },
 		});
 		const pt = u.over.querySelector('.u-cursor-pt');
 		for (const width of [8, 0, 8]) {
-			winnerBox.width = width;
+			winnerBox = { ...winnerBox, width };
 			move(u, 0);
 			assert.equal(pt.classList.contains('u-off'), width == 0);
 			if (width > 0)
@@ -362,14 +362,10 @@ describe('shared cursor point ownership', () => {
 		expectMarker(u, null); // Positive bbox dimensions cannot make missing data a hit.
 	});
 
-	it('keeps the focused marker bounds when a later series reuses the same box', async t => {
-		const box = { left: 0, top: 10, width: 8, height: 8 };
+	it('keeps the focused marker bounds when a later series returns different bounds', async t => {
 		const u = await sharedPlot(t, {
 			focus: { prox: 30 },
-			bbox: (u, si) => {
-				box.left = si * 10;
-				return box;
-			},
+			bbox: (u, si) => ({ left: si * 10, top: 10, width: 8, height: 8 }),
 		});
 		const pt = u.over.querySelector('.u-cursor-pt');
 		move(u, 0, 20);
@@ -435,7 +431,7 @@ describe('series.points.bbox', () => {
 	}
 
 	it('switches one shared marker between series bounds, a centered point, and no winner', async t => {
-		const box = { left: -1.25, top: 10.5, width: 7, height: 7 };
+		let box = { left: -1.25, top: 10.5, width: 7, height: 7 };
 		const u = await plotWithBounds(t, true, () => box);
 		const pts = u.over.querySelectorAll('.u-cursor-pt');
 		assert.equal(pts.length, 1);
@@ -446,7 +442,7 @@ describe('series.points.bbox', () => {
 		expectCentered(u, pt); // Same size as the box; only the anchor changes.
 		hover(u, 1, 2);
 		expectBounds(pt, box);
-		box.top += 4;
+		box = { ...box, top: box.top + 4 };
 		hover(u, 1, 2);
 		expectBounds(pt, box);
 
@@ -461,7 +457,7 @@ describe('series.points.bbox', () => {
 
 	for (const chartBounds of [false, true]) {
 		it(`updates independent markers at the same index with chart bbox=${chartBounds}`, async t => {
-			const box = { left: 12.25, top: 23.5, width: 8.5, height: 12.75 };
+			let box = { left: 12.25, top: 23.5, width: 8.5, height: 12.75 };
 			const fallback = { left: 32.5, top: 6.25, width: 18, height: 9 };
 			const u = await plotWithBounds(t, false, (self, si) => {
 				assert.equal(self, u);
@@ -475,7 +471,7 @@ describe('series.points.bbox', () => {
 			const pts = u.over.querySelectorAll('.u-cursor-pt');
 			assert.equal(pts.length, 2);
 			for (const width of [8.5, 0, 16.25]) {
-				box.width = width;
+				box = { ...box, width };
 				hover(u, 1, 2);
 				if (chartBounds) expectBounds(pts[0], fallback);
 				else expectCentered(u, pts[0]);
@@ -613,13 +609,13 @@ describe('cursor point alignment', () => {
 		});
 
 		it(`refreshes custom bounds without changing the selected index or legend with one=${one}`, async () => {
-			const bounds = { left: 12, top: 23, width: 8, height: 12 };
+			let bounds = { left: 12, top: 23, width: 8, height: 12 };
 			const u = await plot({ one, pxRatio: 1.5, bbox: () => bounds });
 			try {
 				hover(u, 1);
 				let legendUpdates = 0;
 				(u.hooks.setLegend ??= []).push(() => legendUpdates++);
-				Object.assign(bounds, { left: 18.2, top: 31.4, width: 16.5, height: 24.75 });
+				bounds = { left: 18.2, top: 31.4, width: 16.5, height: 24.75 };
 				hover(u, 1);
 				const pt = u.over.querySelector('.u-cursor-pt');
 				assert.equal(u.cursor.idxs[1], 1);
@@ -632,7 +628,7 @@ describe('cursor point alignment', () => {
 		});
 
 		it(`keeps custom bounds uncentered across size changes with one=${one}`, async () => {
-			const bounds = { left: 10, top: 20, width: 7, height: 7 };
+			let bounds = { left: 10, top: 20, width: 7, height: 7 };
 			const u = await plot({ one, bbox: () => bounds });
 			try {
 				hover(u, 1);
@@ -642,7 +638,7 @@ describe('cursor point alignment', () => {
 				assert.equal(parseFloat(style.marginTop), 0);
 
 				for (const [width, height] of [[1, 23], [12, 3]]) {
-					Object.assign(bounds, { width, height });
+					bounds = { ...bounds, width, height };
 					hover(u, 2);
 					assert.equal(style.width, `${width}px`);
 					assert.equal(style.height, `${height}px`);
@@ -652,7 +648,7 @@ describe('cursor point alignment', () => {
 		});
 
 		it(`uses rectangle intersection for custom bbox visibility with one=${one}`, async () => {
-			const bounds = { left: -0.03, top: -0.07, width: 8.5, height: 12.75 };
+			let bounds = { left: -0.03, top: -0.07, width: 8.5, height: 12.75 };
 			const u = await plot({ one, pxRatio: 1.5, bbox: () => bounds });
 			try {
 				const pt = u.over.querySelector('.u-cursor-pt');
@@ -676,7 +672,7 @@ describe('cursor point alignment', () => {
 					['empty box', 12.3, 23.4, 0, 0, false],
 					['restored box', 12.3, 23.4, 8.5, 12.75, true],
 				]) {
-					Object.assign(bounds, { left, top, width: w, height: h });
+					bounds = { left, top, width: w, height: h };
 					hover(u, 1);
 					assert.equal(!pt.classList.contains('u-off'), visible, name);
 					assert.equal(pt.style.transform, `translate(${left}px,${top}px)`, name);
@@ -684,7 +680,7 @@ describe('cursor point alignment', () => {
 					assert.equal(pt.style.height, `${h}px`, name);
 				}
 
-				Object.assign(bounds, { left: -0.03, top: -0.07 });
+				bounds = { ...bounds, left: -0.03, top: -0.07 };
 				hover(u, 1);
 				assert.ok(!pt.classList.contains('u-off'));
 				u.setCursor({ left: -10, top: 23.4 });
@@ -697,7 +693,7 @@ describe('cursor point alignment', () => {
 		});
 
 		it(`does not read custom bbox dimensions back from styles with one=${one}`, async () => {
-			const bounds = { left: -0.03, top: -0.07, width: 8.5, height: 12.75 };
+			let bounds = { left: -0.03, top: -0.07, width: 8.5, height: 12.75 };
 			const u = await plot({ one, pxRatio: 1.25, bbox: () => bounds });
 			const pt = u.over.querySelector('.u-cursor-pt');
 			const style = pt.style;
@@ -711,7 +707,7 @@ describe('cursor point alignment', () => {
 			}) });
 			try {
 				for (const [width, height, visible] of [[8.5, 12.75, true], [0, 12.75, false], [8.5, 0, false], [16.5, 24.75, true]]) {
-					Object.assign(bounds, { width, height });
+					bounds = Object.freeze({ ...bounds, width, height });
 					hover(u, 1);
 					assert.equal(!pt.classList.contains('u-off'), visible);
 					assert.equal(style.width, `${width}px`);

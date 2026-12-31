@@ -230,15 +230,15 @@ it('reuses time values and emphasis until the splits or increment change or the 
 	assert.deepEqual([dates, marks, formats], [12, 12, 4]);
 });
 
-it('preserves sub-millisecond splits for emphasis when a label filter edits its input', async t => {
+it('evaluates emphasis on sub-millisecond splits before label filtering', async t => {
 	const xs = [3600, 7200.0001, 10800];
 	const seen = [];
 	const u = new uPlot({
 		width: 500, height: 300, dom: { uplot: false },
 		tzDate: ts => uPlot.tzDate(ts * 1000, 'UTC'),
 		axes: [{
-			splits: () => xs.slice(), values: '{HH}',
-			filter(self, splits) { splits[1] = null; return splits; },
+			splits: () => xs, values: '{HH}',
+			filter: (self, splits) => splits.map((v, i) => i == 1 ? null : v),
 			emph: { stroke: 'blue', show(self, date, i, splits) {
 				seen.push([splits[i], date.getHours()]);
 				return splits[i] === xs[1];

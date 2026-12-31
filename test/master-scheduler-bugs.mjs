@@ -26,66 +26,21 @@ function clearCount(u) {
 	return u.ctx.log.filter(entry => entry[0] == 'clearRect').reduce((count, entry) => count + entry.length - 1, 0);
 }
 
-function throwFromBatch(u, deferHooks) {
-	let message = '';
-	try {
-		u.batch(() => { throw new Error('expected batch failure'); }, deferHooks);
-	}
-	catch (error) {
-		message = error.message;
-	}
-	assert.equal(message, 'expected batch failure', 'the caller receives the original callback error');
-}
 
 // Reproduced on master 4aa4c1d801fe6f61c07881f037411807bdd3a26b and current source.
 // Skipped until separate scheduler fixes land. Assertions describe the intended
 // behavior; no runtime fix is part of the legend migration.
 describe('known master scheduler bugs', () => {
 	// batch() leaves queuedCommit occupied when its callback throws.
-	for (const deferHooks of [false, true]) {
-		it.skip(`schedules later canvas work after a batch callback throws (deferHooks=${deferHooks})`, async () => {
-			const u = await plot();
-			try {
-				const before = clearCount(u);
-				throwFromBatch(u, deferHooks);
-				u.setSize({ width: 240, height: 200 });
-				await Promise.resolve();
-				assert.equal(clearCount(u) - before, 1, 'a thrown batch must not leave commit ownership occupied');
-				assert.equal(u.root.querySelector('canvas').width, 240);
-			}
-			finally { u.destroy(); }
-		});
-	}
-
-	// The same exception path also leaves deferHooks enabled.
-	it.skip('restores ordinary hook delivery after a deferred batch callback throws', async () => {
+	it.skip('schedules later canvas work after a batch callback throws', async () => {
 		const u = await plot();
-		let calls = 0;
-		u.hooks.setLegend = [() => calls++];
 		try {
-			throwFromBatch(u, true);
-			u.setLegend();
-			assert.equal(calls, 1, 'later public calls must not enter an abandoned deferred queue');
-		}
-		finally { u.destroy(); }
-	});
-
-	it.skip('preserves outer hook deferral across an inner nondeferred batch', async () => {
-		const u = await plot();
-		const delivered = [];
-		u.hooks.setSeries = [(u, i) => delivered.push(i)];
-		try {
-			// No delivered hook starts a batch. This exposes lost nesting state
-			// without entering the separate live-queue nontermination scenario.
-			u.batch(() => {
-				u.setSeries(1, { show: false });
-				u.batch(() => u.setSeries(2, { show: false }), false);
-				u.setSeries(1, { show: true });
-			}, true);
-			const beforeFlush = delivered.slice();
+			const before = clearCount(u);
+			assert.throws(() => u.batch(() => { throw new Error('expected batch failure'); }), /expected batch failure/);
+			u.setSize({ width: 240, height: 200 });
 			await Promise.resolve();
-			assert.deepEqual(beforeFlush, [], 'the inner batch must not cancel the outer deferral');
-			assert.deepEqual(delivered, [1, 2, 1], 'notifications retain their operation order');
+			assert.equal(clearCount(u) - before, 1, 'a thrown batch must not leave commit ownership occupied');
+			assert.equal(u.root.querySelector('canvas').width, 240);
 		}
 		finally { u.destroy(); }
 	});

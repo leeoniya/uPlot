@@ -152,9 +152,7 @@ Live multi-value columns retain the initial index-zero probe. Series insertion a
 Each stats refresh also checks the stats schema. Column changes retain the outer table and do not repeat the mount callback.
 As with other series changes, `addSeries` and `delSeries` require matching data columns before the next draw.
 
-The stats legend and tooltip retain separate value snapshots.
-Callbacks can reuse a mutable result object without overwriting the other component's values.
-The ordinary live legend retains its existing caller-owned multi-value records.
+The stats legend, live legend, and tooltips retain the [records that `series.values` returns](README.md#hooks-and-option-callbacks) by reference.
 
 ## Selection and interactions
 

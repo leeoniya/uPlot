@@ -149,7 +149,7 @@ If only one valid sample remains, there is no line segment to align or extend ac
 
 The default `points.filter` treats a callback result of `false` the same as a literal `false`. A result of `true` shows all markers. For custom markers, draw on `u.ctx` in `points.show` and return `undefined`. A custom `points.filter` receives that `undefined` as its `show` argument.
 
-Treat `filtIdxs` in `points.paths` as read-only. The default filter can return the cached indices of isolated samples. To change the selection, copy the indices first with `filtIdxs.slice()`. A custom filter can change its own array between draws.
+The default filter can return the cached indices of isolated samples. To change the selection in `points.paths`, copy the indices first with `filtIdxs.slice()`.
 
 To hide all canvas markers, use `points: { show: false, filter: null }`. This leaves area and band fills intact. A custom `points.filter` can select specific indices instead.
 
@@ -173,15 +173,20 @@ A hook can run before uPlot finishes an update. A nested change can overwrite pe
 uPlot does not detect these calls or guarantee another draw.
 
 - Use hooks, including `init` and `ready`, to read chart state, update external UI, or install event listeners. Draw hooks can paint on `u.ctx` and must restore its state.
-- In option callbacks, use the supplied arguments and return the requested values or objects. Read-only methods such as `valToPos()` are safe. Do not use the chart as scratch storage.
+- Treat callback inputs as read-only unless the API specifies a writable destination. Read-only methods such as `valToPos()` are safe.
+- uPlot can retain callback results. The same array or object means the result is unchanged. For changed contents, return a new array or object.
 - Plugin `opts` callbacks can change the supplied options before initialization.
 
 Two synchronous calls can affect layout in the same commit:
 
 - **`legend.mount` → `u.setSize()`**: The regular `legend.mount` callback can measure the legend and supply the size for the [first layout](#initial-size-and-legend). This exception does not apply to `tooltip.mount`.
-- **`hooks.setData` → `u.redraw(false, true)`**: If new data changes tick positions or labels without a change in scale bounds, the hook can request axis recalculation. The [heatmap plugin](../demos/lib/heatmapPlugin.js#L218) does this before layout. With `batch(fn, true)`, hooks run too late to affect that commit.
+- **`hooks.setData` → `u.redraw(false, true)`**: If new data changes tick positions or labels without a change in scale bounds, the hook can request axis recalculation. The [heatmap plugin](../demos/lib/heatmapPlugin.js#L218) does this before layout.
 
 Call setters directly from application code or event handlers. Synchronous changes to scale ranges and series visibility share the next scheduled commit.
+
+For an immediate commit, use `u.batch(fn)`. uPlot calls `fn(u)` and commits pending work before `batch()` returns.
+Hooks run at their usual points. For example, `setData` hooks run inside `setData()`, and `draw` hooks run during the commit.
+If you used `batch(fn, true)`, [remove the second argument](investigations/react-deferred-batch-hooks.md#migration). uPlot no longer queues hooks.
 
 If an update depends on a hook result, schedule it outside the current call, for example with `queueMicrotask()`.
 If the chart already has the desired state, skip the update. Deferral alone does not prevent feedback loops, including between synchronized charts.

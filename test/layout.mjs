@@ -998,34 +998,51 @@ describe('single-pass layout', () => {
 		}
 	});
 
-	it('flushes an already queued resize once in batch, including deferred hooks and resize-back', async () => {
-		for (const deferHooks of [false, true]) {
-			const hooks = [];
-			const { u, sizes, bitmap, canvasState } = plot({
-				hooks: { setSize: [() => hooks.push('size')], draw: [() => hooks.push('draw')] },
-			}, data, true);
-			try {
-				await Promise.resolve();
-				const bbox = { ...u.bbox };
-				const clears = canvasState.counts.clearRect;
-				hooks.length = sizes.length = bitmap.width.length = bitmap.height.length = 0;
-				u.setSize({ width: 640, height: 420 });
-				u.batch(() => u.setSize({ width: 600, height: 400 }), deferHooks);
-				assert.deepEqual(u.bbox, bbox);
-				assert.equal(canvasState.counts.clearRect, clears + 1, 'batch draws synchronously');
-				assert.deepEqual(hooks, deferHooks ? [] : ['size', 'draw']);
-				await Promise.resolve();
-				assert.equal(canvasState.counts.clearRect, clears + 1, 'the obsolete callback must not draw again');
-				assert.deepEqual(hooks, ['size', 'draw'], 'deferred hooks flush exactly once');
-				assert.deepEqual(sizes, [bbox], 'coalesced resize-back emits one size notification');
-				assertBitmap(bitmap, [], []);
-				u.redraw(false);
-				await Promise.resolve();
-				assert.equal(canvasState.counts.clearRect, clears + 2, 'subsequent queued work still runs');
-				assert.deepEqual(hooks, ['size', 'draw', 'draw']);
-			}
-			finally { u.destroy(); }
+	it('runs setData inside the batch and draws with the new layout before data disposal', async () => {
+		const { u } = plot({ axes: [{ show: false }, { show: false }], cache: { data: false } });
+		try {
+			await Promise.resolve();
+			const events = [];
+			u.hooks.setData = [() => events.push('data')];
+			u.hooks.draw = [self => events.push(['draw', self.bbox.width, self.scales.x.max, self.data[1].length])];
+			u.batch(self => {
+				assert.equal(self, u);
+				self.setSize({ width: 640, height: 420 });
+				self.setData([[0, 200], [10, 20]]);
+				assert.deepEqual(events, ['data']);
+			});
+			assert.deepEqual(events, ['data', ['draw', 640, 200, 2]]);
+			assert.equal(u.data[1].length, 0);
 		}
+		finally { u.destroy(); }
+	});
+
+	it('flushes a queued resize and a batched resize-back once, with synchronous hooks', async () => {
+		const hooks = [];
+		const { u, sizes, bitmap, canvasState } = plot({
+			hooks: { setSize: [() => hooks.push('size')], draw: [() => hooks.push('draw')] },
+		}, data, true);
+		try {
+			await Promise.resolve();
+			const bbox = { ...u.bbox };
+			const clears = canvasState.counts.clearRect;
+			hooks.length = sizes.length = bitmap.width.length = bitmap.height.length = 0;
+			u.setSize({ width: 640, height: 420 });
+			u.batch(() => u.setSize({ width: 600, height: 400 }));
+			assert.deepEqual(u.bbox, bbox);
+			assert.equal(canvasState.counts.clearRect, clears + 1, 'batch draws synchronously');
+			assert.deepEqual(hooks, ['size', 'draw']);
+			await Promise.resolve();
+			assert.equal(canvasState.counts.clearRect, clears + 1, 'the obsolete callback must not draw again');
+			assert.deepEqual(hooks, ['size', 'draw']);
+			assert.deepEqual(sizes, [bbox], 'coalesced resize-back emits one size notification');
+			assertBitmap(bitmap, [], []);
+			u.redraw(false);
+			await Promise.resolve();
+			assert.equal(canvasState.counts.clearRect, clears + 2, 'subsequent queued work still runs');
+			assert.deepEqual(hooks, ['size', 'draw', 'draw']);
+		}
+		finally { u.destroy(); }
 	});
 
 	it('does not let an obsolete batch callback consume work queued after the batch', async () => {
@@ -1223,7 +1240,7 @@ describe('single-pass layout', () => {
 		finally { u.destroy(); }
 	});
 
-	it('passes original ordinal values and spacing to line filters after a mutating label filter', async () => {
+	it('passes original ordinal values and spacing to line filters even when labels are hidden', async () => {
 		const calls = [];
 		function lineFilter(u, splits, i, space, incr) {
 			calls.push([splits.slice(), incr]);
@@ -1232,7 +1249,7 @@ describe('single-pass layout', () => {
 		const { u } = plot({
 			scales: { x: { time: false, distr: 2 } },
 			axes: [axis([], 2, 30, {
-				filter: (u, splits) => splits.fill(null),
+				filter: (u, splits) => splits.map(() => null),
 				ticks: { filter: lineFilter }, grid: { filter: lineFilter },
 			})],
 		}, [[10, 30, 40], [1, 2, 3]]);

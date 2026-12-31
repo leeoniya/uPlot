@@ -494,7 +494,6 @@ describe('heatmapPlugin uniform grid', () => {
 		const boxes = oracleRects(u, f, gap);
 		const painted = insetBoxes(boxes, gapX, gapY);
 		checkPaint(u, painted, true);
-		let retainedBox;
 		for (const { rect: [x, y, w, h] } of boxes) {
 			for (const [px, py] of [[x + w / 2, y + h / 2], [x + Math.min(w / 4, gapX / 4), y + h / 2],
 				[x + w / 2, y + Math.min(h / 4, gapY / 4)], [x, y], [x + w, y + h]]) {
@@ -504,8 +503,6 @@ describe('heatmapPlugin uniform grid', () => {
 				pixelQuery(u, px, py, id, mapping);
 				if (id == null) continue;
 				const box = u.series[1].points.bbox(u, 1);
-				retainedBox ??= box;
-				assert.equal(box, retainedBox, 'hover reuses the existing bounds object');
 				const { rect: [left, top, width, height] } = boxes.find(b => b.id == id);
 				const inset = width > gapX && height > gapY ? gap : 0;
 				close([box.left, box.top, box.width, box.height], [
@@ -2147,7 +2144,7 @@ describe('heatmapPlugin uniform grid', () => {
 		finally { plugin.hooks.destroy(); }
 	});
 
-	it('reuses the hover box before mouse entry and does not query the pointer on repaint', () => {
+	it('preserves earlier hover bounds before mouse entry and does not query the pointer on repaint', () => {
 		const f = fixture({ nx: 4, ny: 4, y: {step: 1}, include: () => true });
 		const calls = [];
 		let gap = 0, colors = ['red'];
@@ -2161,7 +2158,8 @@ describe('heatmapPlugin uniform grid', () => {
 			for (let i = 0; i < 4; i++)
 				u.setCursor({left: .5, top: 99.5});
 			u.setCursor({left: 1.5, top: 98.5});
-			assert.equal(u.series[1].points.bbox(u, 1), box);
+			assert.deepEqual(u.series[1].points.bbox(u, 1), {left: 1, top: 98, width: 1, height: 1});
+			assert.deepEqual(box, {left: 0, top: 99, width: 1, height: 1});
 			assert.deepEqual(calls, [0, 0, 0, 0, 0, 5]);
 
 			// A private lookup can bypass both the series dataIdx and the public setCursor.
@@ -2217,6 +2215,7 @@ describe('heatmapPlugin uniform grid', () => {
 		u.setCursor(pos);
 		assert.equal(u.cursor.idxs[1], 0);
 		assert.deepEqual(hovered, [0]);
+		const beforeGap = u.series[1].points.bbox(u, 1);
 		hovered.length = 0;
 
 		gap = 2;
@@ -2228,6 +2227,7 @@ describe('heatmapPlugin uniform grid', () => {
 		assert.deepEqual(hovered, [0], 'the update reports the cell even when its index is unchanged');
 		const expected = {left: x - u.bbox.left + 1, top: y - u.bbox.top + 1, width: w - 2, height: h - 2};
 		assert.deepEqual(u.series[1].points.bbox(u, 1), expected);
+		assert.deepEqual(beforeGap, {left: x - u.bbox.left, top: y - u.bbox.top, width: w, height: h});
 		const [left, top] = point.style.transform.match(/-?[\d.]+/g).map(Number);
 		assert.deepEqual({left, top, width: parseFloat(point.style.width), height: parseFloat(point.style.height)}, expected);
 

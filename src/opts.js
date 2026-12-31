@@ -400,13 +400,7 @@ function cursorPointSize(self, si) {
 	return sp.size;
 }
 
-const moveTuple = [0,0];
-
-function cursorMove(self, mouseLeft1, mouseTop1) {
-	moveTuple[0] = mouseLeft1;
-	moveTuple[1] = mouseTop1;
-	return moveTuple;
-}
+const cursorMove = (self, left, top) => [left, top];
 
 function filtBtn0(self, targ, handle, onlyTarg = true) {
 	return e => {

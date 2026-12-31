@@ -182,25 +182,19 @@ describe('legend value record ownership', () => {
 		finally { f.destroy(); }
 	});
 
-	it('keeps multi-value records caller-owned without copying or mutation', async () => {
-		let result = { Value: null, Double: null };
+	it('publishes immutable multi-value records and restores placeholders for nullish results', async () => {
+		let result = Object.freeze({ Value: null, Double: null });
 		const f = await plot(true, { first: { values: (u, si, idx) => idx == null ? null : result } });
 		const { u } = f;
 		try {
 			const placeholder = u.legend.values[1];
-			const reusable = { Value: 'v=10', Double: 'd=20' };
-			for (const value of [Object.freeze({ Value: 'v=0', Double: 'd=0' }), null, undefined, reusable]) {
-				result = value;
+			for (const value of [0, null, undefined, 10, 20]) {
+				result = value == null ? value : Object.freeze({ Value: `v=${value}`, Double: `d=${2 * value}` });
 				u.setLegend({ idx: 0 });
-				assert.equal(u.legend.values[1] === (value ?? placeholder), true);
+				assert.equal(u.legend.values[1], result ?? placeholder);
+				await f.assertValues([0, value, 40, 70]);
 			}
-			reusable.Value = 'v=20';
-			reusable.Double = 'd=40';
-			u.setLegend({ idx: 1 });
-			assert.equal(u.legend.values[1] === reusable, true);
 			assert.deepEqual(placeholder, { Value: '--', Double: '--' });
-			await frame();
-			assert.deepEqual([...f.row(1).querySelectorAll('td')].map(cell => cell.textContent), ['v=20', 'd=40']);
 		}
 		finally { f.destroy(); }
 	});

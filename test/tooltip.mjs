@@ -1264,30 +1264,22 @@ describe('tooltip', () => {
 		assert.equal(b[0].isConnected, false);
 	});
 
-	it('owns separate snapshots when every values callback reuses one mutable record', async () => {
-		const record = {};
-		const { u } = await plot({ legend: {useValues: true}, series: multiSeries((self, si, idx) => {
-			for (const key of Object.keys(record)) delete record[key];
-			Object.assign(record, idx == null ? { Sum: si * 100 } : { Value: self.data?.[si]?.[idx], Double: si + idx });
-			return record;
-		}) });
+	it('keeps stats and live values independent when formatters return immutable records', async () => {
+		const { u } = await plot({
+			legend: {useValues: true},
+			series: multiSeries((self, si, idx) => Object.freeze(values(self, si, idx))),
+		});
 		u.setLegend({ idx: 1 });
-		const stat = u.legend.values[1], live = u.tooltip.values[1];
-		assert.notEqual(stat, record);
-		assert.notEqual(live, record);
-		assert.notEqual(stat, live);
-		assert.notEqual(u.tooltip.values[1], u.tooltip.values[2]);
-		assert.deepEqual(stat, { Sum: 100 });
-		assert.deepEqual(live, { Value: 20, Double: 2 });
+		assert.deepEqual(headers(stats(u)), ['', 'Sum']);
+		assert.deepEqual(headers(tooltip(u)), ['', 'Value', 'Double']);
+		assert.deepEqual(cells(tooltip(u)), [['20', '40'], ['50', '100']]);
 		u.setSeries(2, { show: false });
 		await commit();
-		assert.deepEqual(u.tooltip.values[1], { Value: 20, Double: 2 });
-		assert.deepEqual(cells(stats(u)), [['100'], ['200']]);
+		assert.deepEqual(u.tooltip.values.slice(1), [{ Value: 20, Double: 40 }, { Value: 50, Double: 100 }]);
+		assert.deepEqual(cells(stats(u)), [['60'], ['150']]);
 		u.setLegend({ idx: 2 });
-		assert.deepEqual(cells(tooltip(u)), [['30', '3'], ['60', '4']]);
-		assert.deepEqual(u.legend.values.slice(1), [{ Sum: 100 }, { Sum: 200 }]);
-		assert.deepEqual(stat, { Sum: 100 });
-		assert.deepEqual(live, { Value: 20, Double: 2 });
+		assert.deepEqual(cells(tooltip(u)), [['30', '60'], ['60', '120']]);
+		assert.deepEqual(u.legend.values.slice(1), [{ Sum: 60 }, { Sum: 150 }]);
 	});
 
 	it('changes independent stats and live column schemas without remounting either table', async () => {
@@ -1438,13 +1430,12 @@ describe('tooltip', () => {
 			u.setData([[0, 1, 2], [1, 2, 3], [4, 5, 6]], false);
 			u.setScale('x', { min: 0.5, max: 1.5 });
 			u.setSeries(2, { show: false });
-		}, true);
+		});
 		assert.deepEqual(calls, [1, 2]);
 		assert.deepEqual(cells(stats(u)), [['6'], ['15']]);
 		assert.deepEqual(cells(tooltip(u)), [['2', '4'], ['5', '10']]);
 		assert.equal(rows(tooltip(u))[1].classList.contains('u-off'), true);
-		u.batch(() => u.setLegend({ idx: 2 }), true);
-		await commit();
+		u.batch(() => u.setLegend({ idx: 2 }));
 		assert.deepEqual(seen.at(-1), [2, null, [['3', '6'], ['6', '12']]]);
 		assert.deepEqual(cells(stats(u)), [['6'], ['15']]);
 		await commit();

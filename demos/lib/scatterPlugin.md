@@ -130,7 +130,7 @@ The plugin does not change `cursor.points.size`.
 Each draw reserves one Flatbush slot per data point in each visible, selected series.
 The point builder records bounds in canvas coordinates. Skipped points have empty slots and cannot produce hits.
 The plugin uses one range per series to map slots to data indices. It does not store a separate ID per point.
-A filter array must remain unchanged until the next draw. It cannot contain more entries than the series has data points.
+For a different selection, return a new filter array. The array cannot contain more entries than the series has data points.
 On `u.destroy()`, the plugin releases its references to the Flatbush index and the filter arrays.
 
 The first cursor query inside the plot finishes the new index.

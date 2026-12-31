@@ -136,27 +136,20 @@ describe('legend selection', () => {
 		assert.deepEqual(u.series.slice(1).map(s => s.show), [true, true, true, true]);
 	});
 
-	it('reuses the comparator wrapper when sort direction changes', async () => {
-		let candidates, descending = true;
+	it('updates the selection and visible rows when sort direction changes', async () => {
+		let descending = true;
 		const { u } = await plot({ legend: {
 			sort: (u, a, b) => descending ? b - a : a - b,
-			limit(u, indices) { candidates = indices; return [0, indices.length]; },
 		} });
-		const wrappers = [];
-		Object.defineProperty(candidates, 'sort', {
-			value(compare) {
-				wrappers.push(compare);
-				return Array.prototype.sort.call(this, compare);
-			},
-		});
-		u.setLegend({ idx: 0 });
-		u.setLegend({ idx: 1 });
-		expectSelection(u, [4, 3, 2, 1]);
+		for (const idx of [0, 1]) {
+			u.setLegend({ idx });
+			expectSelection(u, [4, 3, 2, 1]);
+		}
+		await frame();
+		assert.deepEqual(rowLabels(u), ['Time', 'Delta', 'Gamma', 'Beta', 'Alpha']);
 		descending = false;
 		u.setLegend({});
 		expectSelection(u, [1, 2, 3, 4]);
-		assert.equal(wrappers.length, 3);
-		assert.ok(wrappers.every(compare => compare === wrappers[0]));
 		await frame();
 		assert.deepEqual(rowLabels(u), labels);
 	});
@@ -180,30 +173,25 @@ describe('legend selection', () => {
 		assert.deepEqual(rows(u).map(cells), [['1'], ['10'], ['--'], ['--'], ['75']]);
 	});
 
-	for (const deferred of [false, true]) {
-		it(`passes the series index and options to hooks in order with deferred hooks=${deferred}`, async () => {
-			const { u } = await plot();
-			const observed = [];
-			const opts = { show: true };
-			u.hooks.setSeries = [
-				function(self, si, options) {
-					assert.equal(this, null);
-					assert.equal(self, u);
-					assert.equal(si, 1);
-					assert.equal(options, opts);
-					observed.push('first');
-				},
-				() => observed.push('last'),
-			];
-			u.batch(() => u.setSeries(1, opts), deferred);
-			if (deferred) {
-				assert.deepEqual(observed, []);
-				await Promise.resolve();
-			}
+	it('passes the series index and options to hooks in order inside a batch', async () => {
+		const { u } = await plot();
+		const observed = [];
+		const opts = { show: true };
+		u.hooks.setSeries = [
+			function(self, si, options) {
+				assert.equal(this, null);
+				assert.equal(self, u);
+				assert.equal(si, 1);
+				assert.equal(options, opts);
+				observed.push('first');
+			},
+			() => observed.push('last'),
+		];
+		u.batch(() => {
+			u.setSeries(1, opts);
 			assert.deepEqual(observed, ['first', 'last']);
 		});
-	}
-
+	});
 
 	it('breaks comparator ties by original series index rather than the previous display order', async () => {
 		let tied = false;

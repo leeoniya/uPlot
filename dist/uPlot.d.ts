@@ -78,8 +78,8 @@ declare class uPlot {
 	 * Set recalcAxes = true to refresh splits, values, and emphasis even if the scale bounds stay the same. */
 	redraw(rebuildPaths?: boolean, recalcAxes?: boolean): void;
 
-	/** batches operations synchronously, without the implicit microtask queue */
-	batch(txn: Function, deferHooks?: boolean): void;
+	/** Calls txn with the plot and commits pending updates synchronously. Hooks run at their usual points in the update. */
+	batch(txn: Function): void;
 
 	/** destroys DOM, removes resize & scroll listeners, etc. */
 	destroy(): void;
@@ -640,7 +640,7 @@ declare namespace uPlot {
 	}
 
 	export namespace Cursor {
-		export type LeftTop              = [left: number, top: number];
+		export type LeftTop              = readonly [left: number, top: number];
 
 		export type MouseListener        = (e: MouseEvent) => void;
 
@@ -667,7 +667,7 @@ declare namespace uPlot {
 			export type Show   = boolean | ((self: uPlot, seriesIdx: number) => HTMLElement);
 			export type Size   = number  | ((self: uPlot, seriesIdx: number) => number);
 			/** Returns cursor marker bounds in CSS pixels relative to the plot area. A zero width or height hides the marker. */
-			export type BBox   = (self: uPlot, seriesIdx: number) => uPlot.BBox;
+			export type BBox   = (self: uPlot, seriesIdx: number) => Readonly<uPlot.BBox>;
 			export type Width  = number  | ((self: uPlot, seriesIdx: number, size: number) => number);
 			export type Stroke = CanvasRenderingContext2D['strokeStyle'] | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['strokeStyle']);
 			export type Fill   = CanvasRenderingContext2D['fillStyle']   | ((self: uPlot, seriesIdx: number) => CanvasRenderingContext2D['fillStyle']);
@@ -729,7 +729,7 @@ declare namespace uPlot {
 			}
 
 			export interface Filters {
-				/** filters emitted events */
+				/** Filters outgoing events only when a sync key is configured. */
 				pub?: Filter;
 				/** filters received events */
 				sub?: Filter;
@@ -859,12 +859,12 @@ declare namespace uPlot {
 	}
 
 	/**
-	 * Custom scanners for asinh scales must return [min, max, minAbs]. Scanners can reuse the tuple on the next call.
+	 * Custom scanners for asinh scales must return [min, max, minAbs]. Reuse a tuple only for unchanged results.
 	 * For built-in scans, minAbs is the smallest absolute value strictly greater than scale.scan.minAbs, or null if none qualifies.
 	 * The cutoff does not exclude values from min/max.
 	 * The third element is optional in this type to permit pairs for other distributions.
 	 */
-	export type ScanResult = [min: number | null, max: number | null, minAbs?: number | null];
+	export type ScanResult = readonly [min: number | null, max: number | null, minAbs?: number | null];
 
 	export namespace Scale {
 		export type Auto = boolean | ((self: uPlot, viaAutoScaleX: boolean) => boolean);
@@ -1401,7 +1401,7 @@ declare namespace uPlot {
 		}
 
 		/** must return an array of same length as splits, e.g. via splits.map() */
-		export type Filter = (self: uPlot, splits: number[], axisIdx: number, foundSpace: number, foundIncr: number) => (number | null)[];
+		export type Filter = (self: uPlot, splits: readonly number[], axisIdx: number, foundSpace: number, foundIncr: number) => readonly (number | null)[];
 
 		/** Both orientations pass the formatted tick labels, or an empty array if there are no ticks. */
 		export type SizeCallback = (self: uPlot, values: Axis.StaticValues, axisIdx: number) => number;
@@ -1427,19 +1427,19 @@ declare namespace uPlot {
 
 		export type Space = number | ((self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, plotDim: number) => number);
 
-		export type Incrs = number[] | ((self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, fullDim: number, minSpace: number) => number[]);
+		export type Incrs = readonly number[] | ((self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, fullDim: number, minSpace: number) => readonly number[]);
 
 		/** uPlot reuses splits for the same bounds, increment, pixel spacing, forceMin, and asinh threshold.
 		 * After setData(), the callback runs again on the next layout. For changes to other inputs, call redraw(false, true). */
-		export type SplitsCallback = (self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, foundIncr: number, foundSpace: number, forceMin?: boolean) => number[];
+		export type SplitsCallback = (self: uPlot, axisIdx: number, scaleMin: number, scaleMax: number, foundIncr: number, foundSpace: number, forceMin?: boolean) => readonly number[];
 
-		export type Splits = number[] | SplitsCallback;
+		export type Splits = readonly number[] | SplitsCallback;
 
-		export type StaticValues = (string | number | null)[];
+		export type StaticValues = readonly (string | number | null)[];
 
 		/** Without a label filter, uPlot reuses values for the same splits and increment, even if foundSpace changes.
 		 * For changes to other inputs, call redraw(false, true). */
-		export type DynamicValues = (self: uPlot, splits: number[], axisIdx: number, foundSpace: number, foundIncr: number) => StaticValues;
+		export type DynamicValues = (self: uPlot, splits: readonly number[], axisIdx: number, foundSpace: number, foundIncr: number) => StaticValues;
 
 		export type TimeValuesConfig = (string | number | null)[][];
 
@@ -1471,7 +1471,7 @@ declare namespace uPlot {
 			Outside = 2,
 		}
 
-		export type Rotate = number | ((self: uPlot, values: (string | number)[], axisIdx: number, foundSpace: number) => number);
+		export type Rotate = number | ((self: uPlot, values: readonly (string | number)[], axisIdx: number, foundSpace: number) => number);
 
 		interface OrthoLines {
 			/** on/off */

@@ -122,17 +122,9 @@
 								strokeWidth,
 								idx0,
 								idx1,
-								span: {
-									left: Infinity,
-									right: -Infinity,
-									box: {
-										left: -10,
-										top: round((round(yOff + y0) - yOff) / u.pxRatio),
-										width: 0,
-										height: round(round(hgt) / u.pxRatio),
-										didx: null,
-									},
-								},
+								top: round((round(yOff + y0) - yOff) / u.pxRatio),
+								height: round(round(hgt) / u.pxRatio),
+								span: {left: Infinity, right: -Infinity, box: null},
 							};
 
 							// draw spans
@@ -240,7 +232,6 @@
 				const emptyBox = {left: -10, top: -10, width: 0, height: 0};
 
 				let yMids = Array(count).fill(0);
-				let ySplits = Array(count).fill(0);
 
 				let fmtDate = uPlot.fmtDate('{YYYY}-{MM}-{DD} {HH}:{mm}:{ss}');
 				let legendTimeValueNode = null;
@@ -283,8 +274,7 @@
 										return null;
 
 									let dataY = u.data[seriesIdx];
-									let span = lane.span;
-									let box = span.box;
+									let {span, top, height} = lane;
 
 									if (mode == 1) {
 										if (cx < span.left || cx >= span.right) {
@@ -306,12 +296,12 @@
 											// Cache gaps too, so moving through them does not repeat the scan.
 											span.left = left;
 											span.right = right;
-											box.left = round(left / u.pxRatio);
-											box.width = round((right - left) / u.pxRatio);
-											box.didx = dataY[ix] == null ? null : ix;
+											span.box = dataY[ix] == null ? null : {
+												left: round(left / u.pxRatio), top, width: round((right - left) / u.pxRatio), height, didx: ix,
+											};
 										}
 
-										hovered[iy] = box.didx == null ? null : box;
+										hovered[iy] = span.box;
 									}
 									else {
 										// An aligned cell can extend into the neighboring sample's half-column.
@@ -321,10 +311,9 @@
 
 											let left = round(xPos(u, ix) - lane.xShift) - u.bbox.left;
 											if (cx >= left && cx <= left + lane.barWid) {
-												box.left = round(left / u.pxRatio);
-												box.width = round(lane.barWid / u.pxRatio);
-												box.didx = ix;
-												hovered[iy] = box;
+												if (span.box?.didx != ix)
+													span.box = {left: round(left / u.pxRatio), top, width: round(lane.barWid / u.pxRatio), height, didx: ix};
+												hovered[iy] = span.box;
 												break;
 											}
 										}
@@ -392,6 +381,7 @@
 
 						uPlot.assign(opts.axes[1], {
 							splits: (u, axisIdx) => {
+								let ySplits = Array(count);
 								walk(null, count, u.bbox.height, (iy, y0, hgt) => {
 									// vertical midpoints of each series' timeline (stored relative to .u-over)
 									yMids[iy] = round(y0 + hgt / 2);

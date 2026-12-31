@@ -18,7 +18,7 @@ The implementation separates automatic recalculation from data scanning. It also
 
 `scale.scan` accepts a boolean, a cutoff object, or a callback. For range arrays with two fixed bounds, `scan` defaults to false. For other ranges, `scan` defaults to true, even with `auto: false`.
 
-The scanner receives `(self, scaleKey, i0, i1, viaAutoScaleX)` once per independent range calculation. It returns `[min, max]`, or `[min, max, minAbs]` for asinh. The caller can reuse the result array on the next call. Tick-aware layout keeps its own copy of the two extrema.
+The scanner receives `(self, scaleKey, i0, i1, viaAutoScaleX)` once per independent range calculation. It returns `[min, max]`, or `[min, max, minAbs]` for asinh. Tick-aware layout keeps the tuple by reference. A scanner can [reuse an unchanged result](callback-ownership-audit.md).
 
 `u.setRange(scaleKey, min, max)` sets scale bounds. Concrete bounds bypass `scale.range()`, while null bounds request calculation.
 `u.setScale(scaleKey, {min, max})` is the object-form API with the same bound rules.

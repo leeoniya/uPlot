@@ -11,28 +11,17 @@ The stacking-specific invalidation regression and the bar-radius defect are reso
 
 | Item | Status |
 | --- | --- |
-| Deferred batch hooks can run after data disposal | Accepted legacy behavior, no fix planned |
+| Deferred batch hooks ran after data disposal | [Removed the optional flag](react-deferred-batch-hooks.md) |
 | Full restacking and global path invalidation | Accepted simplicity tradeoff |
 | Baseline storage for all integrated bar stacks | Accepted memory tradeoff |
 | One overlapping stack in the grouped-bars plugin | Accepted demo constraint |
 
-## Accepted: deferred batch hooks and data disposal
+## Resolved: deferred batch hooks and data disposal
 
-With `cache: {data: false}`, this call can dispose data before deferred hooks run:
+With `cache: {data: false}`, the former `batch(fn, true)` committed the update before it delivered hooks in a microtask.
+The commit cleared `u.data` and `u._data` and set `u._base` to `null` before the deferred `draw` hook ran.
 
-```js
-u.batch(() => u.setData(nextData), true);
-```
-
-The deferred `draw` hook can observe empty `u.data` and `u._data`, plus `u._base === null`.
-`batch()` calls `_commit()` before the microtask that runs `flushHooks()`.
-Automatic disposal occurs inside `_commit()`.
-
-This behavior also occurs upstream. `batch(..., true)` is a legacy API.
-The accepted direction permits lifecycle changes and does not require preservation of its former expectations.
-No compatibility fix is planned for this combination.
-
-Ordinary draw hooks still receive final endpoints and baselines before automatic disposal.
+With `batch(fn)`, draw hooks receive final endpoints and baselines before automatic disposal.
 If cursor focus requires a repaint, uPlot retains the arrays until that repaint finishes.
 
 ## Accepted tradeoffs

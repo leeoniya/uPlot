@@ -119,7 +119,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	let cssToCanX, cssToCanY, cssLeft, cssTop;
 	// Cursor boxes use CSS pixels. The empty box hides the cursor point after a miss.
 	const emptyBox = hover && { left: -10, top: -10, width: 0, height: 0 };
-	const box = hover && { left: 0, top: 0, width: 0, height: 0 };
+	let box = emptyBox;
 
 	function invalidate() {
 		ready = false;
@@ -340,17 +340,14 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 	}
 
 	function select(i, col, row) {
-		const x0 = x.pixels[col], width = x.pixels[col + 1] - x0, y0 = y.pixels[row + 1];
-		box.left = x0 / cssToCanX - cssLeft;
-		box.top = y0 / cssToCanY - cssTop;
-		box.width = width / cssToCanX;
-		if (cellGap > 0 && width > cellGap * cssToCanX && paintHeights[row] > 0) {
-			box.left += cellGap / 2;
-			box.top += cellGap / 2;
-			box.width -= cellGap;
-			box.height = paintHeights[row] / cssToCanY;
-		}
-		else box.height = (y.pixels[row] - y0) / cssToCanY;
+		const x0 = x.pixels[col], w = x.pixels[col + 1] - x0, y0 = y.pixels[row + 1];
+		const gap = cellGap > 0 && w > cellGap * cssToCanX && paintHeights[row] > 0 ? cellGap : 0;
+		const left = x0 / cssToCanX - cssLeft + gap / 2;
+		const top = y0 / cssToCanY - cssTop + gap / 2;
+		const width = w / cssToCanX - gap;
+		const height = (gap ? paintHeights[row] : y.pixels[row] - y0) / cssToCanY;
+		if (box.left != left || box.top != top || box.width != width || box.height != height)
+			box = { left, top, width, height };
 		return hit = i;
 	}
 

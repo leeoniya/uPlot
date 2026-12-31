@@ -39,7 +39,7 @@ function pointHover(batch, disp) {
 	const initialIdxs = [];
 	const owned = new WeakSet();
 	const emptyBox = {left: 0, top: 0, width: 0, height: 0};
-	const box = {...emptyBox};
+	let box, boxId;
 	let queryLeft, queryTop;
 	let cssToCanvasX, cssToCanvasY, cssLeft, cssTop, cssWidth, cssHeight;
 	let hoverIndex = null;
@@ -51,6 +51,7 @@ function pointHover(batch, disp) {
 
 	function clearHover() {
 		hoverSeries = hoverDataIdx = null;
+		boxId = -1;
 		indexReady = false;
 		queryLeft = NaN;
 		ranges.length = nextSlot = 0;
@@ -114,7 +115,7 @@ function pointHover(batch, disp) {
 		}
 		const cx = (cssLeft + left) * cssToCanvasX;
 		const cy = (cssTop + top) * cssToCanvasY;
-		let diameter = Infinity, dist = Infinity, bestId = -1;
+		let diameter = Infinity, dist = Infinity, bestId = -1, bestX, bestY, bestHeight;
 		hoverIndex.search(cx, cy, cx, cy, (id, x0, y0, x1, y1) => {
 			const w = x1 - x0;
 			if (w == 0 || w > diameter) return false;
@@ -131,13 +132,19 @@ function pointHover(batch, disp) {
 				hoverSeries = range.si;
 				const offset = id - range.start;
 				hoverDataIdx = range.indices == null ? offset : range.indices[offset];
-				box.left = x0 / cssToCanvasX - cssLeft;
-				box.top = y0 / cssToCanvasY - cssTop;
-				box.width = w / cssToCanvasX;
-				box.height = (y1 - y0) / cssToCanvasY;
+				bestX = x0;
+				bestY = y0;
+				bestHeight = y1 - y0;
 			}
 			return false; // Do not collect candidate IDs.
 		});
+		if (bestId >= 0 && bestId != boxId) {
+			boxId = bestId;
+			box = {
+				left: bestX / cssToCanvasX - cssLeft, top: bestY / cssToCanvasY - cssTop,
+				width: diameter / cssToCanvasX, height: bestHeight / cssToCanvasY,
+			};
+		}
 	}
 
 	function dataIdx(u, si) {

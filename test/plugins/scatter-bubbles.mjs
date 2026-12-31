@@ -1067,6 +1067,7 @@ describe('scatter demo bubbles', () => {
 			const before = paint.slice(0, paint.indexOf(arcs[0]));
 			const [dx, dy] = before.findLast(e => e.name == 'translate').args;
 			const width = before.findLast(e => e.name == 'lineWidth').args;
+			const hits = [];
 			for (let di = 0; di < 4; di++) {
 				const pos = center(u, 1, di);
 				u.setCursor({
@@ -1077,10 +1078,11 @@ describe('scatter demo bubbles', () => {
 				const [x, y, radius] = arcs[di].args;
 				const r = radius + width / 2;
 				const expected = cssBox(u, [x + dx - r, y + dy - r, x + dx + r, y + dy + r]);
-				const bounds = u.series[1].points.bbox(u, 1);
-				for (const key in expected) close(bounds[key], expected[key]);
+				hits.push([u.series[1].points.bbox(u, 1), expected]);
 				expectBox(u, 1, expected);
 			}
+			for (const [bounds, expected] of hits)
+				for (const key in expected) close(bounds[key], expected[key]);
 			assert.equal(index.finishes, 1);
 			assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 100]);
 			assert.deepEqual([u.scales.y2.min, u.scales.y2.max], [-100, 0]);

@@ -427,6 +427,15 @@ describe('DOM options', () => {
 		assert.deepEqual([u.scales.x.min, u.scales.x.max], [0, 100]);
 	});
 
+	it('skips publication filters without a sync key', async () => {
+		const u = plot({ cursor: { sync: { filters: { pub: () => assert.fail('no sync group') } } } });
+		await Promise.resolve();
+		u.setCursor({ left: 250, top: 175 }, true, true);
+		assert.equal(u.cursor.idx, 2);
+		u.setSeries(1, { show: false }, true, true);
+		assert.equal(u.series[1].show, false);
+	});
+
 	it('preserves mouse and series sync without over', async () => {
 		const key = 'dom-options-no-over-sync';
 		const source = plot({ legend: { show: false }, cursor: {

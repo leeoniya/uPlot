@@ -96,7 +96,7 @@ If any active horizontal axis has a size callback, layout selects all horizontal
 
 All independent scales use the cached scanner by default, except for range arrays with two fixed bounds. The scheduler consults `auto()` for implicit updates. The scanner never repeats that decision. Two explicit bounds still bypass the range scan.
 
-Tick-aware layout copies the two extrema from the scanner result. A custom scanner can reuse the result array on its next call.
+Tick-aware layout retains the scanner result by reference. A custom scanner can [reuse an unchanged tuple](callback-ownership-audit.md).
 
 The scanner preserves raw X endpoints. For aligned log X data `[-2, 0, 2, 10]`, both the default scanner and its wrapper pass `[-2, 10]` to `range()`. Explicit `uPlot.scan()` calls on that scale now return the same extrema. Other log scans still exclude nonpositive values.
 
@@ -121,7 +121,7 @@ The scale records `scan: false` before normalization. All asinh threshold callba
 1. **Determine eligibility once.** A derived scale and its parent require ordinary ranging. `initScale()` clears the parent’s `_policyY` before the child inherits it. Only the designated axis sets `_axisY`. This removes the `Object.values(scales).some(...)` search for each candidate axis.
 2. **Remove the redundant fill check.** `initSeriesPaths()` always supplies a callable `series.fill`. The line builder only needs to distinguish an omitted fill from a configured one. A band can also require a fill.
 3. **Reuse the empty gap input.** `lineBuilder()` passes `EMPTY_ARR` to the refiner when the stroke detects no gaps. The module freezes that array once. A callback cannot change the shared input for other series or charts. Nonempty inputs remain read-only by contract, without a freeze per interval.
-4. **Align the point and paint types with the renderer.** `points.filter` receives the result of `points.show`, including `undefined`. Series and point paint callbacks can return `null` or `undefined`. The builder receives read-only indices. A filter can still update its own list between draws.
+4. **Align the point and paint types with the renderer.** `points.filter` receives the result of `points.show`, including `undefined`. Series and point paint callbacks can return `null` or `undefined`. The builder receives read-only indices. A filter returns a new list for a new selection.
 
 **Compatibility:** Without a designated axis, the private `_axisY` flag can be unset instead of `false`. The log heatmap test was the only failure in the first full run. It now verifies that tick-aware ranging is inactive and compares the actual ticks with the native log splitter.
 
@@ -670,7 +670,7 @@ Only callers that override the bottom `size` callback need to review the new arg
 
 Two scales returned `[2, 7]` and `[120, 170]` through the same array. Both displayed `[100, 180]` instead of `[0, 8]` and `[100, 180]`. After a change to the array and a resize, both displayed `[750, 950]` without another scan. This occurred before and after the PR.
 
-**Adopted:** `sc._rawY = [minMax[0], minMax[1]]` keeps both ranges independent across a resize. This costs one extra pair per tick-aware scan, not per sample or resize. No new restriction on scanner results is necessary.
+**[Superseded by the callback ownership decision](callback-ownership-audit.md):** The original fix copied both extrema into `sc._rawY` on each tick-aware scan. The current contract excludes the shared, mutable tuple in this example.
 
 **Automatic updates and scans.** `setScales()` calls `auto()` to schedule an implicit update. At `14539779`, the default Y scanner `scanAuto()` asked again after the X window changed. A callback that reads `u.series[0].idxs[0] === 0` returned `true` for `[0, 4]` and `false` for `[1, 3]` in one zoom. The range callback received `[null, null]` instead of `[20, 40]`. This does not require a stateful callback. Two policy calls do not mean two data scans.
 

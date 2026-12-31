@@ -18,7 +18,7 @@ async function plot(mode, alpha = 0.25, promote = false) {
 		padding: [0, 0, 0, 0],
 		axes: [{ show: false }, { show: false }],
 		focus: { alpha, promote },
-		cursor: { sync: { filters: { pub(type, self, i, opts) {
+		cursor: { sync: { key: `set-series-${mode}`, filters: { pub(type, self, i, opts) {
 			if (type == 'setSeries')
 				publications.push([i, opts.show]);
 			return false;

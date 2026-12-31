@@ -85,12 +85,10 @@ function assertOnePass(input, i0 = 0, i1 = input.values.length - 1) {
 		'each requested value must be read exactly once');
 }
 
-function customScan(result) {
-	return u => {
-		[owner(u).min, owner(u).max] = result;
-		[u.series[1].min, u.series[1].max] = result;
-		return result;
-	};
+function customScan(u, result) {
+	[owner(u).min, owner(u).max] = result;
+	[u.series[1].min, u.series[1].max] = result;
+	return result;
 }
 
 describe('asinh scale scan', () => {
@@ -450,14 +448,14 @@ describe('asinh scale scan', () => {
 		for (const minAbs of [4, null]) {
 			it(`mode ${mode}: consumes custom scan minAbs ${minAbs} without fallback reads`, async () => {
 				const input = tracked([-8, -2, 0, 3, 8]);
-				const result = [-8, 8, minAbs];
-				const u = makePlot(mode, input.data, { scan: customScan(result) });
+				let result = [-8, 8, minAbs];
+				const u = makePlot(mode, input.data, { scan: u => customScan(u, result) });
 				try {
 					await Promise.resolve();
 					assert.equal(u.scales.y._asinh, minAbs ?? 1);
 					assertCutoff(u, 'y', 0);
 					assert.deepEqual(input.reads, []);
-					result[2] = minAbs == null ? 5 : null;
+					result = [-8, 8, minAbs == null ? 5 : null];
 					u.redraw();
 					await Promise.resolve();
 					assert.equal(u.scales.y._asinh, result[2] ?? 1);
@@ -470,8 +468,9 @@ describe('asinh scale scan', () => {
 
 		it(`mode ${mode}: preserves custom triple extrema on initialization and redraw without reading data`, async () => {
 			const input = tracked([-8, -2, 0, 3, 8]);
+			const result = [-100, 100, 3];
 			const u = makePlot(mode, input.data, {
-				scan: customScan([-100, 100, 3]),
+				scan: u => customScan(u, result),
 				range: (u, min, max) => [min, max],
 			});
 			try {
@@ -626,7 +625,8 @@ describe('asinh scale scan', () => {
 	});
 
 	it('shared X consumes custom triples without a fallback scan or persistent aggregate', async () => {
-		const result = [-9, 8, 7], calls = [];
+		const calls = [];
+		let result = [-9, 8, 7];
 		const u = new uPlot({
 			width: 400,
 			height: 200,
@@ -646,7 +646,7 @@ describe('asinh scale scan', () => {
 		try {
 			for (const minAbs of [7, null, 5]) {
 				if (minAbs != 7) {
-					result[2] = minAbs;
+					result = [-9, 8, minAbs];
 					u.setScale('x', { min: null, max: null });
 				}
 				await Promise.resolve();

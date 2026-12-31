@@ -48,7 +48,7 @@ The sequence at this checkpoint was:
 
 - Canvas-coordinate conversions disagreed during a pending pixel-ratio change. `posToVal()` now uses the same rounded pixel rectangle as `valToPos()`.
 - A synchronous `batch()` left an obsolete queued callback that caused a second draw. Callback identity now prevents obsolete callbacks from running.
-- An obsolete callback also cannot consume later work out of microtask order. Regression tests cover later queued work and deferred hooks.
+- An obsolete callback also cannot consume later work out of microtask order. Regression tests cover later queued work and synchronous hook delivery.
 
 ### Cursor marker alignment
 

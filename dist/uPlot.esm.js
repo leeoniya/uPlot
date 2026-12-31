@@ -1132,12 +1132,7 @@ function cursorPointStroke(self, si) {
 function cursorPointSize(self, si) {
 	return self.series[si].points.size;
 }
-const moveTuple = [0, 0];
-function cursorMove(self, mouseLeft1, mouseTop1) {
-	moveTuple[0] = mouseLeft1;
-	moveTuple[1] = mouseTop1;
-	return moveTuple;
-}
+const cursorMove = (self, left, top) => [left, top];
 function filtBtn0(self, targ, handle, onlyTarg = true) {
 	return (e) => {
 		e.button == 0 && (!onlyTarg || e.target == targ) && handle(e);
@@ -1836,7 +1831,9 @@ function createLegendTemplate(self, opts, keys, multi) {
 
 // src/legend-dom.js
 function columnKeys(columns) {
-	return columns ? Object.keys(columns) : [];
+	const keys = [];
+	for (const key in columns) keys.push(key);
+	return keys;
 }
 function createLegend(self, parent, opts) {
 	const { series, legend } = opts;
@@ -3122,7 +3119,7 @@ function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys) {
 				}
 				axis._emphs = any ? _emphs : null;
 			}
-			if (filter) splits = axis.filter(self, emph?.show ? splits.slice() : splits, i, _space, _incr);
+			if (filter) splits = axis.filter(self, splits, i, _space, _incr);
 			axis._prevValues = axis._valueWidths && values;
 			values = axis._values = axis.values(self, splits, i, _space, _incr);
 		}
@@ -3517,7 +3514,6 @@ function uPlot(opts, data, then) {
 	let shouldRenderStats = showStats;
 	let shouldSetLegendColumns = false;
 	const multiValStats = showStats && legend.useValues === true;
-	const legendValuesPrev = [];
 	const statsCandidates = showStats ? selectionBuffer(legend) : null;
 	let liveCandidates = liveView?.candidates;
 	let shouldSelectLegend = true;
@@ -3596,7 +3592,6 @@ function uPlot(opts, data, then) {
 			if (multi) for (let k in series[first]?.values(self, first, 0)) cols[k] = "--";
 			(showTooltip ? group.table : legendView)?.setColumns(cols, multi);
 		}
-		legendValuesPrev.length = 0;
 	}
 	if (live) setLegendColumns();
 	function requestLegendUpdate() {
@@ -3611,10 +3606,8 @@ function uPlot(opts, data, then) {
 		}
 		if (legend.useValues != null) for (let i = 1; i < series.length; i++) {
 			let s = series[i];
-			if (multiValStats) {
-				let vals = s.values(self, i, null);
-				legend.values[i] = vals != null ? assign({}, vals) : vals;
-			} else {
+			if (multiValStats) legend.values[i] = s.values(self, i, null);
+			else {
 				let vals = legend.values[i] ??= {};
 				vals._ = s.value(self, null, i, null) ?? "--";
 			}
@@ -4175,7 +4168,7 @@ function uPlot(opts, data, then) {
 		let sc = scales[key];
 		let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
 		if (result == null) {
-			sc._raw = [minMax[0], minMax[1]];
+			sc._raw = minMax;
 			shouldLayout = true;
 		} else {
 			if (sc.distr == 4) result._scanAbs = minMax[2];
@@ -4696,13 +4689,6 @@ function uPlot(opts, data, then) {
 		}
 		if (position) tooltipPosition?.update();
 	}
-	let deferHooks = false;
-	let hooksQueue = [];
-	function flushHooks() {
-		deferHooks = false;
-		for (let args of hooksQueue) fire(...args);
-		hooksQueue.length = 0;
-	}
 	function commit() {
 		if (!queuedCommit) {
 			let run = queuedCommit = () => {
@@ -4711,12 +4697,10 @@ function uPlot(opts, data, then) {
 			queueMicrotask(run);
 		}
 	}
-	function batch(fn, _deferHooks = false) {
+	function batch(fn) {
 		queuedCommit = true;
-		deferHooks = _deferHooks;
 		fn(self);
 		_commit();
-		if (_deferHooks && hooksQueue.length) queueMicrotask(flushHooks);
 	}
 	self.batch = batch;
 	function setCanvasSize() {
@@ -4800,8 +4784,13 @@ function uPlot(opts, data, then) {
 				for (let pt of cursorPts) {
 					let box = pt?.box;
 					if (box != null) {
-						box.left *= pctWid;
-						box.top *= pctHgt;
+						let { left, top, width, height } = box;
+						pt.box = {
+							left: left * pctWid,
+							top: top * pctHgt,
+							width,
+							height
+						};
 					}
 				}
 			}
@@ -5158,7 +5147,6 @@ function uPlot(opts, data, then) {
 	self.setLegend = setLegend;
 	function updateLegendValues() {
 		let changed = false;
-		let j = 0;
 		const { opts, members, multi, cols } = liveView;
 		const end = !true || members == null ? series.length : members.length + 1;
 		for (let k = mode == 1 && !multi ? 0 : 1; k < end; k++) {
@@ -5166,12 +5154,13 @@ function uPlot(opts, data, then) {
 			let s = series[i];
 			let idx = activeIdxs[i];
 			if (multi) {
-				let vals = s.values(self, i, idx) ?? cols;
-				opts.values[i] = showTooltip ? assign({}, vals) : vals;
-				for (let key in cols) {
-					let val = vals[key];
-					changed ||= val !== legendValuesPrev[j];
-					legendValuesPrev[j++] = val;
+				let prev = opts.values[i];
+				let vals = opts.values[i] = s.values(self, i, idx) ?? cols;
+				if (!changed && vals !== prev) {
+					for (let key in cols) if (vals[key] !== prev?.[key]) {
+						changed = true;
+						break;
+					}
 				}
 			} else {
 				let src = self.data[i];
@@ -5309,23 +5298,13 @@ function uPlot(opts, data, then) {
 					if (shouldSetLegend || cursorOnePt || getBBox != null) {
 						let pt = cursorPts[cursorOnePt ? 0 : i];
 						let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal != null));
-						let size;
-						if (getBBox == null) {
-							size = points.size(self, i);
-							if (owner) pt.box = null;
-						} else {
-							let b = getBBox(self, i);
-							if (owner) {
-								let box = pt.box ??= {};
-								box.left = b.left;
-								box.top = b.top;
-								box.width = b.width;
-								box.height = b.height;
-							}
-						}
+						let size, box = null;
+						if (getBBox == null) size = points.size(self, i);
+						else box = getBBox(self, i);
 						let fill = points.fill(self, i);
 						let stroke = points.stroke(self, i);
 						if (!owner) continue;
+						pt.box = box;
 						if (!cursorOnePt) placeCursorPoint(pt, i, size, fill, stroke);
 						else {
 							pointSeries = i;
@@ -5397,17 +5376,16 @@ function uPlot(opts, data, then) {
 				if (selectionChanged) fire("setLegend");
 			}
 		}
-		if (src == null && _pub) {
-			if (sync != null) {
-				let [xSyncKey, ySyncKey] = syncOpts.scales;
-				syncOpts.values[0] = xSyncKey != null ? posToVal(xIsH ? mouseLeft1 : mouseTop1, xSyncKey) : null;
-				syncOpts.values[1] = ySyncKey != null ? posToVal(xIsH ? mouseTop1 : mouseLeft1, ySyncKey) : null;
-			}
+		let publish = sync && _pub;
+		if (publish) {
+			let [xSyncKey, ySyncKey] = syncOpts.scales;
+			syncOpts.values[0] = xSyncKey != null ? posToVal(xIsH ? mouseLeft1 : mouseTop1, xSyncKey) : null;
+			syncOpts.values[1] = ySyncKey != null ? posToVal(xIsH ? mouseTop1 : mouseLeft1, ySyncKey) : null;
 			pubSync(mousemove, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, idx);
 		}
 		if (focusChanged) {
 			fire("setSeries", focusIdx, FOCUS_TRUE);
-			if (src == null && _pub && syncOpts.setSeries) pubSync("setSeries", focusIdx, FOCUS_TRUE);
+			if (publish && syncOpts.setSeries) pubSync("setSeries", focusIdx, FOCUS_TRUE);
 		}
 		_fire !== false && fire("setCursor");
 	}
@@ -5429,7 +5407,7 @@ function uPlot(opts, data, then) {
 	function mouseMove(e, src, _l, _t, _w, _h) {
 		if (cursor._lock) return;
 		if (dragging && e != null && e.movementX == 0 && e.movementY == 0) return;
-		cacheMouse(e, false, e != null && dragging, src, _l, _t, _w, _h);
+		cacheMouse(e, false, dragging, src, _l, _t, _w, _h);
 		updateCursor(e != null ? null : src, true, e != null);
 	}
 	function snapEdge(pos, dim) {
@@ -5441,6 +5419,10 @@ function uPlot(opts, data, then) {
 		if (e != null) {
 			_l = e.clientX - rect.left;
 			_t = e.clientY - rect.top;
+			if (snap) {
+				_l = snapEdge(_l, plotWidCss);
+				_t = snapEdge(_t, plotHgtCss);
+			}
 		} else {
 			if (_l < 0 || _t < 0) {
 				mouseLeft1 = mouseTop1 = -10;
@@ -5462,10 +5444,6 @@ function uPlot(opts, data, then) {
 				_l = _t;
 				_t = __l;
 			}
-		}
-		if (snap && (src == null || src.cursor.event.type == "mousemove")) {
-			_l = snapEdge(_l, plotWidCss);
-			_t = snapEdge(_t, plotHgtCss);
 		}
 		if (initial) {
 			rawMouseLeft0 = _l;
@@ -5615,15 +5593,8 @@ function uPlot(opts, data, then) {
 	}
 	const hooks = self.hooks = opts.hooks || {};
 	function fire(evName, a1, a2) {
-		if (deferHooks) hooksQueue.push([
-			evName,
-			a1,
-			a2
-		]);
-		else {
-			let fns = hooks[evName];
-			for (let i = 0, len = fns?.length ?? 0; i < len; i++) fns[i].call(null, self, a1, a2);
-		}
+		let fns = hooks[evName];
+		for (let i = 0, len = fns?.length ?? 0; i < len; i++) fns[i].call(null, self, a1, a2);
 	}
 	(opts.plugins || []).forEach((p) => {
 		for (let evName in p.hooks) hooks[evName] = (hooks[evName] || []).concat(p.hooks[evName]);
@@ -5648,7 +5619,7 @@ function uPlot(opts, data, then) {
 	cursor.sync = syncOpts;
 	const sync = syncOpts.key == null ? null : _sync(syncOpts.key);
 	function pubSync(type, x, y, w, h, i) {
-		if (syncOpts.filters.pub(type, self, x, y, w, h, i)) sync?.pub(type, self, x, y, w, h, i);
+		if (sync && syncOpts.filters.pub(type, self, x, y, w, h, i)) sync.pub(type, self, x, y, w, h, i);
 	}
 	sync?.sub(self);
 	function pub(type, src, x, y, w, h, i) {

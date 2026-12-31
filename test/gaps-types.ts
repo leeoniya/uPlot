@@ -22,7 +22,7 @@ const show: uPlot.Series.Points.Show = (_u, _si, _lo, _hi, gaps) => {
 	return true;
 };
 
-const indices = [0, 2];
+const indices = [0, 2] as const;
 const markers: uPlot.Series = {
 	stroke: () => null,
 	fill: () => undefined,
@@ -43,4 +43,3 @@ const markers: uPlot.Series = {
 		},
 	},
 };
-indices.push(4);

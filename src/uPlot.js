@@ -757,7 +757,6 @@ export default function uPlot(opts, data, then) {
 	let shouldSetLegendColumns = false;
 	const multiValStats = showStats && legend.useValues === true;
 
-	const legendValuesPrev = [];
 	const statsCandidates = showStats ? selectionBuffer(legend) : null;
 	let liveCandidates = liveView?.candidates;
 	let shouldSelectLegend = true;
@@ -856,7 +855,7 @@ export default function uPlot(opts, data, then) {
 			if (showTooltip || group.multi != multi)
 				opts.values.fill(null);
 			group.multi = multi;
-			// Copy only the column names. A formatter can reuse its record across views.
+
 			let cols = group.cols = multi ? {} : {_: LEGEND_DISP};
 			if (multi) {
 				for (let k in series[first]?.values(self, first, 0))
@@ -864,7 +863,6 @@ export default function uPlot(opts, data, then) {
 			}
 			(showTooltip ? group.table : legendView)?.setColumns(cols, multi);
 		}
-		legendValuesPrev.length = 0;
 	}
 
 	if (live)
@@ -886,10 +884,8 @@ export default function uPlot(opts, data, then) {
 		if (legend.useValues != null) {
 			for (let i = 1; i < series.length; i++) {
 				let s = series[i];
-				if (multiValStats) {
-					let vals = s.values(self, i, null);
-					legend.values[i] = vals != null ? assign({}, vals) : vals;
-				}
+				if (multiValStats)
+					legend.values[i] = s.values(self, i, null);
 				else {
 					let vals = legend.values[i] ??= {};
 					vals._ = s.value(self, null, i, null) ?? LEGEND_DISP;
@@ -1690,8 +1686,7 @@ export default function uPlot(opts, data, then) {
 		let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
 
 		if (result == null) {
-			// Layout reuses these extrema across resizes. The scanner can reuse its array immediately.
-			sc._raw = [minMax[0], minMax[1]];
+			sc._raw = minMax;
 			shouldLayout = true;
 		}
 		else {
@@ -2358,7 +2353,7 @@ export default function uPlot(opts, data, then) {
 
 			let ticks = axis.ticks;
 			let splits = _splits;
-			// Line filters must not see edits made by the ordinal label filter.
+			// Ordinal positions use indices, but line filters receive data values and spacing.
 			if (scale.distr == 2 && (ticks.show || axis.grid.show))
 				[splits, _incr] = ordinalTicks(splits, data0);
 
@@ -2508,17 +2503,6 @@ export default function uPlot(opts, data, then) {
 			tooltipPosition?.update();
 	}
 
-	let deferHooks = false;
-	let hooksQueue = [];
-
-	function flushHooks() {
-		deferHooks = false;
-
-		for (let args of hooksQueue)
-			fire(...args);
-
-		hooksQueue.length = 0;
-	}
 
 	function commit() {
 		if (!queuedCommit) {
@@ -2532,15 +2516,10 @@ export default function uPlot(opts, data, then) {
 	}
 
 	// manual batching (aka immediate mode), skips microtask queue
-	function batch(fn, _deferHooks = false) {
+	function batch(fn) {
 		queuedCommit = true;
-		deferHooks = _deferHooks;
-
 		fn(self);
 		_commit();
-
-		if (_deferHooks && hooksQueue.length)
-			queueMicrotask(flushHooks);
 	}
 
 	self.batch = batch;
@@ -2654,8 +2633,8 @@ export default function uPlot(opts, data, then) {
 				for (let pt of cursorPts) {
 					let box = pt?.box;
 					if (box != null) {
-						box.left *= pctWid;
-						box.top *= pctHgt;
+						let {left, top, width, height} = box;
+						pt.box = {left: left * pctWid, top: top * pctHgt, width, height};
 					}
 				}
 			}
@@ -3179,7 +3158,6 @@ export default function uPlot(opts, data, then) {
 
 	function updateLegendValues() {
 		let changed = false;
-		let j = 0;
 		const {opts, members, multi, cols} = liveView;
 		const end = !FEAT_TOOLTIP || members == null ? series.length : members.length + 1;
 		for (let k = mode == 1 && !multi ? 0 : 1; k < end; k++) {
@@ -3188,13 +3166,15 @@ export default function uPlot(opts, data, then) {
 			let idx = activeIdxs[i];
 
 			if (multi) {
-				let vals = s.values(self, i, idx) ?? cols;
-				opts.values[i] = showTooltip ? assign({}, vals) : vals;
-				// Callbacks can reuse records. Snapshot the fixed columns in series order.
-				for (let key in cols) {
-					let val = vals[key];
-					changed ||= val !== legendValuesPrev[j];
-					legendValuesPrev[j++] = val;
+				let prev = opts.values[i];
+				let vals = opts.values[i] = s.values(self, i, idx) ?? cols;
+				if (!changed && vals !== prev) {
+					for (let key in cols) {
+						if (vals[key] !== prev?.[key]) {
+							changed = true;
+							break;
+						}
+					}
 				}
 			}
 			else {
@@ -3394,27 +3374,17 @@ export default function uPlot(opts, data, then) {
 						let pt = cursorPts[cursorOnePt ? 0 : i];
 						let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal != null));
 
-						let size;
-						if (getBBox == null) {
+						let size, box = null;
+						if (getBBox == null)
 							size = points.size(self, i);
-							if (owner)
-								pt.box = null;
-						}
-						else {
-							// Callbacks can reuse one mutable box across series.
-							let b = getBBox(self, i);
-							if (owner) {
-								let box = pt.box ??= {};
-								box.left = b.left;
-								box.top = b.top;
-								box.width = b.width;
-								box.height = b.height;
-							}
-						}
+						else
+							box = getBBox(self, i);
+
 						let fill = points.fill(self, i);
 						let stroke = points.stroke(self, i);
 						if (!owner)
 							continue;
+						pt.box = box;
 						if (!cursorOnePt)
 							placeCursorPoint(pt, i, size, fill, stroke);
 						else {
@@ -3525,21 +3495,19 @@ export default function uPlot(opts, data, then) {
 				fire("setLegend");
 		}
 
-		if (src == null && _pub) {
-			if (sync != null) {
-				let [xSyncKey, ySyncKey] = syncOpts.scales;
+		let publish = sync && _pub;
+		if (publish) {
+			let [xSyncKey, ySyncKey] = syncOpts.scales;
 
-				syncOpts.values[0] = xSyncKey != null ? posToVal(xIsH ? mouseLeft1 : mouseTop1, xSyncKey) : null;
-				syncOpts.values[1] = ySyncKey != null ? posToVal(xIsH ? mouseTop1 : mouseLeft1, ySyncKey) : null;
-			}
+			syncOpts.values[0] = xSyncKey != null ? posToVal(xIsH ? mouseLeft1 : mouseTop1, xSyncKey) : null;
+			syncOpts.values[1] = ySyncKey != null ? posToVal(xIsH ? mouseTop1 : mouseLeft1, ySyncKey) : null;
 
 			pubSync(mousemove, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, idx);
 		}
 
-
 		if (focusChanged) {
 			fire("setSeries", focusIdx, FOCUS_TRUE);
-			if (src == null && _pub && syncOpts.setSeries)
+			if (publish && syncOpts.setSeries)
 				pubSync("setSeries", focusIdx, FOCUS_TRUE);
 		}
 
@@ -3582,7 +3550,7 @@ export default function uPlot(opts, data, then) {
 		if (dragging && e != null && e.movementX == 0 && e.movementY == 0)
 			return;
 
-		cacheMouse(e, false, e != null && dragging, src, _l, _t, _w, _h);
+		cacheMouse(e, false, dragging, src, _l, _t, _w, _h);
 
 		updateCursor(e != null ? null : src, true, e != null);
 	}
@@ -3599,6 +3567,12 @@ export default function uPlot(opts, data, then) {
 		if (e != null) {
 			_l = e.clientX - rect.left;
 			_t = e.clientY - rect.top;
+
+			// Snapping a synced coordinate can turn a hidden cursor line (-10) into a visible one (0).
+			if (snap) {
+				_l = snapEdge(_l, plotWidCss);
+				_t = snapEdge(_t, plotHgtCss);
+			}
 		}
 		else {
 			if (_l < 0 || _t < 0) {
@@ -3639,10 +3613,6 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		if (snap && (src == null || src.cursor.event.type == mousemove)) {
-			_l = snapEdge(_l, plotWidCss);
-			_t = snapEdge(_t, plotHgtCss);
-		}
 
 		if (initial) {
 			rawMouseLeft0 = _l;
@@ -3886,13 +3856,9 @@ export default function uPlot(opts, data, then) {
 	const hooks = self.hooks = opts.hooks || {};
 
 	function fire(evName, a1, a2) {
-		if (deferHooks)
-			hooksQueue.push([evName, a1, a2]);
-		else {
-			let fns = hooks[evName];
-			for (let i = 0, len = fns?.length ?? 0; i < len; i++)
-				fns[i].call(null, self, a1, a2);
-		}
+		let fns = hooks[evName];
+		for (let i = 0, len = fns?.length ?? 0; i < len; i++)
+			fns[i].call(null, self, a1, a2);
 	}
 
 	(opts.plugins || []).forEach(p => {
@@ -3919,12 +3885,11 @@ export default function uPlot(opts, data, then) {
 	syncOpts._rotated = !xIsH;
 	cursor.sync = syncOpts;
 
-	// Unlinked plots still run publication filters but have no peers.
 	const sync = syncOpts.key == null ? null : _sync(syncOpts.key);
 
 	function pubSync(type, x, y, w, h, i) {
-		if (syncOpts.filters.pub(type, self, x, y, w, h, i))
-			sync?.pub(type, self, x, y, w, h, i);
+		if (sync && syncOpts.filters.pub(type, self, x, y, w, h, i))
+			sync.pub(type, self, x, y, w, h, i);
 	}
 
 	sync?.sub(self);

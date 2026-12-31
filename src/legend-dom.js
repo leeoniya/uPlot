@@ -2,7 +2,10 @@ import { createKeyedList } from './keyed-list.js';
 import { createLegendTemplate } from './legend-dom-template.js';
 
 function columnKeys(columns) {
-	return columns ? Object.keys(columns) : [];
+	const keys = [];
+	for (const key in columns)
+		keys.push(key);
+	return keys;
 }
 
 export function createLegend(self, parent, opts) {

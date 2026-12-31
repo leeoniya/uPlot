@@ -29,7 +29,8 @@ const stringCutoff: uPlot.Scale.Scan = { minAbs: '2' };
 const nullCutoff: uPlot.Scale.Scan = { minAbs: null };
 // @ts-expect-error The scanner configuration uses minAbs, not cutoff.
 const obsoleteCutoff: uPlot.Scale.Scan = { cutoff: 2 };
-const empty: uPlot.Scale.Scan = () => [null, null];
+const emptyRange = [null, null] as const;
+const empty: uPlot.Scale.Scan = () => emptyRange;
 const pureHelper: uPlot.Scale.Scan = uPlot.scan;
 const asinh: uPlot.Scale.Scan = self => {
 	[self.series[1].min, self.series[1].max] = [-100, 100];
@@ -157,6 +158,13 @@ type SetRangeBounds = Assert<Equal<Parameters<uPlot['setRange']>, [string, numbe
 type NumDecArgs = Assert<Equal<Parameters<typeof uPlot.numDec>, [readonly (number | null)[]]>>;
 const splitDecimals: number = uPlot.numDec([0, 0.125, null, 0.25]);
 const readonlyDecimals: number = uPlot.numDec([0, 0.125, null] as const);
+const ticks = [0, 0.125, 0.25] as const;
+const axis: uPlot.Axis = {
+	splits: () => ticks,
+	filter: (_u, splits) => splits,
+	values: (_u, splits) => splits,
+	size: (self, values, i) => uPlot.axisSize(self, values, i),
+};
 type FmtNum = Assert<Equal<typeof uPlot.fmtNum, NonNullable<uPlot.Options['fmtNum']>>>;
 const tickLabel: string = uPlot.fmtNum(0.25, splitDecimals);
 const legendValue: string = uPlot.fmtNum(0.25);
