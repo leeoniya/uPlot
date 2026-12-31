@@ -687,6 +687,57 @@ describe('single-pass layout', () => {
 		assert.notEqual(y._found, initialY);
 	});
 
+	it('reuses numeric splits until either edge crosses a tick, the increment changes or layout is forced', async t => {
+		const { u } = plot({ axes: [{ space: 50, incrs: [10, 20] }, { show: false }] });
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		const x = u.axes[0];
+		const pan = lo => {
+			u.batch(() => u.setRange('x', lo, lo + 50));
+			return x._splits;
+		};
+		const ticks = pan(1);
+		assert.deepEqual(ticks, [10, 20, 30, 40, 50]);
+		assert.equal(pan(9), ticks);
+		assert.equal(pan(2), ticks);
+		assert.deepEqual(pan(10), [...ticks, 60]);
+		assert.deepEqual(pan(11), [20, 30, 40, 50, 60]);
+		const current = pan(12);
+		u.batch(() => u.redraw(false, true));
+		assert.notEqual(x._splits, current);
+		assert.deepEqual(x._splits, current);
+		u.batch(() => u.setSize({ width: 150, height: 400 }));
+		assert.deepEqual(x._splits, [20, 40, 60], 'same endpoints, new increment');
+	});
+
+	it('uses the rounded numeric grid at both pan boundaries without sharing public split results', async t => {
+		const { u } = plot({ axes: [{ incrs: [.1] }, { show: false }] });
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		const pan = (lo, hi) => {
+			u.batch(() => u.setRange('x', lo, hi));
+			const ticks = u.axes[0]._splits;
+			const fresh = uPlot.numSplits(u, 0, lo, hi, ...u.axes[0]._found, false);
+			assert.notEqual(ticks, fresh);
+			assert.deepEqual(ticks, fresh);
+			return ticks;
+		};
+		const ticks = pan(.01, .29);
+		assert.deepEqual(ticks, [.1, .2]);
+		assert.equal(pan(.015, .295), ticks);
+		assert.deepEqual(pan(.02, .3), [.1, .2, .3]);
+		assert.deepEqual(pan(.1, .29999999999999993), ticks);
+		assert.deepEqual(pan(.10000000000000002, .29), [.2]);
+		assert.deepEqual(pan(0, .28), [0, .1, .2]);
+		const negative = pan(-.19, .09);
+		assert.deepEqual(negative, [-.1, 0]);
+		assert.equal(pan(-.18, .08), negative);
+		const empty = pan(.01, .08);
+		assert.deepEqual(empty, []);
+		assert.equal(pan(.02, .09), empty);
+		assert.deepEqual(pan(.03, .1), [.1]);
+	});
+
 	it('reevaluates dynamic space and incrs independently at unchanged bounds and dimensions', async t => {
 		let space = 50, incr = 10;
 		const { u } = plot({ axes: [

@@ -10,6 +10,7 @@ A typical visible axis with a DOM element now has **14 private properties**, dow
 | [Widths and emphasis](#widths-and-emphasis) | Width lookup uses formatted values directly. Emphasis uses splits, not formatted text. All axis fonts use the same tuple format. |
 | [Increment reuse](#increment-reuse) | For static options, fixed bounds and most constant-span pans reuse `_found` at the same axis length. |
 | [Split reuse](#split-reuse) | Equal inputs skip split generation. Equal splits and increments skip emphasis and unfiltered formatting. |
+| [Numeric pans](#numeric-pans) | The numeric splitter reuses `_splits` until either edge crosses a tick. |
 | [Time-axis pans](#time-axis-pans) | Ticks from one millisecond through calendar years share a split cache. For intervals longer than one hour, a cache hit needs one zone conversion. |
 | Axis object shapes | `makeAxisOpts()` reserves `emph` and `logExp`. In V8, the tested visible axes with DOM elements shared one shape instead of three. |
 
@@ -76,8 +77,6 @@ A loop over six date getters saved another 55 bytes. In Node 26, several local-d
 
 | Candidate | What to investigate |
 |---|---|
-| Numeric pans | Reuse the split array until either edge crosses a tick. Test both edges and decimal increments. |
-
 | Shared `DateZoned` instances | [The remaining TODO](../../src/helpers.js) concerns split generation, emphasis, and formatting. Measure frames with new ticks, since most pans already skip emphasis and formatting. |
 
 ### Bookkeeping review
@@ -145,10 +144,20 @@ Without the hint, the proposed alternative keeps `axis.size` as a number or func
 |---|---|
 | No change to split inputs | Reuse `_splits` without a call to `splits` or a comparison of individual ticks. |
 | Only the minimum or actual pixel spacing changes | Run custom split generators. The built-in generators use the selected increment, not pixel spacing. |
-| Bounds, `forceMin`, or asinh threshold change | Call `splits`. If the increment matches, compare the ticks only if the generator returns a different array. |
+| Bounds, `forceMin`, or asinh threshold change | Run the split generator. If the increment matches, compare the ticks only if the generator returns a different array. |
 | Selected increment changes | Generate splits and update emphasis and values, even for identical ticks. |
 | `setData()` on a non-ordinal chart | Run custom split generators because they can read the data. |
 | `redraw(false, true)` or ordinal `setData()` | Discard the previous splits and update emphasis and values. |
+
+### Numeric pans
+
+For the same increment, the built-in numeric splitter calculates the first tick as usual. If it matches the previous first tick, the splitter checks the upper bound. The last tick must remain visible, and the next tick must stay outside the viewport. The splitter rounds that next tick exactly as it does in the loop. For example, a maximum of `0.3` must include the tick after `0.2` at an increment of `0.1`.
+
+If the first tick exceeds the maximum, the splitter can also reuse an empty array. Forced grids and the separate decimal-unit loop for more than 32 decimal places still generate fresh ticks. Direct calls to `uPlot.numSplits()` do not use the layout cache.
+
+A replay moved a 600-pixel viewport by one pixel per update for 600 updates. The viewport spanned 10 increments. For both `10` and `0.1`, the splitter reused the array on all 580 updates with unchanged ticks, up from zero at `7e83912f`. Every result matched a fresh call to `uPlot.numSplits()`.
+
+The first version added 194 minified bytes, or 73 bytes with gzip at level 9. The compact version shares the alignment check and uses the first tick as the loop variable. It adds 138 minified bytes, or 59 bytes with gzip at level 9.
 
 ### Time-axis pans
 

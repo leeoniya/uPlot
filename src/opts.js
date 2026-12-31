@@ -172,7 +172,7 @@ function genTimeStuffs(ms) {
 		return (self, axisIdx, scaleMin, scaleMax, foundIncr) => {
 			// Only custom time increments can be finer than a Date. Align these to numeric timestamps.
 			if (foundIncr < ms)
-				return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
+				return numTicks(scaleMin, scaleMax, foundIncr);
 
 			let minDate = tzDate(scaleMin);
 			let {nice, _splits} = self.axes[axisIdx];
@@ -556,12 +556,11 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 			return [scaleMin || 0, scaleMax || 0];
 	}
 
-	let splits = [];
+	return numTicks(scaleMin, scaleMax, foundIncr, forceMin);
+}
 
-	let numDec = incrDec(foundIncr);
-
-	if (forceMin)
-		numDec = max(numDec, exactDec(scaleMin));
+export function numTicks(scaleMin, scaleMax, foundIncr, forceMin, prev) {
+	let numDec = max(incrDec(foundIncr), forceMin ? exactDec(scaleMin) : 0);
 
 	if (numDec > 32) {
 		// Beyond roundDec's decimal-place budget, walk integer decimal units when they fit.
@@ -575,6 +574,7 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 		let lo = units(scaleMin);
 		let hi = units(scaleMax);
 		if (step >= 1 && max(step, abs(lo), abs(hi)) < 1e15) {
+			let splits = [];
 			for (let n = forceMin ? lo : round(lo / step) * step; n <= hi + step; n += step) {
 				let val = +`${n}e-${places}`;
 				if (val >= scaleMin && val <= scaleMax)
@@ -584,15 +584,24 @@ export function numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 		}
 	}
 
-	let first = forceMin ? scaleMin : roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
+	let val = forceMin ? scaleMin : roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
 	// Grid rounding can snap to a tick just below the requested minimum.
-	if (first < scaleMin) {
-		first = roundDec(first + foundIncr, numDec);
-		if (first < scaleMin)
+	if (val < scaleMin) {
+		val = roundDec(val + foundIncr, numDec);
+		if (val < scaleMin)
 			return [];
 	}
 
-	for (let val = first; val <= scaleMax;) {
+	// The first tick fixes the sequence. Round the next excluded tick just as the loop does.
+	if (prev) {
+		let last = prev.at(-1);
+		if (last == null ? val > scaleMax :
+			numDec <= 32 && val === prev[0] && last <= scaleMax && scaleMax < roundDec(last + foundIncr, numDec))
+			return prev;
+	}
+
+	let splits = [];
+	while (val <= scaleMax) {
 		splits.push(val || 0);		// coalesces -0
 
 		if (val == scaleMax)
@@ -625,7 +634,7 @@ export function logAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr, foun
 	if (axis._log) {
 		const lo = axis._log(scaleMin);
 		const hi = incrRoundDn(axis._log(scaleMax), foundIncr);
-		for (const exp of numAxisSplits(self, axisIdx, lo, hi, foundIncr, foundSpace)) {
+		for (const exp of numTicks(lo, hi, foundIncr)) {
 			const val = logBase == 10 && Number.isInteger(exp) ? +`1e${exp}` : pow(logBase, exp);
 			// A round trip through log/pow can cross an endpoint or repeat a subnormal value.
 			const split = clamp(val, scaleMin, scaleMax);

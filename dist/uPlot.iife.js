@@ -857,7 +857,7 @@ var uPlot = (function() {
 		function timeAxisSplits(tzDate) {
 			let cached, prevIncr, prevStart, prevOffset, before, after;
 			return (self, axisIdx, scaleMin, scaleMax, foundIncr) => {
-				if (foundIncr < ms) return numAxisSplits(self, axisIdx, scaleMin, scaleMax, foundIncr);
+				if (foundIncr < ms) return numTicks(scaleMin, scaleMax, foundIncr);
 				let minDate = tzDate(scaleMin);
 				let { nice, _splits } = self.axes[axisIdx];
 				let period = foundIncr >= y ? 5 : foundIncr >= mo ? 4 : null;
@@ -1253,9 +1253,10 @@ var uPlot = (function() {
 			}
 			if (foundIncr > 0 && foundIncr == scaleMax - scaleMin) return [scaleMin || 0, scaleMax || 0];
 		}
-		let splits = [];
-		let numDec = incrDec(foundIncr);
-		if (forceMin) numDec = max(numDec, exactDec(scaleMin));
+		return numTicks(scaleMin, scaleMax, foundIncr, forceMin);
+	}
+	function numTicks(scaleMin, scaleMax, foundIncr, forceMin, prev) {
+		let numDec = max(incrDec(foundIncr), forceMin ? exactDec(scaleMin) : 0);
 		if (numDec > 32) {
 			const places = numDec;
 			const units = (v) => {
@@ -1266,6 +1267,7 @@ var uPlot = (function() {
 			let lo = units(scaleMin);
 			let hi = units(scaleMax);
 			if (step >= 1 && max(step, abs(lo), abs(hi)) < 1e15) {
+				let splits = [];
 				for (let n = forceMin ? lo : round(lo / step) * step; n <= hi + step; n += step) {
 					let val = +`${n}e-${places}`;
 					if (val >= scaleMin && val <= scaleMax) splits.push(val);
@@ -1273,12 +1275,17 @@ var uPlot = (function() {
 				return splits;
 			}
 		}
-		let first = forceMin ? scaleMin : roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
-		if (first < scaleMin) {
-			first = roundDec(first + foundIncr, numDec);
-			if (first < scaleMin) return [];
+		let val = forceMin ? scaleMin : roundDec(incrRoundUp(scaleMin, foundIncr), numDec);
+		if (val < scaleMin) {
+			val = roundDec(val + foundIncr, numDec);
+			if (val < scaleMin) return [];
 		}
-		for (let val = first; val <= scaleMax;) {
+		if (prev) {
+			let last = prev.at(-1);
+			if (last == null ? val > scaleMax : numDec <= 32 && val === prev[0] && last <= scaleMax && scaleMax < roundDec(last + foundIncr, numDec)) return prev;
+		}
+		let splits = [];
+		while (val <= scaleMax) {
 			splits.push(val || 0);
 			if (val == scaleMax) break;
 			let next = roundDec(val + foundIncr, numDec);
@@ -1298,7 +1305,7 @@ var uPlot = (function() {
 		if (axis._log) {
 			const lo = axis._log(scaleMin);
 			const hi = incrRoundDn(axis._log(scaleMax), foundIncr);
-			for (const exp of numAxisSplits(self, axisIdx, lo, hi, foundIncr, foundSpace)) {
+			for (const exp of numTicks(lo, hi, foundIncr)) {
 				const val = logBase == 10 && Number.isInteger(exp) ? +`1e${exp}` : pow(logBase, exp);
 				const split = clamp(val, scaleMin, scaleMax);
 				if (isFinite$1(val) && val > 0 && split > (splits.at(-1) ?? 0)) splits.push(split);
@@ -3072,10 +3079,10 @@ var uPlot = (function() {
 			let ordinal = scale.distr == 2;
 			let forceMin = ordinal || lo == grid?.min && hi == grid.max;
 			if (prevFound?.[0] != _incr) splits = null;
-			let same = splits && sameBounds && key.force == forceMin && key.asinh == scale._asinh && (!key.fn || prevFound[1] == _space && prevSpace == axis._space);
-			if (!same) {
+			let same = splits && key.force == forceMin && key.asinh == scale._asinh;
+			if (!same || !sameBounds || key.fn && (prevFound[1] != _space || prevSpace != axis._space)) {
 				let prev = splits;
-				splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
+				splits = axis._splits = same && !forceMin && axis.splits === numAxisSplits ? numTicks(lo, hi, _incr, forceMin, prev) : axis.splits(self, i, lo, hi, _incr, _space, forceMin);
 				key.lo = lo;
 				key.hi = hi;
 				key.force = forceMin;

@@ -1,6 +1,6 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
 import { abs, assign, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
-import { ptDia } from './opts.js';
+import { numAxisSplits, numTicks, ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
 import { pxRoundGen, seriesFillTo } from './paths/utils.js';
@@ -283,13 +283,14 @@ export function axesCalc(self, ori, fullDim, data0, tzDate, timeMark, splitKeys)
 		if (prevFound?.[0] != _incr)
 			splits = null;
 
-		// Built-in generators do not use pixel spacing once the increment is known.
-		let same = splits && sameBounds && key.force == forceMin && key.asinh == scale._asinh &&
-			(!key.fn || prevFound[1] == _space && prevSpace == axis._space);
+		let same = splits && key.force == forceMin && key.asinh == scale._asinh;
 
-		if (!same) {
+		// Built-in generators do not use pixel spacing once the increment is known.
+		if (!same || !sameBounds || key.fn && (prevFound[1] != _space || prevSpace != axis._space)) {
 			let prev = splits;
-			splits = axis._splits = axis.splits(self, i, lo, hi, _incr, _space, forceMin);
+			splits = axis._splits = same && !forceMin && axis.splits === numAxisSplits
+				? numTicks(lo, hi, _incr, forceMin, prev)
+				: axis.splits(self, i, lo, hi, _incr, _space, forceMin);
 			key.lo = lo;
 			key.hi = hi;
 			key.force = forceMin;
