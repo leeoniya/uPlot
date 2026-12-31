@@ -20,8 +20,9 @@ export function closestIdx(num, arr, lo, hi) {
 	return hi;
 }
 
+// Interior NaNs already fail both min/max comparisons; edges must not seed them.
 function validEdge(v, log) {
-	return log ? v > 0 : v != null;
+	return log ? v > 0 : v != null && v == v;
 }
 
 export function firstValidIdx(data, i0, i1, log = false) {
