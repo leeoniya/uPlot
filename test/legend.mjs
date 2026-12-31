@@ -94,11 +94,9 @@ async function plot(table, { isolate = false, prox = -1, lock = false, cache, fi
 		expected.forEach((show, i) => assert.equal(row(i + 1).classList.contains('u-off'), !show));
 	}
 	async function assertFocus(index) {
-		for (let i = 1; i < u.series.length; i++) {
-			const focused = index == null || i == index;
-			assert.equal(u.series[i]._focus, index == null ? null : focused);
-			assert.equal(u.series[i].alpha, focused ? 1 : 0.25);
-		}
+		assert.equal(u.focus.idx, index);
+		for (let i = 1; i < u.series.length; i++)
+			assert.equal(u.series[i].alpha, index == null || i == index ? 1 : 0.25);
 		await frame();
 		const points = [...u.over.querySelectorAll('.u-cursor-pt')];
 		assert.equal(points.length, 3);
@@ -389,7 +387,7 @@ for (const table of [false, true]) {
 				f.mouse('mouseenter', f.row(1).querySelector('th'));
 				f.mouse('mouseleave', f.legend);
 				await frame();
-				assert.deepEqual(f.u.series.slice(1).map(s => s._focus), [null, null, null]);
+				assert.equal(f.u.focus.idx, null);
 				assert.deepEqual(f.u.series.slice(1).map(s => s.alpha), [1, 1, 1]);
 				assert.deepEqual(f.seriesEvents, []);
 				assert.deepEqual(f.draws, []);
@@ -416,7 +414,7 @@ for (const table of [false, true]) {
 				f.mouse('mouseenter', f.row(3).querySelector('th'));
 				f.mouse('mouseleave', f.legend);
 				await f.assertVisible([true, true, true]);
-				assert.deepEqual(u.series.slice(1).map(s => s._focus), [null, null, null]);
+				assert.equal(u.focus.idx, null);
 				assert.deepEqual(f.seriesEvents, []);
 				assert.deepEqual(f.draws, []);
 				clickPlot();

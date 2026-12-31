@@ -50,25 +50,24 @@ describe('offscreen canvas measurement', () => {
 		const saved = Object.getOwnPropertyDescriptor(globalThis, key);
 		try {
 			delete globalThis[key];
-			const axis = {
-				side: 3, _rotate: 0, font: ['12px instrument-cache-regression', 12],
-				ticks: { show: false }, gap: 0, _values: ['cached'],
-			};
-			const plot = { pxRatio: 1, axes: [axis] };
-			assert.equal(axisSize(plot, axis._values, 0), 36);
+			const font = ['12px instrument-cache-regression', 12];
+			// Share the font context across charts, not the per-axis width cache.
+			function measure(text) {
+				const axis = { side: 3, _rotate: 0, font, ticks: { show: false }, gap: 0, _values: [text] };
+				return axisSize({ pxRatio: 1, axes: [axis] }, axis._values, 0);
+			}
+			assert.equal(measure('cached'), 36);
 			const first = [], second = [];
 			globalThis[key] = event => first.push(event);
-			axis._values = ['new'];
-			assert.equal(axisSize(plot, axis._values, 0), 18);
+			assert.equal(measure('new'), 18);
 			globalThis[key] = event => second.push(event);
-			axis._values = ['next'];
-			assert.equal(axisSize(plot, axis._values, 0), 24);
+			assert.equal(measure('next'), 24);
 			assert.equal(first.length, 1);
 			assert.equal(second.length, 1);
 			assert.equal(first[0].text, 'new');
 			assert.equal(second[0].text, 'next');
 			assert.equal(first[0].ctx, second[0].ctx);
-			assert.equal(first[0].font, axis.font[0]);
+			assert.equal(first[0].font, font[0]);
 		}
 		finally {
 			if (saved) Object.defineProperty(globalThis, key, saved);

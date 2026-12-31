@@ -27,14 +27,14 @@ export function createLegend(self, parent, opts) {
 			rows?.destroy();
 			template?.setColumns(keys, multi);
 		},
-		render(data, focus) {
+		render(data) {
 			const mount = template == null;
 			if (mount) {
 				template = createLegendTemplate(self, opts, keys, multi);
 				rows = createKeyedList(template.body, index => series[index], template.createRow);
 			}
 
-			template.update(data, focus);
+			template.update(data);
 			rows.update(legend.order);
 
 			if (mount) {

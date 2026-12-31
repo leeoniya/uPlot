@@ -152,12 +152,12 @@ for (const mode of [1, 2]) {
 			large.setSeries(2, { focus: true }, true, true);
 			large.setSeries(2, { show: false }, true, true);
 			assert.equal(large.series[2].show, false);
-			assert.equal(small.series[1]._focus, true, 'unmatched focus leaves the previous focus intact');
+			assert.equal(small.focus.idx, 1, 'unmatched focus leaves the previous focus intact');
 			assert.equal(small.series[1].show, true);
 			assert.deepEqual(received, [1]);
 
 			large.setSeries(null, { focus: true }, true, true);
-			assert.equal(small.series[1]._focus, null);
+			assert.equal(small.focus.idx, null);
 			small.setSeries(1, { show: false }, true, true);
 			assert.equal(large.series[1].show, false);
 		});
@@ -226,6 +226,7 @@ for (const mode of [1, 2]) {
 				for (const [si, order] of [[1, [2, 3, 1]], [2, [1, 3, 2]], [2, []], [null, [1, 2, 3]], [null, []]]) {
 					f.drawOrder.length = 0;
 					f.u.setSeries(si, { focus: true });
+					assert.equal(f.u.focus.idx, si);
 					await frame();
 					assert.deepEqual(f.drawOrder, order);
 					assert.deepEqual(f.u.series.slice(1).map(s => s.alpha), [1, 1, 1]);
@@ -240,7 +241,7 @@ for (const mode of [1, 2]) {
 			const { u, hooks, publications } = f;
 			try {
 				u.setSeries(2, { focus: true, show: true }, true, true);
-				assert.deepEqual(u.series.slice(1).map(s => s._focus), [false, true, false]);
+				assert.equal(u.focus.idx, 2);
 				assert.deepEqual(hooks, [[2, true]]);
 				assert.deepEqual(publications, hooks);
 				await frame();

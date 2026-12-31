@@ -48,8 +48,8 @@ declare class uPlot {
 	/** Tooltip options and values in priority order, highest first. */
 	readonly tooltips: readonly uPlot.Tooltip[];
 
-//	/** focus opts */
-//	readonly focus: uPlot.Focus;
+	/** Current series focus and merged focus options. */
+	readonly focus: uPlot.FocusState;
 
 	/** series state & opts */
 	readonly series: uPlot.Series[];
@@ -615,6 +615,15 @@ declare namespace uPlot {
 		promote?: boolean;
 	}
 
+	export interface FocusState extends Readonly<Required<Focus & Cursor.Focus>> {
+		/** Index of the focused Y series, or null when no series has focus. */
+		readonly idx: number | null;
+
+		/** Absolute distances by series before bias and proximity checks. Null when cursor.focus.prox < 0.
+		 * uPlot updates this array in place. Unavailable distances and all entries for a hidden cursor are Infinity. */
+		readonly dists: readonly number[] | null;
+	}
+
 	export interface BBox {
 		show?: boolean;
 		left: number;
@@ -774,7 +783,7 @@ declare namespace uPlot {
 		}
 
 		export interface Focus {
-			/** Maximum distance for focus, in CSS pixels by default. A negative value disables focus. */
+			/** Maximum distance for focus, in CSS pixels by default. A negative value disables cursor focus and u.focus.dists (default: -1). */
 			prox: number;
 			/** when non-zero, will only focus next series towards or away from zero */
 			bias?: FocusBias; // 0
@@ -820,13 +829,6 @@ declare namespace uPlot {
 
 		/** a series-matched array of indices returned by dataIdx() */
 		idxs?: (number | null)[];
-
-		/** collects per-series distances independently of focus effects (false by default) */
-		trackDists?: boolean;
-
-		/** absolute focus.dist results before bias/prox checks; CSS pixels by default, Infinity when unavailable.
-		 * Readback-only, updated in place and indexed by series; null when trackDists is false. */
-		dists?: readonly number[] | null;
 
 		/** fires on debounced mousemove events; returns refined [left, top] tuple to snap cursor position */
 		move?: Cursor.MousePosRefiner;

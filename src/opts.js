@@ -479,8 +479,6 @@ export const makeCursorOpts = mode => ({
 	idx: null,
 	dataIdx: null,
 	idxs: null,
-	trackDists: false,
-	dists: null,
 
 	sync: undef,
 	event: null,

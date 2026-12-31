@@ -31,7 +31,7 @@ describe('transposed legend renderer', () => {
 		label.textContent = 'Alpha';
 		const series = ['Time', label, 'Beta'].map((label, index) => ({label, show: true, width: 1, scale: index ? 'y' : 'x'}));
 		series[2].class = cls;
-		const self = {series, scales: {x: {time: true}, y: {time: false}}};
+		const self = {series, focus: {idx: null}, scales: {x: {time: true}, y: {time: false}}};
 		const events = [];
 		let mounts = 0;
 		const legend = {
@@ -45,9 +45,9 @@ describe('transposed legend renderer', () => {
 			emit: (type, series) => events.push([type, series]),
 		});
 		const f = {
-			parent, label, series, legend, events, renderer,
+			parent, label, self, series, legend, events, renderer,
 			data: [{}, {Value: 10, Double: 20}, {Value: 30, Double: 60}],
-			render(focus = null) { renderer.render(f.data, focus); },
+			render() { renderer.render(f.data); },
 			get table() { return parent.firstChild; },
 			get rows() { return [...f.table.querySelectorAll('tbody tr')]; },
 			get mounts() { return mounts; },
@@ -121,7 +121,8 @@ describe('transposed legend renderer', () => {
 	it('keeps hidden, focused, and custom state on the series container and preserves header events', () => {
 		const f = fixture('region');
 		f.series[2].show = false;
-		f.render(f.series[2]);
+		f.self.focus.idx = 2;
+		f.render();
 		const row = f.rows[1];
 		assert.equal(row.className, 'u-series region u-off u-focus');
 		assert.equal(row.querySelector('.u-series, .region, .u-off, .u-focus'), null);
@@ -133,6 +134,7 @@ describe('transposed legend renderer', () => {
 		f.table.dispatchEvent(new MouseEvent('mouseleave'));
 		assert.deepEqual(f.events, [['click', f.series[2]], ['focus', f.series[2]], ['leave', null]]);
 		f.series[2].show = true;
+		f.self.focus.idx = null;
 		f.render();
 		assert.equal(row.className, 'u-series region');
 	});

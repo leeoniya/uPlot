@@ -99,10 +99,10 @@ describe('legend membership of cursor points', () => {
 		});
 
 		it(`switches nearest membership on Y-only motion with legend.show=${show}`, async () => {
-			const u = await plot({ cursor: { trackDists: true }, legend: {
+			const u = await plot({ cursor: { focus: { prox: Infinity } }, legend: {
 				show,
-				filter: (u, si) => Number.isFinite(u.cursor.dists[si]),
-				sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+				filter: (u, si) => Number.isFinite(u.focus.dists[si]),
+				sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 				limit: () => [0, 1],
 			} });
 			const pts = markers(u);
@@ -291,7 +291,7 @@ describe('legend membership of cursor points', () => {
 				const before = change == 'insert' ? 2 : 3;
 				const winner = u.series[before];
 				assert.equal(winner.label, 'Series 2');
-				assert.equal(winner._focus, true);
+				assert.equal(u.focus.idx, before);
 				assert.deepEqual(u.legend.order, [before]);
 				const pts = markers(u);
 				assert.equal(pts.length, 1);
@@ -312,6 +312,7 @@ describe('legend membership of cursor points', () => {
 				u.setLegend({});
 				const after = change == 'insert' ? 3 : 2;
 				assert.equal(u.series[after] === winner, true);
+				assert.equal(u.focus.idx, after);
 				assert.deepEqual(u.legend.order, [after]);
 				expectIdentity(u, pts);
 				assert.equal(pt.classList.contains(excludedClass), false, 'the retained owner is still selected at its new index');
@@ -328,7 +329,7 @@ describe('legend membership of cursor points', () => {
 			});
 			move(u, 40);
 			await frame();
-			assert.equal(u.series[2]._focus, true);
+			assert.equal(u.focus.idx, 2);
 			assert.deepEqual(u.legend.order, [2, 3]);
 			const pts = markers(u);
 			assert.equal(pts.length, 1);
@@ -341,6 +342,7 @@ describe('legend membership of cursor points', () => {
 			u.setLegend({});
 			assert.equal(u.series[2] === successor, true);
 			assert.equal(successor.label, 'Series 3');
+			assert.equal(u.focus.idx, null);
 			assert.deepEqual(u.legend.order, [2]);
 			expectIdentity(u, pts);
 			assert.equal(pts[0].classList.contains(excludedClass), true, 'a selected successor at the old index does not own the stale marker');
@@ -354,11 +356,12 @@ describe('legend membership of cursor points', () => {
 
 	it('filters the unfocused shared marker by its owner, not by the nearest legend row', async () => {
 		const u = await plot({
-			cursor: { points: { one: true }, trackDists: true },
-			legend: { sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b], limit: () => [0, 1] },
+			cursor: { points: { one: true } },
+			legend: { filter: (u, si) => u.valToPos(data[si][0], 'y') == u.cursor.top },
 		});
 		const pts = markers(u);
 		assert.equal(pts.length, 1);
+		assert.equal(u.focus.dists, null);
 		for (const nearest of [1, 4, 2]) {
 			move(u, data[nearest][0]);
 			assert.deepEqual(u.legend.order, [nearest]);
@@ -381,7 +384,7 @@ describe('legend membership of cursor points', () => {
 			move(u, data[si][0]);
 			assert.deepEqual(u.legend.order, [1, 3]);
 			assert.equal(u.cursor.idx, 0);
-			assert.equal(u.series[si]._focus, true, 'legend exclusion does not change the global focus winner');
+			assert.equal(u.focus.idx, si, 'legend exclusion does not change the global focus winner');
 			assert.equal(pt.classList.contains(excludedClass), si == 2 || si == 4);
 			assert.equal(pt.classList.contains('u-off'), false, 'excluded closest still has valid point geometry');
 			const position = pt.style.transform.match(/-?[\d.]+(?:e[+-]?\d+)?/gi).map(Number);

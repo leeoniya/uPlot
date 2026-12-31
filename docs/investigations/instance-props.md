@@ -95,7 +95,7 @@ Some fields preserve information that the public options or current data no long
 |---|---|---|---|
 | `_stroke` | Old | Resolved stroke for this draw. `undefined` means unresolved. Null is a valid result. | Paths and inherited point styles can request the stroke in either order. The distinction prevents a second callback for a null result. |
 | `_fill` | Old | Resolved series fill for this draw. | Fill can change independently of geometry. Paths and point stroke fallbacks need the current result even on a cached redraw. |
-| `_focus` | Old | `true` for focused, `false` for unfocused, or null for no distinction. | Dimming and paint order can apply to several focused series. One index cannot represent the [focus demo](../../demos/focus-cursor.html). |
+| `_focus` | Old | `true` for focused, `false` for unfocused, or null for no distinction. | Removed after this inventory. The public [focus index](callback-ownership-audit.md#4e-focus-demo--resolved) `u.focus.idx` replaces all per-series flags. |
 | `_paths` | Old | Series geometry, gaps, and clips, or null before a build or after invalidation. | Separate paint passes and other band owners need the same paths. A cached redraw can skip a rebuild from the data. |
 | `_band` | New | Index of the first band that the series owns. Zero is valid. Null or absence means no owner link. | Paint visits only the bands that the series owns. Bars can find the first lower edge without a search or a duplicate index array. |
 | `_bandFill` | New | Fill direction of the last owned band, or no direction without a band. | Lines use the last direction. The first band can point the other way, so `_band` alone requires a walk to the end. |

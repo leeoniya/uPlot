@@ -99,7 +99,6 @@ export function createLegendTemplate(self, opts, keys, multi) {
 
 	setColumns(keys, multi);
 	let values = [];
-	let focused = null;
 
 	function bindEvent(el, type, series, bindType = type, onlyTarget = false) {
 		const listener = bind[bindType](self, el, e => emit(type, series, e), onlyTarget);
@@ -171,7 +170,7 @@ export function createLegendTemplate(self, opts, keys, multi) {
 			node: row,
 			update(index) {
 				const show = series.show;
-				const isFocused = index > 0 && series == focused;
+				const isFocused = index > 0 && index === self.focus.idx;
 				if (show !== prevShow || isFocused !== prevFocus) {
 					row.className = rowClass + (show ? '' : ' ' + OFF) + (isFocused ? ' ' + FOCUS : '');
 					prevShow = show;
@@ -197,9 +196,8 @@ export function createLegendTemplate(self, opts, keys, multi) {
 		body,
 		createRow,
 		setColumns,
-		update(data, focusedSeries) {
+		update(data) {
 			values = data;
-			focused = focusedSeries;
 			updateTime?.(data[0]);
 			xRow?.update(0);
 		},

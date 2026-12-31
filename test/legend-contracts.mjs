@@ -146,7 +146,8 @@ for (const table of [false, true]) {
 					mount(self, element);
 				},
 			};
-			const renderer = createLegend({ series }, parent, {
+			const self = { series, focus: { idx: null } };
+			const renderer = createLegend(self, parent, {
 				series, mode: 1, multi: table, cursorFocus,
 				columns: table ? { Value: null, Double: null } : { _: null },
 				legend,
@@ -157,7 +158,7 @@ for (const table of [false, true]) {
 			const valuesAt = idx => data.map(column => table
 				? { Value: `v=${column[idx]}`, Double: `d=${2 * column[idx]}` }
 				: { _: `v=${column[idx]}` });
-			return { renderer, parent, series, work, valuesAt, legend };
+			return { renderer, parent, self, series, work, valuesAt, legend };
 		}
 
 		function row(u, si) {
@@ -174,22 +175,24 @@ for (const table of [false, true]) {
 		}
 
 		it('reconciles a stable series array between zero and multiple Y rows', () => {
-			const { renderer, parent, series, valuesAt, work } = rendererFixture();
+			const { renderer, parent, self, series, valuesAt, work } = rendererFixture();
 			const ys = series.splice(1);
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			const tbody = parent.querySelector('tbody');
 			const timeRow = tbody.firstElementChild;
 			assert.equal(tbody.children.length, table ? 0 : 1);
 
 			for (const idx of [1, 2]) {
 				series.push(...ys);
-				renderer.render(valuesAt(idx), series[2]);
+				self.focus.idx = 2;
+				renderer.render(valuesAt(idx));
 				assert.deepEqual([...tbody.querySelectorAll('.u-label')].map(el => el.textContent),
 					table ? ['Alpha', 'Beta'] : ['Time', 'Alpha', 'Beta']);
 				assertValues(tbody.children[table ? 0 : 1], data[1][idx]);
 				assertValues(tbody.children[table ? 1 : 2], data[2][idx]);
 				series.splice(1);
-				renderer.render(valuesAt(idx), null);
+				self.focus.idx = null;
+				renderer.render(valuesAt(idx));
 				assert.equal(tbody.children.length, table ? 0 : 1);
 				assert.equal(tbody.firstElementChild === timeRow, true);
 			}
@@ -199,11 +202,12 @@ for (const table of [false, true]) {
 		it('renders complete value, visibility, and focus state synchronously without scheduling frames', () => {
 			const frames = trackFrames();
 			try {
-				const { renderer, parent, series, work, valuesAt } = rendererFixture();
+				const { renderer, parent, self, series, work, valuesAt } = rendererFixture();
 				assert.deepEqual(work, { rows: 0, mounts: 0 });
 				assert.equal(parent.querySelector('.u-legend') === null, true);
 				series[1].show = false;
-				renderer.render(valuesAt(2), series[2]);
+				self.focus.idx = 2;
+				renderer.render(valuesAt(2));
 				assert.deepEqual(work, { rows: 1, mounts: 1 });
 				const rows = [...parent.querySelectorAll('tbody tr')];
 				const alpha = rows[table ? 0 : 1];
@@ -213,12 +217,14 @@ for (const table of [false, true]) {
 				assert.equal(alpha.classList.contains('u-off'), true);
 
 				series[1].show = true;
-				renderer.render(valuesAt(0), series[1]);
+				self.focus.idx = 1;
+				renderer.render(valuesAt(0));
 				assert.deepEqual(work, { rows: 2, mounts: 1 });
 				assertValues(alpha, 10);
 				assertRowFocus(alpha, true);
 				assertRowFocus(rows[table ? 1 : 2], false);
-				renderer.render(valuesAt(1), null);
+				self.focus.idx = null;
+				renderer.render(valuesAt(1));
 				assert.deepEqual(work, { rows: 3, mounts: 1 });
 				assertNodes([...parent.querySelectorAll('tbody tr')], rows);
 				assertValues(alpha, 20);
@@ -596,7 +602,7 @@ for (const table of [false, true]) {
 					rowReads = 0;
 					u.setSeries(si, { focus: true });
 					await Promise.resolve();
-					assert.equal(u.series[1]._focus, si == null ? null : si == 1);
+					assert.equal(u.focus.idx, si);
 					assert.equal(frames.queued.length, requests);
 					assert.equal(frames.pending.size, 0);
 					assert.equal(rowReads, 0);
@@ -616,7 +622,7 @@ for (const table of [false, true]) {
 				for (const si of [1, 2, null]) {
 					rowReads = 0;
 					u.setSeries(si, { focus: true });
-					assert.equal(u.series[1]._focus, si == null ? null : si == 1);
+					assert.equal(u.focus.idx, si);
 					assert.equal(rowReads, 1);
 					[1, 2].forEach(i => assertRowFocus(row(u, i), i == si));
 					if (!table)
@@ -659,7 +665,7 @@ for (const table of [false, true]) {
 					name,
 					idx: self.legend.idx,
 					idxs: self.cursor.idxs.slice(),
-					focus: self.series.slice(1).map(s => s._focus),
+					focusIdx: self.focus.idx,
 					alpha: self.series.slice(1).map(s => s.alpha),
 					values: values(self),
 					show: self.series.slice(1).map(s => s.show),
@@ -696,7 +702,7 @@ for (const table of [false, true]) {
 				for (const { name, ...state } of snapshots) {
 					assert.deepEqual(state, {
 						idx, idxs: [idx, idx, idx],
-						focus: [1, 2].map(i => si == null ? null : si == i),
+						focusIdx: si,
 						alpha: opacity, values: text, show: [true, true],
 						rowReads: renders, formats,
 						text, opacity: ['', ''], rowFocus: [1, 2].map(i => i == si),
@@ -715,7 +721,7 @@ for (const table of [false, true]) {
 
 		it('completes dynamic cursor selection before its single render and hooks', async () => {
 			const u = await plot({ legend: {
-				filter: (self, si) => self.series[si]._focus !== false,
+				filter: (self, si) => self.focus.idx === null || self.focus.idx === si,
 			} });
 			const order = u.legend.order;
 			let orderReads = 0;
@@ -752,7 +758,7 @@ for (const table of [false, true]) {
 					u.setCursor(si == null ? { left: -10, top: -10 } : {
 						left: u.valToPos(1, 'x'), top: u.valToPos(data[si][1], 'y'),
 					});
-					assert.deepEqual(u.series.slice(1).map(s => s._focus), [1, 2].map(i => si == null ? null : si == i));
+					assert.equal(u.focus.idx, si);
 					const opacity = [1, 2].map(i => si == null || si == i ? 1 : 0.25);
 					assert.deepEqual(u.series.slice(1).map(s => s.alpha), opacity);
 					assert.equal(rowReads, legend.show === false ? 0 : 1);
@@ -789,7 +795,7 @@ for (const table of [false, true]) {
 				assertRowFocus(row(self, 1), false);
 				assertRowFocus(row(self, 2), true);
 				assert.equal(row(self, 2).classList.contains('u-off'), !self.series[2].show);
-				snapshots.push([self.series[2]._focus, self.series[2].show, self.series[1].alpha]);
+				snapshots.push([self.focus.idx, self.series[2].show, self.series[1].alpha]);
 			}];
 			u.hooks.setLegend = [self => {
 				assertValues(row(self, 1), data[1][self.legend.idx]);
@@ -801,8 +807,8 @@ for (const table of [false, true]) {
 			u.setLegend({ idx: 2 });
 			u.setSeries(2, { show: true });
 			assert.deepEqual(snapshots, [
-				[0, 'v=10', 'v=40'], [true, false, 0.25],
-				[2, 'v=30', 'v=60'], [true, true, 0.25],
+				[0, 'v=10', 'v=40'], [2, false, 0.25],
+				[2, 'v=30', 'v=60'], [2, true, 0.25],
 			]);
 			assert.equal(rowReads, 4);
 			await commit();
@@ -818,7 +824,7 @@ for (const table of [false, true]) {
 			const snapshots = [];
 			let rowReads = 0;
 			const snapshot = u => [
-				rowReads, u.cursor.idxs.slice(), u.series[1]._focus, u.series[2]._focus,
+				rowReads, u.cursor.idxs.slice(), u.focus.idx,
 				values(u), u.series.slice(1).map(s => s.show),
 			];
 			const key = `legend-moves-${table}`;
@@ -861,7 +867,7 @@ for (const table of [false, true]) {
 			assert.deepEqual(publications.slice().sort(), ['mousemove', 'setSeries']);
 			assert.deepEqual(events.slice().sort(), ['pub:mousemove', 'pub:setSeries', 'setCursor', 'setLegend', 'setSeries']);
 			for (const state of snapshots)
-				assert.deepEqual(state, [1, [1, 1, 1], true, false, ['v=20', 'v=50'], [true, true]]);
+				assert.deepEqual(state, [1, [1, 1, 1], 1, ['v=20', 'v=50'], [true, true]]);
 			await commit();
 			assert.equal(rowReads, 1);
 			assertValues(row(source, 1), 20);
@@ -870,7 +876,7 @@ for (const table of [false, true]) {
 
 			assert.deepEqual(values(peer), ['v=20', 'v=50']);
 			assert.deepEqual(peer.cursor.idxs, [1, 1, 1]);
-			assert.deepEqual(peer.series.slice(1).map(s => s._focus), [false, true]);
+			assert.equal(peer.focus.idx, 2);
 			await commit();
 			assertValues(row(peer, 1), 20);
 			assertRowFocus(row(peer, 1), false);
@@ -879,7 +885,7 @@ for (const table of [false, true]) {
 			for (let i = 0; i < 2; i++)
 				source.setCursor({ left: -10, top: -10 }, true, true);
 			assert.deepEqual(focused, [null]);
-			assert.deepEqual(peer.series.slice(1).map(s => s._focus), [null, null]);
+			assert.equal(peer.focus.idx, null);
 			assert.deepEqual(values(peer), ['--', '--']);
 			await commit();
 			assertRowFocus(row(peer, 1), false);
@@ -902,12 +908,12 @@ for (const table of [false, true]) {
 				for (const name of ['setLegend', 'setSeries', 'setCursor']) {
 					u.hooks[name] = [self => {
 						assert.deepEqual([1, 2].map(si => row(self, si).querySelector('td').textContent), values(self));
-						[1, 2].forEach(si => assertRowFocus(row(self, si), self.series[si]._focus === true));
-						snapshots.push([i, name, self.cursor.idxs.slice(), values(self), self.series.slice(1).map(s => s._focus)]);
+						[1, 2].forEach(si => assertRowFocus(row(self, si), self.focus.idx === si));
+						snapshots.push([i, name, self.cursor.idxs.slice(), values(self), self.focus.idx]);
 					}];
 				}
 			}
-			let previousFocus = [null, null];
+			let previousFocus = null;
 			for (const [idx, si] of [[1, 1], [2, 2]]) {
 				publications.length = snapshots.length = 0;
 				source.over.dispatchEvent(new MouseEvent('mousemove', {
@@ -918,26 +924,22 @@ for (const table of [false, true]) {
 				assert.deepEqual(snapshots.map(([i, name]) => `${i}:${name}`).sort(), [
 					'0:setCursor', '0:setLegend', '0:setSeries', '1:setCursor', '1:setLegend', '1:setSeries',
 				]);
-				const focus = [si == 1, si == 2];
 				const text = [`v=${data[1][idx]}`, `v=${data[2][idx]}`];
-				for (const [i, name, idxs, vals, state] of snapshots) {
+				for (const [i, name, idxs, vals, focusIdx] of snapshots) {
 					assert.deepEqual(idxs, [idx, idx, idx], `${i}:${name} indices`);
 					assert.deepEqual(vals, text, `${i}:${name} values`);
-					if (i == 1 && name != 'setSeries') {
-						assert.ok([previousFocus, focus].some(expected =>
-							expected.length == state.length && expected.every((value, j) => value === state[j])),
-							`${name} may precede or follow the peer focus message`);
-					}
+					if (i == 1 && name != 'setSeries')
+						assert.ok(focusIdx === previousFocus || focusIdx === si, `${name} may precede or follow the peer focus message`);
 					else
-						assert.deepEqual(state, focus, `${i}:${name} focus`);
+						assert.equal(focusIdx, si, `${i}:${name} focus`);
 				}
 				for (const u of [source, peer]) {
 					assert.deepEqual(u.cursor.idxs, [idx, idx, idx]);
 					assert.deepEqual(values(u), text);
-					assert.deepEqual(u.series.slice(1).map(s => s._focus), focus);
+					assert.equal(u.focus.idx, si);
 				}
 				assert.deepEqual(reads, idx == 1 ? [1, 2] : [2, 4]);
-				previousFocus = focus;
+				previousFocus = si;
 			}
 			await commit();
 			assert.deepEqual(reads, [2, 4]);
@@ -1078,7 +1080,7 @@ for (const table of [false, true]) {
 				assertValues(rows[0], data[1][idx]);
 				assertValues(rows[1], data[2][idx]);
 				assert.deepEqual(u.cursor.idxs.slice(1), [idx, idx]);
-				assert.deepEqual(u.series.slice(1).map(s => s._focus), [si == 1, si == 2]);
+				assert.equal(u.focus.idx, si);
 			}
 			assert.deepEqual(snapshots, [
 				[1, 1, [0, 0], ['v=10', 'v=40'], [1, 0.25]],
@@ -1091,29 +1093,34 @@ for (const table of [false, true]) {
 			const beta = u.series[2];
 			const betaRow = row(u, 2);
 			u.setSeries(2, { focus: true });
+			assert.equal(u.focus.idx, 2);
 			u.addSeries({
 				label: 'Inserted',
 				stroke: 'blue',
 				...(table && { values: () => ({ Value: '--', Double: '--' }) }),
 			}, 1);
+			assert.equal(u.focus.idx, 3);
 			u.setData([data[0], [70, 80, 90], data[1], data[2]], false);
 			u.setLegend({ idx: 1 });
 			assert.equal(u.series[3] === beta, true);
 			await commit();
+			assert.equal(u.focus.idx, 3);
 			assert.equal(row(u, 3) === betaRow, true);
 			assertRowFocus(betaRow, true);
 			assertRowFocus(row(u, 2), false);
 			assertValues(betaRow, 50);
 			u.setSeries(3, { focus: true });
-			assert.equal(u.series[1]._focus, false);
+			assert.equal(u.focus.idx, 3);
 			assert.equal(u.series[1].alpha, 0.25);
 			assert.equal(u.over.querySelectorAll('.u-cursor-pt')[0].style.opacity, '0.25');
 
 			u.delSeries(1);
+			assert.equal(u.focus.idx, 2);
 			u.setData(data, false);
 			u.setLegend({ idx: 2 });
 			assert.equal(u.series[2] === beta, true);
 			await commit();
+			assert.equal(u.focus.idx, 2);
 			assert.equal(row(u, 2) === betaRow, true);
 			assertRowFocus(betaRow, true);
 			assertRowFocus(row(u, 1), false);
@@ -1126,12 +1133,14 @@ for (const table of [false, true]) {
 			u.setCursor(position);
 			await commit();
 			const point = u.over.querySelector('.u-cursor-pt');
+			assert.equal(u.focus.idx, 2);
 			assert.equal(point.style.width, '20px');
 			u.addSeries({
 				label: 'Inserted',
 				stroke: 'blue',
 				...(table && { values: () => ({ Value: '--', Double: '--' }) }),
 			}, 1);
+			assert.equal(u.focus.idx, 3);
 			u.setData([data[0], [70, 80, 90], data[1], data[2]], false);
 			u.setLegend({ idx: 1 });
 			await commit();
@@ -1140,8 +1149,7 @@ for (const table of [false, true]) {
 			u.hooks.setSeries = [() => focusEvents++];
 			trackOrder(u, () => rowReads++);
 			u.setCursor(position);
-			assert.equal(u.series[3]._focus, true);
-			assert.equal(u.series[1]._focus, false);
+			assert.equal(u.focus.idx, 3);
 			assert.equal(u.series[1].alpha, 0.25);
 			assert.equal(focusEvents, 0);
 			assert.equal(rowReads, 0);
@@ -1171,7 +1179,7 @@ for (const table of [false, true]) {
 
 		it('renders scalar values and holes while preserving value text nodes', () => {
 			const { renderer, parent, series, valuesAt } = rendererFixture();
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			const alpha = parent.querySelectorAll('tbody tr')[table ? 0 : 1];
 			const cells = [...alpha.querySelectorAll('td')];
 
@@ -1181,7 +1189,7 @@ for (const table of [false, true]) {
 				[' ', ' '], [99, '99'], ['text', 'text'],
 			]) {
 				const previous = cells.map(cell => cell.firstChild);
-				renderer.render(series.map(() => table ? { Value: value, Double: value } : { _: value }), null);
+				renderer.render(series.map(() => table ? { Value: value, Double: value } : { _: value }));
 				assertNodes([...alpha.querySelectorAll('td')], cells);
 				assert.equal(alpha.querySelector('.u-label').textContent, 'Alpha');
 				cells.forEach((cell, i) => {
@@ -1196,7 +1204,7 @@ for (const table of [false, true]) {
 		it('reads labels and evaluates marker callbacks only for new rows through insert, delete, reorder, and remount', () => {
 			const calls = { label: [], width: [], dash: [], stroke: [], fill: [] };
 			const colors = [null, 'red', 'green', 'blue'];
-			const { renderer, parent, series, valuesAt } = rendererFixture({ markers: {
+			const { renderer, parent, self, series, valuesAt } = rendererFixture({ markers: {
 				show: true,
 				...Object.fromEntries(['width', 'dash', 'stroke', 'fill'].map(key => [key, (self, i) => {
 					calls[key].push(`${self.series[i].name}:${i}`);
@@ -1215,9 +1223,11 @@ for (const table of [false, true]) {
 				trackLabel(s);
 			}
 			assert.ok(Object.values(calls).every(log => log.length == 0));
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			series[1].show = false;
-			renderer.render(valuesAt(1), series[2]);
+			self.focus.idx = 2;
+			renderer.render(valuesAt(1));
+			self.focus.idx = null;
 			for (const log of Object.values(calls))
 				assert.deepEqual(log, ['Alpha:1', 'Beta:2']);
 			const retained = [...parent.querySelectorAll('tbody tr')].slice(-2);
@@ -1234,7 +1244,7 @@ for (const table of [false, true]) {
 				for (const log of Object.values(calls))
 					log.length = 0;
 				change();
-				renderer.render([], null);
+				renderer.render([]);
 				for (const log of Object.values(calls))
 					assert.deepEqual(log, expected);
 				if (expected.length)
@@ -1265,7 +1275,7 @@ for (const table of [false, true]) {
 					fill: () => (calls.fill++, color),
 				} });
 				series[1].width = series[2].width = 1;
-				renderer.render([], null);
+				renderer.render([]);
 				const rows = [...parent.querySelectorAll('tbody tr')].slice(-2);
 				const headers = rows.map(tr => tr.firstChild);
 				const presentation = tr => [
@@ -1283,13 +1293,13 @@ for (const table of [false, true]) {
 				color = 'blue';
 				width = 3;
 				series.push({ label: 'Added', show: true, width: 1 });
-				renderer.render([], null);
+				renderer.render([]);
 				const added = [...parent.querySelectorAll('tbody tr')].at(-1);
 				const fresh = show ? [true, '3px solid blue', 'blue', ''] : [false, '', '', 'blue'];
 				assert.deepEqual(presentation(added), fresh);
 				color = 'green';
 				width = 0;
-				renderer.render([], null);
+				renderer.render([]);
 				assertNodes([...parent.querySelectorAll('tbody tr')].slice(table ? 0 : 1), [...rows, added]);
 				assertNodes(rows.map(tr => tr.firstChild), headers);
 				for (const tr of rows)
@@ -1328,7 +1338,7 @@ for (const table of [false, true]) {
 				},
 			});
 			assert.equal(bindings.length, 0);
-			renderer.render([], null);
+			renderer.render([]);
 			assert.equal(mounted, true);
 			assert.equal(work.mounts, 1);
 			assert.equal(bindings.length, 5);
@@ -1336,20 +1346,21 @@ for (const table of [false, true]) {
 
 		it('does not repeat binding factories for value, focus, show, or Y index updates', () => {
 			const bindings = [];
-			const { renderer, parent, series, valuesAt } = rendererFixture({
+			const { renderer, parent, self, series, valuesAt } = rendererFixture({
 				bind: Object.fromEntries(['click', 'mouseenter', 'mouseleave'].map(type => [type, (self, target, handle) => {
 					bindings.push(type);
 					return handle;
 				}])),
 			});
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			const rows = [...parent.querySelectorAll('tbody tr')].slice(-2);
 			const beta = series[2];
 			assert.equal(bindings.length, 5);
 			for (const idx of [1, 2]) {
 				beta.show = idx == 2;
 				[series[1], series[2]] = [series[2], series[1]];
-				renderer.render(valuesAt(idx), idx == 1 ? beta : null);
+				self.focus.idx = idx == 1 ? 1 : null;
+				renderer.render(valuesAt(idx));
 				assertNodes([...parent.querySelectorAll('tbody tr')].slice(-2), idx == 1 ? [rows[1], rows[0]] : rows);
 				assert.equal(rows[1].classList.contains('u-off'), idx == 1);
 				assert.equal(bindings.length, 5);
@@ -1364,24 +1375,24 @@ for (const table of [false, true]) {
 					return handle;
 				}])),
 			});
-			renderer.render([], null);
+			renderer.render([]);
 			const rows = [...parent.querySelectorAll('tbody tr')].slice(-2);
 			assert.equal(bindings.length, 5);
 			const added = { label: 'Added', show: true };
 			series.splice(1, 0, added);
 			assert.equal(bindings.length, 5);
-			renderer.render([], null);
+			renderer.render([]);
 			const addedRow = parent.querySelectorAll('tbody tr')[table ? 0 : 1];
 			assert.equal(bindings.length, 7);
 			assertNodes(bindings.slice(5).map(b => b.target), [addedRow.firstChild, addedRow.firstChild]);
 			assert.deepEqual(bindings.slice(5).map(b => b.type).sort(), ['click', 'mouseenter']);
 			assertNodes([...parent.querySelectorAll('tbody tr')].slice(-2), rows);
 			series.splice(1, 1);
-			renderer.render([], null);
+			renderer.render([]);
 			assert.equal(addedRow.isConnected, false);
 			assert.equal(bindings.length, 7);
 			series.splice(1, 0, added);
-			renderer.render([], null);
+			renderer.render([]);
 			const remounted = parent.querySelectorAll('tbody tr')[table ? 0 : 1];
 			assert.equal(remounted === addedRow, false);
 			assert.equal(bindings.length, 9);
@@ -1394,14 +1405,14 @@ for (const table of [false, true]) {
 		it('does not retry null listener factories on row updates', () => {
 			const bindings = { click: 0, mouseenter: 0, mouseleave: 0 };
 			let events = 0;
-			const { renderer, parent, series, valuesAt } = rendererFixture({
+			const { renderer, parent, self, valuesAt } = rendererFixture({
 				bind: Object.fromEntries(Object.keys(bindings).map(type => [type, () => {
 					bindings[type]++;
 					return null;
 				}])),
 				emit: () => events++,
 			});
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			assert.deepEqual(bindings, { click: 2, mouseenter: 2, mouseleave: 1 });
 			for (const idx of [1, 2]) {
 				for (const header of [...parent.querySelectorAll('tbody th')].slice(-2)) {
@@ -1409,7 +1420,8 @@ for (const table of [false, true]) {
 					mouse('mouseenter', header);
 				}
 				mouse('mouseleave', parent.querySelector('.u-legend'));
-				renderer.render(valuesAt(idx), series[idx]);
+				self.focus.idx = idx;
+				renderer.render(valuesAt(idx));
 				assert.equal(events, 0);
 				assert.deepEqual(bindings, { click: 2, mouseenter: 2, mouseleave: 1 });
 			}
@@ -1426,7 +1438,7 @@ for (const table of [false, true]) {
 				}])),
 				emit: (type, s) => events.push([type, s == null ? null : s.label]),
 			});
-			renderer.render([], null);
+			renderer.render([]);
 			assert.deepEqual(bindings, ['click', 'click']);
 			assert.equal(work.mounts, 1);
 			for (const header of [...parent.querySelectorAll('tbody th')].slice(-2)) {
@@ -1435,7 +1447,7 @@ for (const table of [false, true]) {
 			}
 			mouse('mouseleave', parent.querySelector('.u-legend'));
 			assert.deepEqual(events, [['click', 'Alpha'], ['click', 'Beta']]);
-			renderer.render([], null);
+			renderer.render([]);
 			assert.deepEqual(bindings, ['click', 'click']);
 			assert.equal(work.mounts, 1);
 		});
@@ -1578,19 +1590,19 @@ for (const table of [false, true]) {
 		it('renders literal string labels and reuses their text nodes', () => {
 			const { renderer, parent, series } = rendererFixture();
 			series.splice(1, 2, ...['0', '<b>&</b>', ''].map(label => ({ label, show: true })));
-			renderer.render([], null);
+			renderer.render([]);
 			const labels = [...parent.querySelectorAll('tbody .u-label')].slice(table ? 0 : 1);
 			const text = labels.map(label => label.firstChild);
 			assert.deepEqual(labels.map(label => label.textContent), ['0', '<b>&</b>', '']);
 			assert.ok(labels.every(label => label.children.length == 0));
-			renderer.render([], null);
+			renderer.render([]);
 			assertNodes([...parent.querySelectorAll('tbody .u-label')].slice(table ? 0 : 1), labels);
 			assertNodes(labels.map(label => label.firstChild), text);
 			assert.deepEqual(labels.map(label => label.textContent), ['0', '<b>&</b>', '']);
 		});
 
 		it('preserves the supplied element label across value, focus, and visibility changes', () => {
-			const { renderer, parent, series, valuesAt } = rendererFixture();
+			const { renderer, parent, self, series, valuesAt } = rendererFixture();
 			const beta = series[2];
 			const element = document.createElement('span');
 			const input = document.createElement('input');
@@ -1600,7 +1612,7 @@ for (const table of [false, true]) {
 			element.append(input, content);
 			beta.label = element;
 			beta.class = 'before';
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			const tr = [...parent.querySelectorAll('tbody tr')].at(-1);
 			const container = tr.querySelector('.u-label');
 			assert.equal(container.firstChild === element, true);
@@ -1613,7 +1625,8 @@ for (const table of [false, true]) {
 				input.value = `edited-${idx}`;
 				input.focus();
 				input.setSelectionRange(1, 3);
-				renderer.render(valuesAt(idx), series[idx == 1 ? 1 : 2]);
+				self.focus.idx = idx;
+				renderer.render(valuesAt(idx));
 				assert.equal([...parent.querySelectorAll('tbody tr')].at(-1) === tr, true);
 				assert.equal(tr.querySelector('.u-label') === container, true);
 				assert.equal(container.firstChild === element, true);
@@ -1630,11 +1643,12 @@ for (const table of [false, true]) {
 				assert.equal(clicks, idx);
 			}
 			series.pop();
-			renderer.render(valuesAt(0), null);
+			self.focus.idx = null;
+			renderer.render(valuesAt(0));
 			assert.equal(element.isConnected, false);
 			content.textContent = 'Edited while unmounted';
 			series.push(beta);
-			renderer.render(valuesAt(0), null);
+			renderer.render(valuesAt(0));
 			const remounted = [...parent.querySelectorAll('tbody tr')].at(-1);
 			assert.equal(remounted.querySelector('.u-label').firstChild === element, true);
 			assert.equal(content.textContent, 'Edited while unmounted');
@@ -1760,7 +1774,7 @@ for (const table of [false, true]) {
 				const u = await plot({ legend: {
 					filter(self, si) {
 						selections++;
-						return change == 'visibility' ? self.series[si].show : self.series[si]._focus !== false;
+						return change == 'visibility' ? self.series[si].show : self.focus.idx === null || self.focus.idx === si;
 					},
 				} });
 				const rows = [...u.root.querySelectorAll('tbody tr')];
@@ -1810,8 +1824,12 @@ for (const table of [false, true]) {
 					await commit();
 				assert.equal(u.root.querySelectorAll('tbody tr').length, rows.length + 1);
 				assert.deepEqual(u.legend.order, [1, 2, 3]);
+				u.setSeries(3, { focus: true });
+				await commit();
+				assert.equal(u.focus.idx, 3);
 				rowReads = draws = 0;
 				u.delSeries(3);
+				assert.equal(u.focus.idx, null);
 				await commit();
 				assert.equal(draws, 0, 'delSeries does not force a canvas commit');
 				assert.equal(rowReads, 0);
@@ -1863,7 +1881,7 @@ for (const table of [false, true]) {
 			assert.equal(events, 0);
 			assert.equal(u.series[1].label, 'Beta');
 			assert.equal(u.series[1].show, true);
-			assert.equal(u.series[1]._focus, null);
+			assert.equal(u.focus.idx, null);
 			assert.equal(alpha.isConnected, true);
 			u.setLegend({ idx: 1 });
 			assert.deepEqual(values(u), ['v=50']);
@@ -1975,7 +1993,7 @@ for (const table of [false, true]) {
 				const leave = mouse('mouseleave', legend);
 				assert.equal(legendBindings().length, 3);
 				assert.equal(u.series[1].show, suppress);
-				assert.equal(u.series[1]._focus, null);
+				assert.equal(u.focus.idx, null);
 				const legendCalls = () => calls.filter(({ target }) => target == th || target == legend);
 				assert.equal(legendCalls().length, suppress ? 0 : 3);
 				if (!suppress) {

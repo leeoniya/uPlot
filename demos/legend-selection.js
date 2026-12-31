@@ -42,7 +42,7 @@ export function createConfigs(state = { proximity: 20, limit: 5 }) {
 			description: 'Without a hover, show all visible servers. Hover over an outlier or a cluster to select servers within the chosen distance, sorted by player count. Infinity includes all visible servers with a hover value.',
 			legend: {
 				filter: (u, si) => u.series[si].show && (u.cursor.idx == null ||
-									Number.isFinite(u.cursor.dists[si]) && u.cursor.dists[si] <= state.proximity),
+									Number.isFinite(u.focus.dists[si]) && u.focus.dists[si] <= state.proximity),
 				sort: descendingHoverValue,
 			},
 		},
@@ -166,10 +166,10 @@ export function createDemo(root) {
 		u = new uPlot({
 			width: chartWidth(),
 			height: chartHeight,
+			focus: { alpha: 1 },
 			cursor: {
 				...saved?.cursor,
-				trackDists: config.id == 'nearby',
-				focus: { prox: -1 },
+				focus: { prox: config.id == 'nearby' ? Infinity : -1 },
 			},
 			legend: { ...config.legend, asTable: mode.value == 'table', side: Number(position.value) },
 			scales: { x: saved?.x ?? {}, y: { distr: 3 } },

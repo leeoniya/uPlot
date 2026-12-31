@@ -21,7 +21,7 @@ const baselineDrawSeries = `
 
 	function drawSeries() {
 		if (dataLen > 0) {
-			let shouldAlpha = series.some(s => s._focus) && ctxAlpha != focus.alpha;
+			let shouldAlpha = focus.idx != null && ctxAlpha != focus.alpha;
 
 			if (shouldAlpha)
 				ctx.globalAlpha = ctxAlpha = focus.alpha;
@@ -52,10 +52,7 @@ const baselineDrawSeries = `
 			for (let pass = 0; pass < 2; pass++) {
 				for (let i = 1; i < series.length; i++) {
 					let end = bandEnds[i] || i;
-					let focused = false;
-
-					for (let j = i; j <= end && !focused; j++)
-						focused = series[j].show && !!series[j]._focus;
+					let focused = focus.promote && i <= focus.idx && focus.idx <= end && series[focus.idx].show;
 
 					if (focused == (pass == 1)) {
 						if (bandEnds[i] > 0) {

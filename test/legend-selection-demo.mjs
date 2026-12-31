@@ -29,7 +29,7 @@ function expected(u, mode, proximity, limit = 5) {
 	const indices = [];
 	for (let si = 1; si < u.series.length; si++) {
 		if (mode != 'nearby' || u.series[si].show && (u.cursor.idx == null ||
-					Number.isFinite(u.cursor.dists[si]) && u.cursor.dists[si] <= proximity))
+					Number.isFinite(u.focus.dists[si]) && u.focus.dists[si] <= proximity))
 			indices.push(si);
 	}
 	if (mode != 'limit')
@@ -105,7 +105,7 @@ describe('legend selection demo', () => {
 				assert.equal(u.root.isConnected, false);
 				u = demo.plots[0];
 				assert.equal(root.querySelector('.uplot'), u.root);
-				assert.equal(u.cursor.dists != null, mode == 'nearby');
+				assert.equal(u.focus.dists != null, mode == 'nearby');
 				assert.deepEqual([u.cursor.left, u.cursor.top, u.cursor.idx], position);
 				assert.equal(proximity.closest('label').hidden, mode != 'nearby');
 				assert.equal(u.legend.filter != null, mode == 'nearby');
@@ -150,7 +150,7 @@ describe('legend selection demo', () => {
 				assert.equal(u.cursor.idx, null);
 				assert.equal(u.legend.idx, null);
 				assert.ok(u.legend.idxs.every(idx => idx == null));
-				assert.equal(u.cursor.dists, null);
+				assert.equal(u.focus.dists, null);
 				assert.deepEqual(u.legend.order, finalOrder.slice(0, count));
 				assert.equal(u.legend.values[0]._, finalTime);
 				for (let si = 1; si < u.series.length; si++)

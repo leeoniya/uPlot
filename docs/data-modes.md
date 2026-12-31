@@ -182,9 +182,26 @@ By default, `cursor.points.one` is `false`: each visible Y series can show its o
 
 Marker selection preserves all per-series indices in `cursor.idxs`. If no series qualifies, the shared marker stays hidden. If the winner hides its marker, no other series takes its place.
 
-Focus preserves paint order by default. Set `focus.promote: true` to paint the focused series or its band group last. With `focus.alpha: 1` and promotion off, cursor focus changes still notify hooks without repainting the canvas.
-
 **Compatibility:** Earlier versions ignored `cursor.points.one: true` with focus disabled and showed per-series markers instead.
+
+### Series focus
+
+`u.focus.idx` is the read-only index of the focused Y series, or `null` if no series has focus. Y series start at index 1. In contrast, `u.cursor.idx` identifies a data point, not a series.
+
+On a cursor move, uPlot updates `u.focus.idx` before it selects tooltip rows. These options enable cursor focus within 10 CSS pixels and show only the focused series in the tooltip:
+
+```js
+cursor: { focus: { prox: 10 } },
+tooltip: { show: true, filter: (u, si) => si === u.focus.idx },
+```
+
+With `cursor.focus.prox >= 0`, `u.focus.dists[si]` holds the absolute distance for series `si` before the bias and proximity checks. The default metric measures CSS pixels along the Y scale. A negative `prox` disables cursor focus and sets `u.focus.dists` to `null`.
+
+uPlot updates the same array in place. Index 0, hidden series, and missing values have a distance of `Infinity`. When the cursor hides, uPlot sets every entry to `Infinity`.
+
+`u.setSeries(i, { focus: true })` gives series `i` focus. `u.setSeries(null, { focus: true })` clears focus. If you add or remove a series, uPlot adjusts the index to keep focus on the same series. If you remove the focused series, uPlot clears focus.
+
+Focus preserves paint order by default. With `focus.promote: true`, uPlot paints the visible focused series or its entire band group last. A hidden series can have focus in the legend but cannot promote its group. With `focus.alpha: 1` and promotion off, cursor focus changes still notify hooks without a canvas redraw.
 
 ## Selection and zoom
 

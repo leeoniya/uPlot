@@ -139,8 +139,8 @@ These paths are separate from the direct totals. They matter because Rolldown se
 | `series[i]` | `scan` defaults on for data series and off for aligned X. `alignGaps` and `dataIdx` are optional overrides. `minAbs` is conditional scan readback. | U:315–368,1338–1350,3357 · `src/paths/utils.js:169` · T:1291–1315,1358–1365 |
 | `series[i].facets[j]` | `scan` defaults on. `minAbs` tracks the facet statistic. The primary Y facet mirrors it to the series. | U:341–368,392–396,1350 · T:1235–1247 |
 | `series[i].points` | `shape` defaults to circle (`1`), with square (`2`) available. Optional `bbox` overrides cursor marker geometry. | H:49–66 · U:3388 · T:1194–1206 |
-| `cursor` | `trackDists` defaults off. `dists` is null or a reused series-indexed distance array. `drag.setRange` defaults to `true` and accepts a callback. | O:464–466,497–498 · U:1266,2880,3361–3369 · T:698,819–824 |
-| `focus` | `promote` defaults off. It is a public **option** on the merged focus object, not `cursor.focus.promote`. The instance declaration for `focus` remains commented out. | U:1276,1990 · T:51–52,606–612 |
+| `cursor` | `drag.setRange` defaults to `true` and accepts a callback. | O:454 · T:705–710 |
+| `focus` | `promote` defaults off. `u.focus.idx` identifies the focused Y series. With `cursor.focus.prox >= 0`, `u.focus.dists` holds one distance per series. Otherwise, it is `null`. | U:710–713,1997 · T:51–52,610–625 |
 | `legend` | `asTable`, `side`, `transpose`, `useValues`, `filter`, `sort`, `limit` control layout, formatting, and selection. Outputs: `order`, `count` before limiting, half-open `range`. | O:357–380 · U:728–740,821–834,859–886 · T:372–419 |
 | `tooltip` and each `tooltips[i]` | `show`, `series`, `gap`, `asTable`, `transpose`, `useValues`, `filter`, `sort`, `limit`, `mount`, `markers.{show,width,stroke,fill,dash}`. Outputs: `idx`, `idxs`, `values`, `order`, `count`, `range`. | O:357–387 · U:701–740,838–870 · T:421–430 |
 

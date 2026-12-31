@@ -9,8 +9,8 @@ const legend: uPlot.Legend = {
 	transpose: true,
 	useValues: true,
 	side: 1,
-	filter: (self, si) => self.series[si].show !== false && (self.cursor.dists?.[si] ?? Infinity) <= 5,
-	sort: (self, a, b) => (self.cursor.dists?.[a] ?? Infinity) - (self.cursor.dists?.[b] ?? Infinity),
+	filter: (self, si) => self.series[si].show !== false && (self.focus.dists?.[si] ?? Infinity) <= 5,
+	sort: (self, a, b) => (self.focus.dists?.[a] ?? Infinity) - (self.focus.dists?.[b] ?? Infinity),
 	limit: (self, indices) => {
 		const filtered: readonly number[] = indices;
 		// @ts-expect-error Selection inputs are borrowed, readonly buffers.
@@ -35,21 +35,27 @@ const opts: uPlot.Options = {
 		asTable: true,
 		transpose: true,
 		useValues: false,
-		filter: (self, si) => self.tooltip.idxs?.[si] != null,
+		filter: (self, si) => si === self.focus.idx && self.tooltip.idxs?.[si] != null,
 		sort: (self, a, b) => b - a,
 		limit: (self, indices) => [0, Math.min(5, indices.length)],
 		mount: (self, el) => el.classList.add('tooltip'),
 	},
-	cursor: { trackDists: true },
+	cursor: { focus: { prox: 5 } },
 };
 
 // @ts-expect-error A cursor marker bounds callback must return a box.
 const invalidMarkerBounds: uPlot.Series.Points = { bbox: () => null };
 
+const focusIdx: number | null = u.focus.idx;
+const distances: readonly number[] | null = u.focus.dists;
+// @ts-expect-error Focus changes go through setSeries().
+u.focus.idx = 1;
+// @ts-expect-error uPlot owns the distance buffer.
+u.focus.dists = null;
+
 const order: readonly number[] | undefined = u.legend.order;
 const count: number | undefined = u.legend.count;
 const range: readonly [number, number] | undefined = u.legend.range;
-const distances: readonly number[] | null | undefined = u.cursor.dists;
 
 if (order) {
 	// @ts-expect-error Selection order is readonly.

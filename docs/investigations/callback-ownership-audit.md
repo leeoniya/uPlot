@@ -117,9 +117,15 @@ The plugin now identifies the last visible bar series during slot assignment. Th
 
 Changes to bar width and spacing now request `redraw(false)`. Changes to group width and spacing need only `setScale()` on X. A two-series probe produced identical rectangles and one draw per change. The Y range callback ran once per group change and no longer ran for bar changes.
 
-### Pending review
+### 4e. Focus demo — resolved
 
-- **4e.** The [focus demo](../../demos/focus-cursor.html#L42) changes series widths in a hook.
+**Decision:** The read-only [focus index](../data-modes.md#series-focus) `u.focus.idx` replaces the `_focus` flags and the separate reference to the focused series. With `focus.alpha: 1`, a focus change skips the loop that updates series opacity.
+
+On a cursor move, uPlot sets `u.focus.idx` before it selects tooltip rows. The [closest tooltip filter](../../demos/tooltips-closest.html#L62) compares each series index with `u.focus.idx`. The `setSeries` hook runs after selection, too late to supply the current index.
+
+Each run in the [focus demo](../../demos/focus-cursor.html) forms one band group. With `focus.promote: true`, uPlot visits the groups once. If the focused series is visible, uPlot paints its group last. Stroke and fill callbacks dim the other run. Cursor markers keep their original colors.
+
+The demo labels changes to `series.width` as an unsupported trick. A width change can leave cached paths out of alignment.
 
 ## Keep
 
@@ -134,11 +140,11 @@ Changes to bar width and spacing now request `redraw(false)`. Changes to group w
 | Deferred extrema invalidation | Manual ranges and suppressed updates can postpone a scan. See [candlesticks](../../demos/candlestick.js) and [issue 823](../../demos/issues/issue-823-full-domain-scan.html). |
 | [Cursor lock reconciliation](../../test/cursor-drag.mjs#L346) | A plot can miss a lock while unsubscribed. The sync demo permits this sequence. See issue #1120 and PR #1166. |
 
-## Test infrastructure
+## Test infrastructure — resolved
 
-A custom order of 14 suites produced two bar chart pixel-ratio measurement failures with the baseline core too. Core shares font contexts. The `OffscreenCanvas` mocks in [layout](../../test/layout.mjs#L215) and [horizontal ranging](../../test/range-y-horizontal.mjs#L36) omit `Symbol.for('uplot.test.axisMeasure')`.
+Core shares measurement contexts by font. The [layout](../../test/layout.mjs) and [horizontal range](../../test/range-y-horizontal.mjs) suites used local `OffscreenCanvas` mocks. When later tests reused those contexts, the bar chart tests missed measurement events.
 
-An in-memory trial forwarded the observer and passed all 1,133 runnable cases. This is a test isolation issue, not a reason for a core branch. The mocks remain unchanged.
+Both suites now use the [shared mock](../../scripts/instrument.mjs#L81). It calls the current test’s observer on each measurement. The [regression test](../../test/tooling/instrument-dom.mjs#L48) uses separate axes with the same font to share the context without sharing cached widths.
 
 ## Validation
 

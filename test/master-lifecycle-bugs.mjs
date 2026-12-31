@@ -78,8 +78,7 @@ describe('master lifecycle bugs (4aa4c1d801fe6f61c07881f037411807bdd3a26b)', () 
 		finally { u.destroy(); }
 	});
 
-	// Deleting the focused series leaves the remaining series and legend dimmed.
-	it.skip('delSeries clears focus opacity after deleting the focused Y series and committing matching data', async () => {
+	it('delSeries clears focus and restores the opacity of remaining series and cursor markers', async () => {
 		const data = [[0, 1, 2], [1, 2, 1], [2, 1, 2]];
 		const u = new uPlot({
 			width: 240, height: 160, pxRatio: 1,
@@ -99,31 +98,34 @@ describe('master lifecycle bugs (4aa4c1d801fe6f61c07881f037411807bdd3a26b)', () 
 				{ stroke: 'red', points: { show: false } },
 			],
 		}, data, document.body);
-		const legendOpacity = () => Number(u.root.querySelector('.u-legend .remaining').style.opacity || 1);
+		const focusedRow = () => u.root.querySelector('.u-legend .u-focus');
 		try {
 			await drainCommits();
 			const remaining = u.series[1];
-			assert.equal(u.over.querySelectorAll('.u-cursor-pt').length, 2);
-			assert.equal(u.series[1].alpha, 1);
-			assert.equal(legendOpacity(), 1);
+			const marker = u.over.querySelector('.u-cursor-pt');
+			assert.equal(u.focus.idx, null);
+			assert.equal(remaining.alpha, 1);
+			assert.equal(focusedRow(), null);
 
 			u.setSeries(2, { focus: true });
 			await drainCommits();
+			assert.equal(u.focus.idx, 2);
 			assert.equal(u.series[2].alpha, 1);
-			assert.equal(u.series[1].alpha, 0.25);
-			assert.equal(legendOpacity(), 0.25);
+			assert.equal(remaining.alpha, 0.25);
+			assert.equal(marker.style.opacity, '0.25');
+			assert.ok(focusedRow());
 
 			u.delSeries(2);
+			assert.equal(u.focus.idx, null);
+			assert.equal(remaining.alpha, 1);
+			assert.equal(marker.style.opacity, '1');
 			u.setData([data[0], data[1]]);
 			await drainCommits();
 			assert.equal(u.series.length, 2);
 			assert.equal(u.data.length, 2);
 			assert.equal(u.series[1] === remaining, true);
-			assert.equal(
-				`alpha=${u.series[1].alpha}, legendOpacity=${legendOpacity()}`,
-				'alpha=1, legendOpacity=1',
-				'deleting the focused series must restore unfocused opacity after matching data commits',
-			);
+			assert.equal(focusedRow(), null);
+			assert.equal(remaining.alpha, 1);
 		}
 		finally { u.destroy(); }
 	});

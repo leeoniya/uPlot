@@ -37,7 +37,7 @@ describe('DOM legend renderer', () => {
 			name, show: true, width: 1,
 			get label() { reads.push(name); return labels[i]; },
 		}));
-		const self = { series };
+		const self = { series, focus: { idx: null } };
 		const markers = [];
 		const bindings = [];
 		const events = [];
@@ -84,7 +84,8 @@ describe('DOM legend renderer', () => {
 		const original = [...f.series];
 		Object.freeze(f.series);
 		const current = f.data();
-		f.renderer.render(current, f.series[2]);
+		f.self.focus.idx = 2;
+		f.renderer.render(current);
 		const order = [0, 4, 2, 3, 1];
 		const rows = f.rows();
 		const roots = new Map(order.map((index, i) => [original[index], rows[i]]));
@@ -107,7 +108,8 @@ describe('DOM legend renderer', () => {
 		}
 		assert.equal(f.events.length, 8);
 		f.legend.order = [4, 3, 2, 1];
-		f.renderer.render(current.map((_, i) => ({ Value: `next:${i}` })), f.series[4]);
+		f.self.focus.idx = 4;
+		f.renderer.render(current.map((_, i) => ({ Value: `next:${i}` })));
 		const next = [0, 4, 3, 2, 1];
 		assertNodes(f.rows(), next.map(index => roots.get(original[index])));
 		assert.deepEqual(f.rows().map(cells), next.map(index => [`next:${index}`]));
@@ -123,9 +125,10 @@ describe('DOM legend renderer', () => {
 	it('prepares metadata only for selected rows and reuses it when they return', () => {
 		const f = fixture();
 		const data = f.data();
+		f.self.focus.idx = 2;
 		const render = order => {
 			f.legend.order = order;
-			f.renderer.render(data, f.series[2]);
+			f.renderer.render(data);
 			const indices = [0, ...order];
 			assert.deepEqual(f.rows().map(cells), indices.map(index => [data[index].Value]));
 			assert.deepEqual(f.rows().map(row => row.classList.contains('u-focus')), indices.map(index => index == 2));
@@ -162,12 +165,12 @@ describe('DOM legend renderer', () => {
 		f.series[2].class = 'region';
 		let clicks = 0;
 		input.addEventListener('click', () => clicks++);
-		f.renderer.render(f.data(), null);
+		f.renderer.render(f.data());
 		const oldRow = f.rows()[1];
 		input.value = 'edited';
 		input.setSelectionRange(1, 4);
 		f.legend.order = [];
-		f.renderer.render(f.data(), null);
+		f.renderer.render(f.data());
 		assert.equal(label.isConnected, false);
 		assert.equal(label.parentNode, null, 'cached label must not retain discarded row DOM');
 		assert.equal(oldRow.querySelector('.u-label').childNodes.length, 0);
@@ -178,7 +181,8 @@ describe('DOM legend renderer', () => {
 		text.textContent = 'edited while absent';
 		f.legend.order = [2];
 		f.series[2].show = false;
-		f.renderer.render(f.data(), f.series[1]);
+		f.self.focus.idx = 1;
+		f.renderer.render(f.data());
 		const row = f.rows()[1];
 		assert.equal(row === oldRow, false);
 		assert.equal(row.querySelector('.u-label').firstChild === label, true);
@@ -201,11 +205,13 @@ describe('DOM legend renderer', () => {
 	it('keeps the row keyed by series when its core index changes and reuses its metadata on remount', () => {
 		const f = fixture({ multi: true, order: [2] });
 		const beta = f.series[2];
-		f.renderer.render(f.data(), beta);
+		f.self.focus.idx = 2;
+		f.renderer.render(f.data());
 		const original = f.rows()[0];
 		f.series.splice(1, 1);
 		f.legend.order = [1];
-		f.renderer.render(f.data(), beta);
+		f.self.focus.idx = 1;
+		f.renderer.render(f.data());
 		assertNodes(f.rows(), [original]);
 		assert.deepEqual(cells(original), ['Beta:1']);
 		assert.equal(original.style.opacity, '');
@@ -214,11 +220,13 @@ describe('DOM legend renderer', () => {
 		assert.deepEqual(f.events, [['click', beta, 1, click]]);
 		f.series.splice(1, 1);
 		f.legend.order = [];
-		f.renderer.render(f.data(), null);
+		f.self.focus.idx = null;
+		f.renderer.render(f.data());
 		assert.equal(f.rows().length, 0);
 		f.series.push(beta);
 		f.legend.order = [3];
-		f.renderer.render(f.data(), f.series[1]);
+		f.self.focus.idx = 1;
+		f.renderer.render(f.data());
 		assert.equal(f.rows()[0] === original, false);
 		assert.deepEqual(cells(f.rows()[0]), ['Beta:3']);
 		assert.equal(f.rows()[0].style.opacity, '');
@@ -240,7 +248,7 @@ describe('DOM legend renderer', () => {
 		it(`keeps ${config.name} structure in the template while the adapter selects eligible rows`, () => {
 			const f = fixture({ ...config, order: [4, 3, 2, 1] });
 			const data = f.series.map((_, index) => ({ Double: `d:${2 * index}`, Value: `v:${index}` }));
-			f.renderer.render(data, null);
+			f.renderer.render(data);
 			const table = f.parent.firstChild;
 			assert.equal(table.className, config.multi ? 'u-detail u-legend u-btm u-table' :
 				'u-detail u-legend u-btm u-inline' + (config.live === false && config.keys.length == 0 ? '' : ' u-live'));
@@ -266,7 +274,7 @@ describe('DOM legend renderer', () => {
 			const data = f.series.map((_, i) => ({ Value: `v:${i}`, Double: `d:${2 * i}`, Late: 'not a column' }));
 			for (const index of [2, 3, 2]) {
 				f.legend.order = [index];
-				f.renderer.render(data, null);
+				f.renderer.render(data);
 				assert.deepEqual([...f.parent.querySelectorAll('thead th')].map(cell => cell.textContent), ['', 'Value', 'Double']);
 				assert.deepEqual(cells(f.rows()[0]), [`v:${index}`, `d:${2 * index}`]);
 				assert.equal(f.rows()[0].querySelectorAll('.u-marker').length, Number(show));
@@ -285,10 +293,11 @@ describe('DOM legend renderer', () => {
 	it('marks only the focused Y series, including hidden rows, and never the X row', () => {
 		const f = fixture();
 		f.series[2].show = false;
-		for (const focused of [null, f.series[2], f.series[1], f.series[0], { ...f.series[1] }, null]) {
-			f.renderer.render(f.data(), focused);
+		for (const focusIdx of [null, 2, 1, 0, f.series.length, null]) {
+			f.self.focus.idx = focusIdx;
+			f.renderer.render(f.data());
 			f.rows().forEach((row, index) => {
-				assert.equal(row.classList.contains('u-focus'), index > 0 && f.series[index] === focused);
+				assert.equal(row.classList.contains('u-focus'), index > 0 && index === focusIdx);
 				assert.equal(row.classList.contains('u-off'), index == 2);
 				assert.equal(row.style.opacity, '');
 			});
@@ -308,7 +317,7 @@ describe('DOM legend renderer', () => {
 		try {
 			for (const multi of [true, false, true, false]) {
 				template.setColumns(multi ? ['Value'] : ['_'], multi);
-				template.update([], null);
+				template.update([]);
 				assert.equal(template.node.className, 'u-detail u-legend u-btm ' + (multi ? 'u-table' : 'u-inline u-live'));
 				assert.equal(template.node.classList.contains('u-table'), multi);
 				assert.equal(template.node.classList.contains('u-inline'), !multi);
@@ -325,7 +334,8 @@ describe('DOM legend renderer', () => {
 		const list = createKeyedList(template.body, index => f.series[index], template.createRow);
 		try {
 			const order = [3, 1];
-			template.update(f.series.map((_, i) => ({ First: `first:${i}`, Second: `second:${i}` })), f.series[1]);
+			f.self.focus.idx = 1;
+			template.update(f.series.map((_, i) => ({ First: `first:${i}`, Second: `second:${i}` })));
 			list.update(order);
 			const roots = [...template.body.children];
 			const head = template.node.firstChild;
@@ -334,8 +344,10 @@ describe('DOM legend renderer', () => {
 			assert.deepEqual(roots.map(row => row.style.opacity), ['', '']);
 			assert.deepEqual(roots.map(row => row.classList.contains('u-focus')), [false, true]);
 			assert.ok(roots.every(row => row.querySelector('.u-marker') != null));
+			f.self.focus.idx = 3;
 			list.update(order.toReversed());
 			assertNodes(template.body.children, roots.toReversed());
+			assert.deepEqual(roots.map(row => row.classList.contains('u-focus')), [true, false]);
 			assert.equal(template.node.firstChild === head, true);
 			assertMarkers(f, [3, 1]);
 			assert.deepEqual(f.reads, ['Gamma', 'Alpha']);

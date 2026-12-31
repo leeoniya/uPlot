@@ -30,26 +30,10 @@ function assertRange(u, dim, space, extrema = [13, 87]) {
 
 describe('horizontal tick-aware Y ranging', () => {
 	let plots;
-	let offscreen;
-	beforeEach(() => {
-		plots = [];
-		offscreen = globalThis.OffscreenCanvas;
-		globalThis.OffscreenCanvas = class {
-			getContext() {
-				return {
-					font: '',
-					measureText(text) { return { width: String(text).length * parseFloat(this.font) / 2 }; },
-				};
-			}
-		};
-	});
+	beforeEach(() => { plots = []; });
 	afterEach(() => {
 		for (const u of plots)
 			u.destroy();
-		if (offscreen === undefined)
-			delete globalThis.OffscreenCanvas;
-		else
-			globalThis.OffscreenCanvas = offscreen;
 	});
 
 	function mount({ width = 900, height = 300, pxRatio = 1, y = {}, axis = {}, xAxis = {}, padding = [0, 10, 0, 20], hooks = {}, plotData = data } = {}) {

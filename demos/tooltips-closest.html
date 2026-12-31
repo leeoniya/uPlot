@@ -59,7 +59,7 @@
 					opts.tooltip = {
 						show: true,
 						transpose: true,
-						filter: (u, si) => u.series[si].show && u.series[si]._focus === true && u.tooltip.idxs[si] != null,
+						filter: (u, si) => si === u.focus.idx && u.series[si].show && u.tooltip.idxs[si] != null,
 						mount(u, el) {
 							tooltip = el;
 							update(u);

@@ -20,7 +20,7 @@ function fixture(n) {
 	document.body.append(host);
 	const events = [];
 	let mounts = 0;
-	const self = {series};
+	const self = {series, focus: {idx: null}};
 	const opts = {
 		series, columns: {_: 0}, multi: false, mode: 1, cursorFocus: true,
 		legend: {live: true, order: Array.from({length: n}, (_, i) => i + 1), mount: () => { mounts++; }, markers: {
@@ -37,7 +37,7 @@ function smoke(createLegend, n) {
 	const f = fixture(n);
 	const view = createLegend(f.self, f.host, f.opts);
 	const rows = () => [...f.host.querySelectorAll('tbody > tr')];
-	const check = (values, focus = null) => {
+	const check = values => {
 		const rs = rows();
 		assert(rs.length === f.series.length, 'row count');
 		assert(f.host.querySelector('table').className === 'u-detail u-legend u-btm u-inline u-live', 'table classes');
@@ -46,27 +46,29 @@ function smoke(createLegend, n) {
 			assert(row.querySelector('.u-value').textContent === (values[i] == null ? '--' : values[i]._), `value ${i}`);
 			assert(row.classList.contains('u-off') === !f.series[i].show, `show ${i}`);
 			assert(row.style.opacity === '', `opacity ${i}`);
-						assert(row.classList.contains('u-focus') === (i > 0 && f.series[i] === focus), `focus ${i}`);
+			assert(row.classList.contains('u-focus') === (i > 0 && i === f.self.focus.idx), `focus ${i}`);
 			assert(row.querySelector('.u-marker') != null, `marker ${i}`);
 		});
 		return rs;
 	};
 	try {
-		view.render(f.values[0], null);
+		view.render(f.values[0]);
 		const original = check(f.values[0]);
 		assert(f.mounts() === 1, 'mount callback');
-		view.render(f.values[1], null); check(f.values[1]);
-		view.render(f.values[1], null); check(f.values[1]);
-		view.render(f.values[1], f.base[1]); check(f.values[1], f.base[1]);
+		view.render(f.values[1]); check(f.values[1]);
+		view.render(f.values[1]); check(f.values[1]);
+		f.self.focus.idx = 1;
+		view.render(f.values[1]); check(f.values[1]);
+		f.self.focus.idx = null;
 		f.series[1].show = false;
-		view.render(f.values[1], null); check(f.values[1]);
+		view.render(f.values[1]); check(f.values[1]);
 		f.series[1].show = true;
 		f.series.splice(0, f.series.length, ...f.reverse);
-		view.render(f.values[0], null);
+		view.render(f.values[0]);
 		const reversed = check(f.values[0]);
 		assert(reversed[0] === original[0] && reversed[n] === original[1], 'keyed reorder identity');
 		f.series.splice(0, f.series.length, ...f.replaced);
-		view.render(f.values[0], null);
+		view.render(f.values[0]);
 		const added = check(f.values[0]);
 		for (let i = 0; i <= n - Math.max(1, Math.floor(n / 10)); i++)
 			assert(added[i] === original[i], 'retained key identity');
@@ -77,11 +79,11 @@ function smoke(createLegend, n) {
 		assert(f.events.length === 3 && f.events[0][0] === 'click' && f.events[0][1] === f.series[1]
 			&& f.events[1][0] === 'focus' && f.events[1][1] === f.series[1] && f.events[2][0] === 'leave', 'event bindings');
 		const missing = f.values[0].slice(); missing[1] = null;
-		view.render(missing, null); check(missing);
+		view.render(missing); check(missing);
 		assert(f.mounts() === 1, 'mount must not repeat');
 		view.destroy();
 		assert(f.host.childNodes.length === 0, 'destroy removes DOM');
-		view.destroy(); view.render(f.values[0], null);
+		view.destroy(); view.render(f.values[0]);
 		assert(f.host.childNodes.length === 0, 'destroy is final and idempotent');
 	} finally {
 		view.destroy();
@@ -103,16 +105,16 @@ export async function run({series: n = 300, iterations = 300} = {}) {
 		try {
 			if (workload !== 'mount/destroy') {
 				view = createLegend(f.self, f.host, f.opts);
-				view.render(f.values[0], null);
+				view.render(f.values[0]);
 			}
 
 			await delay(100);
 			const heapBefore = performance.memory?.usedJSHeapSize;
 			for (let i = 0; i < iterations; i++) {
 				const phase = (i + 1) % 2;
-				let values = f.values[0], focus = null;
+				let values = f.values[0];
 				if (workload === 'changed values') values = f.values[phase];
-				if (workload === 'focus-only') focus = f.base[phase ? 1 : n];
+				if (workload === 'focus-only') f.self.focus.idx = phase ? 1 : n;
 				if (workload === 'show/hide') {
 					for (let j = 1; j < f.series.length; j++) f.series[j].show = !phase;
 				}
@@ -124,9 +126,9 @@ export async function run({series: n = 300, iterations = 300} = {}) {
 				const start = performance.now();
 				if (workload === 'mount/destroy') {
 					const mounted = createLegend(f.self, f.host, f.opts);
-					mounted.render(values, null);
+					mounted.render(values);
 					mounted.destroy();
-				} else view.render(values, focus);
+				} else view.render(values);
 				times[i] = performance.now() - start;
 				// Pause outside the measured interval.
 				if ((i + 1) % 10 === 0) await delay(20);

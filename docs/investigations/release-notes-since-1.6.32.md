@@ -78,7 +78,8 @@ See [bar and point display values](../paths-disp.md) and [high/low bands](../REA
   With focus, the closest eligible series wins. Ties favor the higher index.
 - If `setData()` changes which series is closest to a stationary cursor, uPlot repaints the focus highlight.
 - `u.setSeries()` now ignores index `0` and missing series. These calls no longer trigger hooks or send sync messages.
-- `cursor.trackDists` exposes absolute distances before focus filters apply. `cursor.dists` is a read-only array that uPlot updates in place. Entries can be `Infinity`.
+- `u.focus.idx` identifies the focused series, or is `null` if no series has focus.
+- With `cursor.focus.prox >= 0`, `u.focus.dists` exposes absolute distances before focus filters apply. uPlot updates this array in place and uses `Infinity` for unavailable distances.
 - `u.setCursor({left: -1, top: -1})` bypasses `cursor.move`, hides the markers, and clears the cursor indices.
 
 ### Zoom and reset

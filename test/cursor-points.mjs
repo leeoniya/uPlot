@@ -318,7 +318,8 @@ describe('shared cursor point ownership', () => {
 			move(u, x);
 			assert.deepEqual(u.cursor.idxs, [x, x, upperIdx]);
 			expectMarker(u, owner, ownerIdx);
-			assert.ok(u.series.slice(1).every(s => s._focus == null && s.alpha == 1));
+			assert.equal(u.focus.idx, null);
+			assert.ok(u.series.slice(1).every(s => s.alpha == 1));
 		}
 		u.setCursor({ left: -10, top: -10 });
 		expectMarker(u, null);
@@ -386,7 +387,7 @@ describe('shared cursor point ownership', () => {
 			await Promise.resolve();
 			// The closer point at 49 is below the cursor on its own scale.
 			u.setCursor({ left: 100, top: 100 });
-			assert.deepEqual(u.series.slice(1).map(s => s._focus), [bias == 1, bias == -1]);
+			assert.equal(u.focus.idx, bias == 1 ? 1 : 2);
 		});
 	}
 
@@ -396,7 +397,7 @@ describe('shared cursor point ownership', () => {
 		for (const [y, bias, owner] of [[20, 0, 1], [40, 0, 2], [50, -1, 1], [100, 0, null], [60, 0, 2]]) {
 			const u = bias == 0 ? normal : biased;
 			move(u, 0, y);
-			assert.deepEqual(u.series.slice(1).map(s => s._focus), owner == null ? [null, null] : [owner == 1, owner == 2]);
+			assert.equal(u.focus.idx, owner);
 			expectMarker(u, owner, owner == 1 ? 0 : 1);
 		}
 	});
@@ -483,6 +484,19 @@ describe('series.points.bbox', () => {
 });
 
 describe('cursor point alignment', () => {
+	it('refreshes the shared marker and distance on the next layout with cursor focus enabled', async t => {
+		const u = await plot({ one: true });
+		t.after(() => u.destroy());
+		hover(u, 1);
+		assert.equal(u.focus.dists[1], 0);
+		u.setData([data[0], [0, undefined, undefined, 90, 100]], false);
+		u.setPxRatio(1.5);
+		await Promise.resolve();
+		assert.equal(u.cursor.idxs[1], 0);
+		assert.equal(u.focus.dists[1], Math.abs(u.valToPos(0, 'y') - u.cursor.top));
+		assertAligned(u, 0);
+	});
+
 	for (const one of [false, true]) {
 		for (const pxRatio of [1, 1.25, 1.5, 2, 3]) {
 			it(`matches canvas centers with one=${one} at DPR ${pxRatio}`, async () => {
@@ -591,7 +605,7 @@ describe('cursor point alignment', () => {
 		}
 
 		it(`handles stale data indices during layout-only updates with one=${one}`, async () => {
-			const u = await plot({ one });
+			const u = await plot({ one, cursorOpts: { focus: { prox: -1 } } });
 			try {
 				const pt = u.over.querySelector('.u-cursor-pt');
 				for (const replacement of [[], [[0], [0]], [data[0], [0, null, 50, 90, 100]]]) {
@@ -779,7 +793,7 @@ describe('cursor point alignment', () => {
 			await Promise.resolve();
 			for (const si of [1, 2, 1]) {
 				hover(u, 1, si);
-				assert.equal(u.series[si]._focus, true);
+				assert.equal(u.focus.idx, si);
 				assertAligned(u, 1, si);
 				await Promise.resolve();
 				u.setPxRatio(u.pxRatio == 1.25 ? 2 : 1.25);

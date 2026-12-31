@@ -43,8 +43,13 @@ legend: {
 }
 
 cursor: {
-  trackDists?: boolean; // Defaults to false.
-  dists?: readonly number[] | null;
+  focus?: { prox: number }; // Defaults to -1.
+}
+
+// Instance state, not input options.
+readonly focus: {
+  readonly idx: number | null;
+  readonly dists: readonly number[] | null;
 }
 ```
 
@@ -95,7 +100,7 @@ The callback must return the declared numeric tuple.
 The readonly input is borrowed data. The callback must not mutate it or depend on its identity across updates.
 
 Readonly arrays are a contract, not a requirement for runtime freezing.
-Core reuses its buffers for callback input, `legend.order`, `legend.range`, and `cursor.dists`.
+Core reuses its buffers for callback input, `legend.order`, `legend.range`, and `u.focus.dists`.
 Clients must not mutate these buffers. Clients that need snapshots must copy the arrays.
 
 ### Public readback
@@ -133,7 +138,7 @@ Callbacks can read application state through closures.
 Core cannot detect a change to that state.
 An explicit `u.setLegend({})` refreshes the callbacks despite unchanged indices and formatted values.
 Explicit `idx` or `idxs` overrides in `setLegend` update legend indices but do not recalculate physical cursor distances.
-`cursor.dists` continues to describe the physical cursor state, not those legend overrides.
+`u.focus.dists` describes the physical cursor state, not those legend overrides.
 
 ```js
 let offset = 0;
@@ -250,9 +255,9 @@ The next pointer event or `u.rect` access refreshes it. Rendering does not read 
 
 ## Cursor distances
 
-`cursor.trackDists: true` opts into a stable, series-indexed `cursor.dists` array.
-Core updates this array in place across cursor updates and adjusts its length after series changes.
-The opt-in does not require focus dimming or an enabled focus proximity threshold.
+With `cursor.focus.prox >= 0`, uPlot creates `u.focus.dists` with one entry per series.
+The array keeps its identity across cursor updates, insertions, and deletions.
+With negative proximity, `u.focus.dists` is `null` and uPlot skips the distance calculation.
 
 For an available Y value, the distance is:
 
@@ -269,9 +274,8 @@ The X entry, hidden series, missing values, unavailable distances, and inactive 
 Core clears stale distances on cursor exit and series visibility changes.
 Distance calculation respects the series scale, axis orientation, and selected data index.
 
-Core must calculate requested distances even without hover point markers or focus dimming.
-When both focus and distance tracking need a distance, core can reuse one callback result.
-When tracking is off, `cursor.dists` is `null` and the feature adds no distance buffer or tracking-only scan.
+Each cursor update uses the same distance for `u.focus.dists` and focus selection.
+With `focus.alpha: 1` and promotion off, focus changes still trigger `setSeries` without a canvas redraw.
 
 ## Invalidation and performance
 
@@ -497,7 +501,7 @@ The demo preserves the other control values, cursor position, X window, and seri
 The new chart calculates Y bounds from the visible series. Restoring explicit Y bounds would lock the scale.
 An external behavior selector starts with a simple five-server limit, without filtering or sorting.
 The other behaviors show top servers, select nearby servers, or rank all servers.
-Only the nearby behavior needs `cursor.trackDists`.
+Only the nearby behavior enables cursor focus. It uses `cursor.focus.prox: Infinity` and `focus.alpha: 1` so the filter can use all distances without dimming other series.
 
 A Per page selector appears for Limit only and Top servers. It offers 0 and 5–50 in steps of five, with a default of five.
 Zero shows all eligible series. Values above the available count also show all eligible series.

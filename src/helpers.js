@@ -44,7 +44,7 @@ export function initSeriesPaths(s, pxAlign) {
 	s.stroke = fnOrSelf(s.stroke || retNull);
 	s.fill   = fnOrSelf(s.fill || retNull);
 	s._stroke = undefined;
-	s._fill = s._paths = s._focus = null;
+	s._fill = s._paths = null;
 
 	let _ptDia = ptDia(max(1, s.width), 1);
 	let points = s.points = assign({

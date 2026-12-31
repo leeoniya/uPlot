@@ -411,7 +411,7 @@ describe('scatter plugin', () => {
 				assert.equal(u.cursor.points.fill(u, 1), 'blue');
 				assert.equal(u.focus.alpha, 1);
 				assert.equal(u.focus.prox, -1);
-				assert.equal(u.series[1]._focus, null);
+				assert.equal(u.focus.idx, null);
 			}
 			plots[0].setCursor({left: -10, top: -10});
 			assert.equal(plots[0].cursor.idxs[1], null);
@@ -503,7 +503,8 @@ describe('scatter demo bubbles', () => {
 			assert.deepEqual(u.legend.values, stats);
 			assert.equal(legend.innerHTML, legendHTML);
 			expectBox(u, si, cssBox(u, index.bounds[si - 1]));
-			assert.ok(u.series.slice(1).every(s => s._focus == null && s.alpha == 1));
+			assert.equal(u.focus.idx, null);
+			assert.ok(u.series.slice(1).every(s => s.alpha == 1));
 		}
 		u.setCursor({left: -10, top: -10});
 		await tick();
@@ -621,7 +622,7 @@ describe('scatter demo bubbles', () => {
 				expectBox(u, 1, di == null ? null : cssBox(u, index.bounds[di]));
 				if (di != null)
 					assert.equal(u.legend.values[1].level, u.data[1][2][di]);
-				assert.equal(u.series[1]._focus, null);
+				assert.equal(u.focus.idx, null);
 				assert.equal(u.series[1].alpha, 1);
 			}
 			assert.equal(builds, 0, 'hover must not invoke the points path builder');
@@ -738,7 +739,8 @@ describe('scatter demo bubbles', () => {
 				mouse(scatter, 'mousemove', center(scatter, si));
 				await tick();
 				assert.ok(scatter.cursor.idxs.slice(1).every(i => i == null));
-				assert.ok(scatter.series.slice(1).every(s => s._focus == null && s.alpha === 1));
+				assert.equal(scatter.focus.idx, null);
+				assert.ok(scatter.series.slice(1).every(s => s.alpha === 1));
 			}
 			scatter.redraw(true);
 			await tick();
@@ -913,7 +915,7 @@ describe('scatter demo bubbles', () => {
 		});
 	}
 
-	it('maps filtered and missing points with multiple manual focuses and unvisited series', async () => {
+	it('maps filtered and missing points with a promoted series and an unvisited series', async () => {
 		const indices = [3, 1, 0];
 		const u = await plot(dataFor(
 			[[10, -10, 100, 'disabled'], [30, -30, 100, 'disabled'], [40, -40, 100, 'disabled']],
@@ -926,13 +928,15 @@ describe('scatter demo bubbles', () => {
 			opts.series[1].points = {show: false};
 			opts.series[2].points = {filter: () => indices};
 		}});
-		u.series[2]._focus = u.series[3]._focus = true;
-		u.redraw(true);
+		const before = demo.latest(4).bounds;
+		u.setSeries(2, {focus: true});
 		await tick();
 		for (let redraw = 0; redraw < 2; redraw++) {
+			assert.equal(u.focus.idx, 2);
 			const index = demo.latest(4);
+			assert.deepEqual(index.bounds, [before[2], before[3], before[0], before[1]], 'series 2 paints after series 3 and 4');
 			assert.deepEqual(index.bounds.map(b => b[2] - b[0]), [61, 61, 61, 61]);
-			for (const si of [4, 2, 3]) {
+			for (const si of [3, 4, 2]) {
 				const di = si == 3 ? 1 : 0;
 				u.setCursor(center(u, si, di));
 				selected(u, si, di);

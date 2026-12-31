@@ -699,13 +699,18 @@ export default function uPlot(opts, data, then) {
 
 	let _timeAxisVals, _timeSeriesVal;
 
-	const activeIdxs = [];
+	const activeIdxs = Array(series.length).fill(null);
 
 	const legend     = FEAT_LEGEND && (self.legend = assign(makeLegendOpts(), opts.legend));
 	const tooltips   = FEAT_LEGEND && FEAT_TOOLTIP && (self.tooltips = setDefaults(opts.tooltips ?? [opts.tooltip], makeTooltipOpts, 1));
 	const cursor     =                (self.cursor = assign(makeCursorOpts(mode), opts.cursor));
 	const showLegend = FEAT_LEGEND && (legend.show = domRoot && hasLegend);
 	const showCursor = cursor.show = over != null && cursor.show;
+
+	const focus = self.focus = assign({alpha: 0.3, promote: false}, opts.focus, cursor.focus);
+	const cursorFocus = focus.prox >= 0;
+	focus.idx = null;
+	const focusDists = focus.dists = cursorFocus ? Array(series.length).fill(inf) : null;
 
 	function selectionBuffer(view) {
 		return view.filter != null || view.sort != null || view.limit != null ? [] : null;
@@ -914,7 +919,7 @@ export default function uPlot(opts, data, then) {
 					setSeries(i, isolate && i != seriesIdx ? soff : son, true, syncOpts.setSeries);
 			});
 		}
-		else if (click || type == "focus" || focusedSeries != null)
+		else if (click || type == "focus" || focus.idx != null)
 			setSeries(seriesIdx, click ? {show: !s.show} : FOCUS_TRUE, true, syncOpts.setSeries);
 	}
 
@@ -1047,7 +1052,7 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function needsCursorData() {
-		return cursorDists != null || FEAT_LEGEND && liveCandidates != null;
+		return cursorFocus || FEAT_LEGEND && liveCandidates != null;
 	}
 
 	function refreshScaleCursorAndLegend() {
@@ -1252,8 +1257,6 @@ export default function uPlot(opts, data, then) {
 	}
 
 	cursor.idxs = activeIdxs;
-	const cursorDists = cursor.dists = cursor.trackDists ? [] : null;
-
 	cursor._lock = false;
 
 	let points = cursor.points;
@@ -1262,9 +1265,6 @@ export default function uPlot(opts, data, then) {
 	points.width  = fnOrSelf(points.width);
 	initStrokeFill(points);
 
-	const focus = self.focus = assign({alpha: 0.3, promote: false}, opts.focus, cursor.focus);
-
-	const cursorFocus = focus.prox >= 0;
 	const cursorOnePt = points.one;
 
 	// series-intersection markers
@@ -1355,13 +1355,8 @@ export default function uPlot(opts, data, then) {
 		if (cursorOnePt || i > 0)
 			initSeriesPaths(s, pxAlign);
 
-		activeIdxs.splice(i, 0, null);
-		cursorDists?.splice(i, 0, inf);
-
 		if (showCursor && (!cursorOnePt || i == 0))
 			cursorPts.splice(i, 0, i > 0 || cursorOnePt ? initCursorPt(s, i) : null);
-
-		focusedSeries != null && setSeriesFocus(s, i);
 	}
 
 	function spliceLegendSeries(...args) {
@@ -1381,10 +1376,16 @@ export default function uPlot(opts, data, then) {
 
 		clearDispCache();
 		series.splice(si, 0, opts);
+		activeIdxs.splice(si, 0, null);
+		focusDists?.splice(si, 0, inf);
+		if (focus.idx != null && focus.idx >= si)
+			focus.idx++;
 		invalidateBandGroups();
 		FEAT_LEGEND && spliceLegendSeries(si, 0, null);
 
 		initSeries(series[si], si);
+		if (focus.idx != null && focus.alpha != 1)
+			setSeriesAlpha(si, focus.alpha);
 		if (cursorPtSeries != null && cursorPtSeries >= si) {
 			cursorPtSeries++;
 			shouldSetCursor = true;
@@ -1398,15 +1399,20 @@ export default function uPlot(opts, data, then) {
 	function delSeries(i) {
 		clearDispCache();
 		series.splice(i, 1);
+		activeIdxs.splice(i, 1);
+		focusDists?.splice(i, 1);
 		invalidateBandGroups();
 
 		FEAT_LEGEND && spliceLegendSeries(i, 1);
 		requestLegendUpdate();
-		activeIdxs.splice(i, 1);
-		cursorDists?.splice(i, 1);
 
 		if (showCursor)
 			cursorPts.splice(i, 1)[0]?.el.remove();
+
+		if (focus.idx == i)
+			setFocus(null, false); // Wait for data that matches the new series list.
+		else if (focus.idx > i)
+			focus.idx--;
 
 		if (cursorPtSeries != null && cursorPtSeries >= i) {
 			cursorPtSeries = cursorPtSeries == i ? null : cursorPtSeries - 1;
@@ -1598,10 +1604,9 @@ export default function uPlot(opts, data, then) {
 
 		resetYSeries(true);
 
-		let reselect = needsCursorData();
 		if (FEAT_LEGEND)
-			shouldSelectLegend ||= reselect;
-		if (reselect || showTooltip)
+			shouldSelectLegend ||= liveCandidates != null;
+		if (needsCursorData() || showTooltip)
 			refreshDataCursorAndLegend();
 
 		requestLegendUpdate();
@@ -1950,8 +1955,8 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function drawSeries() {
-		let anyFocus = series.some(s => s._focus);
-		if (anyFocus)
+		const focusIdx = focus.idx;
+		if (focusIdx != null)
 			setCtxAlpha(focus.alpha);
 
 		for (let i = 1; i < series.length; i++) {
@@ -1989,37 +1994,36 @@ export default function uPlot(opts, data, then) {
 			}
 		}
 
-		// Promotion moves whole band groups without changing their internal paint order.
-		let passes = anyFocus && focus.promote ? 2 : 1;
-		for (let pass = 0; pass < passes; pass++) {
-			for (let i = 1; i < series.length; i++) {
-				let end = bandEnds[i] || i;
-				let focused = false;
-
-				if (passes == 2) {
-					for (let j = i; j <= end && !focused; j++)
-						focused = series[j].show && !!series[j]._focus;
-				}
-
-				if (focused == (pass == 1)) {
-					if (bandEnds[i] > 0) {
-						for (let j = i; j <= end; j++)
-							drawSeriesPart(j, BAND_CLIP_FILL, false);
-						for (let j = i; j <= end; j++)
-							drawSeriesPart(stackOrder[j] ?? j, BAND_CLIP_STROKE, false);
-						for (let j = i; j <= end; j++)
-							drawSeriesPart(j, 0, true);
-					}
-					else
-						drawSeriesPart(i, CLIP_FILL_STROKE, true);
-				}
-
-				i = end;
-			}
+		// Defer only the group containing the visible focused series.
+		const promote = focus.promote && focusIdx != null && series[focusIdx].show;
+		let last = 0;
+		for (let i = 1; i < series.length; i++) {
+			let end = bandEnds[i] || i;
+			if (promote && i <= focusIdx && focusIdx <= end)
+				last = i;
+			else
+				drawSeriesGroup(i);
+			i = end;
 		}
+		if (last)
+			drawSeriesGroup(last);
 
-		if (anyFocus)
+		if (focusIdx != null)
 			setCtxAlpha(1);
+	}
+
+	function drawSeriesGroup(i) {
+		let end = bandEnds[i];
+		if (end > 0) {
+			for (let j = i; j <= end; j++)
+				drawSeriesPart(j, BAND_CLIP_FILL, false);
+			for (let j = i; j <= end; j++)
+				drawSeriesPart(stackOrder[j] ?? j, BAND_CLIP_STROKE, false);
+			for (let j = i; j <= end; j++)
+				drawSeriesPart(j, 0, true);
+		}
+		else
+			drawSeriesPart(i, CLIP_FILL_STROKE, true);
 	}
 
 	function drawSeriesPart(i, draw, _points) {
@@ -2435,13 +2439,13 @@ export default function uPlot(opts, data, then) {
 			shouldRenderLegend = false;
 			if (legendView && (!showStats || shouldRenderStats)) {
 				shouldRenderStats = false;
-				legendView.render(legend.values, focusedSeries);
+				legendView.render(legend.values);
 				// Legend dimensions can move the overlay within the grid.
 				syncRect(true);
 				position = true;
 			}
 			if (FEAT_TOOLTIP)
-				liveView?.table?.render(liveView.opts.values, focusedSeries);
+				liveView?.table?.render(liveView.opts.values);
 		}
 		if (position)
 			tooltipPosition?.update();
@@ -2700,7 +2704,7 @@ export default function uPlot(opts, data, then) {
 				tooltipPosition = createTooltip(self, plotWin, () => activeTooltip, () => rect);
 				for (let group of liveViews) {
 					group.table = makeLegend(group);
-					group.table.render(group.opts.values, focusedSeries);
+					group.table.render(group.opts.values);
 				}
 			}
 			self.status = 1;
@@ -2861,9 +2865,9 @@ export default function uPlot(opts, data, then) {
 				shouldSetLegend ||= showTooltip;
 			if (FEAT_LEGEND)
 				shouldSelectLegend ||= reselect;
-			if (cursorDists != null && !show)
-				cursorDists[i] = inf;
-			if (cursorOnePt || cursorDists != null || reselect || showTooltip)
+			if (cursorFocus && !show)
+				focusDists[i] = inf;
+			if (cursorOnePt || cursorFocus || reselect || showTooltip)
 				shouldSetCursor = cursor.left >= 0;
 
 			if (stackedSeries[i]) {
@@ -2921,34 +2925,26 @@ export default function uPlot(opts, data, then) {
 	};
 
 
-	let focusedSeries = null;
-	const FOCUS_TRUE  = {focus: true};
+	const FOCUS_TRUE = {focus: true};
 
-	function setSeriesFocus(s, i) {
-		if (mode == 1 || i > 0) {
-			let allFocused = focusedSeries == null;
-			let isFocused = allFocused || i == 0 || s == focusedSeries;
-			s._focus = allFocused ? null : isFocused;
-			if (focus.alpha != 1) {
-				s.alpha = isFocused ? 1 : focus.alpha;
-				if (cursorPts[i] != null)
-					cursorPts[i].el.style.opacity = s.alpha;
-			}
-		}
+	function setSeriesAlpha(i, alpha) {
+		series[i].alpha = alpha;
+		if (cursorPts[i] != null)
+			cursorPts[i].el.style.opacity = alpha;
 	}
 
-	function setFocus(i) {
-		let focused = i == null ? null : series[i];
-		if (focused != focusedSeries) {
-		//	log("setFocus()", arguments);
-
-			focusedSeries = focused;
-			series.forEach(setSeriesFocus);
+	function setFocus(i = null, redraw = true) {
+		if (i != focus.idx) {
+			focus.idx = i;
+			if (focus.alpha != 1) {
+				for (let j = 1; j < series.length; j++)
+					setSeriesAlpha(j, i == null || i == j ? 1 : focus.alpha);
+			}
 			if (FEAT_LEGEND)
 				shouldSelectLegend ||= liveCandidates != null;
 			shouldRenderLegend = hasLegendView;
 			shouldRenderStats = showStats;
-			if (focus.alpha != 1 || focus.promote) {
+			if (redraw && (focus.alpha != 1 || focus.promote)) {
 				usePathCache ??= true;
 				commit();
 			}
@@ -3227,7 +3223,6 @@ export default function uPlot(opts, data, then) {
 		let closestDist = inf;
 		let closestSeries = null;
 		let cursorHidden = mouseLeft1 < 0 || dataLen == 0 || noDataInRange;
-		cursorDists?.fill(inf);
 
 		let xDim = xIsH ? plotWidCss : plotHgtCss;
 		let yDim = xIsH ? plotHgtCss : plotWidCss;
@@ -3236,6 +3231,7 @@ export default function uPlot(opts, data, then) {
 		if (cursorHidden) {
 			idx = cursor.idx = null;
 			activeIdxs.fill(null);
+			focusDists?.fill(inf);
 
 			for (let pt of cursorPts)
 				pt != null && moveCursorEl(pt);
@@ -3243,7 +3239,7 @@ export default function uPlot(opts, data, then) {
 			if (cursorOnePt)
 				cursorPtSeries = null;
 
-			if (live || cursorDists != null)
+			if (live || cursorFocus)
 				shouldSetLegend = true;
 		}
 		else {
@@ -3255,8 +3251,7 @@ export default function uPlot(opts, data, then) {
 
 			let mouseYPos = xIsH ? mouseTop1 : mouseLeft1;
 			let biasScale, mouseYVal;
-			let measure = cursorFocus || cursorDists != null;
-			let needY = measure || cursorOnePt;
+			let needY = cursorFocus || cursorOnePt;
 
 			let pointSeries = null, ptSize = 0, ptFill = '', ptStroke = '';
 
@@ -3269,15 +3264,14 @@ export default function uPlot(opts, data, then) {
 
 				if (i > 0 && s.show) {
 					let yVal = needY && dataIdx != null ? (mode == 1 ? data[i] : data[i][1])[dataIdx] : null;
-					if (measure && yVal != null) {
+					if (cursorFocus && yVal != null) {
 						let key = mode == 1 ? s.scale : s.facets[1].scale;
 						let sy = scales[key];
 						let yPos = valToPosY(yVal, sy, yDim, 0);
 						let dist = abs(focus.dist(self, i, dataIdx, yPos, mouseYPos));
-						if (cursorDists != null)
-							cursorDists[i] = dist >= 0 ? dist : inf;
+						focusDists[i] = dist >= 0 ? dist : inf;
 
-						if (cursorFocus && dist <= closestDist && dist < inf) {
+						if (dist <= closestDist && dist < inf) {
 							let bias = focus.bias;
 
 							// Bias compares magnitudes on the same side of zero.
@@ -3292,6 +3286,8 @@ export default function uPlot(opts, data, then) {
 							}
 						}
 					}
+					else if (cursorFocus)
+						focusDists[i] = inf;
 
 					// Custom bounds can change without a new data index or legend value.
 					let getBBox = s.points.bbox ?? points.bbox;

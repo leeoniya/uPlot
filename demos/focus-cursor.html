@@ -8,6 +8,8 @@
 		<link rel="stylesheet" href="../dist/uPlot.min.css">
 	</head>
 	<body>
+		<p><strong>Unsupported trick:</strong> Some examples change <code>series.width</code> on focus.
+			uPlot assumes a fixed width. A change can cause rendering artifacts with cached paths.</p>
 		<script src="../dist/uPlot.iife.js"></script>
 		<script>
 			var loop = 130000;
@@ -42,11 +44,8 @@
 						setSeries: [
 							(u, seriesIdx, opts) => {
 								if (opts.focus != null) {
-									console.log("focus!", seriesIdx, opts);
-
-									u.series.forEach((s, i) => {
-										s.width = i == seriesIdx ? 3 : 1.5;
-									});
+									for (let i = 1; i < u.series.length; i++)
+										u.series[i].width = i == seriesIdx ? 3 : 1.5;
 								}
 							}
 						]
@@ -108,63 +107,70 @@
 				}
 			], 1, 1e6), data, document.body);
 
-			const focusColorSwitch = (focused, unfocused) => (u, idx) => {
-				const series = u.series[idx];
-				return series._focus === false ? unfocused : focused;
-			};
+			const focusColor = (normal, dimmed) => (u, idx) =>
+				u.focus.idx == null || idx == u.focus.idx ? normal : dimmed;
 
 			let u2 = new uPlot(prepareChartOpts('Dynamic Focus', 1, [
 				{
 					label: "sin(x)",
-					stroke: focusColorSwitch("red", "black"),
-					fill: focusColorSwitch("rgba(255,0,0,0.1)", "rgba(0,0,0,0.1)"),
+					stroke: focusColor("red", "black"),
+					fill: focusColor("rgba(255,0,0,0.1)", "rgba(0,0,0,0.1)"),
 				},
 				{
 					label: "cos(x)",
-					stroke: focusColorSwitch("blue", "black"),
-					fill: focusColorSwitch("rgba(0,0,255,0.1)", "rgba(0,0,0,0.1)"),
+					stroke: focusColor("blue", "black"),
+					fill: focusColor("rgba(0,0,255,0.1)", "rgba(0,0,0,0.1)"),
 				},
 				{
 					label: "log(x)",
-					stroke: focusColorSwitch("green", "black"),
-					fill: focusColorSwitch("rgba(0,255,0,0.1)", "rgba(0,0,0,0.1)"),
+					stroke: focusColor("green", "black"),
+					fill: focusColor("rgba(0,255,0,0.1)", "rgba(0,0,0,0.1)"),
 				}
 			], 0, 30), data, document.body);
 		</script>
 
 		<h2>Multi-series focus</h2>
-		<p>Hover a curve or legend entry to focus its related run: raw, smoothed, and both band endpoints.</p>
-		<p>The hook sets the private <code>u.series[i]._focus</code> flags and each series' <code>alpha</code> before the redraw that <code>focus.promote</code> requests.
-			The focused run stays fully opaque; other runs use 30% opacity. Band groups retain their internal fill, stroke, and point order.</p>
+		<p>Hover a visible curve or its legend entry to highlight the whole run.</p>
+		<p>Each band encloses the raw and smoothed curves. With <code>focus.promote: true</code>, uPlot paints the entire band group last.
+			The stroke and fill callbacks reduce the opacity of the other run to 30% of its usual value.</p>
 		<script>
 			const runX = Array.from({length: 241}, (_, i) => i / 20);
 			const runData = [runX];
 			const runSeries = [{label: 'x'}];
 			const runBands = [];
-			const runBySeries = [null];
 
 			[
-				['Run A', '#d33', 'rgba(221,51,51,0.18)'],
-				['Run B', '#167ac6', 'rgba(22,122,198,0.18)'],
-			].forEach(([label, stroke, fill], run) => {
+				['Run A', '221,51,51'],
+				['Run B', '22,122,198'],
+			].forEach(([label, rgb], run) => {
 				let smooth = runX.map(x => Math.sin(x + run * 0.65) + 0.2 * Math.cos(2 * x));
 				let raw = smooth.map((y, i) => y + 0.12 * Math.sin(13 * runX[i] + run));
 				let upper = smooth.map((y, i) => y + 0.4 + 0.08 * Math.cos(3 * runX[i] + run));
 				let lower = smooth.map((y, i) => y - 0.4 - 0.08 * Math.cos(3 * runX[i] + run));
 				let first = runSeries.length;
 
-				// The endpoints enclose the raw and smoothed curves in one band group.
+				function runColor(alpha) {
+					const normal = `rgba(${rgb},${alpha})`;
+					const dimmed = `rgba(${rgb},${alpha * 0.3})`;
+					return u => {
+						const focused = u.series[u.focus.idx];
+						return focused?.show && focused.run != run ? dimmed : normal;
+					};
+				}
+
+				const stroke = runColor(1);
 				runData.push(upper, raw, smooth, lower);
 				[['upper', 1], ['raw', 3], ['smoothed', 1.5], ['lower', 1]].forEach(([kind, width]) => {
 					runSeries.push({
+						run,
 						label: label + ' ' + kind,
 						stroke,
 						width,
-						points: {show: false},
+						// Cursor markers keep the original color, even on the dimmed run.
+						points: {show: false, stroke: `rgb(${rgb})`},
 					});
-					runBySeries.push(run);
 				});
-				runBands.push({series: [first, first + 3], fill});
+				runBands.push({series: [first, first + 3], fill: runColor(0.18)});
 			});
 
 			let multiFocus = new uPlot({
@@ -186,26 +192,12 @@
 				},
 				series: runSeries,
 				bands: runBands,
-				hooks: {
-					setSeries: [
-						(u, seriesIdx, opts) => {
-							if (opts.focus != null) {
-								let run = seriesIdx == null ? null : runBySeries[seriesIdx];
-
-								u.series.forEach((s, i) => {
-									s._focus = i == 0 || run == null ? null : runBySeries[i] == run;
-									s.alpha = s._focus === false ? 0.3 : 1;
-								});
-							}
-						}
-					],
-				},
 			}, runData, document.body);
 		</script>
 
 		<script>
 			function getStroke(color) {
-				return (u, seriesIdx) => u.series[seriesIdx]._focus ? 'magenta' : color;
+				return (u, seriesIdx) => seriesIdx == u.focus.idx ? 'magenta' : color;
 			}
 
 			let u3 = new uPlot({
@@ -243,9 +235,8 @@
 					setSeries: [
 						(u, seriesIdx, opts) => {
 							if (opts.focus != null) {
-								u.series.forEach((s, i) => {
-									s.width = i == seriesIdx ? 2 : 1;
-								});
+								for (let i = 1; i < u.series.length; i++)
+									u.series[i].width = i == seriesIdx ? 2 : 1;
 								queueMicrotask(() => u.redraw(false));
 							}
 						}

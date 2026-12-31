@@ -545,6 +545,7 @@ describe('tooltip', () => {
 				assert.deepEqual(cells(stats(u)), [[], []]);
 				const original = tables.map(rows);
 				function assertFocus(si) {
+					assert.equal(u.focus.idx, si);
 					for (const [i, table] of tables.entries()) {
 						const current = rows(table);
 						assert.equal(current.length, original[i].length);
@@ -980,13 +981,38 @@ describe('tooltip', () => {
 		assert.deepEqual(u.tooltip.range, [0, 2]);
 	});
 
+	it('filters the tooltip by focus.idx as Y-only motion changes and clears focus', async () => {
+		let focus;
+		const { u } = await plot({
+			cursor: { focus: { prox: 10 } },
+			tooltip: {
+				series(self) {
+					focus ??= self.focus;
+					return true;
+				},
+				filter: (u, si) => si == u.focus.idx,
+			},
+		});
+		assert.equal(focus, u.focus, 'focus is available during initial tooltip assignment');
+		assert.equal(focus.idx, null);
+		assert.deepEqual(focus.dists, [Infinity, Infinity, Infinity]);
+		const left = u.valToPos(1, 'x');
+		for (const [y, si] of [[20, 1], [50, 2], [35, null], [20, 1]]) {
+			u.setCursor({ left, top: u.valToPos(y, 'y') });
+			assert.equal(u.cursor.idx, 1);
+			assert.equal(focus.idx, si);
+			assert.deepEqual(u.tooltip.order, si == null ? [] : [si]);
+			assert.equal(tooltip(u).style.display, si == null ? 'none' : '');
+		}
+	});
+
 	it('uses only tooltip selection for hover points, including Y-only movement', async () => {
 		const { u } = await plot({
-			cursor: { trackDists: true },
+			cursor: { focus: { prox: Infinity } },
 			legend: { filter: (self, si) => si == 2 },
 			tooltip: {
 				filter: (self, si) => self.series[si].show,
-				sort: (self, a, b) => self.cursor.dists[a] - self.cursor.dists[b],
+				sort: (self, a, b) => self.focus.dists[a] - self.focus.dists[b],
 				limit: () => [0, 1],
 			},
 		});
@@ -1161,13 +1187,13 @@ describe('tooltip', () => {
 			b.querySelector('tbody th').dispatchEvent(new MouseEvent('click', { bubbles: true }));
 			b.querySelector('tbody th').dispatchEvent(new MouseEvent('mouseenter'));
 			assert.equal(u.series[1].show, true);
-			assert.notEqual(u.series[1]._focus, true);
+			assert.equal(u.focus.idx, null);
 			label.firstChild.textContent = 'edited';
 			u.setLegend({ idx: 1 });
 			assert.equal(clone.textContent, 'Alpha');
 			assert.equal(original.textContent, 'edited');
 			a.querySelector('tbody th').dispatchEvent(new MouseEvent('mouseenter'));
-			assert.equal(u.series[1]._focus, true);
+			assert.equal(u.focus.idx, 1);
 			a.querySelector('tbody th').dispatchEvent(new MouseEvent('click', { bubbles: true }));
 			assert.equal(u.series[1].show, false);
 		});
@@ -1206,7 +1232,7 @@ describe('tooltip', () => {
 		await commit();
 		calls.length = 0;
 		hover(u, 1, 2);
-		assert.equal(u.series[2]._focus, true);
+		assert.equal(u.focus.idx, 2);
 		await commit();
 		assert.equal(calls.filter(([, idx]) => idx === null).length, 0);
 		for (const options of [{ focus: true }, { show: false }]) {

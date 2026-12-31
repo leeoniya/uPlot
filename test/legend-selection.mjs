@@ -21,9 +21,9 @@ const mouse = (target, type, opts = {}) => target.dispatchEvent(new MouseEvent(t
 }));
 
 
-function expectDists(u, expected, reference = u.cursor.dists) {
-	assert.ok(Array.isArray(reference), 'cursor.dists is a series-indexed array');
-	assert.equal(u.cursor.dists === reference, true, 'distance array retains identity');
+function expectDists(u, expected, reference = u.focus.dists) {
+	assert.ok(Array.isArray(reference), 'focus.dists is a series-indexed array');
+	assert.equal(u.focus.dists === reference, true, 'distance array retains identity');
 	assert.equal(reference.length, expected.length);
 	expected.forEach((value, si) => {
 		assert.equal(typeof reference[si], 'number', `series ${si} has a numeric distance`);
@@ -401,8 +401,8 @@ describe('legend selection', () => {
 			const { u } = await plot({
 				legend: {
 					show: false, live,
-					filter(u, si) { assert.ok(live, 'nonlive filter is not called'); check(u, 'filter'); return Number.isFinite(u.cursor.dists?.[si]); },
-					sort(u, a, b) { assert.ok(live, 'nonlive sort is not called'); check(u, 'sort'); return u.cursor.dists[a] - u.cursor.dists[b]; },
+					filter(u, si) { assert.ok(live, 'nonlive filter is not called'); check(u, 'filter'); return Number.isFinite(u.focus.dists?.[si]); },
+					sort(u, a, b) { assert.ok(live, 'nonlive sort is not called'); check(u, 'sort'); return u.focus.dists[a] - u.focus.dists[b]; },
 					limit(u, indices) {
 						assert.ok(live, 'nonlive limit is not called');
 						check(u, 'limit');
@@ -410,7 +410,7 @@ describe('legend selection', () => {
 						return [0, 1];
 					},
 				},
-				cursor: { trackDists: true, focus: { prox: Infinity } },
+				cursor: { focus: { prox: Infinity } },
 			});
 			for (const hook of ['setLegend', 'setCursor', 'setSeries']) {
 				u.hooks[hook] = [self => {
@@ -442,9 +442,9 @@ describe('legend selection', () => {
 		it(`refreshes a live DOM limit on Y-only moves without reformatting ${multi ? 'multi' : 'scalar'} values`, async () => {
 			let limits = 0;
 			const { u, formats } = await plot({ multi,
-				cursor: { trackDists: true },
+				cursor: { focus: { prox: Infinity } },
 				legend: {
-					sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+					sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 					limit() { limits++; return [0, 2]; },
 				},
 			});
@@ -483,9 +483,9 @@ describe('legend selection', () => {
 		for (const batched of [false, true]) {
 			it(`selects exactly once per cursor update with legend.show=${show} and ${batched ? 'enclosing' : 'focus-queued'} commit`, async () => {
 				let limits = 0, draws = 0;
-				const { u } = await plot({ cursor: { trackDists: true, focus: { prox: Infinity } }, legend: {
+				const { u } = await plot({ cursor: { focus: { prox: Infinity } }, legend: {
 					show,
-					sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+					sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 					limit() { limits++; return [0, 1]; },
 				} });
 				u.hooks.draw = [() => draws++];
@@ -503,7 +503,7 @@ describe('legend selection', () => {
 						move(u, y, x);
 					assert.equal(limits, 1, `${name}: cursor and enclosing commit select once`);
 					expectSelection(u, [nearest], 4, [0, 1]);
-					assert.equal(u.series[nearest]._focus, true);
+					assert.equal(u.focus.idx, nearest);
 					assert.deepEqual(u.legend.idxs, Array(5).fill(x));
 					if (show)
 						assert.deepEqual(rowLabels(u), ['Time', labels[nearest]], 'cursor operation completes DOM synchronously');
@@ -547,26 +547,33 @@ describe('legend selection', () => {
 		assert.equal(beta.classList.contains('u-off'), true);
 		mouse(beta.querySelector('.u-label'), 'click');
 		mouse(beta.querySelector('th'), 'mouseenter');
-		assert.equal(betaSeries._focus, true);
-		assert.equal(u.series[3]._focus, false);
-		mouse(u.root.querySelector('.u-legend'), 'mouseleave');
-		assert.equal(betaSeries._focus, null);
+		assert.equal(u.focus.idx, 2);
 
 		u.addSeries({ label: 'Added', stroke: 'orange' }, 1);
+		assert.equal(u.focus.idx, 3);
 		u.setData([data[0], [5, 5, 5], ...data.slice(1)], false);
 		u.setLegend({});
 		expectSelection(u, [4, 3], 5, [1, 3]);
 		assert.equal(u.series[3] === betaSeries, true);
 		assert.equal(rows(u)[2] === beta, true);
+		assert.equal(u.focus.idx, 3);
+		mouse(u.root.querySelector('.u-legend'), 'mouseleave');
+		assert.equal(u.focus.idx, null);
 		mouse(beta.querySelector('.u-label'), 'click', { ctrlKey: true });
 		assert.deepEqual(u.series.slice(1).map(s => s.show), [false, false, true, false, false]);
 		mouse(beta.querySelector('.u-marker'), 'click', { ctrlKey: true });
 		assert.ok(u.series.slice(1).every(s => s.show));
+		mouse(beta.querySelector('th'), 'mouseenter');
+		assert.equal(u.focus.idx, 3);
 		u.delSeries(1);
+		assert.equal(u.focus.idx, 2);
 		u.setData(data, false);
 		u.setLegend({});
 		expectSelection(u, [3, 2], 4, [1, 3]);
 		assert.equal(rows(u)[2] === beta, true);
+		assert.equal(u.focus.idx, 2);
+		mouse(u.root.querySelector('.u-legend'), 'mouseleave');
+		assert.equal(u.focus.idx, null);
 		mouse(beta.querySelector('.u-label'), 'click');
 		assert.equal(u.series[2] === betaSeries, true);
 		assert.equal(betaSeries.show, false);
@@ -800,9 +807,9 @@ describe('legend selection', () => {
 	}
 
 	for (const tracking of [true, false]) {
-		it(`repositions ordinary cursor markers after fixed-range resize with ${tracking ? 'tracking only' : 'filter only'}`, async () => {
+		it(`repositions ordinary cursor markers after fixed-range resize with ${tracking ? 'cursor focus' : 'filter only'}`, async () => {
 			const { u } = await plot({
-				cursor: { trackDists: tracking, points: { one: false } },
+				cursor: { focus: { prox: tracking ? Infinity : -1 }, points: { one: false } },
 				legend: tracking ? {} : { filter: (u, si) => si != 2 },
 				series: Object.fromEntries([1, 2, 3, 4].map(si => [si, { pxAlign: 0, points: { show: false, width: 0 } }])),
 			});
@@ -838,18 +845,18 @@ describe('legend selection', () => {
 
 	for (const show of [true, false]) {
 		it(`refreshes distances and selection after setData(false) plus redraw with cursor.show=${show}`, async () => {
-			const { u } = await plot({ cursor: { show, trackDists: true }, legend: {
-				sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+			const { u } = await plot({ cursor: { show, focus: { prox: Infinity } }, legend: {
+				sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 				limit: () => [0, 1],
 			} });
 			move(u, 12);
 			await frame();
 			expectSelection(u, [1], 4, [0, 1]);
-			const dists = u.cursor.dists;
+			const dists = u.focus.dists;
 			const position = [u.cursor.left, u.cursor.top];
 			const idxs = u.legend.idxs.slice();
 			const observed = [];
-			u.hooks.setLegend = [self => observed.push({ ...selection(self), dists: self.cursor.dists.slice() })];
+			u.hooks.setLegend = [self => observed.push({ ...selection(self), dists: self.focus.dists.slice() })];
 			u.setData([data[0], [80, 80, 80], [40, 40, 40], [10, 10, 10], [25, 25, 25]], false);
 			u.redraw();
 			await frame();
@@ -902,17 +909,17 @@ describe('legend selection', () => {
 				const observed = [];
 				const { u } = await plot({ alpha, legend: {
 					show,
-					filter: (u, si) => u.series[si]._focus !== false,
+					filter: (u, si) => u.focus.idx === null || u.focus.idx === si,
 					limit(u, indices) { observed.push(['limit', [...indices]]); return [0, indices.length]; },
 				} });
-				u.hooks.setSeries = [(self, si) => observed.push(['series', si, self.series.slice(1).map(s => s._focus), self.legend.order.slice()])];
+				u.hooks.setSeries = [(self, si) => observed.push(['series', si, self.focus.idx, self.legend.order.slice()])];
 				u.hooks.setLegend = [self => observed.push(['legend', self.legend.order.slice()])];
 				observed.length = 0;
 				u.setSeries(2, { focus: true });
 				u.setSeries(3, { focus: true });
 				const setters = [
-					['series', 2, [false, true, false, false], [1, 2, 3, 4]],
-					['series', 3, [false, false, true, false], [1, 2, 3, 4]],
+					['series', 2, 2, [1, 2, 3, 4]],
+					['series', 3, 3, [1, 2, 3, 4]],
 				];
 				assert.deepEqual(observed, setters, 'focus state changes before selection callbacks or setLegend');
 				assert.deepEqual(u.series.slice(1).map(s => s.alpha), [alpha, alpha, 1, alpha]);
@@ -928,7 +935,7 @@ describe('legend selection', () => {
 
 				observed.length = 0;
 				u.setSeries(null, { focus: true });
-				const reset = ['series', null, [null, null, null, null], [3]];
+				const reset = ['series', null, null, [3]];
 				assert.deepEqual(observed, [reset]);
 				expectSelection(u, [3]);
 				await Promise.resolve();
@@ -987,7 +994,7 @@ describe('legend selection', () => {
 				assert.equal(u.legend.idx, null);
 				assert.deepEqual(u.legend.idxs, Array(5).fill(null));
 				assert.deepEqual(u.cursor.idxs, Array(5).fill(2));
-				assert.equal(u.series[si]._focus, true);
+				assert.equal(u.focus.idx, si);
 				const points = [...u.over.querySelectorAll('.u-cursor-pt')];
 				assert.equal(points.length, one ? 1 : 4);
 				for (const [i, point] of points.entries()) {
@@ -1002,8 +1009,8 @@ describe('legend selection', () => {
 	}
 
 	for (const tracking of [true, false]) {
-		it(`keeps nonlive indices null during cursor movement and exit with ${tracking ? 'tracking' : 'stats selection'}`, async () => {
-			const { u } = await plot({ cursor: { trackDists: tracking }, legend: {
+		it(`keeps nonlive indices null during cursor movement and exit with ${tracking ? 'cursor focus' : 'stats selection'}`, async () => {
+			const { u } = await plot({ cursor: { focus: { prox: tracking ? Infinity : -1 } }, legend: {
 				live: false, useValues: false,
 				...(!tracking && { filter: () => true }),
 			} });
@@ -1024,18 +1031,18 @@ describe('legend selection', () => {
 	}
 
 	it('keeps physical cursor distances when setLegend explicitly overrides shared or per-series indices', async () => {
-		const { u } = await plot({ cursor: { trackDists: true }, legend: {
-			sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+		const { u } = await plot({ cursor: { focus: { prox: Infinity } }, legend: {
+			sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 			limit: () => [0, 1],
 		} });
 		move(u, 12);
 		await frame();
-		const dists = u.cursor.dists;
+		const dists = u.focus.dists;
 		expectDists(u, [Infinity, 6, 84, 174, 39], dists);
 		const physicalDists = dists.slice();
 		const position = [u.cursor.left, u.cursor.top];
 		const observed = [];
-		u.hooks.setLegend = [self => observed.push({ idxs: self.legend.idxs.slice(), dists: self.cursor.dists.slice() })];
+		u.hooks.setLegend = [self => observed.push({ idxs: self.legend.idxs.slice(), dists: self.focus.dists.slice() })];
 		for (const [opts, idxs] of [
 			[{ idx: 2 }, [2, 2, 2, 2, 2]],
 			[{ idxs: [2, 2, 0, 1, null] }, [2, 2, 0, 1, null]],
@@ -1067,9 +1074,9 @@ describe('legend selection', () => {
 	});
 
 	it('refreshes distance-based selection on data and scale changes with a stationary cursor', async () => {
-		const { u } = await plot({ cursor: { trackDists: true }, legend: {
-			filter: (u, si) => Number.isFinite(u.cursor.dists?.[si]),
-			sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+		const { u } = await plot({ cursor: { focus: { prox: Infinity } }, legend: {
+			filter: (u, si) => Number.isFinite(u.focus.dists?.[si]),
+			sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 			limit: () => [0, 1],
 		} });
 		move(u, 12);
@@ -1097,21 +1104,25 @@ describe('legend selection', () => {
 		expectSelection(u, [nearest], 4, [0, 1]);
 	});
 
-	it('tracks stable CSS-pixel distances without focus, resets missing/hidden/inactive entries, and clears on exit', async () => {
+	it('tracks CSS-pixel distances with prox: 0, resets missing and hidden values, and clears on exit', async () => {
 		let missing = null;
 		const { u } = await plot({ pxRatio: 2, cursor: {
-			trackDists: true,
+			focus: { prox: 0 },
 			dataIdx: (u, si, idx) => si == missing ? null : idx,
 		} });
-		assert.ok(Array.isArray(u.cursor.dists));
-		const dists = u.cursor.dists;
+		assert.ok(Array.isArray(u.focus.dists));
+		const dists = u.focus.dists;
 		expectDists(u, Array(5).fill(Infinity), dists);
 		move(u, 12);
 		expectDists(u, [Infinity, 6, 84, 174, 39], dists);
-		assert.ok(u.series.slice(1).every(s => s._focus == null), 'tracking does not enable focus');
+		assert.equal(u.focus.idx, null, 'nonzero distances are outside proximity');
+		move(u, 10);
+		assert.equal(u.focus.idx, 1);
+		assert.equal(dists[1], 0);
 		move(u, 12, 1);
 		expectDists(u, distancesAt(u, 12, [20, null, 80, 50]), dists);
 		u.setSeries(1, { show: false });
+		assert.equal(dists[1], Infinity);
 		await frame();
 		expectDists(u, distancesAt(u, 12, [null, null, 80, 50]), dists);
 		missing = 3;
@@ -1134,12 +1145,12 @@ describe('legend selection', () => {
 		['rotated and reversed', 1, -1],
 	]) {
 		it(`tracks CSS-pixel distances and selects nearest rows with ${name} scales`, async () => {
-			const { u } = await plot({ ori, dir, pxRatio: 2, cursor: { trackDists: true }, legend: {
-				filter: (u, si) => Number.isFinite(u.cursor.dists?.[si]),
-				sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+			const { u } = await plot({ ori, dir, pxRatio: 2, cursor: { focus: { prox: Infinity } }, legend: {
+				filter: (u, si) => Number.isFinite(u.focus.dists?.[si]),
+				sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 				limit: () => [0, 1],
 			} });
-			const dists = u.cursor.dists;
+			const dists = u.focus.dists;
 			const pixelsPerUnit = ori == 0 ? 3 : 4;
 			move(u, 12);
 			assert.equal(u.cursor.idx, 0);
@@ -1154,35 +1165,36 @@ describe('legend selection', () => {
 		});
 	}
 
-	for (const tracking of [{}, { trackDists: false }]) {
-		it(`does not call a custom distance metric with prox < 0 and tracking ${tracking.trackDists === false ? 'disabled' : 'omitted'}`, async () => {
+	for (const prox of [undefined, -2]) {
+		it(`does not allocate distances or call the metric with ${prox == null ? 'default proximity' : 'prox: -2'}`, async () => {
 			let calls = 0;
-			const { u } = await plot({ cursor: { ...tracking, focus: {
-				prox: -1,
+			const { u } = await plot({ cursor: { focus: {
+				...(prox != null && { prox }),
 				dist() { calls++; return 0; },
 			} } });
-			assert.equal(calls, 0);
+			assert.equal(u.focus.dists, null);
 			move(u, 12);
 			move(u, 68);
 			move(u, 68, 1);
 			u.setData(data);
 			await frame();
 			u.setCursor({ left: -10, top: -10 });
-			assert.equal(calls, 0, 'inactive focus and tracking do not evaluate the metric');
+			assert.equal(u.focus.dists, null);
+			assert.equal(calls, 0);
 		});
 	}
 
 	it('normalizes a custom metric NaN to Infinity and clears the previous finite distance', async () => {
 		let invalid = false;
-		const { u } = await plot({ cursor: { trackDists: true, focus: {
-			prox: -1,
+		const { u } = await plot({ cursor: { focus: {
+			prox: Infinity,
 			dist: (u, si, idx, valuePos, cursorPos) => invalid && si == 1 ? NaN : valuePos - cursorPos,
 		} }, legend: {
-			filter: (u, si) => Number.isFinite(u.cursor.dists?.[si]),
-			sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+			filter: (u, si) => Number.isFinite(u.focus.dists?.[si]),
+			sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 			limit: () => [0, 1],
 		} });
-		const dists = u.cursor.dists;
+		const dists = u.focus.dists;
 		move(u, 12);
 		expectDists(u, [Infinity, 6, 84, 174, 39], dists);
 		expectSelection(u, [1], 4, [0, 1]);
@@ -1196,17 +1208,25 @@ describe('legend selection', () => {
 		expectSelection(u, [1], 4, [0, 1]);
 	});
 
-	it('uses the absolute custom focus metric even when focus proximity is disabled', async () => {
+	it('uses one custom metric call per hit for distances and focus at full opacity', async () => {
 		const calls = [];
-		const { u } = await plot({ cursor: { trackDists: true, focus: {
-			prox: -1,
+		const { u } = await plot({ alpha: 1, cursor: { focus: {
+			prox: Infinity,
 			dist(u, si, idx, valuePos, cursorPos) {
 				calls.push({ u, si, idx, valuePos, cursorPos });
 				return -(Math.abs(valuePos - cursorPos) / 3 + si);
 			},
 		} } });
 		calls.length = 0;
+		const focused = [];
+		let draws = 0;
+		u.hooks.setSeries = [(self, si) => focused.push(si)];
+		u.hooks.draw = [() => draws++];
 		move(u, 12);
+		await frame();
+		assert.equal(draws, 0);
+		assert.deepEqual(focused, [1]);
+		assert.ok(u.series.slice(1).every(s => s.alpha == 1));
 		expectDists(u, [Infinity, 3, 30, 61, 17]);
 		assert.deepEqual(calls.map(call => call.si), [1, 2, 3, 4]);
 		for (const call of calls) {
@@ -1222,22 +1242,22 @@ describe('legend selection', () => {
 			const dists = [Infinity, 3, -3, 5, Infinity];
 			const { u } = await plot({ cursor: { focus: { prox: Infinity, bias, dist: (u, si) => dists[si] } } });
 			move(u, 20);
-			assert.equal(u.series[bias == 0 ? 2 : 1]._focus, true);
+			assert.equal(u.focus.idx, bias == 0 ? 2 : 1);
 			dists.fill(Infinity);
 			move(u, 20);
-			assert.ok(u.series.slice(1).every(s => s._focus == null), 'infinite proximity does not admit an infinite distance');
+			assert.equal(u.focus.idx, null, 'infinite proximity does not admit an infinite distance');
 		});
 	}
 
 	for (const [bias, owner] of [[1, 4], [-1, 1]]) {
 		it(`tracks finite distances outside focus bias ${bias} and proximity`, async () => {
-			const { u } = await plot({ cursor: { trackDists: true, focus: { prox: 50, bias } } });
-			const dists = u.cursor.dists;
+			const { u } = await plot({ cursor: { focus: { prox: 50, bias } } });
+			const dists = u.focus.dists;
 			move(u, 12);
 			expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
-			assert.equal(u.series[owner]._focus, true);
+			assert.equal(u.focus.idx, owner);
 			move(u, 95);
-			assert.ok(u.series.slice(1).every(s => s._focus == null), 'out-of-proximity focus is cleared');
+			assert.equal(u.focus.idx, null, 'out-of-proximity focus is cleared');
 			expectDists(u, distancesAt(u, 95, [10, 40, 70, 25]), dists);
 			u.setCursor({ left: -10, top: -10 });
 			expectDists(u, Array(5).fill(Infinity), dists);
@@ -1245,20 +1265,27 @@ describe('legend selection', () => {
 	}
 
 	it('keeps the distance array aligned and stable through insertion and deletion', async () => {
-		const { u } = await plot({ cursor: { trackDists: true } });
-		const dists = u.cursor.dists;
+		const sizes = [];
+		const { u } = await plot({ cursor: {
+			focus: { prox: Infinity },
+			points: { show(self) {
+				sizes.push([self.cursor.idxs.length, self.focus.dists.length]);
+				return null;
+			} },
+		} });
+		assert.deepEqual(sizes, Array(4).fill([5, 5]));
+		const dists = u.focus.dists;
+		expectDists(u, Array(5).fill(Infinity), dists);
 		move(u, 12);
 		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
 		u.addSeries({ label: 'Added', stroke: 'orange' }, 2);
-		assert.equal(u.cursor.dists === dists, true);
-		assert.equal(dists.length, 6);
-		assert.equal(dists[2], Infinity, 'new series starts without an active value');
+		assert.deepEqual(sizes.at(-1), [6, 6]);
+		expectDists(u, distancesAt(u, 12, [10, null, 40, 70, 25]), dists);
 		u.setData([data[0], data[1], [12, 12, 12], ...data.slice(2)]);
 		await frame();
 		expectDists(u, distancesAt(u, 12, [10, 12, 40, 70, 25]), dists);
 		u.delSeries(2);
-		assert.equal(u.cursor.dists === dists, true);
-		assert.equal(dists.length, 5);
+		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
 		u.setData(data);
 		await frame();
 		expectDists(u, distancesAt(u, 12, [10, 40, 70, 25]), dists);
@@ -1273,7 +1300,7 @@ describe('legend selection', () => {
 				return si == 1 ? 2 : null;
 			}
 			const { u } = await plot({ mode, series: { 1: { dataIdx: override }, 3: { dataIdx: override } }, cursor: {
-				trackDists: true,
+				focus: { prox: Infinity },
 				dataIdx(self, si, idx, x) {
 					assert.ok(this === self.cursor);
 					calls.push(['cursor', si, idx, x]);
@@ -1294,8 +1321,8 @@ describe('legend selection', () => {
 
 	it('selects mode 2 series using their own active indices and distances, never a synthetic X row', async () => {
 		const idxs = [null, 2, 0, 1, 2];
-		const { u } = await plot({ mode: 2, cursor: { trackDists: true, dataIdx: (u, si) => idxs[si] }, legend: {
-			sort: (u, a, b) => u.cursor.dists[a] - u.cursor.dists[b],
+		const { u } = await plot({ mode: 2, cursor: { focus: { prox: Infinity }, dataIdx: (u, si) => idxs[si] }, legend: {
+			sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
 			limit: () => [0, 2],
 		} });
 		move(u, 72);

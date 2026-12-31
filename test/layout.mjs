@@ -1,4 +1,4 @@
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -210,25 +210,6 @@ function assertBitmap(bitmap, width, height) {
 }
 
 describe('single-pass layout', () => {
-	let offscreen;
-	beforeEach(() => {
-		offscreen = globalThis.OffscreenCanvas;
-		globalThis.OffscreenCanvas = class {
-			getContext() {
-				return {
-					font: '',
-					measureText(text) { return { width: String(text).length * parseFloat(this.font) / 2 }; },
-				};
-			}
-		};
-	});
-	afterEach(() => {
-		if (offscreen === undefined)
-			delete globalThis.OffscreenCanvas;
-		else
-			globalThis.OffscreenCanvas = offscreen;
-	});
-
 	it('runs the autosize demo through nine growth intervals and a deterministic shrink reset', async () => {
 		const html = readFileSync(new URL('../demos/axis-autosize.html', import.meta.url), 'utf8');
 		const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
