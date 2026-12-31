@@ -46,9 +46,15 @@ The demo now restores the X window and series visibility but keeps `y: {distr: 3
 
 ### Waterfall zoom
 
+The [mouse and touch plugins](../../demos/schottky-spectrum/zoom-ranges.js#L24) use `setScale()` and `setRange()` without `batch()`. The [zoom test](../../test/plugins/waterfall-zoom.mjs#L119) records no synchronous draw and one queued draw for both axes.
+
+In Firefox 162.0.1, the [linked spectrum](../../demos/schottky-spectrum/schottky-waterfall.js#L466) and waterfall each drew once before the next frame for each range change. The probe used mouse input for drag zoom and undo, and synthetic touch events for pinch, pan, and reset.
+
+Only the [axis editor](../../demos/schottky-spectrum/zoom-plugin.js#L251) needs new bounds in the same event. If an edit is still open, the plugin applies it and waits one microtask before it opens the next editor. The [regression test](../../test/plugins/waterfall-zoom.mjs#L237) changes the minimum from `0` to `10` and reopens the editor before blur.
+
 [Manual bounds](../../dist/uPlot.d.ts#L89) already survive visibility changes. The mouse and touch plugins no longer use `setSeries` hooks to restore the same bounds in separate microtasks.
 
-| Hide series 1 after zoom in the [zoom fixture](../../test/plugins/waterfall-zoom.mjs#L107) | Draws before | Draws now |
+| Hide series 1 after zoom in the [zoom fixture](../../test/plugins/waterfall-zoom.mjs#L109) | Draws before | Draws now |
 | --- | ---: | ---: |
 | Mouse plugin | 2 | 1 |
 | Mouse and touch plugins | 3 | 1 |
@@ -57,7 +63,7 @@ The original probe kept X `[51, 100]` and Y `[4, 64]`. Without a shift to the la
 
 **Last undo.** The old code restored calculated bounds as explicit limits. The [waterfall regression test](../../test/plugins/waterfall-zoom.mjs#L78) zooms from 16 bins to `[4, 12]`, undoes the zoom, then appends a 32-bin spectrum. Y now changes to `[0, 32]` instead of staying at `[0, 16]`.
 
-The [history snapshot](../../demos/schottky-spectrum/zoom-ranges.js#L14) reads `_lock` and saves only manual limits on independent scales. [Undo](../../demos/schottky-spectrum/zoom-plugin.js#L156) requests `null, null` for the other independent scales. This preserves a [manual X window](../../test/plugins/waterfall-zoom.mjs#L125) or a [previous touch zoom](../../test/plugins/waterfall-zoom.mjs#L139).
+The [history snapshot](../../demos/schottky-spectrum/zoom-ranges.js#L14) reads `_lock` and saves only manual limits on independent scales. [Undo](../../demos/schottky-spectrum/zoom-plugin.js#L149) requests `null, null` for the other independent scales. This preserves a [manual X window](../../test/plugins/waterfall-zoom.mjs#L132) or a [previous touch zoom](../../test/plugins/waterfall-zoom.mjs#L147).
 
 Neither plugin replaces live `range` or `auto` callbacks during a gesture. The [X policy](../../demos/schottky-spectrum/zoom-ranges.js#L2) prevents a full reset on `setData()` during a manual zoom. The waterfall already sets `x.auto: false`. The [touch plugin](../../demos/schottky-spectrum/touch-zoom-plugin.js#L85) tracks the full limits separately from the zoomed view.
 

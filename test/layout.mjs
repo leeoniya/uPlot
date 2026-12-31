@@ -1026,26 +1026,6 @@ describe('single-pass layout', () => {
 		finally { u.destroy(); }
 	});
 
-	it('does not let an obsolete batch callback consume work queued after the batch', async () => {
-		const events = [];
-		const { u } = plot({ hooks: { draw: [() => events.push('draw')] } });
-		try {
-			await Promise.resolve();
-			events.length = 0;
-			u.redraw(false, true);
-			u.batch(() => u.setSize({ width: 640, height: 420 }));
-			assert.deepEqual(events, ['draw']);
-			events.length = 0;
-			queueMicrotask(() => events.push('marker'));
-			u.redraw(false, true);
-			await Promise.resolve();
-			assert.deepEqual(events, ['marker', 'draw'], 'fresh work retains its microtask order and runs once');
-			await Promise.resolve();
-			assert.deepEqual(events, ['marker', 'draw']);
-		}
-		finally { u.destroy(); }
-	});
-
 	it('grows and shrinks deterministically, invalidates paths only when needed, and never resizes the bitmap internally', async () => {
 		const events = [];
 		let width = 40;

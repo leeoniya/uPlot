@@ -172,6 +172,7 @@ export function points(opts) {
 				stroke: width > 0 ? fill : null,
 				fill,
 				clip,
+				_idxs: filtIdxs,
 			};
 		});
 	};
@@ -181,12 +182,14 @@ export function points(opts) {
 
 	// Keep cache hits outside build() so they need no closure for orient().
 	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
-		if (filtIdxs)
+		let p = u.series[seriesIdx].points;
+
+		// A temporary selection must not evict the full path.
+		if (filtIdxs && p._paths && !p._paths._idxs)
 			return build(u, seriesIdx, idx0, idx1, filtIdxs);
 
-		let p = u.series[seriesIdx].points;
-		if (p._paths == null || p._lo != idx0 || p._hi != idx1) {
-			p._paths = build(u, seriesIdx, idx0, idx1);
+		if (p._paths == null || p._lo != idx0 || p._hi != idx1 || p._paths._idxs !== filtIdxs) {
+			p._paths = build(u, seriesIdx, idx0, idx1, filtIdxs);
 			p._lo = idx0;
 			p._hi = idx1;
 		}

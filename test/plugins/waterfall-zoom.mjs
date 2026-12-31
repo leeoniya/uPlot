@@ -92,12 +92,14 @@ it('scrolls the waterfall under a fixed zoom and refits the next spectrum after 
 	const view = () => [u.scales.x.min, u.scales.x.max, u.scales.y.min, u.scales.y.max];
 	mouse('mousedown', width / 4, height / 4);
 	mouse('mouseup', 3 * width / 4, 3 * height / 4);
+	await Promise.resolve();
 	assert.deepEqual(view(), [1, 3, 4, 12]);
 	host.addSpectra([Array(16).fill(-24)]);
 	await Promise.resolve();
 	assert.equal(host.firstColumn, 1);
 	assert.deepEqual(view(), [1, 3, 4, 12]);
 	mouse('contextmenu', 0, 0, 2);
+	await Promise.resolve();
 	assert.deepEqual(view(), [0, 4, 0, 16]);
 	host.addSpectra([Array(32).fill(-20)]);
 	await Promise.resolve();
@@ -112,15 +114,18 @@ for (const withTouch of [false, true]) {
 		const {x, y, setRange} = u.cursor.drag;
 		assert.deepEqual([x, y, setRange], [false, false, false]);
 		const {mouse} = gestures(u);
-		mouse('mousedown', 100, 50);
-		mouse('mouseup', 198, 150);
-		expectRanges(u, 50, 99, 4, 64);
 		let draws = 0;
 		(u.hooks.draw ??= []).push(() => draws++);
+		mouse('mousedown', 100, 50);
+		mouse('mouseup', 198, 150);
+		assert.equal(draws, 0, 'the gesture does not force a synchronous draw');
+		await Promise.resolve();
+		expectRanges(u, 50, 99, 4, 64);
+		assert.equal(draws, 1, 'both axes share one commit');
 		u.setSeries(1, {show: false});
 		await Promise.resolve();
 		expectRanges(u, 50, 99, 4, 64);
-		assert.equal(draws, 1);
+		assert.equal(draws, 2);
 	});
 }
 
@@ -135,6 +140,7 @@ it('restores manual X and recalculates automatic Y on undo', async t => {
 	await Promise.resolve();
 	expectRanges(u, 30, 70, 4, 64);
 	mouse('contextmenu', 0, 0, 2);
+	await Promise.resolve();
 	expectRanges(u, 10, 90, 1, 512);
 });
 
@@ -143,18 +149,23 @@ it('undoes a mouse drag back to a touch zoom and releases it on pinch-out', asyn
 	const {mouse, touch} = gestures(u);
 	touch('start', [30, 130], [70, 170]);
 	touch('move', [10, 110], [90, 190]);
+	await Promise.resolve();
 	touch('end');
 	mouse('mousedown', 50, 50);
 	mouse('mouseup', 150, 150);
+	await Promise.resolve();
 	expectRanges(u, 25, 50, 4, 16);
 	mouse('contextmenu', 0, 0, 2);
+	await Promise.resolve();
 	expectRanges(u, 12.5, 62.5, 2, 32);
 	u.setData(u.data);
 	await Promise.resolve();
 	expectRanges(u, 12.5, 62.5, 2, 32);
 	touch('start', [10, 110], [90, 190]);
 	touch('move', [30, 130], [70, 170]);
+	await Promise.resolve();
 	touch('end');
+	await Promise.resolve();
 	expectRanges(u, 0, 100, 1, 256);
 	u.setData([[0, 50, 100], [1, 16, 512], [2, 32, 1024]]);
 	await Promise.resolve();
@@ -173,6 +184,7 @@ it('pinches around an offset center, pans to the limits, and resets on double ta
 	touch('end');
 	assert.equal(touch('start', [30, 130], [70, 170]), true);
 	touch('move', [10, 110], [90, 190]);
+	await Promise.resolve();
 	touch('end');
 	expectRanges(u, 12.5, 62.5, 2, 32);
 	u.setData(u.data);
@@ -182,11 +194,14 @@ it('pinches around an offset center, pans to the limits, and resets on double ta
 	t.mock.method(Date, 'now', () => 1000);
 	touch('start', [150, 50]);
 	touch('move', [100, 100]);
+	await Promise.resolve();
 	expectRanges(u, 25, 75, 4, 64);
 	touch('move', [-50, 250]);
+	await Promise.resolve();
 	touch('end');
 	expectRanges(u, 50, 100, 16, 256);
 	touch('start', [150, 50]);
+	await Promise.resolve();
 	touch('end');
 	expectRanges(u, 0, 100, 1, 256);
 	assert.equal(u.scales.y.range, range);
@@ -199,6 +214,7 @@ it('keeps nested mouse zooms across data updates and resets on middle click', as
 	const {mouse} = gestures(u);
 	mouse('mousedown', 100, 50);
 	mouse('mouseup', 198, 150);
+	await Promise.resolve();
 	expectRanges(u, 50, 99, 4, 64);
 	mouse('mousedown', 0, 0);
 	mouse('mouseup', 100, 200);
@@ -206,12 +222,32 @@ it('keeps nested mouse zooms across data updates and resets on middle click', as
 	await Promise.resolve();
 	expectRanges(u, 50, 74.5, 4, 64);
 	mouse('contextmenu', 50, 50, 2);
+	await Promise.resolve();
 	expectRanges(u, 50, 99, 4, 64);
 	u.setData([[0, 50, 120], [1, 16, 256], [2, 32, 512]]);
 	await Promise.resolve();
 	expectRanges(u, 50, 99, 4, 64);
 	mouse('auxclick', 50, 50, 1);
+	await Promise.resolve();
 	expectRanges(u, 0, 100, 1, 256);
 	assert.equal(u.scales.x.range, range);
 	assert.equal(u.scales.x.auto, auto);
+});
+
+it('opens the next axis editor with the bounds from the previous edit', async t => {
+	const u = new uPlot({
+		width: 300, height: 200, scales: {x: {time: false, range: () => [0, 100]}},
+		series: [{}, {}], plugins: [zoomPlugin()],
+	}, [[0, 50, 100], [0, 50, 100]], document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	t.mock.method(u.over, 'getBoundingClientRect', () => new DOMRect(0, 0, 200, 100));
+	const axis = u.root.querySelector('.u-wrap > .u-axis');
+	const editMin = () => axis.dispatchEvent(new MouseEvent('dblclick', {clientX: 4, clientY: 100}));
+	editMin();
+	u.root.querySelector('input').value = '10';
+	editMin();
+	await Promise.resolve();
+	assert.equal(u.scales.x.min, 10);
+	assert.equal(u.root.querySelector('input').value, '10');
 });

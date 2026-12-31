@@ -1214,6 +1214,7 @@ declare namespace uPlot {
 			paths?: Points.PathBuilder;
 
 			/** Overrides the default marker selection. An array selects indices even with show: false.
+			 * Native builders cache geometry by array identity. If the selection changes, return a new array.
 			 * To hide all markers, set show: false and filter: null. */
 			filter?: Points.Filter;
 

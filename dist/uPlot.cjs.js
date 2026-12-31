@@ -2552,16 +2552,17 @@ function points(opts) {
 			return {
 				stroke: width > 0 ? fill : null,
 				fill,
-				clip
+				clip,
+				_idxs: filtIdxs
 			};
 		});
 	};
 	if (!singlePath || each != null) return build;
 	return (u, seriesIdx, idx0, idx1, filtIdxs) => {
-		if (filtIdxs) return build(u, seriesIdx, idx0, idx1, filtIdxs);
 		let p = u.series[seriesIdx].points;
-		if (p._paths == null || p._lo != idx0 || p._hi != idx1) {
-			p._paths = build(u, seriesIdx, idx0, idx1);
+		if (filtIdxs && p._paths && !p._paths._idxs) return build(u, seriesIdx, idx0, idx1, filtIdxs);
+		if (p._paths == null || p._lo != idx0 || p._hi != idx1 || p._paths._idxs !== filtIdxs) {
+			p._paths = build(u, seriesIdx, idx0, idx1, filtIdxs);
 			p._lo = idx0;
 			p._hi = idx1;
 		}
@@ -4698,10 +4699,8 @@ function uPlot(opts, data, then) {
 	}
 	function commit() {
 		if (!queuedCommit) {
-			let run = queuedCommit = () => {
-				if (queuedCommit == run) _commit();
-			};
-			queueMicrotask(run);
+			queuedCommit = true;
+			queueMicrotask(_commit);
 		}
 	}
 	function batch(fn) {
@@ -4808,7 +4807,7 @@ function uPlot(opts, data, then) {
 		}
 	}
 	function _commit() {
-		if (destroyed) return;
+		if (!queuedCommit || destroyed) return;
 		if (stackDirty.size > 0) {
 			for (let k of stackDirty) redrawDirty.delete(k);
 			resetYSeries(false, stackDirty);

@@ -106,9 +106,11 @@ describe('cache categories', () => {
 		u.clearCache({ paths: true });
 		assert.equal(s.points._paths, null);
 		u.batch(() => u.redraw(false));
-		assert.equal(s.points._paths, null);
+		const filtered = s.points._paths;
+		assert.ok(filtered, 'a filtered path can occupy an empty cache');
 		indices = null;
 		u.batch(() => u.redraw(false));
+		assert.notEqual(s.points._paths, filtered, 'an unfiltered path replaces a filtered one');
 		assert.notEqual(s.points._paths.fill, full.fill);
 		assert.notEqual(s.points._paths.clip, full.clip);
 	});
@@ -226,7 +228,7 @@ describe('cache categories', () => {
 		['both disabled', { paths: false, data: false }, false, false],
 	]) {
 		it(`retention: ${name}`, async () => {
-			const { u, draws, pointDraws, data } = makePlot(cache);
+			const { u, draws, pointDraws, data } = makePlot(cache, undefined, { filter: [1] });
 			try {
 				await Promise.resolve();
 				const internalData = u._data;

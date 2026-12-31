@@ -66,13 +66,13 @@ All markers matched by the next animation frame. The first panel had the right i
 
 ## Core costs and failure cases
 
-No executable uPlot demo in the audit used the flag. The [Schottky spectrum demo](../../demos/schottky-spectrum/zoom-ranges.js) uses synchronous `batch(fn)` for range changes. [PR #1182](https://github.com/leeoniya/uPlot/pull/1182) describes problems with deferral. The old implementation allocated a queue per plot, checked a flag on every hook, and stored each deferred call and its arguments.
+No executable uPlot demo in the audit used the flag. The [Schottky spectrum demo](../../demos/schottky-spectrum/zoom-ranges.js) now uses ordinary scale setters for range changes. [PR #1182](https://github.com/leeoniya/uPlot/pull/1182) describes problems with deferral. The old implementation allocated a queue per plot, checked a flag on every hook, and stored each deferred call and its arguments.
 
 - **Empty queue:** A `0 × 0` chart received a deferred batch with `setSize({width: 600, height: 0})`. No hook ran, so `batch()` scheduled no flush and left the flag on. A later ordinary resize to `600 × 400` reached ready status. The `setSize`, `draw`, `ready`, and `destroy` hooks never ran.
 - **Data disposal:** With `cache: {data: false}`, the commit cleared stack data before the deferred `draw` hook ran. The [stacking audit](stacking-audit-follow-up.md) records the old behavior.
 - **Layout:** The [heatmap plugin](../../demos/lib/heatmapPlugin.md) prepares its grid in `setData` and can request new ticks for the same commit. Deferred delivery came too late for that layout.
 
-The [commit identity check](../../src/uPlot.js) has a separate purpose. A synchronous batch can consume work from a pending microtask. The obsolete callback must not draw twice or consume work that a later setter schedules. The [layout tests](../../test/layout.mjs) cover both cases.
+A synchronous batch can finish the work of a pending microtask. The [layout test](../../test/layout.mjs#L1001) verifies that the microtask does not draw again without new work. The [scheduler](callback-ownership-audit.md#k6-queued-commits) no longer tracks callback identity.
 
 ## Migration
 

@@ -169,7 +169,9 @@ Create a native point builder with `uPlot.paths.points(options)` and use it in `
 
 Treat native builder results and their paths as read-only. A builder can return the same geometry on a later draw. To add geometry, copy the path first with `new Path2D(path)`. A shallow copy of the result still shares the original paths.
 
-The native point builder can reuse a single path for unfiltered points without `each`. If `points.filter` returns an array, the builder draws that selection without replacing the cached path. Builders with `each`, `disp` or `batch: false` do not cache point geometry.
+The native point builder caches one path per series. An unfiltered path takes priority. Once cached, it survives filtered draws until invalidation. Otherwise, the builder can reuse a filtered path for the same index bounds and the same array from `points.filter`.
+
+If the selection changes, return a new array. Do not change the previous array in place. Builders with `each`, `disp` or `batch: false` do not cache point geometry.
 
 ---
 #### Hooks and option callbacks
@@ -904,7 +906,7 @@ For a fixed height, use `size: 50` instead of `size: () => 50`. With a horizonta
 
 Replace padding callbacks with numbers, `null`, or `[min, max]` bounds. The [axis autosize demo](../demos/axis-autosize.html) shows automatic sizing and tuple padding.
 
-**Layout commit:** `setSize()` updates `self.width` and `self.height` immediately. Until commit, `self.bbox`, coordinate transforms, and DOM geometry retain the previous completed layout. All `self.bbox` fields stay zero until the [first plot layout](#initial-size-and-legend). `batch()` completes its pending layout synchronously before it returns. A previously queued commit does not draw again after this flush.
+**Layout commit:** `setSize()` updates `self.width` and `self.height` immediately. Until commit, `self.bbox`, coordinate transforms, and DOM geometry retain the previous completed layout. All `self.bbox` fields stay zero until the [first plot layout](#initial-size-and-legend). `batch()` completes its pending layout synchronously before it returns. A previously queued commit draws again only if there is new work.
 
 `setPxRatio()` updates `self.pxRatio` immediately. Font scaling and path invalidation use the final requested ratio at commit. Cancelled ratio changes retain the existing fonts and paths unless another change invalidates them.
 
@@ -943,7 +945,7 @@ uPlot treats `series.width` as fixed after initialization. A direct change does 
 | `cache: { data: false }` | Discard data without changing the path policy. |
 | `cache: { paths: false, data: false }` | Discard both categories after every draw. |
 
-The `paths` category includes the last unfiltered path that the point builder retains across filtered draws.
+The `paths` category includes the [cached point path](#point-colors-and-path-reuse) and its filter array, if any.
 
 `clearCache()` discards all categories immediately. It does not schedule a redraw or change the retention policy. An explicit selector discards only categories set to `true`:
 

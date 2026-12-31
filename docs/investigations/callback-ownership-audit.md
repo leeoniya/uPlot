@@ -65,7 +65,7 @@ Commit `8c1f1254` kept the filter active without a group. Only tests used that b
 
 ### 2. Deferred batch hooks — resolved
 
-**Decision:** Remove `deferHooks`. Keep synchronous `batch(fn)` and the queued commit identity check. The [React investigation](react-deferred-batch-hooks.md) covers the original use case, the Firefox comparison, and the empty-queue and data-disposal defects.
+**Decision:** Remove `deferHooks`. Keep `batch(fn)` synchronous. The [scheduler](#k6-queued-commits) checks only for pending work. The [React investigation](react-deferred-batch-hooks.md) covers the original use case, the Firefox comparison, and the empty-queue and data-disposal defects.
 
 ### 3. Stale publisher events during cursor sync — resolved
 
@@ -129,16 +129,106 @@ The demo labels changes to `series.width` as an unsupported trick. A width chang
 
 ## Keep
 
-| Behavior | Reason |
-| --- | --- |
-| Equal replacement arrays and records | Split and gap comparisons avoid unnecessary work. Hidden legend fields can change without a DOM update. |
-| Dynamic increments and [wrapped axis sizing](../../test/axis-autosize.mjs#L589) | A callback can select different increments or delegate to `axisSize()` on some layouts only. |
-| [Ordinal data replacement](../../test/layout.mjs#L1263) and [same-array notifications](../../test/redraw-scan.mjs) | The same indices can refer to different data. `setData()` explicitly invalidates affected caches. Heatmap `config()` is also an explicit notification. |
-| Filtered point geometry bypass | The geometry cache does not include the selected indices. A different array can select different points at the same bounds. |
-| Explicit writable APIs | Plugin `opts`, batch transactions, drawing targets, output buffers, and scanner extrema caches have separate write contracts. |
-| [Queued commit identity](../../test/layout.mjs#L1048) | An obsolete microtask must not consume work that a later call scheduled after a synchronous batch. |
-| Deferred extrema invalidation | Manual ranges and suppressed updates can postpone a scan. See [candlesticks](../../demos/candlestick.js) and [issue 823](../../demos/issues/issue-823-full-domain-scan.html). |
-| [Cursor lock reconciliation](../../test/cursor-drag.mjs#L346) | A plot can miss a lock while unsubscribed. The sync demo permits this sequence. See issue #1120 and PR #1166. |
+After the audit, we extended the [point cache](#k4-filtered-point-paths) and simplified [queued commits](#k6-queued-commits). The [deferred extrema invalidation](#k7-deferred-extrema-invalidation) experiments did not change the runtime.
+
+### K1. Equal replacement arrays and records
+
+The same result reference means unchanged contents. A new reference does not imply a change. For example, `splits: () => [0, 10, 20, 30]` returns a new array of identical ticks on every call.
+
+- [Equal splits](../../src/helpers.js#L298) can avoid label formatting and measurement.
+- [Equal gap boundaries](../../src/paths/utils.js#L200) preserve the indices of isolated samples.
+- [Equal visible columns](../../src/uPlot.js#L3076) avoid a legend DOM update even if a formatter changes a hidden field.
+
+**Recommendation:** Compare references first. For different references, keep these content comparisons. Benchmark each comparison against the work it saves before removing it.
+
+### K2. Dynamic increments and wrapped axis sizing
+
+The same [increment callback](../../test/layout.mjs#L690) can return different tick intervals at identical bounds and dimensions. A [size callback](../../test/axis-autosize.mjs#L589) can also switch between automatic and fixed sizing:
+
+```js
+size: (u, values, i) => fit ? uPlot.axisSize(u, values, i) : 40
+```
+
+With a fixed size, overflow padding can still require fresh widths for rotated labels.
+
+**Recommendation:** Keep both behaviors. Do not infer the result or the need for measurement from the callback’s identity.
+
+### K3. Ordinal data replacement and explicit notifications
+
+Replacing `['A', 'B', 'C']` with `['January', 'February', 'March']` leaves the [ordinal bounds](../../test/layout.mjs#L1224) at `[0, 2]`. The labels change, and the chart can need more padding.
+
+After an in-place edit, [`u.setData(u.data)`](../../test/redraw-scan.mjs#L203) tells uPlot that the data changed. The heatmap plugin’s [`config()`](../../demos/lib/heatmapPlugin.js#L141) likewise supplies the grid for the next data update.
+
+**Recommendation:** Keep explicit invalidation. The rule for callback results does not apply to update notifications.
+
+### K4. Filtered point paths
+
+**Adopted: prefer full.** The [native point builder](../../src/paths/points.js#L180) keeps one path per series. It [preserves an unfiltered path](../../test/cache.mjs#L139) across temporary selections. Otherwise, it can [reuse a filtered path](../../test/callback-identity.mjs#L106) for the same index bounds and array reference. The filter still runs on each draw.
+
+We compared two policies against the previous builder, which always rebuilt filtered geometry:
+
+- **Last selection:** Cache the most recent path, filtered or not.
+- **Prefer full:** Once the cache holds an unfiltered path, filtered draws bypass it until invalidation. Otherwise, cache the last filtered selection.
+
+Firefox 162 ran two sessions with 10,000 samples on a 1,200 × 400 canvas at DPR 1. Each `redraw(false)` included a pixel readback. The table shows the median time change across 24 paired measurements against the previous builder. Negative values mean less time. The alternating cases include both draws. Full-canvas hashes matched for all tested selections.
+
+| Selection | Last selection | Prefer full |
+| --- | ---: | ---: |
+| Same 100 indices | −20.0% | −17.8% |
+| Same 5,000 indices | −16.8% | −14.1% |
+| 5,000 [isolated samples](../../src/helpers.js#L31) | −20.4% | −17.1% |
+| New array with the same 5,000 indices | −1.0% | +1.9% |
+| Alternate even and odd indices | −0.2% | +0.8% |
+| Alternate all points and one highlight | +26.8% | +0.7% |
+| Alternate all points and 5,000 indices | +23.7% | +4.2% |
+
+**Tradeoff:** A single highlight does not evict 10,000 points. The default filter can [reuse isolated markers](../../test/isolated-samples.mjs#L146) without a custom callback. A filtered-only chart now retains the last path, its clip and the filter array until replacement or invalidation. The [other cache exclusions](../README.md#point-colors-and-path-reuse) still apply. This change adds 50 minified bytes and 23 gzip bytes.
+
+### K5. Explicit writable APIs
+
+The [read-only rule](../README.md#hooks-and-option-callbacks) applies to borrowed inputs. Some APIs explicitly permit writes:
+
+- Plugin `opts` callbacks can change the options before initialization.
+- `batch(fn)` lets application code update the chart in one synchronous commit.
+- Draw hooks can paint on `u.ctx` and must restore its state.
+- APIs can designate writable output buffers or allow scanners to populate extrema caches.
+
+**Recommendation:** Keep each permission specific to its API. Permission to write to a destination does not extend to other callback inputs.
+
+### K6. Queued commits
+
+Ordinary setters share one [queued commit](../../src/uPlot.js#L2455). For example, the [Schottky zoom plugins](../../demos/schottky-spectrum/zoom-ranges.js#L24) update both axes in one draw without `batch()`.
+
+A synchronous `batch()` can finish the pending work before the microtask runs. Without new work, the microtask [skips the second draw](../../test/layout.mjs#L1001). If another setter queues work after the batch, the earlier microtask can commit it.
+
+**Recommendation:** Keep the boolean flag. Do not guarantee the order of that later update relative to unrelated microtasks.
+
+### K7. Deferred extrema invalidation
+
+On an aligned chart, a zoom on X can change the visible Y extrema. A [manual Y range](../../test/redraw-scan.mjs#L238) or [`scale.auto()` returning false](../../test/redraw-scan.mjs#L276) can postpone the scan. Intermediate redraws must not force it. When automatic ranging resumes, Y must fit the current X window, not the old one.
+
+[`redrawDirty`](../../src/uPlot.js#L1745) records which scales still need a refresh. The chart must invalidate all affected series, including hidden ones, before the first range callback. A callback can read extrema from another scale.
+
+- **Forget the invalidation:** After an X zoom to `[1, 3]`, a Y-only refit returned `[10, 200]` instead of `[10, 30]` without a data read.
+- **Clear immediately:** The refit worked, but the [candlestick volume filter](../../demos/candlestick.js#L206) lost its maximum. In the [TradingView fixture](../../test/plugins/candlestick-demo.mjs#L467), a volume drag followed by an X zoom left the volume range at `[0, 31500]`. The maximum changed from `3000` to `null`, so the `4K` tick disappeared. The [full-domain scanner for #823](../../test/scale-range-issues.mjs#L20) also expects its cached extrema to survive X zoom.
+
+Five alternatives preserved the deferred scan. Each passed 1,234 focused tests. Each matched the current bounds, callback observations, 6,447 Y scanner calls and 70,851 Y data reads across 6,000 commits. The cases covered aligned, stacked, full-domain, asinh, ordinal and faceted charts.
+
+| Alternative | Minified / gzip bytes vs. current | Tradeoff |
+| --- | ---: | --- |
+| One temporary `Set` instead of `resetKey` plus `resetKeys` | −44 / −19 | Allocates a `Set` even for one Y scale. |
+| Stale flag per series | −50 / −35 | Repeats the decision for every series and visits all series on Y-only updates. |
+| Same flag plus a chart flag | −43 / −26 | Skips some visits but tracks the same state twice. |
+| Deferred and reset flags per scale | +25 / −1 | Requires cleanup on data and stack changes. |
+| Reset flag per scale plus `redrawDirty` | −3 / 0 | Adds a field and keeps the set. |
+
+**Recommendation:** Keep the single-key fast path. The temporary `Set` is the simplest alternative, but added about 120–190 bytes per single-series X zoom in Node 26.15.1. The current code allocates that set only for a second scale.
+
+### K8. Cursor lock reconciliation
+
+A plot can leave a sync group, miss a lock, and rejoin before the publisher unlocks. If both plots toggle their local state, the subscriber locks as the publisher unlocks. Each subsequent click leaves them out of sync.
+
+**Recommendation:** When both plots support cursor lock, [copy the publisher’s current lock state](../../src/uPlot.js#L3647) instead of toggling the subscriber. Unlike a previous mouse event, that state describes the result the subscriber needs. See the [resubscription test](../../test/cursor-drag.mjs#L346), [issue #1120](https://github.com/leeoniya/uPlot/issues/1120), and [PR #1166](https://github.com/leeoniya/uPlot/pull/1166).
 
 ## Test infrastructure — resolved
 

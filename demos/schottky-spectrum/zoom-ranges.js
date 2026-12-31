@@ -22,12 +22,10 @@ export function snapshotRanges(u, lockedOnly = false) {
 
 // Missing ranges request automatic bounds. An empty undo stack resets all scales.
 export function applyRanges(u, ranges) {
-  u.batch(() => {
-    for (const key in u.scales) {
-      if (u.scales[key].from != null) continue;
-      const range = ranges?.[key];
-      if (range) u.setScale(key, range);
-      else u.setRange(key, null, null);
-    }
-  });
+  for (const key in u.scales) {
+    if (u.scales[key].from != null) continue;
+    const range = ranges?.[key];
+    if (range) u.setScale(key, range);
+    else u.setRange(key, null, null);
+  }
 }

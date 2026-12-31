@@ -47,8 +47,7 @@ The sequence at this checkpoint was:
 ### Bugs fixed during review
 
 - Canvas-coordinate conversions disagreed during a pending pixel-ratio change. `posToVal()` now uses the same rounded pixel rectangle as `valToPos()`.
-- A synchronous `batch()` left an obsolete queued callback that caused a second draw. Callback identity now prevents obsolete callbacks from running.
-- An obsolete callback also cannot consume later work out of microtask order. Regression tests cover later queued work and synchronous hook delivery.
+- A synchronous `batch()` used to cause a second draw. The [queued commit](../../src/uPlot.js#L2455) now checks for pending work. Without new work, it returns immediately.
 
 ### Cursor marker alignment
 
@@ -104,7 +103,7 @@ Top and bottom padding remain independent of tick selection. Horizontal heights 
 
 `setPxRatio()` updates the public requested ratio immediately. Font scaling and path invalidation wait until layout commit.
 
-`batch()` completes pending work synchronously. Its obsolete queued callback does not draw again.
+`batch()` completes pending work synchronously. Without new work, a previously queued callback skips the draw.
 
 The `setSize` hook reports outer size updates and internal plot or axis geometry changes. Coalesced resize-away-and-back requests still emit one notification. Identical requests alone emit none.
 

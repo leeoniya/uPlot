@@ -2454,12 +2454,8 @@ export default function uPlot(opts, data, then) {
 
 	function commit() {
 		if (!queuedCommit) {
-			let run = queuedCommit = () => {
-				// A synchronous batch invalidates this callback, not any later queued work.
-				if (queuedCommit == run)
-					_commit();
-			};
-			queueMicrotask(run);
+			queuedCommit = true;
+			queueMicrotask(_commit);
 		}
 	}
 
@@ -2597,7 +2593,7 @@ export default function uPlot(opts, data, then) {
 	function _commit() {
 	//	log("_commit()", arguments);
 
-		if (destroyed)
+		if (!queuedCommit || destroyed)
 			return;
 
 		if (stackDirty.size > 0) {

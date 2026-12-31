@@ -248,10 +248,11 @@ function zoomPlugin(opts = {}) {
     return isNaN(n) ? null : n;
   }
 
-  function openEditor(scaleKey, extreme, axisIdx, side) {
-    // Commit any existing editor before opening a new one
+  async function openEditor(scaleKey, extreme, axisIdx, side) {
     if (activeEdit) {
       commitAxisEdit();
+      // Read the new bounds and axis positions after the pending range update.
+      await Promise.resolve();
     }
 
     const currentValue = extreme === 'min' ? u.scales[scaleKey].min : u.scales[scaleKey].max;

@@ -108,7 +108,7 @@ The scale records `scan: false` before normalization. All asinh threshold callba
 - [Dense linear paths](#dense-linear-paths) use one envelope per output column. The builder no longer stores two indices for each possible stroke break. It [skips X reads and reuses projected Y coordinates](#adaptive-x-probes-and-y-coordinate-reuse).
 - The default point filter keeps isolated markers for any `false` result. It uses the indices from the line path, not the identity of `points.show`.
 - A nullish point stroke now uses the series fill. A point width of zero disables the outline.
-- Separate native point builders can reuse the same per-series geometry. Filtered draws, `each`, `disp` and immediate painting bypass the cache.
+- Separate native point builders can reuse the same per-series geometry. [Filtered paths](callback-ownership-audit.md#k4-filtered-point-paths) can use the same cache. `each`, `disp` and immediate painting bypass it.
 
 ### Objects from another JavaScript realm
 
@@ -879,6 +879,8 @@ The stress cases used 18 pairs per browser. Chrome also ran a second set of 18 p
 Cursor movement with 100 series invoked no series stroke callbacks in either build. Chrome took longer in 10 of 18 pairs (+11.1% median). Firefox took longer in four of 18 pairs (−31.7%). The cursor update code did not change. These results do not establish a common effect across browsers.
 
 ### Follow-up: retain only reusable point geometry
+
+This section describes `bf24281c`. The later [filtered point cache](callback-ownership-audit.md#k4-filtered-point-paths) supersedes the filter bypass below.
 
 The minified bundle at `bf24281c` matched the measured prototype byte for byte. The comparison starts with the combined implementation (77,965 minified bytes and 33,980 gzip-9 bytes), not `4023ed1f`.
 

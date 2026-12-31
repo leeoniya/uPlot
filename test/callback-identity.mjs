@@ -103,15 +103,26 @@ describe('callback identity', () => {
 		assert.equal(u.series[1].points._paths, null);
 	});
 
-	it('does not retain filtered geometry, even when the filter selects every point', t => {
+	it('reuses filtered point geometry by array identity, including empty selections', t => {
 		let indices = [0, 1, 2];
 		const u = chart(t, { series: { points: { show: true, filter: () => indices } } });
-		assert.ok(lastFill(u).log.some(([op]) => op === 'arc'));
-		assert.equal(u.series[1].points._paths, null);
+		function repaint() {
+			u.batch(() => u.redraw(false));
+			return lastFill(u);
+		}
+		const all = lastFill(u);
+		assert.ok(all.log.some(([op]) => op === 'arc'));
+		assert.equal(repaint(), all);
+		indices = indices.slice();
+		assert.notEqual(repaint(), all);
+		indices = [0];
+		const first = repaint();
+		indices = [2];
+		assert.notDeepEqual(repaint().log, first.log);
 		indices = [];
-		u.batch(() => u.redraw(false));
-		assert.equal(lastFill(u).log.length, 0);
-		assert.equal(u.series[1].points._paths, null);
+		const empty = repaint();
+		assert.equal(empty.log.length, 0);
+		assert.equal(repaint(), empty);
 	});
 
 	it('reuses native geometry without caching additions from a wrapper', t => {

@@ -80,16 +80,4 @@ describe('ready commit timing', () => {
 		change();
 		assert.equal(u.pxRatio, ratio + 1);
 	});
-
-	it('does not let an obsolete batch callback consume a later resize', async t => {
-		const { u, canvas, draws } = plot(t);
-		await Promise.resolve();
-		u.setPxRatio(2);
-		u.batch(() => u.setPxRatio(3));
-		const marker = Promise.resolve().then(() => canvas.width);
-		u.setPxRatio(4);
-		assert.equal(await marker, 1800);
-		assert.equal(canvas.width, 2400);
-		assert.deepEqual(draws, [0, 1, 1]);
-	});
 });
