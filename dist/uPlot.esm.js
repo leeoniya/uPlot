@@ -473,31 +473,50 @@ function join(tables, nullModes) {
 	}
 	tables = tables.map((table) => isAsc(table[0]) ? table : sortCols(table));
 	let aligned = mergeXVals(tables);
-	let xIdxs = /* @__PURE__ */ new Map();
-	for (let i = 0; i < aligned.length; i++) xIdxs.set(aligned[i], i);
-	let data = [aligned];
 	let alignedLen = aligned.length;
+	let data = [aligned];
+	let alignedIdxs = [];
+	let seekCost = log2(alignedLen);
+	let xIdxs;
+	for (let i = 0; i < alignedLen; i++) {
+		let x = aligned[i];
+		if (!isFinite$1(x) || i > 0 && x <= aligned[i - 1]) {
+			xIdxs = /* @__PURE__ */ new Map();
+			for (let j = 0; j < alignedLen; j++) xIdxs.set(aligned[j], j);
+			break;
+		}
+	}
 	for (let ti = 0; ti < tables.length; ti++) {
 		let t = tables[ti];
 		let xs = t[0];
-		let alignedIdxs = t.length > 2 ? Array(xs.length) : null;
-		if (alignedIdxs != null) for (let i = 0; i < xs.length; i++) alignedIdxs[i] = xIdxs.get(xs[i]);
+		if (t.length < 2) continue;
+		alignedIdxs.length = xs.length;
+		if (xIdxs != null) for (let i = 0; i < xs.length; i++) alignedIdxs[i] = xIdxs.get(xs[i]);
+		else {
+			let sparse = xs.length * seekCost < alignedLen;
+			let j = 0;
+			for (let i = 0; i < xs.length; i++) {
+				let x = xs[i];
+				if (sparse && aligned[j] < x) j = closestIdx(x, aligned, j);
+				else while (aligned[j] < x) j++;
+				alignedIdxs[i] = aligned[j] === x ? j : void 0;
+			}
+		}
 		for (let si = 1; si < t.length; si++) {
 			let ys = t[si];
 			let yVals = Array(alignedLen).fill(void 0);
 			let nullMode = nullModes ? nullModes[ti][si] : NULL_RETAIN;
-			let nullIdxs = [];
+			let nullIdxs = nullMode == NULL_EXPAND ? [] : null;
 			for (let i = 0; i < ys.length; i++) {
 				let yVal = ys[i];
-				let alignedIdx = alignedIdxs == null ? xIdxs.get(xs[i]) : alignedIdxs[i];
+				let idx = alignedIdxs[i];
 				if (yVal === null) {
-					if (nullMode != NULL_REMOVE) {
-						yVals[alignedIdx] = yVal;
-						if (nullMode == NULL_EXPAND) nullIdxs.push(alignedIdx);
-					}
-				} else yVals[alignedIdx] = yVal;
+					if (nullMode == NULL_REMOVE) continue;
+					if (nullIdxs) nullIdxs.push(idx);
+				}
+				yVals[idx] = yVal;
 			}
-			nullExpand(yVals, nullIdxs, alignedLen);
+			if (nullIdxs) nullExpand(yVals, nullIdxs, alignedLen);
 			data.push(yVals);
 		}
 	}

@@ -189,6 +189,34 @@ describe('join', () => {
 	});
 
 
+	it('aligns dense and sparse tables with independent null modes', () => {
+		const xs = Float64Array.from({length: 256}, (_, i) => i + 0.5);
+		const tables = [
+			[xs, xs],
+			[[1.5, 127.5, 255.5], [10, null, 20], [null, 30, 40]],
+			[[3.5, 5.5], [50, 60]],
+			[[0.5, 63.5, 95.5, 254.5], [70, 80, 90, 100]],
+		];
+		const modes = [
+			[NULL_RETAIN, NULL_RETAIN],
+			[NULL_RETAIN, NULL_EXPAND, NULL_REMOVE],
+			[NULL_RETAIN, NULL_RETAIN],
+			[NULL_RETAIN, NULL_RETAIN],
+		];
+		assert.deepStrictEqual(join(tables, modes), referenceJoin(tables, modes));
+	});
+
+	it('keeps last-index alignment for repeated X values', () => {
+		assert.deepStrictEqual(join([
+			[[1, 2, 2, 4], [10, 20, 21, 40]],
+			[[2, 3], [22, 30]],
+		]), [
+			[1, 2, 2, 3, 4],
+			[10, undefined, 21, undefined, 40],
+			[undefined, undefined, 22, 30, undefined],
+		]);
+	});
+
 	it('retains explicit nulls and leaves alignment gaps undefined by default', () => {
 		assert.deepStrictEqual(join([
 			[[1, 3, 5], [null, undefined, 50]],
