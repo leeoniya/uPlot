@@ -44,6 +44,10 @@ let data = [
 ];
 ```
 
+**Data updates:** After you write to a reusable buffer, call `u.setData(data)` with the same arrays. No copy is necessary. Until the next `setData()` call, uPlot assumes that the data stays unchanged. `redraw()` alone does not signal a data change.
+
+uPlot maintains a revision counter, `u.dataRev`, that starts at 0. Each `setData()` call increments it before the `setData` hook, even with `resetScales: false`. Series insertion, series removal, and data disposal also increment it. A plugin can compare revisions to detect changes between draws.
+
 Mode 1 uses the columnar data format shown above.
 
 - X values must be unique numbers in ascending order.
@@ -946,6 +950,8 @@ uPlot treats `series.width` as fixed after initialization. A direct change does 
 | `cache: { paths: false, data: false }` | Discard both categories after every draw. |
 
 The `paths` category includes the [cached point path](#point-colors-and-path-reuse) and its filter array, if any.
+
+The `data` category includes [display colors and point sizes](paths-disp.md#cache-contract). Builders reuse these values even with `cache.paths: false`. On each path rebuild, uPlot recalculates bar spacing, gap boundaries, and isolated samples.
 
 `clearCache()` discards all categories immediately. It does not schedule a redraw or change the retention policy. An explicit selector discards only categories set to `true`:
 

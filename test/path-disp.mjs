@@ -9,6 +9,36 @@ const tick = () => Promise.resolve();
 const pathList = value => value == null ? [] : Array.isArray(value) ? value : [value];
 const paintOps = events => events.filter(e => e.name == 'fill' || e.name == 'stroke');
 
+function observeReads(values, reads) {
+	return new Proxy(values, {get(target, key) {
+		if (typeof key == 'string' && /^\d+$/.test(key))
+			reads.push(Number(key));
+		return Reflect.get(target, key);
+	}});
+}
+
+// Shared fill/stroke descriptor, ascending X. Bars group by color; points paint in input order.
+function expectColors(u, builder, si, i0, expected) {
+	const start = u.ctx.log.length;
+	const paths = builder(u, si, i0, i0 + expected.length - 1);
+	const colors = expected.filter(color => color != null);
+	if (paths == null) {
+		const events = ops(u.ctx.log.slice(start));
+		assert.deepEqual(paintOps(events).map(e => e.name), colors.flatMap(() => ['fill', 'stroke']));
+		for (const style of ['fillStyle', 'strokeStyle'])
+			assert.deepEqual(events.filter(e => e.name == style).map(e => e.args), colors);
+	}
+	else {
+		for (const channel of ['fill', 'stroke']) {
+			assert.equal(paths[channel].size, new Set(colors).size);
+			const rects = [...paths[channel]].flatMap(([color, path]) =>
+				ops(path.log).filter(e => e.name == 'rect').map(e => [e.args[0], color]));
+			rects.sort((a, b) => a[0] - b[0]);
+			assert.deepEqual(rects.map(r => r[1]), colors);
+		}
+	}
+}
+
 function appendPath(map, color, path) {
 	if (!map.has(color))
 		map.set(color, path);
@@ -264,32 +294,18 @@ describe('display kind semantics', () => {
 
 	for (const builderKind of ['bars', 'points']) {
 		for (const color of ['rgba(255,0,0,.3)', null, undefined]) {
-			it(`${builderKind}: broadcasts unary colors without a per-point index array (${color})`, async () => {
+			it(`${builderKind}: broadcasts a shared unary color across the draw range (${color})`, async () => {
 				let calls = 0;
 				const fill = {kind: 1, values: () => { calls++; return color; }};
 				const builder = uPlot.paths[builderKind]({disp: {fill, stroke: fill}});
 				const u = plot(builderKind, builder);
 				try {
 					await tick();
-					const cached = u._disp[1].get(fill);
-					assert.deepEqual(cached, [[color], 0]);
+					assert.equal(calls, 1);
 					u.setSize({width: 500, height: 300});
 					await tick();
-					const start = u.ctx.log.length;
-					const paths = builder(u, 1, 1, 3);
+					expectColors(u, builder, 1, 1, Array(3).fill(color));
 					assert.equal(calls, 1);
-					assert.equal(u._disp[1].get(fill), cached);
-					if (builderKind == 'bars') {
-						assert.deepEqual([...paths.fill.keys()], color == null ? [] : [color]);
-						if (color != null) {
-							assert.equal(counts(paths.fill.get(color), 'rect'), 3);
-							assert.equal(counts(paths.stroke.get(color), 'rect'), 3);
-						}
-					}
-					else {
-						const paint = ops(u.ctx.log.slice(start)).filter(e => e.name == 'fill' || e.name == 'stroke');
-						assert.deepEqual(paint.map(e => e.name), color == null ? [] : ['fill', 'stroke', 'fill', 'stroke', 'fill', 'stroke']);
-					}
 				}
 				finally { u.destroy(); }
 			});
@@ -317,7 +333,7 @@ describe('display kind semantics', () => {
 						await tick();
 						const expected = max => raw.map((v, i) => [i, scaled ? 2 + Math.sqrt(v / max) * 60 : v]).filter(([, v]) => v > 2);
 						assert.deepEqual(bounds, expected(100));
-						assert.equal(u._disp[1].get(size), encoded);
+						assert.equal(calls, 1);
 						bounds.length = 0;
 						u.setSize({width: 500, height: 300});
 						await tick();
@@ -376,51 +392,71 @@ describe('display kind semantics', () => {
 });
 
 describe('cached path display values', () => {
+	it('keeps bar and point display values separate on one series', async t => {
+		let barCalls = 0, pointCalls = 0;
+		const barColor = {kind: 1, values: () => { barCalls++; return 'red'; }};
+		const pointColor = {kind: 1, values: () => { pointCalls++; return 'blue'; }};
+		const bars = uPlot.paths.bars({disp: {fill: barColor, stroke: barColor}});
+		const points = uPlot.paths.points({disp: {fill: pointColor, stroke: pointColor}});
+		const u = plot('bars', bars, undefined, {
+			series: [{}, {paths: bars, width: 2, points: {show: true, paths: points, width: 2, size: 10}}],
+		});
+		t.after(() => u.destroy());
+		await tick();
+		const s = u.series[1];
+		u.clearCache({paths: true});
+		expectColors(u, bars, 1, 0, ['red', 'red']);
+		expectColors(u, points, 1, 0, ['blue', 'blue']);
+		assert.deepEqual([barCalls, pointCalls], [1, 1]);
+		u.batch(() => u.setData(u.data));
+		assert.deepEqual([barCalls, pointCalls], [2, 2]);
+		const paths = s._paths;
+		assert.ok(paths);
+		u.clearCache({data: true});
+		assert.equal(s._disp, null);
+		assert.equal(s.points._disp, null);
+		assert.equal(s._paths, paths);
+	});
+
 	for (const kind of ['bars', 'points']) {
 		for (const typed of [false, true]) {
-			it(`${kind}: retains discrete tuples and original indices without copying (typed ${typed})`, async () => {
+			it(`${kind}: reads the original compact palette and indices on rebuild (typed ${typed})`, async () => {
+				const paletteReads = [], indexReads = [];
 				const colors = Object.freeze(['red', 'blue']);
 				const idxs = typed ? new Uint8Array([1, 0, 1, 0, 1]) : Object.freeze([1, 0, 1, 0, 1]);
-				const tuple = Object.freeze([colors, idxs]);
+				const tuple = Object.freeze([observeReads(colors, paletteReads), observeReads(idxs, indexReads)]);
 				let calls = 0;
 				const fill = {kind: 2, values: () => { calls++; return tuple; }};
 				const builder = uPlot.paths[kind]({disp: {fill, stroke: fill}});
 				const u = plot(kind, builder);
 				try {
 					await tick();
-					assert.equal(u._disp[1].get(fill), tuple);
 					u.setSize({width: 500, height: 300});
 					await tick();
-					const start = u.ctx.log.length;
-					const paths = builder(u, 1, 1, 2);
+					paletteReads.length = indexReads.length = 0;
+					expectColors(u, builder, 1, 1, ['red', 'blue']);
 					assert.equal(calls, 1);
-					assert.equal(u._disp[1].get(fill), tuple);
-					if (kind == 'bars') {
-						assert.equal(counts(paths.fill.get('red'), 'rect'), 1);
-						assert.equal(counts(paths.fill.get('blue'), 'rect'), 1);
-					}
-					else {
-						const events = ops(u.ctx.log.slice(start));
-						assert.deepEqual(events.filter(e => e.name == 'fillStyle').map(e => e.args), ['red', 'blue']);
-						assert.deepEqual(events.filter(e => e.name == 'strokeStyle').map(e => e.args), ['red', 'blue']);
-					}
+					assert.deepEqual([...new Set(indexReads)], [1, 2], 'only the requested indices are read');
+					assert.deepEqual([...new Set(paletteReads)], [0, 1]);
 				}
 				finally { u.destroy(); }
 			});
 		}
 
 		it(`${kind}: treats kind 3 as per-datapoint colors, including two-element arrays`, async () => {
-			const colors = Object.freeze(['red', 'blue']);
+			const reads = [];
+			const colors = observeReads(Object.freeze(['red', 'blue']), reads);
 			const fill = {kind: 3, values: () => colors};
 			const builder = uPlot.paths[kind]({disp: {fill, stroke: fill}});
 			const u = plot(kind, builder, [[0, 1], [2, 3]]);
 			try {
 				await tick();
-				const [palette, idxs] = u._disp[1].get(fill);
-				assert.deepEqual(Array.from(idxs, idx => palette[idx]), colors);
+				expectColors(u, builder, 1, 0, ['red', 'blue']);
+				assert.deepEqual(reads, [0, 1], 'normalize shared per-point colors only once');
 			}
 			finally { u.destroy(); }
 		});
+
 		it(`${kind}: reuses data colors without rereading callbacks and refreshes on data replacement`, async () => {
 			const calls = [];
 			let colors = ['red', 'blue', 'red', null, 'blue'];
@@ -435,14 +471,13 @@ describe('cached path display values', () => {
 			try {
 				await tick();
 				assert.deepEqual(calls.map(c => c.slice(1)), [[1, 0, 4]], 'shared fill/stroke descriptor evaluates once');
-				const cache = u._disp[1];
+				assert.equal(calls[0][0], u);
 				for (const change of [
 					() => u.setSize({width: 500, height: 280}),
 					() => u.setScale('x', {min: 1, max: 3}),
 					() => u.setScale('y', {min: -2, max: 8}),
 					() => u.redraw(true),
 					() => { u.clearCache({paths: true}); u.redraw(false); },
-					() => { u.setData(u.data, false); u.redraw(true); },
 					() => u.setSeries(1, {show: false}),
 					() => u.setSeries(1, {show: true}),
 				]) {
@@ -450,51 +485,79 @@ describe('cached path display values', () => {
 					await tick();
 					assert.equal(calls.length, 1);
 					assert.equal(reads, 1, 'cache hits do not check callback identity');
-					assert.equal(u._disp[1], cache);
 				}
 
 				colors = Array(5).fill('orange');
 				u.redraw(true);
 				await tick();
+				expectColors(u, builder, 1, 1, ['blue', 'red', null]);
 				assert.equal(calls.length, 1, 'closure changes alone do not invalidate cached colors');
 				assert.equal(reads, 1);
 
 				u.setData(u.data.map(column => column.slice()), false);
-				assert.equal(u._disp, null, 'core invalidates before the next builder call');
+				assert.equal(calls.length, 1, 'setData defers evaluation until the next build');
 				u.redraw(true);
 				await tick();
+				expectColors(u, builder, 1, 1, colors.slice(1, 4));
 				assert.equal(calls.length, 2);
-				assert.notEqual(u._disp[1], cache);
 				assert.equal(reads, 2);
-				const [palette, idxs] = u._disp[1].get(fill);
-				assert.deepEqual(Array.from(idxs, idx => palette[idx]), colors);
 				assert.deepEqual(calls.at(-1).slice(1), [1, 0, 4], 'zoom does not restrict cached callback coverage');
 			}
 			finally { u.destroy(); }
 		});
 
-		it(`${kind}: isolates a shared builder by plot/series and releases caches on data disposal`, async () => {
-			let calls = 0;
-			const fill = {values: u => { calls++; return Array(5).fill(u.series.length == 2 ? 'red' : 'blue'); }};
+		it(`${kind}: refreshes once per repeated setData with the same data reference`, async () => {
+			const calls = [];
+			let color = 'red';
+			const fill = {kind: 1, values: () => { calls.push(color); return color; }};
 			const builder = uPlot.paths[kind]({disp: {fill, stroke: fill}});
-			const a = plot(kind, builder);
-			const b = plot(kind, builder, a.data);
+			const u = plot(kind, builder);
 			try {
 				await tick();
-				assert.equal(calls, 2);
-				assert.notEqual(a._disp[1], b._disp[1]);
-				const raw = a.data;
+				const data = u.data;
+				for (const next of ['blue', 'green']) {
+					color = next;
+					u.setData(data, false);
+					expectColors(u, builder, 1, 1, [next, next]);
+					u.redraw(true);
+					await tick();
+				}
+				color = 'orange';
+				u.setData(data);
+				await tick();
+				expectColors(u, builder, 1, 1, [color, color]);
+				assert.deepEqual(calls, ['red', 'blue', 'green', 'orange']);
+			}
+			finally { u.destroy(); }
+		});
+
+
+		it(`${kind}: isolates a shared builder across charts and data disposal`, async () => {
+			const calls = [];
+			const fill = {kind: 1, values: u => { calls.push(u.width); return u.width == 400 ? 'red' : 'blue'; }};
+			const builder = uPlot.paths[kind]({disp: {fill, stroke: fill}});
+			const a = plot(kind, builder);
+			const b = plot(kind, builder, a.data, {width: 500});
+			try {
+				await tick();
+				expectColors(a, builder, 1, 0, ['red']);
+				expectColors(b, builder, 1, 0, ['blue']);
+				assert.deepEqual(calls, [400, 500]);
+
+				const raw = a.data, beforeClear = a.dataRev;
 				a.clearCache({data: true});
-				assert.equal(a._disp, null);
-				assert.ok(b._disp[1]);
+				assert.notEqual(a.dataRev, beforeClear, 'disposal invalidates even before setData');
 				a.setData(raw, false);
 				a.redraw(true);
 				await tick();
-				assert.equal(calls, 3);
+				expectColors(a, builder, 1, 0, ['red']);
+				const beforeDestroy = a.dataRev;
 				a.destroy();
-				assert.equal(a._disp, null);
+				assert.notEqual(a.dataRev, beforeDestroy);
+				expectColors(b, builder, 1, 0, ['blue']);
+				assert.deepEqual(calls, [400, 500, 400]);
 			}
-			finally { b.destroy(); }
+			finally { a.destroy(); b.destroy(); }
 		});
 
 		for (const mode of [1, 2]) {
@@ -510,32 +573,34 @@ describe('cached path display values', () => {
 				try {
 					await tick();
 					const series = u.series[1];
-					const original = u._disp[1];
+					expectColors(u, builder, 1, 0, ['red', 'red']);
 					assert.deepEqual(calls, [1]);
 					u.addSeries({show: false}, 1);
 					assert.equal(u.series[2], series);
-					assert.equal(u._disp, null);
-					builder(u, 2, 0, 1);
-					const shifted = u._disp[2];
-					assert.notEqual(shifted, original);
+					expectColors(u, builder, 2, 0, ['blue', 'blue']);
 					assert.deepEqual(calls, [1, 2]);
 					u.delSeries(1);
 					assert.equal(u.series[1], series);
-					assert.equal(u._disp, null);
-					builder(u, 1, 0, 1);
-					assert.notEqual(u._disp[1], shifted);
+					expectColors(u, builder, 1, 0, ['red', 'red']);
 					assert.deepEqual(calls, [1, 2, 1]);
+
+					u.addSeries({show: false});
+					expectColors(u, builder, 1, 0, ['red', 'red']);
+					u.delSeries(2);
+					expectColors(u, builder, 1, 0, ['red', 'red']);
+					assert.deepEqual(calls, [1, 2, 1, 1, 1], 'add and delete also invalidate unchanged indices');
 					assert.equal(u.data, data, 'series changes alone invalidate the cache');
 				}
 				finally { u.destroy(); }
 			});
 		}
 
-		it(`${kind}: uses faceted series lengths and keeps series caches separate`, async () => {
+		it(`${kind}: uses faceted lengths and refreshes a hidden series after its visible sibling`, async () => {
 			const calls = [];
+			let colors = ['red', 'blue'];
 			const fill = {kind: 2, values: (u, si, i0, i1) => {
 				calls.push([si, i0, i1]);
-				return [[si == 1 ? 'red' : 'blue'], new Uint8Array(i1 + 1)];
+				return [[colors[si - 1]], new Uint8Array(i1 + 1)];
 			}};
 			const builder = uPlot.paths[kind]({disp: {fill, stroke: fill}});
 			const style = kind == 'bars'
@@ -554,7 +619,25 @@ describe('cached path display values', () => {
 				}
 				u.setSize({width: 500, height: 300});
 				await tick();
+				expectColors(u, builder, 1, 0, ['red', 'red']);
+				expectColors(u, builder, 2, 0, ['blue', 'blue', 'blue']);
 				assert.equal(calls.length, 2);
+
+				u.setSeries(1, {show: false});
+				await tick();
+				calls.length = 0;
+				colors = ['orange', 'purple'];
+				u.setData(u.data.slice(), false);
+				u.redraw(true);
+				await tick();
+				assert.deepEqual(calls, [[2, 0, 2]], 'only the visible series refreshes');
+				assert.equal(u.series[1]._disp, null);
+				assert.equal(u.series[1].points._disp, null);
+				u.setSeries(1, {show: true});
+				await tick();
+				assert.deepEqual(calls, [[2, 0, 2], [1, 0, 1]]);
+				expectColors(u, builder, 1, 0, ['orange', 'orange']);
+				expectColors(u, builder, 2, 0, ['purple', 'purple', 'purple']);
 			}
 			finally { u.destroy(); }
 		});
@@ -685,26 +768,6 @@ describe('cached path display values', () => {
 		finally { u.destroy(); }
 	});
 
-	it('drops cached data for hidden series and for structural series changes', async () => {
-		const fill = {values: () => Array(5).fill('red')};
-		const builder = uPlot.paths.bars({disp: {fill, stroke: fill}});
-		const u = plot('bars', builder);
-		try {
-			await tick();
-			u.setSeries(1, {show: false});
-			await tick();
-			u.setData(u.data.map(column => column.slice()), false);
-			assert.equal(u._disp, null);
-			u.setSeries(1, {show: true});
-			await tick();
-			assert.ok(u._disp[1]);
-			u.addSeries({show: false}, 1);
-			assert.equal(u._disp, null);
-			u.delSeries(1);
-			assert.equal(u._disp, null);
-		}
-		finally { u.destroy(); }
-	});
 });
 
 describe('shared primary-color groups', () => {
@@ -866,39 +929,36 @@ describe('shared primary-color groups', () => {
 		}
 
 		for (const kind of [1, 2, 3]) {
-			it(`${builderKind}: reads counterpart kind ${kind} only at the first drawn member of each group`, async () => {
-				const drawn = [];
+			it(`${builderKind}: reuses kind ${kind} counterparts for the drawn members of each group`, async () => {
+				const drawn = [], paletteReads = [], indexReads = [], rawReads = [];
+				let calls = 0;
 				const fill = {kind: 2, values: () => [['unused', 'red', 'blue'], [1, 2, 1, 1, 2, 1, 0, 1, 2]]};
-				const stroke = {kind, values: () => kind == 1 ? 'black' : kind == 2
-					? [['black', 'green', 'unused'], [0, 1, 0, 0, 1, 0, 2, 0, 1]]
-					: ['black', 'green', 'black', 'black', 'green', 'black', 'unused', 'black', 'green']};
+				const stroke = {kind, values: () => {
+					calls++;
+					if (kind == 1)
+						return 'black';
+					if (kind == 2)
+						return [observeReads(['black', 'green', 'unused'], paletteReads), observeReads([0, 1, 0, 0, 1, 0, 2, 0, 1], indexReads)];
+					return observeReads(['black', 'green', 'black', 'black', 'green', 'black', 'unused', 'black', 'green'], rawReads);
+				}};
 				const disp = {fill, stroke, ...(builderKind == 'points' ? {size: {values: () => [10, 10, 0, 10, 10, 10, 10, 10, 10]}} : {})};
 				const builder = uPlot.paths[builderKind]({batch: true, disp, each: (u, si, di) => drawn.push(di)});
 				const u = plot(builderKind, builder, [[0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4], [null, 2, 0, 2, 3, 4, 2, 20, 2]]);
 				try {
 					await tick();
-					const cache = u._disp[1];
-					const original = cache.get(stroke);
-					const paletteReads = [], indexReads = [];
-					const observe = (values, reads) => new Proxy(values, {get(target, key) {
-						if (typeof key == 'string' && /^\d+$/.test(key))
-							reads.push(Number(key));
-						return Reflect.get(target, key);
-					}});
-					// Observe cached lookups, not the full-data normalization pass.
-					cache.set(stroke, [observe(original[0], paletteReads), kind == 1 ? original[1] : observe(original[1], indexReads)]);
-					drawn.length = 0;
+					drawn.length = paletteReads.length = indexReads.length = 0;
 					const start = u.ctx.log.length;
-					let captured;
-					try {
-						captured = capturePaths(() => builderKind == 'bars' ? builder(u, 1, 0, 5)
-							: builder(u, 1, 0, 8, [0, 2, 7, 5, 4, 3, 1]));
-					}
-					finally { cache.set(stroke, original); }
+					const captured = capturePaths(() => builderKind == 'bars' ? builder(u, 1, 0, 5)
+						: builder(u, 1, 0, 8, [0, 2, 7, 5, 4, 3, 1]));
 					assert.deepEqual(drawn, builderKind == 'bars' ? [1, 3, 4, 5] : [5, 4, 3, 1]);
-					assert.deepEqual(indexReads, kind == 1 ? [] : builderKind == 'bars' ? [1, 3] : [5, 4],
-						'skipped, filtered and later group members do not read counterpart indices');
-					assert.equal(paletteReads.length, 2, 'resolve counterpart color once per initialized group');
+					assert.equal(calls, 1);
+					if (kind == 2) {
+						assert.deepEqual(indexReads, builderKind == 'bars' ? [1, 3] : [5, 4],
+							'only the first drawn member of each group reads its counterpart index');
+						assert.deepEqual(paletteReads, builderKind == 'bars' ? [1, 0] : [0, 1]);
+					}
+					if (kind == 3)
+						assert.deepEqual(rawReads, [0, 1, 2, 3, 4, 5, 6, 7, 8], 'normalize once over the full data range');
 					const paths = builderKind == 'bars' ? captured.result : batches(ops(u.ctx.log.slice(start)));
 					assert.deepEqual([...paths.fill.keys()], ['red', 'blue'], 'omit unused groups and keep palette order');
 					assert.equal(captured.paths.reduce((sum, path) => sum + counts(path, op), 0), 4);
@@ -961,7 +1021,7 @@ describe('point batching', () => {
 							assert.equal(events.filter(e => e.name == 'arc').length, 5);
 						}
 					}
-					assert.equal(u._disp, null, 'no display descriptors need caching');
+					assert.equal(u.series[1].points._disp, null, 'no display descriptors need caching');
 				}
 				finally { u.destroy(); }
 			});
@@ -1045,32 +1105,24 @@ describe('point batching', () => {
 	});
 
 	for (const kind of [1, 2, 3, undefined]) {
-		it(`reuses normalized colors across batching modes, resize and zoom; refreshes on new data (kind ${kind})`, async () => {
+		it(`reuses batched point colors across resize and zoom and refreshes on data changes (kind ${kind})`, async () => {
 			const calls = [];
 			let reads = 0;
 			let colors = Object.freeze(['red', 'blue', 'red', 'blue', 'red']);
-			let encoded;
 			const values = (u, si, i0, i1) => {
 				calls.push([si, i0, i1]);
-				encoded = kind == 1 ? colors[0] : kind == 2
+				return kind == 1 ? colors[0] : kind == 2
 					? Object.freeze([Object.freeze([...new Set(colors)]), new Uint8Array([0, 1, 0, 1, 0])])
 					: colors;
-				return encoded;
 			};
 			const color = Object.freeze({kind, get values() { reads++; return values; }});
 			const disp = {fill: color, stroke: color};
-			const direct = uPlot.paths.points({batch: false, disp});
 			const builder = uPlot.paths.points({batch: true, disp});
-			const u = plot('points', direct);
+			const u = plot('points', builder);
 			try {
 				await tick();
-				const cached = u._disp[1].get(color);
-				if (kind == 1)
-					assert.deepEqual(cached, [['red'], 0]);
-				else if (kind == 2)
-					assert.equal(cached, encoded, 'retain the original palette and typed indices');
-				else
-					assert.deepEqual(Array.from(cached[1], i => cached[0][i]), colors);
+				assert.deepEqual(calls, [[1, 0, 4]]);
+				assert.equal(reads, 1);
 				for (const change of [
 					() => {},
 					() => u.setSize({width: 520, height: 300}),
@@ -1087,8 +1139,7 @@ describe('point batching', () => {
 						if (kind != 1)
 							assert.equal(counts(paths[channel].get('blue'), 'arc'), 2);
 					}
-					assert.equal(u._disp[1].get(color), cached);
-					assert.deepEqual(calls, [[1, 0, 4]], 'shared fill/stroke normalize once over the full data range');
+					assert.deepEqual(calls, [[1, 0, 4]], 'one full-range call for both channels');
 					assert.equal(reads, 1);
 				}
 				colors = Object.freeze(['orange', 'purple', 'orange', 'purple', 'orange']);
@@ -1097,7 +1148,6 @@ describe('point batching', () => {
 				builder(u, 1, 1, 3);
 				const paths = batches(ops(u.ctx.log.slice(start)));
 				assert.deepEqual([...paths.fill.keys()].sort(), kind == 1 ? ['orange'] : ['orange', 'purple']);
-				assert.notEqual(u._disp[1].get(color), cached);
 				assert.deepEqual(calls, [[1, 0, 4], [1, 0, 4]]);
 				assert.equal(reads, 2);
 			}
@@ -1224,7 +1274,6 @@ describe('point batching', () => {
 			assert.deepEqual(bounds, expected);
 			assert.deepEqual(geometry(events), geometry(reference));
 			assert.deepEqual(paintOps(events), paintOps(reference));
-			assert.equal(u._disp, null);
 		}
 		finally { u.destroy(); }
 	});
@@ -1753,7 +1802,6 @@ describe('ordered point display painting', () => {
 			assert.ok(result.fill != null && !(result.fill instanceof Map));
 			assert.equal(result.stroke, result.fill);
 			assert.equal(counts(result.fill, 'arc'), 5);
-			assert.equal(u._disp, null);
 		}
 		finally { u.destroy(); }
 	});

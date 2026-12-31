@@ -71,6 +71,9 @@ declare class uPlot {
 	/** current data */
 	readonly data: uPlot.AlignedData;
 
+	/** Increments before each setData hook, on series insertion or removal, and on data disposal. */
+	readonly dataRev: number;
+
 	/** .u-over dom element */
 	readonly over: HTMLDivElement | null;
 
@@ -87,7 +90,8 @@ declare class uPlot {
 	/** destroys DOM, removes resize & scroll listeners, etc. */
 	destroy(): void;
 
-	/** Sets the chart data and redraws. Missing series and columns get empty arrays. (default resetScales = true) */
+	/** Sets the chart data. Missing series and columns get empty arrays. By default, resets scales and requests a redraw.
+	 * After in-place edits, call setData with the same arrays. Every call advances dataRev, even with resetScales = false. */
 	setData(data?: uPlot.DataInput | null, resetScales?: boolean): void;
 
 	/**
@@ -1066,8 +1070,8 @@ declare namespace uPlot {
 		export type PathBuilderColorValues = PathBuilderColor | ArrayLike<PathBuilderColor> | PathBuilderDiscreteValues<PathBuilderColor>;
 
 		/** shared bar and point colors. bars group equal colors. points with disp paint individually unless batch is true.
-		 *  full-range values (0..N-1) are cached per series/descriptor. descriptors and callbacks must remain stable.
-		 *  core data replacement and series changes clear the cache. null/undefined colors suppress the channel.
+		 *  each series caches full-range values (0..N-1) separately for bars and points until dataRev changes.
+		 *  builders, descriptors and callbacks must remain stable. null/undefined colors suppress the channel.
 		 *  bars and batched points group by fill when supplied, otherwise stroke. each group must have one fill/stroke combination.
 		 *  the first drawn member supplies the counterpart style. mismatched groups are not detected or supported.
 		 */

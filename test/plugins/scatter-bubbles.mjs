@@ -112,7 +112,20 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 		return new uPlot(opts, data, target);
 	}
 	Object.assign(DemoPlot, uPlot);
-	const trackedPlugin = createTrackedPlugin(uPlot, TrackedFlatbush);
+	const plugin = createTrackedPlugin(uPlot, TrackedFlatbush);
+	const sizeCalls = [];
+	function trackedPlugin(opts) {
+		const size = opts.disp?.size;
+		if (size != null) {
+			const {values} = size;
+			size.values = function(...args) {
+				const si = args[1];
+				sizeCalls[si] = (sizeCalls[si] ?? 0) + 1;
+				return values.apply(this, args);
+			};
+		}
+		return plugin(opts);
+	}
 	let resize;
 	const {u, shapeToggle, host} = await runDemo(DemoPlot, trackedPlugin, weightHeight ? readText : () => '', class {
 		constructor(callback) {
@@ -123,7 +136,7 @@ async function createDemo(data = fixture(), {pxRatio = 1, nodeSize, scatterData,
 	});
 	assert.deepEqual(titles, ['Scatter Plot', 'Bubble Plot', 'Scatter Plot by Level', 'Weight vs. Height']);
 	return {
-		u, scatter, get levelPlot() { return levelPlot; }, weightHeightPlot, shapeToggle, indexes, resize,
+		u, scatter, get levelPlot() { return levelPlot; }, weightHeightPlot, shapeToggle, indexes, sizeCalls, resize,
 		latest(count) {
 			const index = indexes.at(-1);
 			assert.ok(index, 'draw creates an index');
@@ -959,8 +972,7 @@ describe('scatter demo bubbles', () => {
 			[[50, -50, 100, 'A0'], [50, -50, 25, 'A1']],
 			[[50, 50, 100, 'B']],
 		));
-		const cache = u._disp[1];
-		assert.ok(cache instanceof WeakMap, 'native disp.size cache exists');
+		assert.deepEqual(demo.sizeCalls.slice(1, 3), [1, 1]);
 		for (const si of [1, 2]) {
 			assert.equal(u.series[si].points.width, 1);
 			assert.equal(u.series[si].points._paths, null, 'native display points paint immediately');
@@ -984,19 +996,23 @@ describe('scatter demo bubbles', () => {
 				.some(e => e.name == 'rect' && e.args.every((v, j) => v === box[j]))), 'clip to the plot, not the expanded native point clip');
 		u.setSize({width: 500, height: 340});
 		await tick();
-		assert.equal(u._disp[1], cache);
+		assert.deepEqual(demo.sizeCalls.slice(1, 3), [1, 1], 'redraw and resize reuse raw sizes');
 		assert.notDeepEqual(demo.latest(3).bounds, first.bounds);
 		assert.deepEqual(demo.latest(3).bounds.map(b => b[2] - b[0]), [61, 31, 61]);
+
+		// Replace the column, not its elements: a stale callback result would still contain 25.
+		u.data[1][2] = [100, 4];
 		u.setData(u.data, false);
 		u.redraw(true);
 		await tick();
-		assert.equal(u._disp[1], cache, 'same data identity retains size values');
+		assert.deepEqual(demo.sizeCalls.slice(1, 3), [2, 2]);
+		assert.deepEqual(demo.latest(3).bounds.map(b => b[2] - b[0]), [61, 13, 61]);
 		const replacement = u.data.map(region => region?.map(values => values.slice()) ?? null);
 		replacement[1][2][1] = 100;
 		u.setData(replacement, false);
 		u.redraw(true);
 		await tick();
-		assert.notEqual(u._disp[1], cache);
+		assert.deepEqual(demo.sizeCalls.slice(1, 3), [3, 3]);
 		assert.deepEqual(demo.latest(3).bounds.map(b => b[2] - b[0]), [61, 61, 61]);
 	});
 
@@ -1015,13 +1031,13 @@ describe('scatter demo bubbles', () => {
 		}
 		const widths = count => demo.latest(count).bounds.map(b => b[2] - b[0]);
 		assert.deepEqual(widths(2), [61, 31]);
-		const cache = u._disp[2];
+		assert.equal(demo.sizeCalls[2], 1);
 
 		u.setSeries(1, {show: false});
 		await tick();
 		assert.deepEqual([scale.min, scale.max], [0, 25]);
 		assert.deepEqual(widths(1), [61]);
-		assert.equal(u._disp[2], cache, 'domain changes reuse raw display values');
+		assert.equal(demo.sizeCalls[2], 1, 'domain changes reuse raw display values');
 
 		u.setSeries(1, {show: true});
 		await tick();
@@ -1031,7 +1047,7 @@ describe('scatter demo bubbles', () => {
 		u.setScale('size', {min: 0, max: 400});
 		await tick();
 		assert.deepEqual(widths(2), [31, 16]);
-		assert.equal(u._disp[2], cache);
+		assert.deepEqual(demo.sizeCalls.slice(1, 3), [1, 1], 'visibility and scale changes reuse raw sizes');
 		u.setCursor(center(u, 2));
 		selected(u, 2);
 		assert.equal(marker(u, 2).style.width, '16px');
@@ -1040,6 +1056,7 @@ describe('scatter demo bubbles', () => {
 		await tick();
 		assert.deepEqual([scale.min, scale.max], [0, 400]);
 		assert.deepEqual(widths(2), [61, 31]);
+		assert.deepEqual(demo.sizeCalls.slice(1, 3), [2, 2]);
 	});
 
 	it('keeps an empty or zero-population size domain finite without drawing zero-size bubbles', async () => {

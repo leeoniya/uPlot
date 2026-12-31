@@ -1,22 +1,18 @@
 import { abs, floor, min, max, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
 import { orient } from './utils.js';
-import { colorPaths, paintPaths, dispReader, arrayValue } from './disp.js';
+import { dispCache, colorPaths, paintPaths, dispReader, arrayValue } from './disp.js';
 
 function percentToPos(pct, scale, dim, off) {
 	return off + pct * dim;
 }
 
-function findColSpan(dataX, dataY, xValue) {
-	// Keep the call site monomorphic when unary and discrete offsets share a chart.
-	let kind = xValue == null ? 3 : xValue === retArg0 ? 1 : 2;
-
+function columnWidth(dataX, dataY, xValue, xToPos, scaleX, xDim, xOff) {
 	// Use the full domain for stable widths across zooms. Only undefined marks an alignment gap.
 	let prev = NaN, minDelta = inf, from = 0, to = 0;
 
 	for (let i = 0; i < dataY.length; i++) {
 		if (dataY[i] !== undefined) {
-			// Keep each reader branch and both saved endpoints numeric to avoid boxing doubles in V8.
-			let x = kind == 2 ? +xValue(dataX, i) : kind == 1 ? +dataX : +dataX[i];
+			let x = +xValue(dataX, i);
 			let delta = abs(x - prev);
 			if (delta < minDelta) {
 				minDelta = delta;
@@ -29,7 +25,7 @@ function findColSpan(dataX, dataY, xValue) {
 		}
 	}
 
-	return minDelta < inf ? [from, to] : [undefined, undefined];
+	return minDelta < inf ? abs(xToPos(to, scaleX, xDim, xOff) - xToPos(from, scaleX, xDim, xOff)) : xDim;
 }
 
 export function bars(opts) {
@@ -56,7 +52,6 @@ export function bars(opts) {
 	const disp = opts.disp ?? EMPTY_OBJ;
 	const _each = opts.each;
 
-	const { fill: dispFills, stroke: dispStrokes } = disp;
 
 	return (u, seriesIdx, idx0, idx1) => {
 		let { pxRatio } = u;
@@ -112,11 +107,7 @@ export function bars(opts) {
 					barWid = valToPosX(width, scaleX, xDim, xOff) - valToPosX(0, scaleX, xDim, xOff); // assumes linear scale (delta from 0)
 			}
 
-			// Custom offsets can change on any draw. Raw spacing only changes with the data.
-			let [from, to] = barWid == null
-				? series._barSpan ??= findColSpan(dataX, dataY)
-				: findColSpan(dataX, dataY, xValue === arrayValue ? null : xValue);
-			let colWid = from === undefined ? xDim : abs(xToPos(to, scaleX, xDim, xOff) - xToPos(from, scaleX, xDim, xOff));
+			let colWid = columnWidth(dataX, dataY, xValue, xToPos, scaleX, xDim, xOff);
 			let fullGap = (barWid == null ? colWid * gapFactor : colWid - barWid) + extraGap;
 
 			// A minimum can keep a thin bar visible without restoring its outline.
@@ -141,7 +132,8 @@ export function bars(opts) {
 
 			const _paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: 0};  // disp, geom
 
-			const colors = dispFills != null || dispStrokes != null ? colorPaths(u, seriesIdx, disp, series._fill, series._stroke, strokeWidth > 0) : null;
+			const cache = dispCache(u, seriesIdx, series, disp, strokeWidth);
+			const colors = cache == null ? null : colorPaths(cache, series._fill, series._stroke, strokeWidth > 0);
 			const single = colors == null ? {path: new Path2D(), fill: series._fill, stroke: series._stroke} : null;
 			if (single != null && strokeWidth == 0) {
 				single.fill = _paths._fill = series.width == 0 ? single.fill : single.stroke ?? single.fill;

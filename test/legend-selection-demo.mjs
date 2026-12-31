@@ -196,7 +196,7 @@ describe('legend selection demo', () => {
 			// Missing final samples stay missing; the demo does not search backward.
 			u.data[2][last] = null;
 			u.data[3][last] = Infinity;
-			u.setLegend({});
+			u.setData(u.data);
 			await frame();
 			assert.deepEqual(u.legend.order.slice(-2), [2, 3]);
 			assert.equal(u.legend.values[2]._, '--');

@@ -1,4 +1,4 @@
-import { firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, EMPTY_ARR } from "../utils.js";
+import { firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, isArr, EMPTY_ARR } from "../utils.js";
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -280,13 +280,21 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 	let joined = false;
 	let run = first;
 	const stop = last + dir;
+	// indexOf has no upper bound. Never search beyond a zoomed window.
+	const toEnd = dir == 1 && stop == ys.length && isArr(ys);
 	let isolated;
 
 	for (;;) {
-		// Initializing i here keeps the two loop headers distinct in V8 bytecode.
 		let i = start;
-		while (i != stop && ys[i] !== null)
-			i += dir;
+		if (toEnd) {
+			i = ys.indexOf(null, start);
+			if (i == -1)
+				i = stop;
+		}
+		else {
+			while (i != stop && ys[i] !== null)
+				i += dir;
+		}
 
 		// The exclusive stop closes the last run just like a null does.
 		const before = i - dir;

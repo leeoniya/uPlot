@@ -101,6 +101,41 @@ it('uses adjacent valid samples for spline tangents and draws a straight line fo
 	assert.deepEqual(u.series[1]._paths.stroke.log, [['moveTo', [6, 90]], ['lineTo', [30, 30]]]);
 });
 
+describe('gap scans across path rebuilds', () => {
+	for (const name of builders) {
+		for (const dir of [1, -1]) {
+			it(`${name}, direction ${dir}: limits gap searches to the visible window`, async t => {
+				let reads = 0, hide = false;
+				const ys = [1, null, 2, 3, null, 4, 5, 6, 7, 8, null, 9, 9, null, 8];
+				const data = [indices(ys), ys];
+				Object.defineProperty(ys, dir == 1 ? 12 : 2, { get() { reads++; return 2; } });
+				const paths = uPlot.paths[name]();
+				const u = await plot(t, data, [{ paths, stroke: 'blue', gaps: (u, si, lo, hi, gaps) => hide ? [] : gaps }], {dir});
+				const order = (a, b) => dir == 1 ? [a, b] : [b, a];
+				assert.deepEqual(u.series[1]._paths.isolated, order(0, 14));
+
+				u.batch(() => u.setSize({width: 100, height: 50}));
+				u.clearCache({paths: true});
+				reads = 0;
+				const zoom = paths(u, 1, 3, 11);
+				assert.equal(reads, 0, 'the search stops before the next offscreen sample');
+				assert.deepEqual(zoom.isolated, order(3, 11));
+				const offset = name == 'stepped' ? dir * u.series[1].width * u.pxRatio / 2 : 0;
+				assert.deepEqual(zoom.gaps, order(4, 10).map(i => [pos(u, i - dir, 'x') + offset, pos(u, i + dir, 'x') + offset]));
+				hide = true;
+				assert.equal(paths(u, 1, 3, 11).isolated, null);
+				hide = false;
+				assert.deepEqual(paths(u, 1, 3, 11).isolated, order(3, 11));
+
+				ys[4] = 2;
+				ys[8] = null;
+				u.setData(data, false);
+				assert.deepEqual(paths(u, 1, 3, 11).isolated, order(9, 11));
+			});
+		}
+	}
+});
+
 describe('default series points at isolated samples', () => {
 	for (const name of builders) {
 		it(`${name}: marks only the interior and edge singletons at high density`, t =>

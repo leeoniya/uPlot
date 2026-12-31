@@ -41,6 +41,7 @@ it('keeps the same property order for common overrides and added series', t => {
 	assert.deepEqual(opts.points, { size: 7 });
 });
 
+
 it('keeps the same axis property order with emphasis and exponent ticks', t => {
 	const u = chart(t, {
 		series: [{}, {}],
@@ -53,7 +54,7 @@ it('keeps the same axis property order with emphasis and exponent ticks', t => {
 	assert.deepEqual(Object.keys(log), Object.keys(plain));
 });
 
-it('keeps data series keys stable as bar, asinh and band caches fill', t => {
+it('keeps data series keys stable when drawing bars, asinh scales and bands', t => {
 	const u = chart(t, {
 		scales: { x: { time: false }, z: { distr: 4 } },
 		series: [{}, {}, {}],
@@ -67,7 +68,7 @@ it('keeps data series keys stable as bar, asinh and band caches fill', t => {
 	assert.equal('clip' in bars, false);
 
 	u.batch(() => u.setData([[0, 2, 3], [4, 5, 6], [1, 2, 3], [8, -2, 4]]));
-	assert.deepEqual(bars._barSpan, [2, 3]);
+	assert.equal('_barSpan' in bars, false);
 	assert.equal(bars.minAbs, 2);
 	assert.equal(upper._band, 0);
 	assert.equal(upper._bandFill, -1);

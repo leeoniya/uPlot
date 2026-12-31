@@ -60,6 +60,10 @@ The indices correspond to original data indices and can use ordinary or typed ar
 The cache retains the tuple without conversion or copying.
 The descriptor requires `kind: 2`.
 
+If your data already uses a palette, pass the palette and indices directly.
+For up to 256 palette entries, use `Uint8Array` for the indices.
+This avoids a full pass over the color array after each `setData()` call.
+
 ```js
 const colors = [
   ["#4677cc", "#cc6644", null, "#4677cc"],
@@ -312,27 +316,28 @@ Native autoscaling excludes hidden series, so visibility changes can change bubb
 
 ## Cache contract
 
-Each series owns a display cache keyed by descriptor identity.
-Core lifecycle operations clear this cache when `setData()` replaces the raw data object or when series insertion or deletion changes indices.
-Descriptors and their callbacks must remain stable after construction.
-The cache does not detect changes to descriptor properties or callback identity.
+Each series has separate caches for bar and point display values.
+Charts and series can share a builder without sharing cached values.
+If `fill` and `stroke` use the same descriptor, the builder evaluates it once per data revision.
+The builders, descriptors, and callbacks for each series must stay the same after construction.
+
 Color and point-size callbacks evaluate the full series range, with `idx0 = 0` and `idx1 = N - 1`.
 Here, `N` is the number of datapoints in the series.
 The returned collections use original data indices.
 
-A `setData()` call with a new data object refreshes the values on the next path rebuild.
-Resize, scale changes, redraws, and `setData()` with the same data object reuse cached values.
-Direct assignment to `u.data` does not invalidate the cache.
+Every `setData()` call advances `u.dataRev`, even with the same arrays or `resetScales: false`.
+Series insertion and removal also advance the revision.
+The builder refreshes the values on the next path build for that series.
+Resize, scale changes, and redraws alone reuse cached values.
+
 For scale-backed sizes, the cache retains raw values, not the final CSS diameters.
 The builder applies the current size scale during each draw, after center culling.
 Culled points do not require size lookup or mapping.
 The builder calculates full callback bounds only when `each` exists.
-In-place changes to the data, returned arrays, palettes, or indices do not request a refresh.
-Bar geometry callbacks still evaluate on every path rebuild.
+Bar geometry callbacks still run on every path rebuild.
 
-Callbacks can read mutable application state without callback replacement.
-Changes to that state alone do not invalidate cached colors or point sizes.
-A later data replacement evaluates the same callbacks with the current state.
+After you update the data, callback results, or external state in place, call `u.setData(u.data)`.
+You do not need to copy the arrays or replace the callbacks.
 
 `u.clearCache({paths: true})` does not discard cached display values.
 Data disposal and plot destruction release the display cache.

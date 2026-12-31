@@ -4,6 +4,9 @@ declare const opts: uPlot.Options;
 declare const aligned: uPlot.AlignedData;
 const xs = Float64Array.of(1, 2);
 const plot = new uPlot(opts, [xs, null, [3, null], undefined]);
+const revision: number = plot.dataRev;
+// @ts-expect-error Only the chart can advance the data revision.
+plot.dataRev++;
 plot.setData(aligned);
 plot.batch(() => plot.setData(aligned));
 // @ts-expect-error batch accepts only the transaction.

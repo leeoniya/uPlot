@@ -450,6 +450,8 @@ export default function uPlot(opts, data, then) {
 			opts = p.opts(self, opts) || opts;
 	});
 
+	self.dataRev = 0;
+
 	let plotDoc = doc, plotWin = win;
 	let pxRatio = self.pxRatio = opts.pxRatio ?? pxRatioGlobal;
 	const mode = self.mode = opts.mode ?? 1;
@@ -1043,6 +1045,10 @@ export default function uPlot(opts, data, then) {
 		FEAT_POINTS && (s.points._paths = null);
 	}
 
+	function resetDisp(s) {
+		s._disp = s.points._disp = null;
+	}
+
 	function resetScalePaths(changed) {
 		for (let i = 1; i < series.length; i++) {
 			let s = series[i];
@@ -1325,11 +1331,9 @@ export default function uPlot(opts, data, then) {
 	}
 
 	function initSeries(s, i) {
-		// A copied live series can carry stale bar spacing or link a band to itself.
-		if (i > 0) {
-			s._barSpan = null;
+		// A copied live series can link a band to itself.
+		if (i > 0)
 			resetSeriesBands(s);
-		}
 
 		// auto is a deprecated name for scan.
 		s.scan = s.scan ?? s.auto ?? (mode == 2 || i > 0);
@@ -1352,8 +1356,10 @@ export default function uPlot(opts, data, then) {
 			s.label = s.label || (isTime ? timeSeriesLabel : numSeriesLabel);
 		}
 
-		if (cursorOnePt || i > 0)
+		if (cursorOnePt || i > 0) {
 			initSeriesPaths(s, pxAlign);
+			resetDisp(s);
+		}
 
 		if (showCursor && (!cursorOnePt || i == 0))
 			cursorPts.splice(i, 0, i > 0 || cursorOnePt ? initCursorPt(s, i) : null);
@@ -1374,7 +1380,7 @@ export default function uPlot(opts, data, then) {
 
 		opts = assign(makeSeries(si) ?? {}, opts);
 
-		clearDispCache();
+		bumpDataRev();
 		series.splice(si, 0, opts);
 		activeIdxs.splice(si, 0, null);
 		focusDists?.splice(si, 0, inf);
@@ -1397,7 +1403,7 @@ export default function uPlot(opts, data, then) {
 	self.addSeries = hasStack ? noop : addSeries;
 
 	function delSeries(i) {
-		clearDispCache();
+		bumpDataRev();
 		series.splice(i, 1);
 		activeIdxs.splice(i, 1);
 		focusDists?.splice(i, 1);
@@ -1583,26 +1589,34 @@ export default function uPlot(opts, data, then) {
 		shouldSetLegend = true;
 	}
 
-	function setData(_data, _resetScales) {
-		let rawData = fillData(_data, series, mode == 2);
+	function bumpDataRev(resetAll = false) {
+		self.dataRev++;
 
-		if (rawData !== self.data)
-			clearDispCache();
+		// setData already visits every series to reset geometry and extrema.
+		if (resetAll)
+			resetYSeries(true);
+		else {
+			for (let i = 1; i < series.length; i++)
+				resetDisp(series[i]);
+		}
+	}
+
+	function setData(_data, _resetScales) {
+		let rawData = self.data = fillData(_data, series, mode == 2);
 
 		if (mode == 2) {
-			self.data = self._data = data = rawData;
+			self._data = data = rawData;
 			dataLen = 0;
 			for (let i = 1; i < series.length; i++)
 				dataLen += data[i][0].length;
 		}
 		else {
-			self.data = rawData;
 			data0 = rawData[0];
 			dataLen = data0.length;
 			setScaleData();
 		}
 
-		resetYSeries(true);
+		bumpDataRev(true);
 
 		if (FEAT_LEGEND)
 			shouldSelectLegend ||= liveCandidates != null;
@@ -2401,8 +2415,9 @@ export default function uPlot(opts, data, then) {
 			let s = series[i];
 			if (paths)
 				resetPaths(s);
-			if (all && s._barSpan)
-				s._barSpan = null;
+			if (all)
+				resetDisp(s);
+
 			if (all || key != null && s.scale == key || keys?.has(s.scale)) {
 				resetExtrema(s);
 				if (mode == 2)
@@ -2708,13 +2723,8 @@ export default function uPlot(opts, data, then) {
 		}
 	}
 
-
-	function clearDispCache() {
-		self._disp = null;
-	}
-
 	function clearDataCache() {
-		clearDispCache();
+		bumpDataRev();
 		// TODO: Require all interactive/data-dependent features to be disabled (cursor, legend toggling, resize, DPR updates, etc.).
 		let empty = mode == 1 ? emptyColumn : emptyFacets;
 		self.data = self._data = data = (self.data ?? EMPTY_ARR).map(empty);

@@ -1,6 +1,6 @@
 import { orient, rectH, pxOffset } from './utils.js';
 import { clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
-import { cacheDisp, cacheColors, colorAt, colorPaths, dispReader } from './disp.js';
+import { dispCache, colorAt, colorPaths, dispReader } from './disp.js';
 
 function circle(path, x, y, rad) {
 	path.moveTo(x + rad, y);
@@ -17,6 +17,8 @@ export function points(opts) {
 	const batch = opts.batch ?? (disp == null);
 	const singlePath = batch && disp == null;
 	const each = opts.each;
+	const sizeFacet = disp?.size;
+
 
 	const build = (u, seriesIdx, idx0, idx1, filtIdxs) => {
 		let { pxRatio } = u;
@@ -26,10 +28,8 @@ export function points(opts) {
 			const horizontal = scaleX.ori == 0;
 			const drawShape = points.shape == 2 ? square : circle;
 			const width = roundDec(points.width * pxRatio, 3);
-			const sizeFacet = disp?.size;
-			const sizes = sizeFacet == null ? null : cacheDisp(u, seriesIdx, sizeFacet);
-			const fills = batch ? null : cacheColors(u, seriesIdx, disp?.fill);
-			const strokes = batch || width <= 0 ? null : cacheColors(u, seriesIdx, disp?.stroke);
+			const cache = dispCache(u, seriesIdx, points, disp, width, sizeFacet, batch) ?? EMPTY_OBJ;
+			const sizes = cache.size;
 			const sizeValue = dispReader(sizeFacet?.kind);
 			const sizeScale = sizeFacet?.scale == null ? null : u.scales[sizeFacet.scale];
 			const sizeRange = sizeScale == null ? null : sizeFacet.range;
@@ -55,7 +55,7 @@ export function points(opts) {
 			const strokeStyle = points._stroke;
 			const fillStyle = points._fill ?? (width > 0 ? '#fff' : strokeStyle);
 
-			const colors = !singlePath && batch ? colorPaths(u, seriesIdx, disp, fillStyle, strokeStyle, width > 0) : null;
+			const colors = !singlePath && batch ? colorPaths(cache, fillStyle, strokeStyle, width > 0) : null;
 
 			if (!singlePath) {
 				ctx.save();
@@ -110,8 +110,8 @@ export function points(opts) {
 						return;
 				}
 				else if (!batch) {
-					colorFill = colorAt(fills, pi, fillStyle);
-					colorStroke = colorAt(strokes, pi, strokeStyle);
+					colorFill = colorAt(cache.fill, pi, fillStyle);
+					colorStroke = colorAt(cache.stroke, pi, strokeStyle);
 					if (colorFill == null && (width <= 0 || colorStroke == null))
 						return;
 

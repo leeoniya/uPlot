@@ -78,6 +78,46 @@ function makePlot(mode, distr, cache, source, input, optionData) {
 	return { u, trace, options };
 }
 
+it('advances dataRev before each setData hook, independent of the draw cycle', async t => {
+	const revisions = [];
+	const data = makeData(1, true);
+	const u = new uPlot({
+		width: 400, height: 200, pxRatio: 1, axes: [], dom: { uplot: false },
+		scales: { x: { time: false } }, series: [{}, {}, {}],
+		hooks: {
+			init: [u => assert.equal(u.dataRev, 0)],
+			setData: [u => revisions.push(u.dataRev)],
+		},
+	}, data, document.body);
+	t.after(() => u.destroy());
+	await Promise.resolve();
+	assert.deepEqual(revisions, [1]);
+	u.batch(() => {
+		u.setData(data);
+		u.setData(data);
+		assert.deepEqual(revisions, [1, 2, 3]);
+	});
+	data[1][1] = 100;
+	u.setData(data, false);
+	assert.equal(u.data, data);
+	assert.equal(u.dataRev, 4);
+	assert.deepEqual(revisions, [1, 2, 3, 4]);
+	u.batch(() => u.redraw());
+	assert.equal(u.series[1].max, 100);
+	u.batch(() => u.setRange('x', 0, 1));
+	u.batch(() => u.setSize({width: 500, height: 300}));
+	u.batch(() => u.setPxRatio(2));
+	u.clearCache({paths: true});
+	assert.equal(u.dataRev, 4);
+	u.addSeries({});
+	assert.equal(u.dataRev, 5);
+	u.delSeries(3);
+	assert.equal(u.dataRev, 6);
+	u.clearCache({data: true});
+	assert.equal(u.dataRev, 7);
+	assert.deepEqual(revisions, [1, 2, 3, 4]);
+});
+
 describe('data cache disposal', () => {
 
 	for (const [name, mode, distr] of [['linear', 1, 1], ['ordinal', 1, 2], ['faceted', 2, 1]]) {

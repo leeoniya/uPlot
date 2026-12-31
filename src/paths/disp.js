@@ -13,22 +13,9 @@ export function dispReader(kind) {
 	return kind == 1 ? retArg0 : kind == 2 ? discreteValue : arrayValue;
 }
 
-// Display data outlives pixel geometry. Inputs and callback results are immutable.
-// Data or series index changes invalidate the entire chart's cache at once.
-export function cacheDisp(u, seriesIdx, facet, prepare) {
-	const caches = u._disp ??= [];
-	const cache = caches[seriesIdx] ??= new WeakMap();
-	let value = cache.get(facet);
-
-	if (value == null) {
-		const data = u.mode == 2 ? u.data[seriesIdx] : u.data;
-		value = facet.values(u, seriesIdx, 0, data[0].length - 1);
-		if (prepare != null)
-			value = prepare(value);
-		cache.set(facet, value);
-	}
-
-	return value;
+function dispValues(u, seriesIdx, facet) {
+	const data = u.mode == 2 ? u.data[seriesIdx] : u.data;
+	return facet.values(u, seriesIdx, 0, data[0].length - 1);
 }
 
 function unaryColor(color) {
@@ -56,8 +43,26 @@ function indexColors(colors) {
 	return [palette, indices];
 }
 
-export function cacheColors(u, seriesIdx, facet) {
-	return facet == null ? null : cacheDisp(u, seriesIdx, facet, facet.kind == 1 ? unaryColor : facet.kind == 2 ? null : indexColors);
+function readColors(u, seriesIdx, facet) {
+	const values = dispValues(u, seriesIdx, facet);
+	return facet.kind == 1 ? unaryColor(values) : facet.kind == 2 ? values : indexColors(values);
+}
+
+// Only points cache sizes. Bar geometry callbacks run on every rebuild.
+export function dispCache(u, si, target, disp, width, size, batch = true) {
+	const fill = disp?.fill, stroke = disp?.stroke;
+	if (fill == null && stroke == null && size == null)
+		return null;
+
+	const cache = target._disp ??= {};
+	if (size != null)
+		cache.size ??= dispValues(u, si, size);
+	if (fill != null)
+		cache.fill ??= readColors(u, si, fill);
+	// Without a fill descriptor, the stroke also identifies the batch.
+	if (stroke != null && (width > 0 || batch && fill == null))
+		cache.stroke ??= stroke === fill ? cache.fill : readColors(u, si, stroke);
+	return cache;
 }
 
 function colorIndex(colors, i) {
@@ -70,9 +75,7 @@ export function colorAt(colors, i, fallback) {
 }
 
 // The primary color identifies the whole fill/stroke combination. Callers supply matched groups.
-export function colorPaths(u, seriesIdx, disp, fillStyle, strokeStyle, stroke = true) {
-	const fills = cacheColors(u, seriesIdx, disp.fill);
-	const strokes = stroke || fills == null ? cacheColors(u, seriesIdx, disp.stroke) : null;
+export function colorPaths({fill: fills, stroke: strokes}, fillStyle, strokeStyle, stroke) {
 	const primary = fills ?? strokes ?? unaryColor(fillStyle);
 	const groups = new Map();
 	const byIndex = [];
