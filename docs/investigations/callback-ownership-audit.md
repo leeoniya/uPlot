@@ -97,6 +97,14 @@ The [regression test](../../test/cursor-sync-scales.mjs) uses DOM clicks, unequa
 
 **Decision:** Keep `axis.show` for the configured value and `axis._show` for actual visibility. The [padding test](../../test/plugins/bar-chart-plugin-demo.mjs#L1222) now hides and restores the series with `setSeries()` instead of changing `axis.show`. This exercises automatic axis collapse (`4097e8d6`, #264). Both versions produced the same left padding (8 → 60 → 8 pixels) and 14 X-label measurements.
 
+### 4c. Isolated fills — resolved
+
+**Decision:** The [line builders](../../src/paths/utils.js#L125) add isolated strips to the fill before they return it. The baseline stays local. Core no longer writes `paths._area` or copies the fill on the first paint. Only bands between two series need both sets of isolated indices at paint time.
+
+The [path tests](../../test/isolated-samples.mjs) cover separate clips, mixed bands, pixel ratio changes, and a custom builder with a frozen result. A shared clip exposed strokes across gaps. The optional `fillClip` keeps those strokes hidden.
+
+Band endpoints and directions determine which contours the builders need. [`setBands()`](../README.md#highlow-bands) replaces the full list and clears the cached paths. A cached redraw then uses the new contours. Native stacks still own their generated bands.
+
 ### 4d. Bar path invalidation — resolved
 
 **Decision:** The [bar plugin](../../demos/lib/barChartPlugin.js#L288) sets `cache.paths: false` for the chart. It leaves `cache.data` unchanged. The native bar builder and `clearCache()` need no changes.
@@ -111,7 +119,6 @@ Changes to bar width and spacing now request `redraw(false)`. Changes to group w
 
 ### Pending review
 
-- **4c.** Core writes `paths._area` on a returned path container. Frozen custom wrappers expose a separate ownership issue.
 - **4e.** The [focus demo](../../demos/focus-cursor.html#L42) changes series widths in a hook.
 
 ## Keep

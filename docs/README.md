@@ -153,6 +153,12 @@ The default filter can return the cached indices of isolated samples. To change 
 
 To hide all canvas markers, use `points: { show: false, filter: null }`. This leaves area and band fills intact. A custom `points.filter` can select specific indices instead.
 
+A custom `series.paths` builder can return `isolated` with the original data indices for the default point filter. In mode 1, a band between two series can also use these indices to fill a strip between the two samples.
+
+For band strips, return `flags: 1` (clip the fill) or `3` (clip both) on the first edge. Return the `band` clip on the second edge. Both edges must supply `isolated` arrays. Return `[]` for an edge with no isolated samples. To disable strips, omit `isolated` or return `null` on either edge. For a fill with a color map, specify a `band.fill` or `series.fill` color for the strips.
+
+For fills to a baseline, include the strips in `fill` so translucent areas blend only once. If the strips extend into gaps, return a separate `fillClip` for the fill. Strokes and bands between two series still use `clip`. If the same series also fills to another series, return the contour without baseline strips in `bandFill`.
+
 #### Point colors and path reuse
 
 After `points.show` and `points.filter`, uPlot resolves point colors for the point builder or a cursor marker. Without either consumer, the draw skips these callbacks. Cursor movement reuses the colors from the draw. A legend marker can request its own colors before the first draw.
@@ -360,11 +366,16 @@ const opts = {
 `dir: -1` (the default) fills toward the Y minimum. `dir: 1` fills toward the Y maximum.
 With `[1, null]`, there is no second edge. The default `series.fillTo` extends the fill to that visible scale limit.
 
-On plots without native stack groups, `addBand`, `setBand`, and `delBand` edit explicit bands.
-Both `delBand()` and `delBand(null)` clear all explicit bands.
+**Breaking change:** `setBands(bands)` replaces `addBand()`, `setBand()`, and `delBand()`. Pass the complete list. For each `fromSeriesIdx`, uPlot paints the bands in list order. To clear all explicit bands, pass `[]`.
 
-If a mode-1 plot has at least one group in `stack.groups`, the stack groups own all chart bands. The plot ignores `opts.bands`.
-All three methods do nothing, even with no current bands. This rule includes `delBand()` and `delBand(null)`.
+```js
+u.setBands([{series: [1, 3], fill: "rgba(0, 255, 0, .2)"}]);
+u.redraw(false);
+```
+
+`setBands()` copies the list and clears the cached series and point paths. It retains the data and does not schedule a draw. The next draw rebuilds the paths, even with `redraw(false)`. For color changes alone, use a `band.fill` callback and `redraw(false)` to reuse the paths.
+
+If a mode-1 plot has at least one group in `stack.groups`, the stack groups own all chart bands. The plot ignores `opts.bands` and `setBands()`, even when the stack generates no bands.
 
 When you show or hide a stack member in the legend or with `setSeries()`, uPlot recalculates the stack before the next draw.
 Only visible members contribute. uPlot updates the automatic bounds of the affected Y scale and preserves [locked ranges](#scale-opts).
@@ -922,6 +933,8 @@ By default, uPlot retains data but discards series and point paths after each dr
 - A change in series visibility, including a legend click or a call to `setSeries()`.
 
 The first such draw can rebuild paths. Later draws reuse valid paths. Data and geometry changes still invalidate paths.
+
+uPlot treats `series.width` as fixed after initialization. A direct change does not invalidate cached paths and can cause rendering artifacts on the next draw.
 
 | Option | Effect |
 | --- | --- |

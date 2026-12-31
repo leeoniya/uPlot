@@ -62,6 +62,9 @@ declare class uPlot {
 	/** axes state & opts */
 	readonly axes: uPlot.Axis[];
 
+	/** Current explicit or generated bands. Use setBands() to replace explicit bands. */
+	readonly bands: readonly Readonly<uPlot.Band>[];
+
 	/** hooks, including any added by plugins */
 	readonly hooks: uPlot.Hooks.Arrays;
 
@@ -118,14 +121,9 @@ declare class uPlot {
 	/** Deletes a series at index 1 or greater. Index 0 is reserved. */
 	delSeries(seriesIdx: number): void;
 
-	/** Adds an explicit band. With native stack groups, this method does nothing. */
-	addBand(opts: uPlot.Band, bandIdx?: number): void;
-
-	/** Changes an explicit band. With native stack groups, this method does nothing. */
-	setBand(bandIdx: number, opts: uPlot.Band): void;
-
-	/** Removes an explicit band. A null or omitted index clears all bands. With native stack groups, neither operation has any effect. */
-	delBand(bandIdx?: number | null): void;
+	/** Replaces all explicit bands and clears cached paths without scheduling a draw.
+	 * Pass [] to clear the bands. With native stack groups, this method does nothing. */
+	setBands(bands: readonly uPlot.Band[]): void;
 
 	/** sets visually selected region without triggering setScale (zoom). (default fireHook = true) */
 	setSelect(opts: {left?: number, top?: number, width?: number, height?: number}, fireHook?: boolean): void;
@@ -979,8 +977,14 @@ declare namespace uPlot {
 			/** path to fill. arrays in style maps paint shared group paths separately */
 			fill?: Path2D | Map<CanvasRenderingContext2D['fillStyle'], Path2D | Path2D[]> | null;
 
-			/** path for clipping fill & stroke (used for gaps) */
+			/** Default gap clip for the fill and stroke. */
 			clip?: Path2D | null;
+
+			/** Replaces clip for fills to a baseline. Strokes and bands between two series still use clip. */
+			fillClip?: Path2D | null;
+
+			/** Replaces fill for a band clipped to another series. Exclude strips to the baseline. */
+			bandFill?: Paths['fill'];
 
 			/** yMin-ward (dir: -1) and/or yMax-ward (dir: 1) clips built using the stroke path (inverted dirs from band.dir fills) */
 			band? : Path2D | null | [yMinClip: Path2D, yMaxClip: Path2D];
@@ -988,13 +992,18 @@ declare namespace uPlot {
 			/** Gap intervals in canvas pixels, or null when the series spans gaps. */
 			gaps?: Gaps | null;
 
+			/** Original data indices for the default point filter and mode 1 band strips.
+			 * Return [] for a continuous edge. Omit or return null to disable both uses.
+			 * The builder must include any strips to the baseline in fill. */
+			isolated?: readonly number[] | null;
+
 			/** fill style, if differs from series.fill (for dynamic rendering optimization) */
 			_fill?: CanvasRenderingContext2D['fillStyle'];
 
 			/** stroke style, if differs from series.stroke (for dynamic rendering optimization) */
 			_stroke?: CanvasRenderingContext2D['strokeStyle'];
 
-			/** bitmap of whether the band clip should be applied to stroke, fill, or both */
+			/** Band clipping: 0 bypasses bands, 1 clips the fill, 2 clips the stroke, 3 clips both. */
 			flags?: number;
 		}
 
@@ -1175,9 +1184,6 @@ declare namespace uPlot {
 
 				/** path for clipping fill & stroke */
 				clip?: Path2D | null;
-
-				/** bitmap of whether the clip should be applied to stroke, fill, or both */
-				flags?: number;
 			}
 
 			export type Show = boolean | ((self: uPlot, seriesIdx: number, idx0: number, idx1: number, gaps?: null | Gaps) => boolean | undefined);
@@ -1338,7 +1344,7 @@ declare namespace uPlot {
 		/** facets */
 		facets?: Series.Facet[];
 
-		/** line width in CSS pixels */
+		/** Fixed line width in CSS pixels. Changes after initialization can cause rendering artifacts. */
 		width?: number;
 
 		/** line & legend color */
@@ -1375,7 +1381,7 @@ declare namespace uPlot {
 	export namespace Band {
 		export type Fill = CanvasRenderingContext2D['fillStyle'] | ((self: uPlot, bandIdx: number, highSeriesFill: CanvasRenderingContext2D['fillStyle']) => CanvasRenderingContext2D['fillStyle']);
 
-		export type Bounds = [fromSeriesIdx: number, toSeriesIdx: number | null];
+		export type Bounds = readonly [fromSeriesIdx: number, toSeriesIdx: number | null];
 	}
 
 	export interface Band {

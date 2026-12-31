@@ -1,7 +1,8 @@
-import { firstValidIdx, lastValidIdx, round, incrRound, retArg0, retNull, min, EMPTY_ARR } from "../utils.js";
+import { firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, EMPTY_ARR } from "../utils.js";
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
+export const BAND_TO_SCALE = 1 << 2;
 
 export function orient(u, seriesIdx, cb) {
 	const mode = u.mode;
@@ -121,15 +122,16 @@ export function addGap(gaps, fromX, toX) {
 		gaps.push([fromX, toX]);
 }
 
-function fillPath({u, si, series, paths, x0, x1, corners}, pixelForY, moveTo, lineTo) {
+function fillPath({u, si, series, paths, x0, x1, corners}, pixelForY, moveTo, lineTo, clipDir) {
 	let fill = paths.stroke;
 	// Only the fill may take ownership: strokes and lower band clips need the open contour.
-	if (fill != null && series.stroke === retNull && !series._bandClip)
+	if (fill != null && series.stroke === retNull && !clipDir)
 		paths.stroke = null;
 	else
 		fill = new Path2D(fill);
 	paths.fill = fill;
-	let base = paths._base = pixelForY(series.fillTo(u, si, series.min, series.max, series._bandFill ?? 0));
+	let dir = series._bandFill;
+	let base = pixelForY(series.fillTo(u, si, series.min, series.max, dir));
 	lineTo(fill, x1, base);
 	lineTo(fill, x0, base);
 
@@ -143,17 +145,67 @@ function fillPath({u, si, series, paths, x0, x1, corners}, pixelForY, moveTo, li
 			lineTo(fill, corners[j], base);
 		}
 	}
+
+	if (paths.isolated?.length && (!dir || series._bandClip & BAND_TO_SCALE)) {
+		// Keep the original contour for bands that end at another series.
+		if (dir) {
+			paths.bandFill = fill;
+			paths.fill = new Path2D(fill);
+		}
+		let width = roundDec(series.width * u.pxRatio, 3);
+		addIsolated(u, si, paths, pxOffset(width, series.pxAlign), base);
+	}
+}
+
+// Builders complete ordinary fills. Bands need the final gaps on both edges.
+export function addIsolated(u, si, paths, offset, base, band) {
+	const sj = band?.series[1];
+	const lower = u.series[sj];
+	const a = paths.isolated, b = lower ? lower._paths.isolated : EMPTY_ARR;
+	if (!a || !b || !(a.length || b.length))
+		return;
+
+	return orient(u, si, (s, xs, ys, sx, sy, posX, posY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
+		let left = ceil(xOff), right = floor(xOff + xDim) - 1;
+		if (left > right)
+			return;
+		let dir = band && band.dir * sy.dir * (sx.ori ? 1 : -1);
+		let top = yOff - offset;
+		let boundY = y => clamp(y, top, top + yDim);
+		let fill = band ? null : paths.fill;
+		for (let idxs of [a, b]) {
+			for (let i of idxs) {
+				let x = xs[i], hi = ys[i], lo = band ? u._data[sj][i] : base;
+				if (x < sx.min || x > sx.max || hi == null || lo == null)
+					continue;
+				hi = boundY(s.pxRound(posY(hi, sy, yDim, yOff)));
+				lo = boundY(band ? lower.pxRound(posY(lo, u.scales[lower.scale], yDim, yOff)) : base);
+				let h = lo - hi;
+				if (band ? h * dir > 0 : h) {
+					x = clamp(floor(s.pxRound(posX(x, sx, xDim, xOff)) + offset), left, right) - offset;
+					// Match the contour's winding so translucent overlaps blend once.
+					if (!band && sx.ori == 1)
+						rect(fill, x, lo, 1, -h);
+					else
+						rect(fill ??= new Path2D(), x, hi, 1, h);
+					if (!band && paths.clip)
+						rect(paths.fillClip ??= new Path2D(paths.clip), x, min(hi, lo), 1, abs(h));
+				}
+			}
+		}
+		return fill;
+	});
 }
 
 function refineGaps({u, si, series, paths, idx0, idx1}, gaps) {
 	const refined = paths.gaps = series.gaps(u, si, idx0, idx1, gaps);
 	// The input and its pairs are read-only. Equal replacements preserve the same runs.
-	if (refined !== gaps && paths._isolated) {
+	if (refined !== gaps && paths.isolated) {
 		let same = refined.length == gaps.length;
 		for (let i = 0; same && i < gaps.length; i++)
 			same = refined[i][0] == gaps[i][0] && refined[i][1] == gaps[i][1];
 		if (!same)
-			paths._isolated = null;
+			paths.isolated = null;
 	}
 }
 
@@ -175,8 +227,8 @@ export function lineBuilder(opts, draw) {
 			const last = dir == 1 ? idx1 : idx0;
 
 			// null: incompatible gaps; EMPTY_ARR: eligible, but no isolated samples.
-			const _isolated = idx0 == idx1 ? [idx0] : align == 0 ? EMPTY_ARR : null;
-			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, _isolated};
+			const isolated = idx0 == idx1 ? [idx0] : align == 0 ? EMPTY_ARR : null;
+			const paths = {stroke: null, fill: null, clip: null, band: null, gaps: null, flags: BAND_CLIP_FILL, isolated};
 
 			// A configured callback can start painting on a redraw that reuses the paths.
 			const filled = series._bandFill || series.fill !== retNull;
@@ -193,10 +245,9 @@ export function lineBuilder(opts, draw) {
 			}
 
 			// Every builder resolves gaps before the fillTo callback.
+			const clipDir = series._bandClip & 3;
 			if (filled)
-				fillPath(line, pixelForY, moveTo, lineTo);
-
-			const clipDir = series._bandClip;
+				fillPath(line, pixelForY, moveTo, lineTo, clipDir);
 			if (clipDir) {
 				// Use the data endpoints, not the extended ends of a stepped fill.
 				const x0 = pixelForX(xs[first]);
@@ -239,8 +290,8 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 
 		// The exclusive stop closes the last run just like a null does.
 		const before = i - dir;
-		if (before == run && ys[run] != null && paths._isolated)
-			(isolated ??= paths._isolated = []).push(run);
+		if (before == run && ys[run] != null && paths.isolated)
+			(isolated ??= paths.isolated = []).push(run);
 		if (i == stop)
 			break;
 
@@ -267,7 +318,7 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 	}
 
 	refineGaps(line, gaps);
-	return u.mode == 1 && paths._isolated != null && !series._bandFill && !series._bandClip && !joined;
+	return u.mode == 1 && paths.isolated != null && !series._bandFill && !series._bandClip && !joined;
 }
 
 export function pxOffset(width, pxAlign) {

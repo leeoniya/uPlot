@@ -2078,6 +2078,7 @@ function _sync(key) {
 
 // src/paths/utils.js
 const BAND_CLIP_FILL = 1;
+const BAND_TO_SCALE = 4;
 function orient(u, seriesIdx, cb) {
 	const mode = u.mode;
 	const series = u.series[seriesIdx];
@@ -2119,12 +2120,13 @@ function addGap(gaps, fromX, toX) {
 	if (prevGap && prevGap[0] == fromX) prevGap[1] = toX;
 	else gaps.push([fromX, toX]);
 }
-function fillPath({ u, si, series, paths, x0, x1, corners }, pixelForY, moveTo, lineTo) {
+function fillPath({ u, si, series, paths, x0, x1, corners }, pixelForY, moveTo, lineTo, clipDir) {
 	let fill = paths.stroke;
-	if (fill != null && series.stroke === retNull && !series._bandClip) paths.stroke = null;
+	if (fill != null && series.stroke === retNull && !clipDir) paths.stroke = null;
 	else fill = new Path2D(fill);
 	paths.fill = fill;
-	let base = paths._base = pixelForY(series.fillTo(u, si, series.min, series.max, series._bandFill ?? 0));
+	let dir = series._bandFill;
+	let base = pixelForY(series.fillTo(u, si, series.min, series.max, dir));
 	lineTo(fill, x1, base);
 	lineTo(fill, x0, base);
 	if (corners) for (let j = 0; j < corners.length; j += 4) {
@@ -2133,13 +2135,48 @@ function fillPath({ u, si, series, paths, x0, x1, corners }, pixelForY, moveTo, 
 		lineTo(fill, corners[j + 2], base);
 		lineTo(fill, corners[j], base);
 	}
+	if (paths.isolated?.length && (!dir || series._bandClip & 4)) {
+		if (dir) {
+			paths.bandFill = fill;
+			paths.fill = new Path2D(fill);
+		}
+		addIsolated(u, si, paths, pxOffset(roundDec(series.width * u.pxRatio, 3), series.pxAlign), base);
+	}
+}
+function addIsolated(u, si, paths, offset, base, band) {
+	const sj = band?.series[1];
+	const lower = u.series[sj];
+	const a = paths.isolated, b = lower ? lower._paths.isolated : EMPTY_ARR;
+	if (!a || !b || !(a.length || b.length)) return;
+	return orient(u, si, (s, xs, ys, sx, sy, posX, posY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
+		let left = ceil(xOff), right = floor(xOff + xDim) - 1;
+		if (left > right) return;
+		let dir = band && band.dir * sy.dir * (sx.ori ? 1 : -1);
+		let top = yOff - offset;
+		let boundY = (y) => clamp(y, top, top + yDim);
+		let fill = band ? null : paths.fill;
+		for (let idxs of [a, b]) for (let i of idxs) {
+			let x = xs[i], hi = ys[i], lo = band ? u._data[sj][i] : base;
+			if (x < sx.min || x > sx.max || hi == null || lo == null) continue;
+			hi = boundY(s.pxRound(posY(hi, sy, yDim, yOff)));
+			lo = boundY(band ? lower.pxRound(posY(lo, u.scales[lower.scale], yDim, yOff)) : base);
+			let h = lo - hi;
+			if (band ? h * dir > 0 : h) {
+				x = clamp(floor(s.pxRound(posX(x, sx, xDim, xOff)) + offset), left, right) - offset;
+				if (!band && sx.ori == 1) rect(fill, x, lo, 1, -h);
+				else rect(fill ??= new Path2D(), x, hi, 1, h);
+				if (!band && paths.clip) rect(paths.fillClip ??= new Path2D(paths.clip), x, min(hi, lo), 1, abs(h));
+			}
+		}
+		return fill;
+	});
 }
 function refineGaps({ u, si, series, paths, idx0, idx1 }, gaps) {
 	const refined = paths.gaps = series.gaps(u, si, idx0, idx1, gaps);
-	if (refined !== gaps && paths._isolated) {
+	if (refined !== gaps && paths.isolated) {
 		let same = refined.length == gaps.length;
 		for (let i = 0; same && i < gaps.length; i++) same = refined[i][0] == gaps[i][0] && refined[i][1] == gaps[i][1];
-		if (!same) paths._isolated = null;
+		if (!same) paths.isolated = null;
 	}
 }
 function lineBuilder(opts, draw) {
@@ -2162,7 +2199,7 @@ function lineBuilder(opts, draw) {
 				band: null,
 				gaps: null,
 				flags: 1,
-				_isolated: idx0 == idx1 ? [idx0] : align == 0 ? EMPTY_ARR : null
+				isolated: idx0 == idx1 ? [idx0] : align == 0 ? EMPTY_ARR : null
 			};
 			const filled = series._bandFill || series.fill !== retNull;
 			const line = {
@@ -2188,8 +2225,8 @@ function lineBuilder(opts, draw) {
 				if (paths.gaps == null) refineGaps(line, EMPTY_ARR);
 				if (!splitAtGaps) paths.clip = clipGaps(paths.gaps, sx.ori, xOff, yOff, xDim, yDim);
 			}
-			if (filled) fillPath(line, pixelForY, moveTo, lineTo);
-			const clipDir = series._bandClip;
+			const clipDir = series._bandClip & 3;
+			if (filled) fillPath(line, pixelForY, moveTo, lineTo, clipDir);
 			if (clipDir) {
 				const x0 = pixelForX(xs[first]);
 				const y0 = pixelForY(ys[first]);
@@ -2219,7 +2256,7 @@ function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 		let i = start;
 		while (i != stop && ys[i] !== null) i += dir;
 		const before = i - dir;
-		if (before == run && ys[run] != null && paths._isolated) (isolated ??= paths._isolated = []).push(run);
+		if (before == run && ys[run] != null && paths.isolated) (isolated ??= paths.isolated = []).push(run);
 		if (i == stop) break;
 		let fr = i, next;
 		while ((next = ys[i + dir]) === null) i += dir;
@@ -2236,7 +2273,7 @@ function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 		if (next === void 0 || ys[before] === void 0) joined = true;
 	}
 	refineGaps(line, gaps);
-	return u.mode == 1 && paths._isolated != null && !series._bandFill && !series._bandClip && !joined;
+	return u.mode == 1 && paths.isolated != null && !series._bandFill && !series._bandClip && !joined;
 }
 function pxOffset(width, pxAlign) {
 	let offset = width % 2 / 2;
@@ -2519,8 +2556,7 @@ function points(opts) {
 			return {
 				stroke: width > 0 ? fill : null,
 				fill,
-				clip,
-				flags: 1 | 2
+				clip
 			};
 		});
 	};
@@ -2915,7 +2951,7 @@ function seriesStroke(self, si) {
 	return s._stroke;
 }
 function seriesPointsFilter(self, si, show) {
-	let isolated = self.series[si]._paths?._isolated;
+	let isolated = self.series[si]._paths?.isolated;
 	return show === false && isolated?.length ? isolated : null;
 }
 function initSeriesPaths(s, pxAlign) {
@@ -2948,9 +2984,12 @@ function initSeriesPaths(s, pxAlign) {
 	points.paths = fnOrSelf(points.paths);
 	points.pxAlign = s.pxAlign;
 }
-function initBand(b) {
-	b.fill = fnOrSelf(b.fill || null);
-	b.dir = b.dir ?? -1;
+function initBands(bands) {
+	for (let b of bands) {
+		b.fill = fnOrSelf(b.fill || null);
+		b.dir ??= -1;
+	}
+	return bands;
 }
 function stackData(self, stackGroups, stackPercent, dataLen, bands) {
 	let { data: rawData, series } = self;
@@ -3330,8 +3369,7 @@ function uPlot(opts, data, then) {
 	const stackGroups = mode == 1 ? opts.stack?.groups || EMPTY_ARR : EMPTY_ARR;
 	const hasStack = stackGroups.length > 0;
 	const stackPercent = mode == 1 && opts.stack?.percent === true;
-	const bands = self.bands = hasStack ? [] : opts.bands || [];
-	bands.forEach(initBand);
+	let bands = self.bands = hasStack ? [] : initBands(opts.bands || []);
 	const stackedSeries = [];
 	stackGroups.forEach((group) => {
 		group.series.forEach((si) => {
@@ -4313,8 +4351,11 @@ function uPlot(opts, data, then) {
 			let s = series[si];
 			if ((nextBand[bi] = s._band ?? -1) == -1) s._bandFill = b.dir;
 			s._band = bi;
-			let to = b.series[1] ?? si;
-			if (to != si) series[to]._bandClip |= b.dir == 1 ? 1 : 2;
+			let to = b.series[1];
+			if (to == null) {
+				s._bandClip |= 4;
+				to = si;
+			} else if (to != si) series[to]._bandClip |= b.dir == 1 ? 1 : 2;
 			let lo = min(si, to);
 			let hi = max(si, to);
 			bandEnds[lo] = max(bandEnds[lo], hi);
@@ -4405,36 +4446,42 @@ function uPlot(opts, data, then) {
 			_points && fire("drawSeries", i);
 		}
 	}
+	const CLIP_FILL_STROKE = 1 | 2;
 	function drawPath(si, pointPaths, draw = CLIP_FILL_STROKE) {
 		let s = pointPaths ? series[si].points : series[si];
-		let { stroke, fill, clip, flags, _stroke: strokeStyle = s._stroke, _fill: fillStyle = s._fill } = pointPaths ?? s._paths;
+		let { stroke, fill, clip, fillClip, bandFill, flags, _stroke: strokeStyle = s._stroke, _fill: fillStyle = s._fill } = pointPaths ?? s._paths;
 		let width = roundDec(s.width * pxRatio$1, 3);
 		let offset = pxOffset(width, s.pxAlign);
 		let drawFill = draw & 1;
 		if (!(draw & 2) || !(width > 0) || !hasPaint(stroke, strokeStyle)) stroke = null;
 		if (pointPaths) fillStyle ??= width > 0 ? "#fff" : strokeStyle;
-		if (!drawFill && stroke == null) return;
-		let { dash, cap } = s;
+		if (!drawFill && !stroke) return;
 		let boundsClip = pointPaths ? clip : null;
-		let gapsClip = pointPaths ? null : clip;
+		let gapsClip = !pointPaths && clip;
 		let painted = false;
 		let bi = !pointPaths && flags != 0 ? s._band ?? -1 : -1;
 		do {
 			let b = bi == -1 ? null : bands[bi];
-			let bandClip = null;
 			let sj = b?.series[1];
+			let bandClip, lowerGaps;
 			if (sj != null) {
 				let lower = series[sj];
-				let lowerClip = lower._paths?.band;
+				let lowerPaths = lower._paths;
+				let lowerClip = lowerPaths?.band;
 				if (isArr(lowerClip)) lowerClip = b.dir == 1 ? lowerClip[0] : lowerClip[1];
-				if (drawFill) bandHasData[bi] = lower.show && lowerClip != null && hasData(data[sj], i0, i1);
-				if (bandHasData[bi] && draw & flags) bandClip = lowerClip;
+				if (drawFill) {
+					bandHasData[bi] = lower.show && lowerClip != null && hasData(data[sj], i0, i1);
+					if (!bandHasData[bi]) continue;
+				}
+				if (bandHasData[bi] && draw & flags) {
+					bandClip = lowerClip;
+					if (flags & 1) lowerGaps = lowerPaths.clip;
+				}
 			}
-			let _fillStyle = fillStyle;
-			if (b && drawFill) _fillStyle = sj == null || bandHasData[bi] ? b.fill(self, bi) || fillStyle : null;
-			let gapsClip2 = bandClip && series[sj]._paths.clip;
-			let fillPath = drawFill && hasPaint(fill, _fillStyle) ? fill : null;
-			if (stroke == null && fillPath == null) continue;
+			let _fillStyle = b && drawFill && b.fill(self, bi) || fillStyle;
+			let fillPath = bandClip && bandFill || fill;
+			if (!drawFill || !hasPaint(fillPath, _fillStyle)) fillPath = null;
+			if (!stroke && !fillPath) continue;
 			if (!painted) {
 				painted = true;
 				if (!pointPaths) {
@@ -4443,76 +4490,34 @@ function uPlot(opts, data, then) {
 				}
 				translateOffset(offset);
 			}
-			strokeFill(strokeStyle, width, dash, cap, _fillStyle, stroke, fillPath, flags, boundsClip, gapsClip, gapsClip2, bandClip, !pointPaths && (sj == null || bandClip) ? si : null, b, offset);
-		} while (bi != -1 && (bi = nextBand[bi]) != -1);
-		if (painted) translateOffset(-offset);
-	}
-	function isolatedFillPaths(si, band, offset) {
-		const sj = band?.series[1];
-		let paths = series[si]._paths, lower = series[sj];
-		let a = paths._isolated, b = lower ? lower._paths._isolated : EMPTY_ARR;
-		if (lower && mode != 1 || !a || !b || !(a.length || b.length)) return;
-		if (!lower && paths._area?.[2] === offset) return paths._area;
-		return orient(self, si, (s, xs, ys, sx, sy, posX, posY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect) => {
-			let left = ceil(xOff), right = floor(xOff + xDim) - 1;
-			if (left > right) return;
-			let dir = lower && band.dir * sy.dir * (sx.ori ? 1 : -1);
-			let top = yOff - offset;
-			let boundY = (y) => clamp(y, top, top + yDim);
-			let base = boundY(paths._base);
-			let fill, clip;
-			for (let idxs of [a, b]) for (let i of idxs) {
-				let x = xs[i], hi = ys[i], lo = lower ? data[sj][i] : base;
-				if (x < sx.min || x > sx.max || hi == null || lo == null) continue;
-				hi = boundY(s.pxRound(posY(hi, sy, yDim, yOff)));
-				if (lower) lo = boundY(lower.pxRound(posY(lo, scales[lower.scale], yDim, yOff)));
-				let h = lo - hi;
-				if (lower ? h * dir > 0 : h) {
-					x = clamp(floor(s.pxRound(posX(x, sx, xDim, xOff)) + offset), left, right) - offset;
-					fill ??= lower ? new Path2D() : new Path2D(paths.fill);
-					if (!lower && sx.ori == 1) rect(fill, x, lo, 1, -h);
-					else rect(fill, x, hi, 1, h);
-					if (!lower && paths.clip) rect(clip ??= new Path2D(paths.clip), x, min(hi, lo), 1, abs(h));
-				}
+			if (stroke) setCtxStroke(strokeStyle, width, s.dash, s.cap);
+			if (fillPath) {
+				_fillStyle ??= transparent;
+				if (_fillStyle !== ctxFill) ctx.fillStyle = ctxFill = _fillStyle;
 			}
-			if (fill) return lower ? [fill] : paths._area = [
-				fill,
-				clip,
-				offset
-			];
-		});
-	}
-	const CLIP_FILL_STROKE = 1 | 2;
-	function strokeFill(strokeStyle, lineWidth, lineDash, lineCap, fillStyle, strokePath, fillPath, flags, boundsClip, gapsClip, gapsClip2, bandClip, isolatedSi, band, offset) {
-		let canFill = fillPath != null;
-		if (strokePath != null) setCtxStroke(strokeStyle, lineWidth, lineDash, lineCap);
-		if (canFill) {
-			let fill = fillStyle ?? "#0000";
-			if (fill !== ctxFill) ctx.fillStyle = ctxFill = fill;
-		}
-		if (boundsClip) {
-			ctx.save();
-			ctx.clip(boundsClip);
-			let isolated = canFill && isolatedSi != null && isolatedFillPaths(isolatedSi, band, offset);
-			if (isolated) {
-				let [path, clip] = isolated;
-				if (clip) {
-					ctx.save();
-					ctx.clip(clip);
-				}
-				ctx.fill(path);
-				clip && ctx.restore();
-				canFill = bandClip != null;
+			if (boundsClip) {
+				ctx.save();
+				ctx.clip(boundsClip);
+			}
+			if (fillPath && bandClip && mode == 1) {
+				let strips = addIsolated(self, si, s._paths, offset, null, b);
+				strips && ctx.fill(strips);
+			}
+			if (fillPath && !bandClip && fillClip) {
+				ctx.save();
+				ctx.clip(fillClip);
+				paintPath(fillPath, true);
+				ctx.restore();
+				fillPath = null;
 			}
 			gapsClip && ctx.clip(gapsClip);
-		}
-		if (bandClip) {
-			ctx.clip(bandClip);
-			flags & 1 && gapsClip2 && ctx.clip(gapsClip2);
-		}
-		canFill && paintPath(fillPath, true);
-		strokePath != null && paintPath(strokePath, false);
-		if (boundsClip) ctx.restore();
+			bandClip && ctx.clip(bandClip);
+			lowerGaps && ctx.clip(lowerGaps);
+			fillPath && paintPath(fillPath, true);
+			stroke && paintPath(stroke, false);
+			boundsClip && ctx.restore();
+		} while (bi != -1 && (bi = nextBand[bi]) != -1);
+		if (painted) translateOffset(-offset);
 	}
 	function doFill(path) {
 		ctx.fill(path);
@@ -5024,24 +5029,10 @@ function uPlot(opts, data, then) {
 		_pub && pubSync("setSeries", i, opts);
 	}
 	self.setSeries = setSeries;
-	function setBand(bi, opts) {
-		assign(bands[bi], opts);
-		invalidateBandGroups();
-	}
-	function addBand(opts, bi) {
-		initBand(opts);
-		bi = bi == null ? bands.length : bi;
-		bands.splice(bi, 0, opts);
-		invalidateBandGroups();
-	}
-	function delBand(bi) {
-		if (bi == null) bands.length = 0;
-		else bands.splice(bi, 1);
-		invalidateBandGroups();
-	}
-	self.addBand = hasStack ? noop : addBand;
-	self.setBand = hasStack ? noop : setBand;
-	self.delBand = hasStack ? noop : delBand;
+	self.setBands = hasStack ? noop : (newBands) => {
+		bands = self.bands = initBands(copy(newBands));
+		self.clearCache({ paths: true });
+	};
 	let focusedSeries = null;
 	const FOCUS_TRUE = { focus: true };
 	function setSeriesFocus(s, i) {

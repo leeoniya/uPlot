@@ -29,7 +29,7 @@ export function seriesStroke(self, si) {
 }
 
 function seriesPointsFilter(self, si, show) {
-	let isolated = self.series[si]._paths?._isolated;
+	let isolated = self.series[si]._paths?.isolated;
 	return show === false && isolated?.length ? isolated : null;
 }
 
@@ -66,9 +66,12 @@ export function initSeriesPaths(s, pxAlign) {
 	points.pxAlign = s.pxAlign;
 }
 
-export function initBand(b) {
-	b.fill = fnOrSelf(b.fill || null);
-	b.dir = b.dir ?? -1;
+export function initBands(bands) {
+	for (let b of bands) {
+		b.fill = fnOrSelf(b.fill || null);
+		b.dir ??= -1;
+	}
+	return bands;
 }
 
 export function stackData(self, stackGroups, stackPercent, dataLen, bands) {

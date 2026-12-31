@@ -1,8 +1,21 @@
 import uPlot from '../dist/uPlot.js';
 
+declare const plot: uPlot;
+const bands = [{ series: [1, 2], fill: 'red' }, { series: [1, null], dir: 1 }] as const;
+plot.setBands(bands);
+plot.setBands(plot.bands);
+plot.setBands([]);
+// @ts-expect-error Band readback does not support in-place edits.
+plot.bands[0].series[1] = 3;
+
 const fixed = [[1, 3], [5, 7]] as const;
 const series: uPlot.Series = { gaps: fixed };
-const paths: uPlot.Series.Paths = { gaps: fixed };
+const paths: uPlot.Series.Paths = {
+	gaps: fixed, isolated: [0, 2] as const,
+	fill: new Path2D(), fillClip: new Path2D(), bandFill: new Map([['red', new Path2D()]]),
+};
+// @ts-expect-error The default point filter and band fills share these indices.
+paths.isolated?.pop();
 const passthrough: uPlot.Series.GapsRefiner = (_u, _si, _lo, _hi, gaps) => gaps;
 const extend: uPlot.Series.GapsRefiner = (_u, _si, _lo, _hi, gaps) => {
 	// @ts-expect-error The detected list is read-only.

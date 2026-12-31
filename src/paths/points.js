@@ -1,4 +1,4 @@
-import { orient, rectH, pxOffset, BAND_CLIP_FILL, BAND_CLIP_STROKE } from './utils.js';
+import { orient, rectH, pxOffset } from './utils.js';
 import { clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
 import { cacheDisp, cacheColors, colorAt, colorPaths, dispReader } from './disp.js';
 
@@ -172,7 +172,6 @@ export function points(opts) {
 				stroke: width > 0 ? fill : null,
 				fill,
 				clip,
-				flags: BAND_CLIP_FILL | BAND_CLIP_STROKE,
 			};
 		});
 	};

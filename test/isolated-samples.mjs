@@ -234,6 +234,45 @@ describe('aligned bands at isolated samples', () => {
 	for (const name of builders)
 		it(`${name}: paints where just the upper or just the lower edge is isolated`, t => checkBand(t, upper, lower, [3, 6], { name }));
 
+	it('combines a frozen custom edge with the native edge without modifying either result', async t => {
+		const paths = Object.freeze({ fill: new Path2D(), isolated: Object.freeze([3]), flags: 1 });
+		const u = await plot(t, [indices(upper), upper, lower], [
+			{ paths: () => paths, width: 0, stroke: 'blue', points: { show: false } },
+			{ width: 0, points: noPoints },
+		], { bands: [{ series: [1, 2], fill: 'red' }] });
+		assert.equal(filled(u, 'arc').length, 1);
+		checkStrips(filled(u, 'rect'), [3, 6].map(i => [pos(u, i, 'x'), pos(u, upper[i], 'y'), pos(u, lower[i], 'y')]));
+		assert.deepEqual(paths.fill.log, []);
+	});
+
+	it('uses the baseline strip only for the unbounded band of a shared owner', async t => {
+		const u = await plot(t, [[0, 1, 2], [null, 8, null], [3, 3, 3]], [
+			{ width: 0, points: noPoints }, { width: 0, points: noPoints },
+		], { bands: [{ series: [1, null], fill: 'red' }, { series: [1, 2], fill: 'red' }] });
+		const rects = fillRects(u.ctx.log);
+		assert.equal(rects.length, 2, 'do not repeat the baseline strip inside the bounded band');
+		checkStrips(rects, [0, 3].map(y => [pos(u, 1, 'x'), pos(u, 8, 'y'), pos(u, y, 'y')]));
+	});
+
+	it('replaces baseline and bounded strips on redraw(false) without retaining either contour', async t => {
+		const u = await plot(t, [[0, 1, 2], [null, 8, null], [3, 3, 3], [5, 6, 5]], [
+			{ width: 0, fill: 'red', points: noPoints }, { width: 0, points: noPoints }, { width: 0, points: noPoints },
+		], { bands: [{ series: [3, 2], fill: 'red' }] });
+		const bounded = { series: [1, 2] };
+		const unbounded = { series: [1, null] };
+		for (const [bands, bases] of [
+			[[bounded], [3]], [[unbounded], [0]], [[{ ...unbounded, dir: 1 }], [10]],
+			[[bounded, unbounded], [3, 0]], [[bounded], [3]], [[], [0]],
+		]) {
+			const start = fillRects(u.ctx.log).length;
+			u.setBands(bands);
+			u.batch(() => u.redraw(false));
+			const rects = fillRects(u.ctx.log).slice(start);
+			assert.equal(rects.length, bases.length);
+			checkStrips(rects, bases.map(y => [pos(u, 1, 'x'), pos(u, 8, 'y'), pos(u, y, 'y')]));
+		}
+	});
+
 	it('rotates the thin dimension and respects positive band direction', t =>
 		checkBand(t, lower, upper, [3, 6], { ori: 1, bandDir: 1 }));
 	for (const hidden of [1, 2])
@@ -284,11 +323,12 @@ describe('plain series.fill at isolated samples', () => {
 			assert.equal(u.series[1]._paths.fill, null);
 			const path = u.series[2]._paths;
 			assert.equal(path.stroke, null, 'the fill-only series does not retain an open contour');
-			assert.ok(path.fill);
+			assert.equal(calls(path.fill.log, 'rect').length, 2, 'the builder includes the strips before the first paint');
 			color = 'red';
 			u.redraw(false);
 			await Promise.resolve();
 			assert.equal(u.series[2]._paths, path);
+			assert.equal(calls(u.ctx.log, 'fill').at(-1)[0], path.fill);
 			checkStrips(fillRects(u.ctx.log), intervals(u, 0));
 		});
 		it(`${name}: preserves open contours for dynamic strokes and lower band clips`, async t => {
@@ -323,6 +363,24 @@ describe('plain series.fill at isolated samples', () => {
 			checkStrips(fillRects(u.ctx.log).slice(first.length), expected);
 		});
 	}
+
+	it('does not open a gap in the stroke clip for an isolated fill', async t => {
+		const u = await area(t, 'spline', { stroke: 'blue', width: 1 });
+		const { clip, fillClip } = u.series[1]._paths;
+		assert.deepEqual(calls(fillClip.log, 'rect').slice(0, -2), calls(clip.log, 'rect'));
+		const paints = u.ctx.log.filter(([op]) => ['clip', 'fill', 'stroke', 'restore'].includes(op));
+		assert.deepEqual(paints.map(([op]) => op), ['clip', 'clip', 'fill', 'restore', 'clip', 'stroke', 'restore']);
+		assert.equal(paints[1][1][0], fillClip);
+		assert.equal(paints[4][1][0], clip);
+	});
+
+	it('realigns isolated strips when the pixel ratio changes', async t => {
+		const u = await area(t, 'linear', { width: 1 });
+		const stripX = () => calls(u.series[1]._paths.fill.log, 'rect')[0][0];
+		assert.equal(stripX(), pos(u, 3, 'x'));
+		u.batch(() => u.setPxRatio(1));
+		assert.equal(stripX(), pos(u, 3, 'x') - 0.5);
+	});
 
 	it('paints both the isolated markers and their fill strips with show: false', async t => {
 		const u = await area(t, 'linear', { points: { show: false } });

@@ -9,7 +9,7 @@ async function probeBandCaches() {
 	const url = new URL('../src/uPlot.js', import.meta.url);
 	let source = readFileSync(url, 'utf8');
 	for (const [anchor, addition] of [
-		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, nextBand, bandHasData, stackGroups, groupBuilds: 0, strokeFill, drawOrthoLines });'],
+		['let bandGroupsDirty = true;', '\n caches.set(self, { bandEnds, nextBand, bandHasData, stackGroups, groupBuilds: 0, drawOrthoLines });'],
 		['function prepareBands() {', '\n caches.get(self).groupBuilds++;'],
 	]) {
 		assert.equal(source.split(anchor).length, 2, 'private cache probe has one insertion point: ' + anchor);
@@ -526,14 +526,11 @@ describe('band-local drawing', () => {
 			assert.equal(owner._band, 0);
 			assert.equal(owner._bandFill, 1);
 			assert.deepEqual(caches.get(f.u).nextBand, [1, -1]);
-			f.u.delBand(0);
-			f.u.batch(() => f.u.redraw());
-			f.u.addBand(band(1, 2), 0);
-			f.u.batch(() => f.u.redraw());
-			f.u.setBand(0, { dir: 1 });
-			f.u.batch(() => f.u.redraw());
-			f.u.delBand();
-			f.u.batch(() => f.u.redraw());
+			const up = { ...band(1, 3), dir: 1 };
+			for (const bands of [[up], [band(1, 2), up], [{ ...band(1, 2), dir: 1 }, up], []]) {
+				f.u.setBands(bands);
+				f.u.batch(() => f.u.redraw(false));
+			}
 			assert.deepEqual(directions, [-1, 1, -1, 1, 0]);
 			assertLinksCleared(f.u);
 		}
@@ -558,12 +555,10 @@ describe('band-local drawing', () => {
 	});
 
 	it('reads each band owner once per grouping, never per series or path rebuild', async () => {
-		const f = makeProbedPlot({
-			bands: [band(3, 1), band(5, 4), band(3, 2)],
-			paths: uPlot.paths.linear(),
-		});
+		const f = makeProbedPlot();
 		try {
 			await Promise.resolve();
+			f.u.setBands([band(3, 1), band(5, 4), band(3, 2)]);
 			const reads = [0, 0, 0];
 			f.u.bands.forEach((b, bi) => {
 				const owner = b.series[0];
@@ -575,10 +570,10 @@ describe('band-local drawing', () => {
 				});
 			});
 			for (const [name, change, groupBuilds] of [
+				['replacement', () => f.u.redraw(false), 1],
 				['cached redraw', () => f.u.redraw(false), 0],
 				['resize', () => f.u.setSize({ width: 480, height: 280 }), 0],
-				['dirty redraw', () => { f.u.setBand(0, { fill: () => 'purple' }); f.u.redraw(false); }, 1],
-				['rebuilt redraw', () => f.u.redraw(false), 0],
+				['rebuilt redraw', () => f.u.redraw(), 0],
 			]) {
 				reads.fill(0);
 				const before = f.groupBuilds;
@@ -597,7 +592,7 @@ describe('band-local drawing', () => {
 		try {
 			await Promise.resolve();
 			assertOrder(f, [...ordinary(1), ...group([2, 3]), ...ordinary(4), ...group([5, 6]), ...ordinary(7)]);
-			f.u.setBand(0, { series: [4, 5] });
+			f.u.setBands([band(4, 5), band(2, 3)]);
 			f.events.length = 0;
 			f.u.redraw();
 			await Promise.resolve();
@@ -637,63 +632,50 @@ describe('band-local drawing', () => {
 		finally { f.u.destroy(); }
 	});
 
-	it('keeps explicit bands editable with empty stack.groups: addBand, setBand, delBand(index), and delBand()', async () => {
-		const f = makePlot({ stack: { groups: [] } });
-		try {
+	it('replaces explicit bands and rebuilds groups and paths once on the next draw', async t => {
+		const f = makeProbedPlot({ stack: { groups: [] } });
+		t.after(() => f.u.destroy());
+		await Promise.resolve();
+		const data = f.u.data;
+		const separate = [1, 2, 3, 4, 5].flatMap(ordinary);
+		assertOrder(f, separate);
+		for (const [bands, expected] of [
+			[[band(1, 3)], [...group([1, 2, 3]), ...ordinary(4), ...ordinary(5)]],
+			[[{ ...band(5, null), dir: 1 }], separate],
+			[[band(5, null)], separate],
+			[[band(5, 3)], [...ordinary(1), ...ordinary(2), ...group([3, 4, 5])]],
+			[[band(1, 3), band(5, 3)], group([1, 2, 3, 4, 5])],
+			[[], separate],
+		]) {
+			const before = f.groupBuilds;
+			f.events.length = 0;
+			f.u.setBands(bands);
 			await Promise.resolve();
-			assertOrder(f, [1, 2, 3, 4, 5].flatMap(ordinary));
-			for (const [change, expected] of [
-				[() => f.u.addBand(band(1, 3)), [...group([1, 2, 3]), ...ordinary(4), ...ordinary(5)]],
-				[() => f.u.setBand(0, { series: [5, null], dir: 1 }), [1, 2, 3, 4, 5].flatMap(ordinary)],
-				[() => f.u.setBand(0, { dir: -1 }), [1, 2, 3, 4, 5].flatMap(ordinary)],
-				[() => f.u.setBand(0, { series: [5, 3] }), [...ordinary(1), ...ordinary(2), ...group([3, 4, 5])]],
-				[() => f.u.addBand(band(1, 3), 0), group([1, 2, 3, 4, 5])],
-				[() => f.u.delBand(0), [...ordinary(1), ...ordinary(2), ...group([3, 4, 5])]],
-				[() => f.u.delBand(), [1, 2, 3, 4, 5].flatMap(ordinary)],
-			]) {
+			assert.equal(f.u.data, data);
+			assert.equal(f.groupBuilds, before);
+			assertLinksCleared(f.u);
+			assertOrder(f, []);
+			for (let frame = 0; frame < 2; frame++) {
 				f.events.length = 0;
-				change();
-				// Band APIs do not schedule drawing or rebuild endpoint geometry.
-				f.u.redraw();
-				await Promise.resolve();
-
+				f.u.batch(() => f.u.redraw(false));
 				assertOrder(f, expected);
-				f.events.length = 0;
-				f.u.redraw(false);
-				await Promise.resolve();
-
-				assertOrder(f, expected);
+				assert.equal(f.groupBuilds, before + 1);
+				assert.ok(f.builds.slice(1).every(count => count == before + 1));
 			}
 		}
-		finally { f.u.destroy(); }
 	});
 
-	it('invalidates groups lazily for band APIs (private probe)', async () => {
-		const f = makeProbedPlot();
-		try {
-			await Promise.resolve();
-			assert.equal(f.groupBuilds, 1, 'initial draw builds even an empty grouping');
-			for (const change of [
-				() => f.u.addBand(band(1, 3)),
-				() => f.u.setBand(0, { series: [3, 5] }),
-				() => f.u.addBand(band(1, 3), 0),
-				() => f.u.delBand(0),
-				() => f.u.delBand(),
-			]) {
-				const before = f.groupBuilds;
-				change();
-				assert.equal(f.groupBuilds, before, 'APIs invalidate without rebuilding eagerly');
-				assertLinksCleared(f.u);
-				f.u.redraw();
-				await Promise.resolve();
-				assert.equal(f.groupBuilds, before + 1, 'each change rebuilds once');
-				f.u.redraw(false);
-				await Promise.resolve();
-				assert.equal(f.groupBuilds, before + 1, 'the rebuilt groups are cached');
-				f.checkState();
-			}
-		}
-		finally { f.u.destroy(); }
+	it('copies band options and normalizes literal fills without changing caller data', async t => {
+		const f = makePlot({ count: 2 });
+		t.after(() => f.u.destroy());
+		await Promise.resolve();
+		const bands = Object.freeze([Object.freeze({ series: Object.freeze([1, 2]), fill: 'purple' })]);
+		f.events.length = 0;
+		f.u.setBands(bands);
+		f.u.batch(() => f.u.redraw(false));
+		assert.notEqual(f.u.bands[0].series, bands[0].series);
+		assert.equal(f.u.bands[0].dir, -1);
+		assert.equal(f.events[0].style, 'purple');
 	});
 
 	it('reuses groups across redraws, resize, focus, and unchanged visibility', async () => {
@@ -828,7 +810,7 @@ describe('band-local drawing', () => {
 	});
 
 	for (const dir of [1, 0]) {
-		it(`ignores band mutators on a ${dir == 1 ? 'directional stack' : 'mixed stack with no generated bands'}`, async () => {
+		it(`ignores setBands on a ${dir == 1 ? 'directional stack' : 'mixed stack with no generated bands'}`, async () => {
 			const f = makeProbedPlot({
 				count: 4, stack: { groups: [{ series: [1, 2], dir }] }, bands: [band(3, 4)], paths: uPlot.paths.bars(),
 			});
@@ -838,17 +820,10 @@ describe('band-local drawing', () => {
 				await Promise.resolve();
 				assert.deepEqual(topology(), expected, 'explicit bands outside the stack group are ignored');
 				const before = f.groupBuilds;
-				const addition = band(3, 4);
-				for (const [method, ...args] of [
-					['setBand', 0, { series: [3, 4], dir: 1 }],
-					['addBand', addition],
-					['delBand', 0],
-					['delBand'],
-				]) {
-					f.u[method](...args);
-					assert.deepEqual(topology(), expected, method + ' must leave generated bands unchanged');
+				for (const bands of [[band(3, 4)], []]) {
+					f.u.setBands(bands);
+					assert.deepEqual(topology(), expected);
 				}
-				assert.deepEqual(addition, band(3, 4), 'ignored addBand does not normalize its argument');
 				f.u.redraw(false);
 				await Promise.resolve();
 				assert.equal(f.groupBuilds, before, 'ignored edits do not invalidate grouping');
@@ -1026,7 +1001,7 @@ describe('band-local drawing', () => {
 				assert.deepEqual(bandHasData, [true, false]);
 				assertOrder(f, expected);
 			}
-			f.u.delBand(1);
+			f.u.setBands([band(1, 3)]);
 			assertCleared();
 			f.u.delSeries(5);
 			f.u.setData(data.slice(0, 5));
@@ -1034,7 +1009,7 @@ describe('band-local drawing', () => {
 			assertTypes();
 			assert.deepEqual(bandStructure(f.u)[1], [-1, 0, -1, -1, -1], 'shrinking series removes the old tail');
 			assert.deepEqual(nextBand, [-1], 'shrinking bands removes the old tail');
-			f.u.delBand();
+			f.u.setBands([]);
 			assertCleared();
 			f.events.length = 0;
 			f.u.redraw(false);
@@ -1043,7 +1018,7 @@ describe('band-local drawing', () => {
 			assertCleared();
 			assertOrder(f, [1, 2, 3, 4].flatMap(ordinary));
 			// Small numeric/boolean caches can remain until the instance is collected.
-			f.u.addBand(band(1, 3));
+			f.u.setBands([band(1, 3)]);
 			f.u.redraw(false);
 			await Promise.resolve();
 			assertTypes();
@@ -1053,24 +1028,27 @@ describe('band-local drawing', () => {
 	});
 
 	for (const [mode, fill, stroke] of [['fill-only', true, false], ['stroke-only', false, true], ['combined', true, true]]) {
-		it(`configures only active paint styles for ${mode} drawing (private operation probe)`, async () => {
-			// Hidden series leave style caches cold; no points or axes can mask writes.
+		it(`configures only active paint styles for ${mode} drawing`, async () => {
+			let start;
+			const paths = customPaths(0, false)();
 			const u = new ProbedPlot({
 				width: 400, height: 240, pxRatio: 1,
 				axes: [{ show: false }, { show: false }],
 				dom: { uplot: false },
 				scales: { x: { time: false, range: [0, 2] }, y: { range: [0, 2] } },
-				series: [{}, { show: false }],
+				series: [{}, {
+					paths: () => paths, stroke: stroke ? 'blue' : null, fill: fill ? 'red' : null,
+					width: 4, dash: [3, 2], cap: 'square', points: { show: false },
+				}],
+				hooks: { drawClear: [u => { start = u.ctx.log.length; }] },
 			}, [[0, 1, 2], [1, 2, 1]], document.body);
 			try {
 				await Promise.resolve();
-				const { strokeFill, drawOrthoLines } = caches.get(u);
-				const paths = customPaths(0, false)();
+				const { drawOrthoLines } = caches.get(u);
 				const strokeOps = ['strokeStyle', 'lineWidth', 'lineJoin', 'lineCap', 'setLineDash'];
 				const paintOps = [...strokeOps, 'fillStyle', 'fill', 'stroke'];
 				const operations = start => u.ctx.log.slice(start).filter(([name]) => paintOps.includes(name));
-				const start = u.ctx.log.length;
-				strokeFill('blue', 4, [3, 2], 'square', 'red', stroke ? paths.stroke : null, fill ? paths.fill : null, 0);
+
 				const ops = operations(start);
 				assert.deepEqual(ops.map(([name]) => name).sort(), [
 					...(stroke ? [...strokeOps, 'stroke'] : []),
@@ -1134,6 +1112,16 @@ describe('band-local drawing', () => {
 		});
 	}
 
+	it('skips a Map fill for a hidden lower edge without suppressing the other band or the stroke', async t => {
+		const f = makePlot({
+			count: 2, hidden: [2], points: false, paths: customPaths(BAND_CLIP_FILL, true),
+			bands: [band(1, 2), band(1, null)],
+		});
+		t.after(() => f.u.destroy());
+		await Promise.resolve();
+		assertOrder(f, ['fill1:0', 'fill1:1', 'stroke1:0', 'stroke1:1', 'stroke1:0', 'stroke1:1', 'hook1']);
+	});
+
 	it('clips the Map fill but not the following stroke pass across a cached redraw', async () => {
 		const mapPaths = customPaths(BAND_CLIP_FILL, true);
 		const scalarPaths = customPaths(BAND_CLIP_FILL, false);
@@ -1163,9 +1151,10 @@ describe('band-local drawing', () => {
 		for (const flags of [0, BAND_CLIP_FILL, BAND_CLIP_STROKE, BAND_CLIP_FILL | BAND_CLIP_STROKE]) {
 			it(`${maps ? 'Map' : 'scalar'} styles: preserves alpha and clipping with flags=${flags}`, async () => {
 				let fills = 0;
+				const fill = () => { fills++; return 'purple'; };
 				const f = makePlot({
 					count: 4,
-					bands: [{ series: [1, 3], fill: () => { fills++; return 'purple'; } }],
+					bands: [{ series: [1, 3], fill }],
 					paths: customPaths(flags, maps),
 					series: si => ({ alpha: si / 4, width: si % 2 ? 3 : 2, pxAlign: si == 4 ? 0 : 1, fill: maps ? null : 'silver', stroke: maps ? null : 'black' }),
 				});
@@ -1174,7 +1163,7 @@ describe('band-local drawing', () => {
 					for (const dir of [-1, 1]) {
 						if (dir == 1) {
 							f.events.length = 0;
-							f.u.setBand(0, { dir });
+							f.u.setBands([{ series: [1, 3], dir, fill }]);
 							f.u.redraw(false);
 							await Promise.resolve();
 						}
@@ -1197,7 +1186,7 @@ describe('band-local drawing', () => {
 								: e.kind == 'stroke' ? 'black' : e.si == 1 && flags != 0 ? 'purple' : 'silver';
 							assert.equal(e.style, style, 'Map-owned styles survive null series styles and split passes');
 						}
-						assert.deepEqual(f.builds, [0, 1, 1, 1, 1], 'cached paths are not regenerated');
+						assert.deepEqual(f.builds, dir == 1 ? [0, 2, 2, 2, 2] : [0, 1, 1, 1, 1]);
 						assert.equal(fills, flags == 0 ? 0 : dir == -1 ? 1 : 2, 'band fill callback never runs in the stroke pass');
 					}
 				}

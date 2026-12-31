@@ -65,7 +65,7 @@ describe('dense linear paths', () => {
 				} },
 			});
 			assert.equal(calls, 1);
-			assert.deepEqual(paths._isolated, span ? null : [0, 2, 4]);
+			assert.deepEqual(paths.isolated, span ? null : [0, 2, 4]);
 			const left = [[0, 8], [0, 1], [0, 7]];
 			assert.deepEqual(paths.stroke.log, span ? [['lineTo', ...left, [1, 6], [1, 5]]] : [
 				['lineTo', ...left], ['moveTo', [1, 6]], ['lineTo', [1, 5]],
@@ -161,6 +161,7 @@ describe('dense linear paths', () => {
 		assert.deepEqual(paths.fill.log, [
 			...paths.stroke.log.slice(0, -1), ['lineTo', [7, 7], [7, 5], [6, 5]],
 			['moveTo', [0, 8]], ['lineTo', [1, 1], [1, 5], [0, 5]],
+			['rect', [2.5, 3, 1, 2]],
 		]);
 	});
 
