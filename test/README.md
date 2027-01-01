@@ -188,7 +188,7 @@ It also checks callback argument optionality and rejects invalid return types.
 `test/gaps-types.ts` checks read-only gap lists and pairs, fixed intervals, and the mutable destination of `uPlot.addGap()`.
 It also covers read-only point indices, `undefined` from `points.show`, and nullish results from series and point paint callbacks.
 
-`test/axis-state-types.ts` checks that constructor axis options retain CSS font strings and optional values, while axis readback can expose parsed font tuples and normalized callbacks, including nested line styles.
+`test/axis-state-types.ts` checks that constructor axis options retain CSS font strings and optional values, while axis readback can expose parsed font tuples and normalized callbacks (including nested line styles and explicitly undefined callback results) even after a previously visible axis is hidden.
 
 Run the consumer type checks without adding a project dependency:
 

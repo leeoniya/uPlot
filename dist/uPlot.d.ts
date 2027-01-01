@@ -59,7 +59,7 @@ declare class uPlot {
 		[key: string]: uPlot.Scale;
 	};
 
-	/** Axis readback: visible axes are normalized during initialization. */
+	/** Axis readback: axes initialized while shown remain normalized when later hidden. */
 	readonly axes: uPlot.Axis.State[];
 
 	/** Current explicit or generated bands. Use setBands() to replace explicit bands. */
@@ -1537,21 +1537,22 @@ declare namespace uPlot {
 		export type ComputedFont = readonly [font: string, scaledSize?: number, cssSize?: number];
 
 		// Only these explicitly selected properties have been converted to callbacks.
-		// Other properties retain their input type and optionality.
-		type ComputedCallbacks<T, K extends keyof T> = Omit<T, K> & {
-			[P in K]-?: Extract<T[P], Function>;
+		// Other properties retain their input type and optionality. UndefinedResult
+		// selects properties for which explicit undefined overrides the default.
+		type WithUndefinedResult<F> = F extends (...args: infer A) => infer R ? (...args: A) => R | undefined : never;
+		type ComputedCallbacks<T, K extends keyof T, UndefinedResult extends K = never> = Omit<T, K> & {
+			[P in K]-?: P extends UndefinedResult ? WithUndefinedResult<T[P]> : Extract<T[P], Function>;
 		};
 
-		/** A visible axis after initialization, including normalized nested line styles. */
-		export type Computed = Omit<ComputedCallbacks<Axis, 'size' | 'space' | 'rotate' | 'incrs' | 'splits' | 'values' | 'stroke' | 'filter'>,
-			'show' | 'font' | 'labelFont' | 'emph' | 'grid' | 'ticks' | 'border'> & {
-			show: true;
+		/** An axis initialized while shown, including normalized nested line styles. Hiding it later does not undo normalization. */
+		export type Computed = Omit<ComputedCallbacks<Axis, 'size' | 'space' | 'rotate' | 'incrs' | 'splits' | 'values' | 'stroke' | 'filter', 'space' | 'rotate' | 'stroke'>,
+			'font' | 'labelFont' | 'emph' | 'grid' | 'ticks' | 'border'> & {
 			font?: ComputedFont | '';
 			labelFont?: ComputedFont | '';
 			emph?: Omit<Emphasis, 'font'> & { font?: ComputedFont | '' };
-			grid: ComputedCallbacks<Grid, 'stroke'>;
-			ticks: ComputedCallbacks<Ticks, 'stroke'>;
-			border: ComputedCallbacks<Border, 'stroke'>;
+			grid: ComputedCallbacks<Grid, 'stroke', 'stroke'>;
+			ticks: ComputedCallbacks<Ticks, 'stroke', 'stroke'>;
+			border: ComputedCallbacks<Border, 'stroke', 'stroke'>;
 		};
 
 		/** Initially hidden axes and the initial addSeries hooks can still expose input-shaped values. */

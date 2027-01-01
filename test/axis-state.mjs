@@ -49,6 +49,43 @@ describe('axis options and normalized readback', () => {
 			await Promise.resolve();
 			assert.deepEqual(x.font, ['18px serif', 18, 12]);
 			assert.equal(hidden.font, '13px serif');
+
+			// Hiding and showing a normalized axis do not restore input-shaped values.
+			for (const show of [false, undefined, true]) {
+				x.show = show;
+				plot.redraw(false, true);
+				await Promise.resolve();
+				assert.equal(x._show, show);
+				assert.deepEqual(x.font, ['18px serif', 18, 12]);
+				assert.equal(x.grid.stroke(plot, 0), '#ccc');
+			}
+		} finally {
+			plot.destroy();
+		}
+	});
+
+	it('normalizes explicitly undefined option values to callbacks returning undefined', async () => {
+		const plot = new uPlot({
+			width: 400, height: 300,
+			legend: { show: false }, cursor: { show: false },
+			series: [{}, {}], scales: { x: { time: false } },
+			axes: [{
+				space: undefined, rotate: undefined, stroke: undefined,
+				grid: { show: false, stroke: undefined },
+				ticks: { show: false, stroke: undefined },
+				border: { show: false, stroke: undefined },
+			}],
+		}, [[0, 1], [1, 2]], document.body);
+		try {
+			await Promise.resolve();
+			const axis = plot.axes[0];
+			assert.equal(axis.show, true);
+			assert.equal(axis.space(plot, 0, 0, 1, 400), undefined);
+			assert.equal(axis.rotate(plot, [], 0, 50), undefined);
+			assert.equal(axis.stroke(plot, 0), undefined);
+			assert.equal(axis.grid.stroke(plot, 0), undefined);
+			assert.equal(axis.ticks.stroke(plot, 0), undefined);
+			assert.equal(axis.border.stroke(plot, 0), undefined);
 		} finally {
 			plot.destroy();
 		}
