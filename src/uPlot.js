@@ -321,7 +321,7 @@ function cacheExtrema(target, min, max, minAbs) {
 		target.minAbs = minAbs;
 }
 
-function setXWindow(xs, range, idxs) {
+function setXWindow(xs, range, idxs, repeatedX = false) {
 	let last = xs.length - 1;
 	let i0 = xs[0] < range.min ? closestIdx(range.min, xs) : 0;
 	let i1 = xs[last] > range.max ? closestIdx(range.max, xs) : last;
@@ -332,6 +332,19 @@ function setXWindow(xs, range, idxs) {
 			i0++;
 		if (xs[i1] > range.max)
 			i1--;
+	}
+
+	// Faceted ascending X data may repeat the right boundary value.
+	if (repeatedX && i1 < last && xs[i1] == range.max && xs[i1 + 1] == range.max) {
+		let lo = i1 + 1, hi = last;
+		while (hi - lo > 1) {
+			let mid = lo + floor((hi - lo) / 2);
+			if (xs[mid] <= range.max)
+				lo = mid;
+			else
+				hi = mid;
+		}
+		i1 = lo;
 	}
 
 	idxs[0] = i0;
@@ -1995,7 +2008,7 @@ export default function uPlot(opts, data, then) {
 				let lo = 0, hi = (mode == 1 ? dataLen : ys[0].length) - 1;
 				if (mode == 1 || hi > 0 && s.facets[0].sorted == 1) {
 					if (mode == 2) {
-						setXWindow(ys[0], scales[s.facets[0].scale], idxs);
+						setXWindow(ys[0], scales[s.facets[0].scale], idxs, true);
 						ys = ys[1];
 					}
 
