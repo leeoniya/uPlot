@@ -59,8 +59,8 @@ declare class uPlot {
 		[key: string]: uPlot.Scale;
 	};
 
-	/** axes state & opts */
-	readonly axes: uPlot.Axis[];
+	/** Axis readback: visible axes are normalized during initialization. */
+	readonly axes: uPlot.Axis.State[];
 
 	/** Current explicit or generated bands. Use setBands() to replace explicit bands. */
 	readonly bands: readonly Readonly<uPlot.Band>[];
@@ -1531,6 +1531,31 @@ declare namespace uPlot {
 			/** length of tick in CSS pixels */
 			size?: number;
 		}
+
+		/** The scaled font string, scaled pixel size and original CSS pixel size.
+		 * Fonts without a px size have only the string. */
+		export type ComputedFont = readonly [font: string, scaledSize?: number, cssSize?: number];
+
+		// Only these explicitly selected properties have been converted to callbacks.
+		// Other properties retain their input type and optionality.
+		type ComputedCallbacks<T, K extends keyof T> = Omit<T, K> & {
+			[P in K]-?: Extract<T[P], Function>;
+		};
+
+		/** A visible axis after initialization, including normalized nested line styles. */
+		export type Computed = Omit<ComputedCallbacks<Axis, 'size' | 'space' | 'rotate' | 'incrs' | 'splits' | 'values' | 'stroke' | 'filter'>,
+			'show' | 'font' | 'labelFont' | 'emph' | 'grid' | 'ticks' | 'border'> & {
+			show: true;
+			font?: ComputedFont | '';
+			labelFont?: ComputedFont | '';
+			emph?: Omit<Emphasis, 'font'> & { font?: ComputedFont | '' };
+			grid: ComputedCallbacks<Grid, 'stroke'>;
+			ticks: ComputedCallbacks<Ticks, 'stroke'>;
+			border: ComputedCallbacks<Border, 'stroke'>;
+		};
+
+		/** Initially hidden axes and the initial addSeries hooks can still expose input-shaped values. */
+		export type State = Axis | Computed;
 	}
 
 	export interface Axis {
