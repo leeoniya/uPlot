@@ -2178,6 +2178,13 @@ function refineGaps({ u, si, series, paths, idx0, idx1 }, gaps) {
 		if (!same) paths.isolated = null;
 	}
 }
+function pixelFor(scale, dim, off, vertical, pxRound) {
+	const flip = vertical ? scale.dir != -1 : scale.dir == -1;
+	return (val) => {
+		let pct = scale.valToPct(val);
+		return pxRound(off + dim * (flip ? 1 - pct : pct));
+	};
+}
 function lineBuilder(opts, draw) {
 	return (u, si, idx0, idx1) => {
 		return orient(u, si, (series, xs, ys, sx, sy, valToPosX, valToPosY, xOff, yOff, xDim, yDim, moveTo, lineTo, rect, arc, bezierCurveTo) => {
@@ -2186,9 +2193,10 @@ function lineBuilder(opts, draw) {
 			idx1 = lastValidIdx(ys, idx0, idx1);
 			const pxRound = series.pxRound;
 			const align = opts?.alignGaps ?? series.alignGaps ?? 0;
-			const pixelForX = (val) => pxRound(valToPosX(val, sx, xDim, xOff));
-			const pixelForY = (val) => pxRound(valToPosY(val, sy, yDim, yOff));
-			const dir = sx.dir * (sx.ori == 0 ? 1 : -1);
+			const xIsH = sx.ori == 0;
+			const pixelForX = pixelFor(sx, xDim, xOff, !xIsH, pxRound);
+			const pixelForY = pixelFor(sy, yDim, yOff, xIsH, pxRound);
+			const dir = sx.dir * (xIsH ? 1 : -1);
 			const first = dir == 1 ? idx0 : idx1;
 			const last = dir == 1 ? idx1 : idx0;
 			const paths = {
@@ -2488,12 +2496,14 @@ function points(opts) {
 				ctx.lineJoin = "round";
 				ctx.setLineDash(points.dash ?? EMPTY_ARR);
 			}
+			const pixelForX = pixelFor(scaleX, xDim, xOff, !horizontal, pxRound);
+			const pixelForY = pixelFor(scaleY, yDim, yOff, horizontal, pxRound);
 			const drawPoint = (pi) => {
 				const xVal = dataX[pi];
 				const yVal = dataY[pi];
 				if (xVal == null || yVal == null || sizeRange == null && (xVal < scaleX.min || xVal > scaleX.max || yVal < scaleY.min || yVal > scaleY.max)) return;
-				let x = pxRound(valToPosX(xVal, scaleX, xDim, xOff));
-				let y = pxRound(valToPosY(yVal, scaleY, yDim, yOff));
+				let x = pixelForX(xVal);
+				let y = pixelForY(yVal);
 				if (sizeRange != null && (x < xMin || x > xMax || y < yMin || y > yMax)) return;
 				let rad = +defaultRad;
 				if (sizes != null) {
@@ -2856,6 +2866,7 @@ function bars(opts) {
 			let paintWidth = each != null && strokeWidth > 0 ? roundDec(series.width * pxRatio, 3) : 0;
 			let radVal = valRadius * barWid;
 			let radBase = baseRadius * barWid;
+			let halfStroke = floor(strokeWidth / 2);
 			for (let i = _dirX == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += _dirX) {
 				let yVal = yValue(dataY, i);
 				if (yVal == null) continue;
@@ -2866,15 +2877,16 @@ function bars(opts) {
 				let xPos = xToPos(xVal, scaleX, xDim, xOff);
 				let yPos = valToPosY(yVal, scaleY, yDim, yOff);
 				let lft = pxRound(xPos - xShift);
-				let btm = pxRound(max(yPos, fillToY));
-				let top = pxRound(min(yPos, fillToY));
-				let barHgt = btm - top;
-				let rv = yPos < fillToY ? radVal : radBase;
-				let rb = yPos < fillToY ? radBase : radVal;
+				let up = yPos < fillToY;
+				let btm = pxRound(up ? fillToY : yPos);
+				let top = pxRound(up ? yPos : fillToY);
+				let rv = up ? radVal : radBase;
+				let rb = up ? radBase : radVal;
 				const group = single ?? colors.group(i);
 				if (group.path == null) continue;
-				let rectTop = top + floor(strokeWidth / 2);
-				let rectHgt = max(0, barHgt - strokeWidth);
+				let rectTop = top + halfStroke;
+				let rectHgt = btm - top - strokeWidth;
+				if (rectHgt <= 0) rectHgt = 0;
 				rect(group.path, lft, rectTop, barWid, rectHgt, rv, rb);
 				if (each != null) {
 					let w = group.stroke == null ? 0 : paintWidth;
@@ -5085,7 +5097,7 @@ function uPlot(opts, data, then) {
 		let _min = sc._min, _max = sc._max, pct = pos / dim;
 		let sv = _min + (_max - _min) * pct;
 		let distr = sc.distr;
-		return distr == 3 ? pow(10, sv) : distr == 4 ? sinh(sv, sc._asinh) : distr == 100 ? sc.bwd(sv) : sv;
+		return distr == 3 ? 10 ** sv : distr == 4 ? sinh(sv, sc._asinh) : distr == 100 ? sc.bwd(sv) : sv;
 	}
 	function closestIdxFromXpos(pos, can) {
 		let v = posToVal(pos, xScaleKey, can);

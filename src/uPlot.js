@@ -33,7 +33,6 @@ import {
 	min,
 	max,
 	clamp,
-	pow,
 	asinh,
 	sinh,
 	log10,
@@ -2995,8 +2994,9 @@ export default function uPlot(opts, data, then) {
 
 		let distr = sc.distr;
 
+		// Using ** instead of a pow() call lets V8 keep even the linear result unboxed.
 		return (
-			distr == 3 ? pow(10, sv) :
+			distr == 3 ? 10 ** sv :
 			distr == 4 ? sinh(sv, sc._asinh) :
 			distr == 100 ? sc.bwd(sv) :
 			sv

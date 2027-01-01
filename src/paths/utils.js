@@ -209,6 +209,15 @@ function refineGaps({u, si, series, paths, idx0, idx1}, gaps) {
 	}
 }
 
+// Resolve direction once per path and round before the fractional position can be boxed.
+export function pixelFor(scale, dim, off, vertical, pxRound) {
+	const flip = vertical ? scale.dir != -1 : scale.dir == -1;
+	return val => {
+		let pct = scale.valToPct(val);
+		return pxRound(off + dim * (flip ? 1 - pct : pct));
+	};
+}
+
 // Builders emit geometry in drawing order; gap callbacks receive ascending data indices.
 export function lineBuilder(opts, draw) {
 	return (u, si, idx0, idx1) => {
@@ -220,9 +229,10 @@ export function lineBuilder(opts, draw) {
 
 			const pxRound = series.pxRound;
 			const align = opts?.alignGaps ?? series.alignGaps ?? 0;
-			const pixelForX = val => pxRound(valToPosX(val, sx, xDim, xOff));
-			const pixelForY = val => pxRound(valToPosY(val, sy, yDim, yOff));
-			const dir = sx.dir * (sx.ori == 0 ? 1 : -1);
+			const xIsH = sx.ori == 0;
+			const pixelForX = pixelFor(sx, xDim, xOff, !xIsH, pxRound);
+			const pixelForY = pixelFor(sy, yDim, yOff, xIsH, pxRound);
+			const dir = sx.dir * (xIsH ? 1 : -1);
 			const first = dir == 1 ? idx0 : idx1;
 			const last = dir == 1 ? idx1 : idx0;
 

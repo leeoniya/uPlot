@@ -1,4 +1,4 @@
-import { orient, rectH, pxOffset } from './utils.js';
+import { orient, pixelFor, rectH, pxOffset } from './utils.js';
 import { clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
 import { dispCache, colorAt, colorPaths, dispReader } from './disp.js';
 
@@ -72,6 +72,9 @@ export function points(opts) {
 				ctx.setLineDash(points.dash ?? EMPTY_ARR);
 			}
 
+			const pixelForX = pixelFor(scaleX, xDim, xOff, !horizontal, pxRound);
+			const pixelForY = pixelFor(scaleY, yDim, yOff, horizontal, pxRound);
+
 			const drawPoint = pi => {
 				const xVal = dataX[pi];
 				const yVal = dataY[pi];
@@ -80,8 +83,8 @@ export function points(opts) {
 					yVal < scaleY.min || yVal > scaleY.max))
 					return;
 
-				let x = pxRound(valToPosX(xVal, scaleX, xDim, xOff));
-				let y = pxRound(valToPosY(yVal, scaleY, yDim, yOff));
+				let x = pixelForX(xVal);
+				let y = pixelForY(yVal);
 
 				// Compare mapped centers to avoid extrapolating nonlinear inverse transforms.
 				if (sizeRange != null && (x < xMin || x > xMax || y < yMin || y > yMax))

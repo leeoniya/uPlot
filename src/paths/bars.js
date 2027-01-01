@@ -1,4 +1,4 @@
-import { abs, floor, min, max, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
+import { abs, floor, min, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
 import { orient } from './utils.js';
 import { dispCache, colorPaths, paintPaths, dispReader, arrayValue } from './disp.js';
 
@@ -165,6 +165,7 @@ export function bars(opts) {
 			let paintWidth = each != null && strokeWidth > 0 ? roundDec(series.width * pxRatio, 3) : 0;
 			let radVal = valRadius * barWid;
 			let radBase = baseRadius * barWid;
+			let halfStroke = floor(strokeWidth / 2);
 
 			for (let i = _dirX == 1 ? idx0 : idx1; i >= idx0 && i <= idx1; i += _dirX) {
 				let yVal = yValue(dataY, i);
@@ -186,20 +187,21 @@ export function bars(opts) {
 				let yPos = valToPosY(yVal, scaleY, yDim, yOff);
 
 				let lft = pxRound(xPos - xShift);
-				let btm = pxRound(max(yPos, fillToY));
-				let top = pxRound(min(yPos, fillToY));
-				// this includes the stroke
-				let barHgt = btm - top;
+				let up = yPos < fillToY;
+				let btm = pxRound(up ? fillToY : yPos);
+				let top = pxRound(up ? yPos : fillToY);
 
-				let rv = yPos < fillToY ? radVal : radBase;
-				let rb = yPos < fillToY ? radBase : radVal;
+				let rv = up ? radVal : radBase;
+				let rb = up ? radBase : radVal;
 
 				const group = single ?? colors.group(i);
 				if (group.path == null)
 					continue;
 
-				let rectTop = top + floor(strokeWidth / 2);
-				let rectHgt = max(0, barHgt - strokeWidth);
+				let rectTop = top + halfStroke;
+				let rectHgt = btm - top - strokeWidth;
+				if (rectHgt <= 0)
+					rectHgt = 0;
 				rect(group.path, lft, rectTop, barWid, rectHgt, rv, rb);
 
 				if (each != null) {
