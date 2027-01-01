@@ -591,15 +591,11 @@ export function isObj(v) {
 
 const __proto__ = "__proto__";
 
-const notNullish = v => v != null;
-
 export function copy(o) {
 	let out;
 
 	if (isArr(o)) {
-		let val = o.find(notNullish);
-
-		if (isArr(val) || isObj(val)) {
+		if (o.some(v => isArr(v) || isObj(v) || ArrayBuffer.isView(v))) {
 			out = Array(o.length);
 			for (let i = 0; i < o.length; i++)
 				out[i] = copy(o[i]);
@@ -630,7 +626,7 @@ export function assign(targ) {
 
 		for (let key in src) {
 			if (key != __proto__) {
-				if (isObj(targ[key]))
+				if (isObj(targ[key]) && isObj(src[key]))
 					assign(targ[key], src[key]);
 				else
 					targ[key] = copy(src[key]);

@@ -63,4 +63,23 @@ describe('option helpers', () => {
 		target.series[1].values[0] = 9;
 		assert.equal(source.series[1].values[0], 1);
 	});
+
+	it('replaces nested options with non-object values instead of merging into them', () => {
+		assert.deepEqual(assign({ range: { min: { soft: 5 } } }, { range: null }), { range: null });
+		assert.deepEqual(assign({ points: { size: 4 } }, { points: false }), { points: false });
+		assert.deepEqual(assign({ label: { text: 'a' } }, { label: 'hi' }), { label: 'hi' });
+		assert.deepEqual(assign({ range: { min: 0 } }, { range: [0, 10] }), { range: [0, 10] });
+	});
+
+	it('deep-copies containers that follow primitive array entries', () => {
+		const source = { series: [null, 1, { points: { size: 4 } }, new Float32Array([1, 2])] };
+		const result = assign({}, source);
+		assert.notEqual(result.series[2], source.series[2]);
+		assert.notEqual(result.series[2].points, source.series[2].points);
+		assert.notEqual(result.series[3].buffer, source.series[3].buffer);
+		result.series[2].points.size = 9;
+		result.series[3][0] = 9;
+		assert.equal(source.series[2].points.size, 4);
+		assert.equal(source.series[3][0], 1);
+	});
 });
