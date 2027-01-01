@@ -34,7 +34,6 @@ import {
 	max,
 	clamp,
 	asinh,
-	sinh,
 	log10,
 	log2,
 	closestIdx,
@@ -187,7 +186,7 @@ import { bars     } from './paths/bars.js';
 import { monotoneCubic     as spline  } from './paths/monotoneCubic.js';
 import { catmullRomCentrip as spline2 } from './paths/catmullRomCentrip.js';
 
-import { addGap, clipGaps, addIsolated, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CLIP_STROKE, BAND_TO_SCALE } from './paths/utils.js';
+import { addGap, clipGaps, addIsolated, getVal, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CLIP_STROKE, BAND_TO_SCALE } from './paths/utils.js';
 
 import {
 	seriesIdxMatcher,
@@ -2973,34 +2972,9 @@ export default function uPlot(opts, data, then) {
 		let sc = scales[scale];
 
 		// Use the same rounded rectangle as valToPos(), including before a pending resize commits.
-		if (can)
-			pos -= sc.ori == 1 ? plotTop : plotLft;
-
-		let dim = can ? plotWid : plotWidCss;
-
-		if (sc.ori == 1) {
-			dim = can ? plotHgt : plotHgtCss;
-			pos = dim - pos;
-		}
-
-		if (sc.dir == -1)
-			pos = dim - pos;
-
-		let _min = sc._min,
-			_max = sc._max,
-			pct = pos / dim;
-
-		let sv = _min + (_max - _min) * pct;
-
-		let distr = sc.distr;
-
-		// Using ** instead of a pow() call lets V8 keep even the linear result unboxed.
-		return (
-			distr == 3 ? 10 ** sv :
-			distr == 4 ? sinh(sv, sc._asinh) :
-			distr == 100 ? sc.bwd(sv) :
-			sv
-		);
+		return sc.ori == 1 ?
+			getVal(can ? pos - plotTop : pos, sc, can ? plotHgt : plotHgtCss) :
+			getVal(can ? pos - plotLft : pos, sc, can ? plotWid : plotWidCss);
 	}
 
 	function closestIdxFromXpos(pos, can) {

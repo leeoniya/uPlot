@@ -2138,6 +2138,17 @@ var uPlot = (function() {
 			if (!same) paths.isolated = null;
 		}
 	}
+	function getVal(pos, scale, dim) {
+		if (scale.ori == 1) pos = dim - pos;
+		if (scale.dir == -1) pos = dim - pos;
+		return pctToVal(scale, pos / dim);
+	}
+	function pctToVal(scale, pct) {
+		let _min = scale._min;
+		let sv = _min + (scale._max - _min) * pct;
+		let distr = scale.distr;
+		return distr == 3 ? 10 ** sv : distr == 4 ? sinh(sv, scale._asinh) : distr == 100 ? scale.bwd(sv) : sv;
+	}
 	function pixelFor(scale, dim, off, vertical, pxRound) {
 		const flip = vertical ? scale.dir != -1 : scale.dir == -1;
 		return (val) => {
@@ -2570,7 +2581,7 @@ var uPlot = (function() {
 	}
 	function linear(opts) {
 		return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
-			const { u, series, paths, xs, ys, first, last, dir, xDim, sx, filled } = line;
+			const { u, series, paths, xs, ys, first, last, dir, xDim, xOff, sx, filled } = line;
 			const stop = last + dir;
 			const stroke = paths.stroke = new Path2D();
 			let split = series.spanGaps ? false : null;
@@ -2585,7 +2596,7 @@ var uPlot = (function() {
 					let startPath = run == first ? lineTo : moveTo;
 					while (i != stop) {
 						let start = i, accX = x;
-						let limit = u.posToVal(accX + dir, sx.key, true);
+						let limit = getVal(accX + dir - xOff, sx, xDim);
 						if (stride >= 8) {
 							let probe = i + stride;
 							if (probe < stop && xs[probe] < limit) i = probe;
@@ -5001,17 +5012,7 @@ var uPlot = (function() {
 		}
 		function posToVal(pos, scale, can) {
 			let sc = scales[scale];
-			if (can) pos -= sc.ori == 1 ? plotTop : plotLft;
-			let dim = can ? plotWid : plotWidCss;
-			if (sc.ori == 1) {
-				dim = can ? plotHgt : plotHgtCss;
-				pos = dim - pos;
-			}
-			if (sc.dir == -1) pos = dim - pos;
-			let _min = sc._min, _max = sc._max, pct = pos / dim;
-			let sv = _min + (_max - _min) * pct;
-			let distr = sc.distr;
-			return distr == 3 ? 10 ** sv : distr == 4 ? sinh(sv, sc._asinh) : distr == 100 ? sc.bwd(sv) : sv;
+			return sc.ori == 1 ? getVal(can ? pos - plotTop : pos, sc, can ? plotHgt : plotHgtCss) : getVal(can ? pos - plotLft : pos, sc, can ? plotWid : plotWidCss);
 		}
 		function closestIdxFromXpos(pos, can) {
 			return closestIdx(posToVal(pos, xScaleKey, can), data[0], i0, i1);

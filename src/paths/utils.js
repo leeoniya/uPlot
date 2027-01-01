@@ -1,4 +1,4 @@
-import { firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, isArr, EMPTY_ARR } from "../utils.js";
+import { firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, isArr, sinh, EMPTY_ARR } from "../utils.js";
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -207,6 +207,31 @@ function refineGaps({u, si, series, paths, idx0, idx1}, gaps) {
 		if (!same)
 			paths.isolated = null;
 	}
+}
+
+// Accept plot-relative positions and keep the two steps small enough for
+// V8's Maglev to inline both in the dense column loop.
+export function getVal(pos, scale, dim) {
+	if (scale.ori == 1)
+		pos = dim - pos;
+	if (scale.dir == -1)
+		pos = dim - pos;
+
+	return pctToVal(scale, pos / dim);
+}
+
+function pctToVal(scale, pct) {
+	let _min = scale._min;
+	let sv = _min + (scale._max - _min) * pct;
+	let distr = scale.distr;
+
+	// Using ** instead of a pow() call lets V8 keep even the linear result unboxed.
+	return (
+		distr == 3 ? 10 ** sv :
+		distr == 4 ? sinh(sv, scale._asinh) :
+		distr == 100 ? scale.bwd(sv) :
+		sv
+	);
 }
 
 // Resolve direction once per path and round before the fractional position can be boxed.

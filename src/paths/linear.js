@@ -1,4 +1,4 @@
-import { lineBuilder, resolveGaps } from './utils.js';
+import { getVal, lineBuilder, resolveGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
@@ -47,7 +47,7 @@ function scanBucket(dataY, i, end, dir, bucket) {
 
 export function linear(opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
-		const { u, series, paths, xs, ys, first, last, dir, xDim, sx, filled } = line;
+		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff, sx, filled } = line;
 
 		const stop = last + dir;
 		const stroke = paths.stroke = new Path2D();
@@ -69,7 +69,7 @@ export function linear(opts) {
 				// Find each column's index range in X, keeping projections out of the Y extrema scan.
 				while (i != stop) {
 					let start = i, accX = x;
-					let limit = u.posToVal(accX + dir, sx.key, true);
+					let limit = getVal(accX + dir - xOff, sx, xDim);
 
 					// Aligned X is ascending. A probe below the limit also bounds every skipped value.
 					if (stride >= 8) {
