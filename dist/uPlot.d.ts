@@ -1558,13 +1558,13 @@ declare namespace uPlot {
 		/** Emphasize selected tick labels, ticks and grid lines. */
 		emph?: Axis.Emphasis;
 
-		/** font-size multiplier for multi-line axis values (similar to CSS line-height: 1.5em) */
+		/** font-size multiplier for multi-line axis values and titles (similar to CSS line-height: 1.5em) */
 		lineGap?: number; // 1.5
 
 		/** color of axis label & values */
 		stroke?: Axis.Stroke;
 
-		/** Axis title. Without a title, the axis reserves no title space. */
+		/** Axis title. Without a title, the axis reserves no title space. Lines split at "\n" stack away from the plot, and labelSize must fit them all. */
 		label?: Axis.Label;
 
 		/**
