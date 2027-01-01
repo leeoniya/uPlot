@@ -120,7 +120,11 @@ The adapters use [`hover(options)`](https://cdn.jsdelivr.net/npm/swiftplot@0.25.
 The single-chart adapter’s `snap` callback selects the nearest source timestamp, not a vertex from the reduced path.
 In 0.25.1, the [tooltip](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/features/tooltip.js) shows the series label and value in separate cells.
 
-The [sine stream](../../bench/SwiftPlot-sine-stream.html) still uses `area({x, y})` for the fill to zero and `line()` for the stroke. Each frame supplies fresh typed-array views to `update()` without copying the buffers.
+The [sine stream](../../bench/SwiftPlot-sine-stream.html) uses `area({x, y})` for the fill to zero and `line()` for the stroke.
+The chart shows the initial data until you select a stream mode.
+**Start stream (new arrays)** creates seven new numeric arrays per update, as in the uPlot demo.
+**Start stream (reuse buffers)** passes new views of the same seven `Float64Array` buffers to `update()`.
+SwiftPlot compares the column references to detect changes.
 The [heatmap demo](../../demos/heatmap-cells-swiftplot.js) uses `onHover()`, not the tooltip. Its [Canvas 2D renderer](https://cdn.jsdelivr.net/npm/swiftplot@0.25.1/dist/marks/heatmap.js) still skips nonfinite cells and selects the highest finite value per raster pixel.
 The color lookup and `hit.row` both use that cell. A pixel with no finite cell stays transparent and returns no hit.
 

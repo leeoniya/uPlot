@@ -8,13 +8,15 @@
 	<body>
 		<h3>6 series × 600 points per frame (SwiftPlot)</h3>
 		<p>Same workload as the <a href="../demos/sine-stream.html">uPlot sine stream</a>.</p>
+		<button type="button" id="allocate">Start stream (new arrays)</button>
+		<button type="button" id="reuse">Start stream (reuse buffers)</button>
 		<div id="chart"></div>
 		<script type="module">
 			import {area, hover, legend, line, plot, time} from 'https://esm.sh/swiftplot@0.25.1?bundle&target=es2022&exports=area,hover,legend,line,plot,time';
 
+			let inPlace = null;
 			const count = 600, last = count - 1, interval = 5 * 60 * 1000;
 			const start = Math.floor(Date.now() / 1000) * 1000;
-			const xs = Float64Array.from({length: count}, (_, i) => start + i * interval);
 			const sine = i => Math.sin(i / 16) * 5;
 
 			let spare;
@@ -41,26 +43,67 @@
 				return next < min || next > max ? Math.max(min, Math.min(max, value - delta)) : next;
 			}
 
-			function seedWalk(value, min, max) {
-				return Float64Array.from({length: count}, () => value = walk(value, min, max));
+			function randomWalk(steps, value, min, max) {
+				const points = [];
+				for (let i = 0; i < steps; i++) {
+					value = walk(value, min, max);
+					points.push(value);
+				}
+				return points;
 			}
+
+			let data = [
+				Array.from({length: count}, (_, i) => start + i * interval),
+				Array.from({length: count}, (_, i) => sine(i)),
+				randomWalk(count, -4, -6, 1),
+				randomWalk(count, -2, -6, 1),
+				randomWalk(count,  0, -2, 2),
+				randomWalk(count,  2, -1, 6),
+				randomWalk(count,  4, -1, 6),
+			];
 
 			// As in the original, the first two walks start with a ceiling of 1 and stream with a ceiling of -1.
 			const series = [
-				{label: 'Sine', color: 'red', fill: 'rgba(255,0,0,0.1)', ys: Float64Array.from({length: count}, (_, i) => sine(i))},
-				{label: '_1', color: 'green', fill: '#4caf505e', ys: seedWalk(-4, -6, 1), min: -6, max: -1},
-				{label: '_2', color: 'blue', fill: '#0000ff20', ys: seedWalk(-2, -6, 1), min: -6, max: -1},
-				{label: '_3', color: 'orange', fill: '#ffa5004f', ys: seedWalk(0, -2, 2), min: -2, max: 2},
-				{label: '_4', color: 'magenta', fill: '#ff00ff20', ys: seedWalk(2, -1, 6), min: -1, max: 6},
-				{label: '_5', color: 'purple', fill: '#80008020', ys: seedWalk(4, -1, 6), min: -1, max: 6},
+				{label: 'Sine', color: 'red', fill: 'rgba(255,0,0,0.1)'},
+				{label: '_1', color: 'green', fill: '#4caf505e', min: -6, max: -1},
+				{label: '_2', color: 'blue', fill: '#0000ff20', min: -6, max: -1},
+				{label: '_3', color: 'orange', fill: '#ffa5004f', min: -2, max: 2},
+				{label: '_4', color: 'magenta', fill: '#ff00ff20', min: -1, max: 6},
+				{label: '_5', color: 'purple', fill: '#80008020', min: -1, max: 6},
 			];
 
+			function shiftCopy(col, value) {
+				// Return an ordinary array even on the first update after buffer reuse.
+				return Array.prototype.slice.call(col, 1).concat(value);
+			}
+
+			function shiftIn(col, value) {
+				// SwiftPlot needs a fresh view to detect changes to a reused buffer.
+				const next = Array.isArray(col) ? new Float64Array(col) : col.subarray();
+				next.copyWithin(0, 1);
+				next[last] = value;
+				return next;
+			}
+
+			function getData(index) {
+				const advance = inPlace ? shiftIn : shiftCopy;
+				const next = inPlace ? data : [];
+				next[0] = advance(data[0], start + index * interval);
+				next[1] = advance(data[1], sine(index));
+				for (let i = 2; i < data.length; i++) {
+					const {min, max} = series[i - 1];
+					const value = data[i][last];
+					next[i] = advance(data[i], inPlace ? walk(value, min, max) : randomWalk(1, value, min, max));
+				}
+				return next;
+			}
+
 			function frame() {
-				// A fresh view tells SwiftPlot that the column changed without copying its buffer.
-				const x = xs.subarray();
+				const x = data[0];
 				const marks = [];
-				for (const {label, color, fill, ys} of series) {
-					const y = ys.subarray();
+				for (let i = 0; i < series.length; i++) {
+					const {label, color, fill} = series[i];
+					const y = data[i + 1];
 					// line({fill}) shades to the plot bottom. area({y}) shades to zero.
 					marks.push(area({x, y, group: label, color: fill}), line({x, y, group: label, label, color, width: 1}));
 				}
@@ -68,6 +111,7 @@
 			}
 
 			function nearestX(x) {
+				const xs = data[0];
 				let lo = 0, hi = last;
 				while (lo < hi) {
 					const mid = (lo + hi) >>> 1;
@@ -79,8 +123,8 @@
 
 			const chart = plot(document.getElementById('chart'), {
 				width: 1920, height: 600,
-				// SwiftPlot time axes have no pixel spacing or tick count hint.
-				x: time({label: '', utc: false}),
+				// SwiftPlot takes a calendar interval instead of a pixel spacing hint.
+				x: time({label: '', utc: false, unit: 'hour', every: 12}),
 				y: {label: '', domain: [-6, 6]},
 				use: [legend(), hover({mode: 'x', title: x => new Date(x).toLocaleString(), value: y => y.toFixed(2),
 					snap: nearestX,
@@ -90,19 +134,25 @@
 
 			let index = last;
 			function update() {
-				index++;
-				xs.copyWithin(0, 1);
-				xs[last] = start + index * interval;
-				for (let i = 0; i < series.length; i++) {
-					const {ys, min, max} = series[i];
-					const next = i === 0 ? sine(index) : walk(ys[last], min, max);
-					ys.copyWithin(0, 1);
-					ys[last] = next;
-				}
+				data = getData(++index);
 				chart.update(frame());
 				requestAnimationFrame(update);
 			}
-			requestAnimationFrame(update);
+
+			const allocate = document.getElementById('allocate');
+			const reuse = document.getElementById('reuse');
+
+			function startStream(mutable) {
+				if (inPlace === null)
+					requestAnimationFrame(update);
+
+				inPlace = mutable;
+				allocate.disabled = !mutable;
+				reuse.disabled = mutable;
+			}
+
+			allocate.onclick = () => startStream(false);
+			reuse.onclick = () => startStream(true);
 		</script>
 	</body>
 </html>

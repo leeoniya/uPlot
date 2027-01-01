@@ -4,43 +4,66 @@ import {it} from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {Window} from 'happy-dom';
 import {withSeededRandom} from '../../scripts/withSeededRandom.mjs';
+import {frames, reference, streamDemo} from '../helpers/sine-stream.mjs';
 
-const clock = {now: () => 1700000000123};
-
-function script(file) {
-	const html = readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
-	return Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g), m => m[1]).join('\n');
-}
-
-// Capture the initial window and three updates at each vendor's public API.
-async function frames(file, vendor) {
-	const code = script(file);
-	const result = [];
-	let next;
-	await withSeededRandom(() => {
-		runInNewContext(code, {
-			...vendor(columns => result.push(structuredClone(columns))), Math, Date: clock,
-			document: {body: {}, getElementById: () => ({getContext: () => ({})})},
-			requestAnimationFrame: callback => { next = callback; },
-		});
-		next(); next();
-	});
-	assert.equal(result.length, 4);
-	return result;
-}
-
-function reference() {
-	return frames('demos/sine-stream.html', capture => ({uPlot: class {
-		constructor(options, data) {
-			assert.deepEqual([...options.scales.y.range], [-6, 6]);
-			assert.deepEqual(structuredClone(options.axes), [{space: 300}]);
-			this.setData(data);
+function bufferCheck() {
+	let previous, columns;
+	return (data, inPlace) => {
+		const current = Object.values(data);
+		assert.equal(current.length, 7);
+		if (previous) {
+			assert.equal(data === previous, inPlace, 'data container');
+			current.forEach((col, i) => assert.equal(col === columns[i], inPlace, `column ${i}`));
 		}
-		setData([xs, ...ys]) { capture([xs.map(t => t * 1000), ...ys]); }
-	}}));
+		previous = data;
+		columns = current;
+	};
 }
 
-it('uses native time ticks and fixed Y bounds on the same rolling windows in Chart.js and ECharts', async () => {
+it('toggles sine stream buffer reuse without changing the rolling windows', async () => {
+	const check = bufferCheck();
+	const actual = await frames('demos/sine-stream.html', (capture, isMutable) => ({
+		uPlot: class {
+			constructor(options, data) { this.setData(data); }
+			setData(data) {
+				check(data, isMutable());
+				const [xs, ...ys] = data;
+				capture([xs.map(t => t * 1000), ...ys]);
+			}
+		},
+	}), true);
+	assert.deepEqual(actual, await reference());
+});
+
+it('switches Chart.js between new arrays and in-place updates to each point', async () => {
+	let previous;
+	const actual = await frames('bench/Chart.js4-sine-stream.html', (capture, isMutable) => ({Chart: class {
+		constructor(ctx, config) { this.data = config.data; this.update(); }
+		update(mode) {
+			const series = this.data.datasets.map(d => d.data);
+			if (previous) {
+				assert.equal(mode, 'none');
+				series.forEach((points, i) => {
+					const {array, refs} = previous[i];
+					assert.equal(points === array, isMutable());
+					if (isMutable())
+						points.forEach((p, j) => assert.equal(p, refs[j]));
+					else {
+						for (let j = 1; j < refs.length; j++) assert.equal(points[j - 1], refs[j]);
+						assert.ok(!refs.includes(points.at(-1)));
+					}
+				});
+			}
+			previous = series.map(array => ({array, refs: array.slice()}));
+			const xs = series[0].map(p => p.x);
+			for (const points of series) assert.deepEqual(points.map(p => p.x), xs);
+			capture([xs, ...series.map(points => points.map(p => p.y))]);
+		}
+	}}), true);
+	assert.deepEqual(actual, await reference());
+});
+
+it('uses aligned time ticks and fixed Y bounds on the same rolling windows in Chart.js and ECharts', async () => {
 	const expected = await reference();
 	const chartjs = await frames('bench/Chart.js4-sine-stream.html', capture => ({Chart: class {
 		constructor(ctx, config) { Object.assign(this, config); this.update(); }
@@ -52,10 +75,18 @@ it('uses native time ticks and fixed Y bounds on the same rolling windows in Cha
 			assert.equal(this.options.parsing, false);
 			assert.equal(this.options.spanGaps, undefined);
 			assert.equal(this.options.layout?.padding, undefined);
-			assert.deepEqual(structuredClone(this.options.scales), {
-				x: {type: 'time', ticks: {autoSkipPadding: 300}, stacked: false},
-				y: {type: 'linear', min: -6, max: 6, stacked: false},
-			});
+			const {afterBuildTicks, ...x} = this.options.scales.x;
+			assert.deepEqual(structuredClone(x), {type: 'time', time: {unit: 'hour'}, stacked: false});
+			assert.deepEqual(structuredClone(this.options.scales.y), {type: 'linear', min: -6, max: 6, stacked: false});
+			const first = new Date(xs[0]);
+			first.setMinutes(0, 0, 0);
+			const ticks = [];
+			for (let value = +first; value <= xs.at(-1); value += 3600000)
+				if (value >= xs[0]) ticks.push({value});
+			const scale = {width: 1890, ticks};
+			afterBuildTicks(scale);
+			assert.ok(scale.ticks.length === 4 || scale.ticks.length === 5);
+			assert.deepEqual(scale.ticks, ticks.filter(t => new Date(t.value).getHours() % 12 === 0));
 			for (const dataset of datasets) {
 				assert.equal(dataset.spanGaps, undefined);
 				assert.deepEqual(dataset.data.map(p => p.x), xs);
@@ -63,8 +94,9 @@ it('uses native time ticks and fixed Y bounds on the same rolling windows in Cha
 			capture([xs, ...datasets.map(d => d.data.map(p => p.y))]);
 		}
 	}}));
-	const echarts = await frames('bench/ECharts5-sine-stream.html', capture => ({echarts: {
+	const echarts = await frames('bench/ECharts5-sine-stream.html', (capture, isMutable) => ({echarts: {
 		init() {
+			const check = bufferCheck();
 			const left = 288, width = 1440;
 			let keys, dates, splitNumber;
 			return {
@@ -86,6 +118,7 @@ it('uses native time ticks and fixed Y bounds on the same rolling windows in Cha
 						return;
 					}
 					else assert.ok(splitNumber);
+					check(dataset.source, isMutable());
 					capture(keys.map(k => dataset.source[k]));
 				},
 			};
@@ -102,7 +135,8 @@ it('draws the rolling D3 window with width-based time ticks and a fixed zero bas
 	const window = new Window();
 	t.after(() => window.close());
 	const {document} = window;
-	document.body.innerHTML = '<canvas id="chart"></canvas><div class="legend"></div>';
+	const demo = streamDemo('bench/D3-sine-stream.html', document);
+	const check = bufferCheck();
 	const d3 = runInNewContext(readFileSync(vendor, 'utf8') + '\nd3', {document});
 	const xScale = d3.scaleTime(), ticks = xScale.ticks;
 	const linear = d3.scaleLinear(), yTicks = linear.ticks;
@@ -115,7 +149,7 @@ it('draws the rolling D3 window with width-based time ticks and a fixed zero bas
 	const labels = [];
 	xScale.ticks = hint => {
 		const [left, right] = xScale.range();
-		assert.equal(hint, Math.floor((right - left) / 300));
+		assert.equal(hint, Math.floor((right - left) / 300) - 1);
 		return ticks(hint);
 	};
 	const ctx = Object.assign(d3.path(), {
@@ -124,15 +158,14 @@ it('draws the rolling D3 window with width-based time ticks and a fixed zero bas
 	});
 	document.querySelector('canvas').getContext = () => ctx;
 	await withSeededRandom(() => {
-		let next;
-		const code = script('bench/D3-sine-stream.html');
-		const {yScale, area, draw, columns} = runInNewContext(code + '\n({yScale, area, draw, columns: () => data})', {
-			d3: {...d3, scaleTime: () => xScale, scaleLinear: () => linear}, Math, Date: clock, devicePixelRatio: 1.5,
-			requestAnimationFrame: fn => { next = fn; },
+		const {yScale, area, draw, columns} = runInNewContext(demo.code + '\n({yScale, area, draw, columns: () => data})', {
+			...demo.context, d3: {...d3, scaleTime: () => xScale, scaleLinear: () => linear}, devicePixelRatio: 1.5,
 		});
-		// D3 first draws after advancing the window once.
-		for (let i = 1; i < expected.length; i++) {
-			if (i > 1) next();
+		demo.assertIdle();
+		for (let i = 0; i < expected.length; i++) {
+			const mutable = i % 2 === 1;
+			if (i > 0) demo.advance(mutable);
+			check(columns(), mutable);
 			const frame = expected[i];
 			const [xs, ...ys] = columns();
 			assert.deepEqual(structuredClone([xs.map(x => x * 1000), ...ys]), frame);
@@ -140,9 +173,12 @@ it('draws the rolling D3 window with width-based time ticks and a fixed zero bas
 			assert.deepEqual([...yScale.domain()], [-6, 6]);
 			assert.equal(area.y0()(), yScale(0));
 			const [left, right] = xScale.range();
-			const hint = Math.floor((right - left) / 300);
-			assert.equal(yCalls, i);
-			assert.deepEqual(labels, [...ticks(hint).map(xScale.tickFormat(hint)), ...yTicks().map(yScale.tickFormat())]);
+			const hint = Math.floor((right - left) / 300) - 1;
+			const times = ticks(hint);
+			assert.ok(times.length === 4 || times.length === 5);
+			assert.ok(times.every(t => t.getHours() % 12 === 0));
+			assert.equal(yCalls, i + 1);
+			assert.deepEqual(labels, [...times.map(xScale.tickFormat(hint)), ...yTicks().map(yScale.tickFormat())]);
 		}
 
 		// The unmodified walks can also give [-6, 6] with automatic nice bounds.

@@ -76,9 +76,18 @@ Some renderers require explicit inputs:
   ChartGPU needs extra space on the right for the second Y axis. Fixed-width axes can clip labels.
 - Lightweight Charts needs a lower minimum bar spacing for `fitContent()` to show all 55,550 rows. Dashboard charts use the native minimum.
 
-The separate sine-stream demos use a fixed Y range of `[-6, 6]`. Each library generates its own ticks.
-uPlot and Chart.js use 300-pixel X spacing hints. D3 and ECharts derive a tick count hint from the plot width and that spacing.
-SwiftPlot 0.25.1 has no equivalent hint for time axes, so it selects its own time intervals.
+The sine-stream demos use a fixed Y range of `[-6, 6]`. The X axes target four or five ticks at local midnight and noon.
+uPlot uses a 300-pixel spacing hint. Chart.js, D3, and ECharts use the plot width and that spacing to estimate the tick count.
+Chart.js filters hourly ticks before label formatting. D3 uses the number of intervals between labels as its hint.
+SwiftPlot 0.25.1 accepts a calendar interval instead of a spacing hint, so the demo requests a tick every 12 hours.
+
+Each sine-stream demo shows the initial 600 samples per series until you select a mode.
+**Start stream (new arrays)** creates new data arrays for each update.
+**Start stream (reuse buffers)** updates the samples in place.
+Select the other button to switch modes without a restart.
+
+The mode controls the data generator, not allocations inside each chart library.
+In reuse mode, Chart.js also reuses its point objects. SwiftPlot gets new views of the same buffers to detect changes.
 
 ## Pinned dependencies and chart configuration
 

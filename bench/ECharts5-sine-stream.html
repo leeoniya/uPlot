@@ -9,6 +9,8 @@
 		<p>This is an adaptation of <a href="../demos/sine-stream.html">/demos/sine-stream.html</a> using ECharts v6.1.0.</p>
 		<script src="https://fastly.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"></script>
 
+		<button type="button" id="allocate">Start stream (new arrays)</button>
+		<button type="button" id="reuse">Start stream (reuse buffers)</button>
 		<div id="chart" style="width: 1920px; height: 600px;"></div>
 
 		<script>
@@ -57,36 +59,28 @@
 				}
 			}());
 
-			function randomWalk(steps, value = 0, min = -100, max = 100) {
-				steps = steps >>> 0 || 100;
-				let randFunc = boxMullerRandom;
+			function randomStep(value, min, max) {
+				const extra = boxMullerRandom();
+				const next = value + extra;
+				return next > max || next < min ? clamp(value - extra, min, max) : next;
+			}
 
-				let points = [], t;
-
-				for (t = 0; t < steps; t += 1) {
-					let extra = randFunc();
-					let newVal = value + extra;
-
-					if (newVal > max || newVal < min)
-						value = clamp(value - extra, min, max);
-					else
-						value = newVal;
-
+			function randomWalk(steps, value, min, max) {
+				const points = [];
+				for (let i = 0; i < steps; i++) {
+					value = randomStep(value, min, max);
 					points.push(value);
 				}
-
 				return points;
 			}
 		</script>
 		<script>
-			let now = Math.floor(Date.now()/1e3);
-			let length = 600;
+			let inPlace = null;
+			const now = Math.floor(Date.now()/1e3);
+			const length = 600;
 			let shift = length - 1;
-
-			function addRandData(data, howMany, min, max) {
-				let last = data[length - 1];
-				return data.slice(1).concat(randomWalk(howMany, last, min, max));
-			}
+			const dimensions = ["date", "value1", "value2", "value3", "value4", "value5", "value6"];
+			const walkBounds = [[-6, -1], [-6, -1], [-2, 2], [-1, 6], [-1, 6]];
 
 			let source = {
 				date: Array.from({length}, (_, i) => (now + i * 300) * 1000),
@@ -98,16 +92,37 @@
 				value6: randomWalk(length,  4, -1, 6),
 			};
 
+			function shiftIn(col, value) {
+				for (let i = 1; i < length; i++)
+					col[i - 1] = col[i];
+				col[length - 1] = value;
+			}
+
 			function getData(shift) {
-				return {
-					date: source.date.slice(1).concat((now + shift * 300) * 1000),
-					value1: source.value1.slice(1).concat(Math.sin(shift / 16) * 5),
-					value2: addRandData(source.value2, 1, -6, -1),
-					value3: addRandData(source.value3, 1, -6, -1),
-					value4: addRandData(source.value4, 1, -2,  2),
-					value5: addRandData(source.value5, 1, -1,  6),
-					value6: addRandData(source.value6, 1, -1,  6),
-				};
+				const x = (now + shift * 300) * 1000;
+				const y = Math.sin(shift / 16) * 5;
+				let next;
+
+				if (inPlace) {
+					next = source;
+					shiftIn(source.date, x);
+					shiftIn(source.value1, y);
+				}
+				else {
+					next = {date: source.date.slice(1).concat(x), value1: source.value1.slice(1).concat(y)};
+				}
+
+				for (let i = 2; i < dimensions.length; i++) {
+					const key = dimensions[i];
+					const col = source[key];
+					const last = col[length - 1];
+					const [min, max] = walkBounds[i - 2];
+					if (inPlace)
+						shiftIn(col, randomStep(last, min, max));
+					else
+						next[key] = col.slice(1).concat(randomWalk(1, last, min, max));
+				}
+				return next;
 			}
 
 			let dom = document.getElementById("chart");
@@ -121,7 +136,7 @@
 				animation: false,
 				dataset: {
 					source,
-					dimensions: ["date", "value1", "value2", "value3", "value4", "value5", "value6"]
+					dimensions
 				},
 				tooltip: {
 					trigger: "axis"
@@ -239,12 +254,12 @@
 				notMerge: true
 			});
 
-			// Measure the native grid once and apply the hint with the first data update.
+			// Measure the native grid before applying the spacing hint to the initial window.
 			const xPixel = date => myChart.convertToPixel({xAxisIndex: 0}, date);
 			const plotWidth = xPixel(source.date[length - 1]) - xPixel(source.date[0]);
 			myChart.setOption({
 				xAxis: {splitNumber: Math.max(1, Math.floor(plotWidth / 300))},
-			}, {lazyUpdate: true});
+			});
 
 			function update() {
 				shift += 1;
@@ -253,7 +268,20 @@
 				requestAnimationFrame(update);
 			}
 
-			update();
+			const allocate = document.getElementById('allocate');
+			const reuse = document.getElementById('reuse');
+
+			function startStream(mutable) {
+				if (inPlace === null)
+					requestAnimationFrame(update);
+
+				inPlace = mutable;
+				allocate.disabled = !mutable;
+				reuse.disabled = mutable;
+			}
+
+			allocate.onclick = () => startStream(false);
+			reuse.onclick = () => startStream(true);
 		</script>
 	</body>
 </html>

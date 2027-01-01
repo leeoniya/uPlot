@@ -18,6 +18,8 @@
 		<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.min.js"></script>
 	</head>
 	<body>
+		<button type="button" id="allocate">Start stream (new arrays)</button>
+		<button type="button" id="reuse">Start stream (reuse buffers)</button>
 		<div class="chart-container">
 			<canvas id="chart1"></canvas>
 		</div>
@@ -68,61 +70,56 @@
 				}
 			}());
 
-			function randomWalk(steps, value = 0, min = -100, max = 100) {
-				steps = steps >>> 0 || 100;
-				let randFunc = boxMullerRandom;
-
-				let points = [], t;
-
-				for (t = 0; t < steps; t += 1) {
-					let extra = randFunc();
-					let newVal = value + extra;
-
-					if (newVal > max || newVal < min)
-						value = clamp(value - extra, min, max);
-					else
-						value = newVal;
-
-					points.push(value);
-				}
-
-				return points;
+			function randomStep(value, min, max) {
+				const extra = boxMullerRandom();
+				const next = value + extra;
+				return next > max || next < min ? clamp(value - extra, min, max) : next;
 			}
 		</script>
 		<script>
-			let now = Math.floor(Date.now()/1e3);
-			let length = 600;
-			let shift = length - 1;
+			let inPlace = null;
+			const count = 600, last = count - 1;
+			const start = Math.floor(Date.now() / 1000) * 1000;
+			const timestamp = i => start + i * 300000;
+			const sine = i => Math.sin(i / 16) * 5;
+			const walkBounds = [[-6, -1], [-6, -1], [-2, 2], [-1, 6], [-1, 6]];
 
-			function addRandData(data, howMany, min, max) {
-				let last = data[length - 1];
-				return data.slice(1).concat(randomWalk(howMany, last, min, max));
+			function randomWalk(value, min, max) {
+				const points = [];
+				for (let i = 0; i < count; i++) {
+					value = randomStep(value, min, max);
+					points.push({x: timestamp(i), y: value});
+				}
+				return points;
 			}
 
-			let xs = Array.from({length}, (v, i) => now + i * 60 * 5);
-			let sin = Array.from({length}, (v, i) => Math.sin(i / 16) * 5);
-			let _1 = randomWalk(600, -4, -6, 1);
-			let _2 = randomWalk(600, -2, -6, 1);
-			let _3 = randomWalk(600,  0, -2, 2);
-			let _4 = randomWalk(600,  2, -1, 6);
-			let _5 = randomWalk(600,  4, -1, 6);
+			function advance(dataset, x, y) {
+				const points = dataset.data;
+				if (!inPlace) {
+					const next = points.slice(1);
+					next.push({x, y});
+					dataset.data = next;
+					return;
+				}
 
-			let data = [xs, sin, _1, _2, _3, _4, _5];
-
-			function getData(shift) {
-				return [
-					xs = xs.slice(1).concat(now + shift * 60 * 5),
-					sin = sin.slice(1).concat(Math.sin(shift / 16) * 5),
-					_1 = addRandData(_1, 1, -6, -1),
-					_2 = addRandData(_2, 1, -6, -1),
-					_3 = addRandData(_3, 1, -2,  2),
-					_4 = addRandData(_4, 1, -1,  6),
-					_5 = addRandData(_5, 1, -1,  6),
-				];
+				for (let i = 0; i < last; i++) {
+					points[i].x = points[i + 1].x;
+					points[i].y = points[i + 1].y;
+				}
+				points[last].x = x;
+				points[last].y = y;
 			}
 
-			function toObjs(xs, ys) {
-				return ys.map((y, i) => ({x: xs[i] * 1000, y}));
+			// Thin hourly ticks before label formatting. Anchor the interval to local midnight, not the first visible tick.
+			const hourSteps = [1, 2, 3, 4, 6, 8, 12, 24];
+			function alignTimeTicks(scale) {
+				const limit = Math.max(1, Math.floor(scale.width / 300));
+				const step = hourSteps.find(h => h * limit >= scale.ticks.length) ?? 24;
+				const date = new Date(0);
+				scale.ticks = scale.ticks.filter(tick => {
+					date.setTime(tick.value);
+					return date.getHours() % step === 0;
+				});
 			}
 
 			let ctx = document.getElementById('chart1').getContext('2d');
@@ -133,7 +130,7 @@
 							borderColor: 'red',
 							backgroundColor: 'rgba(255,0,0,0.1)',
 							fill: true,
-							data: toObjs(data[0], data[1]),
+							data: Array.from({length: count}, (_, i) => ({x: timestamp(i), y: sine(i)})),
 							type: 'line',
 							radius: 0,
 							borderWidth: 1
@@ -142,7 +139,7 @@
 							borderColor: 'green',
 							backgroundColor: '#4caf505e',
 							fill: true,
-							data: toObjs(data[0], data[2]),
+							data: randomWalk(-4, -6, 1),
 							type: 'line',
 							radius: 0,
 							borderWidth: 1
@@ -151,7 +148,7 @@
 							borderColor: 'blue',
 							backgroundColor: '#0000ff20',
 							fill: true,
-							data: toObjs(data[0], data[3]),
+							data: randomWalk(-2, -6, 1),
 							type: 'line',
 							radius: 0,
 							borderWidth: 1
@@ -160,7 +157,7 @@
 							borderColor: 'orange',
 							backgroundColor: '#ffa5004f',
 							fill: true,
-							data: toObjs(data[0], data[4]),
+							data: randomWalk(0, -2, 2),
 							type: 'line',
 							radius: 0,
 							borderWidth: 1
@@ -169,7 +166,7 @@
 							borderColor: 'magenta',
 							backgroundColor: '#ff00ff20',
 							fill: true,
-							data: toObjs(data[0], data[5]),
+							data: randomWalk(2, -1, 6),
 							type: 'line',
 							radius: 0,
 							borderWidth: 1
@@ -178,7 +175,7 @@
 							borderColor: 'purple',
 							backgroundColor: '#80008020',
 							fill: true,
-							data: toObjs(data[0], data[6]),
+							data: randomWalk(4, -1, 6),
 							type: 'line',
 							radius: 0,
 							borderWidth: 1
@@ -198,7 +195,8 @@
 					scales: {
 						x: {
 							type: 'time',
-							ticks: {autoSkipPadding: 300},
+							time: {unit: 'hour'},
+							afterBuildTicks: alignTimeTicks,
 							stacked: false,
 						},
 						y: {
@@ -211,20 +209,37 @@
 				}
 			};
 
-			let chart = new Chart(ctx, cfg);
+			const chart = new Chart(ctx, cfg);
+			let index = last;
 
 			function update() {
-				shift += 1;
-				data = getData(shift);
-				chart.data.datasets.forEach((dataset, i) => {
-					dataset.data = toObjs(data[0], data[i+1]);
-				});
+				const x = timestamp(++index);
+				const datasets = chart.data.datasets;
+				advance(datasets[0], x, sine(index));
+				for (let i = 1; i < datasets.length; i++) {
+					const dataset = datasets[i];
+					const [min, max] = walkBounds[i - 1];
+					advance(dataset, x, randomStep(dataset.data[last].y, min, max));
+				}
 
 				chart.update('none');
 				requestAnimationFrame(update);
 			}
 
-			update();
+			const allocate = document.getElementById('allocate');
+			const reuse = document.getElementById('reuse');
+
+			function startStream(mutable) {
+				if (inPlace === null)
+					requestAnimationFrame(update);
+
+				inPlace = mutable;
+				allocate.disabled = !mutable;
+				reuse.disabled = mutable;
+			}
+
+			allocate.onclick = () => startStream(false);
+			reuse.onclick = () => startStream(true);
 		</script>
 	</body>
 </html>

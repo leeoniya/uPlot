@@ -9,6 +9,8 @@
 		<script src="../dist/uPlot.iife.js"></script>
 	</head>
 	<body>
+		<button type="button" id="allocate">Start stream (new arrays)</button>
+		<button type="button" id="reuse">Start stream (reuse buffers)</button>
 		<script>
 			const clamp = (num, min, max) => Math.min(Math.max(num, min), max);
 
@@ -55,21 +57,17 @@
 				}
 			}());
 
-			function randomWalk(steps, value = 0, min = -100, max = 100) {
-				steps = steps >>> 0 || 100;
-				let randFunc = boxMullerRandom;
+			function randomStep(value, min, max) {
+				const extra = boxMullerRandom();
+				const next = value + extra;
+				return next > max || next < min ? clamp(value - extra, min, max) : next;
+			}
 
-				let points = [], t;
+			function randomWalk(steps, value, min, max) {
+				const points = [];
 
-				for (t = 0; t < steps; t += 1) {
-					let extra = randFunc();
-					let newVal = value + extra;
-
-					if (newVal > max || newVal < min)
-						value = clamp(value - extra, min, max);
-					else
-						value = newVal;
-
+				for (let i = 0; i < steps; i++) {
+					value = randomStep(value, min, max);
 					points.push(value);
 				}
 
@@ -77,35 +75,56 @@
 			}
 		</script>
 		<script>
-			let now = Math.floor(Date.now()/1e3);
-			let length = 600;
+			let inPlace = null;
+			const now = Math.floor(Date.now()/1e3);
+			const length = 600;
 			let shift = length - 1;
 
-			function addRandData(data, howMany, min, max) {
-				let last = data[length - 1];
-				return data.slice(1).concat(randomWalk(howMany, last, min, max));
+			let data = [
+				Array.from({length}, (v, i) => now + i * 60 * 5),
+				Array.from({length}, (v, i) => Math.sin(i / 16) * 5),
+				randomWalk(length, -4, -6, 1),
+				randomWalk(length, -2, -6, 1),
+				randomWalk(length,  0, -2, 2),
+				randomWalk(length,  2, -1, 6),
+				randomWalk(length,  4, -1, 6),
+			];
+
+			const walkBounds = [[-6, -1], [-6, -1], [-2, 2], [-1, 6], [-1, 6]];
+
+			function shiftIn(col, value) {
+				for (let i = 1; i < length; i++)
+					col[i - 1] = col[i];
+
+				col[length - 1] = value;
 			}
 
-			let xs = Array.from({length}, (v, i) => now + i * 60 * 5);
-			let sin = Array.from({length}, (v, i) => Math.sin(i / 16) * 5);
-			let _1 = randomWalk(600, -4, -6, 1);
-			let _2 = randomWalk(600, -2, -6, 1);
-			let _3 = randomWalk(600,  0, -2, 2);
-			let _4 = randomWalk(600,  2, -1, 6);
-			let _5 = randomWalk(600,  4, -1, 6);
-
-			let data = [xs, sin, _1, _2, _3, _4, _5];
-
 			function getData(shift) {
-				return [
-					xs = xs.slice(1).concat(now + shift * 60 * 5),
-					sin = sin.slice(1).concat(Math.sin(shift / 16) * 5),
-					_1 = addRandData(_1, 1, -6, -1),
-					_2 = addRandData(_2, 1, -6, -1),
-					_3 = addRandData(_3, 1, -2,  2),
-					_4 = addRandData(_4, 1, -1,  6),
-					_5 = addRandData(_5, 1, -1,  6),
-				];
+				const x = now + shift * 60 * 5;
+				const y = Math.sin(shift / 16) * 5;
+				let next;
+
+				if (inPlace) {
+					next = data;
+					shiftIn(data[0], x);
+					shiftIn(data[1], y);
+				}
+				else {
+					next = [data[0].slice(1).concat(x), data[1].slice(1).concat(y)];
+				}
+
+				for (let i = 2; i < data.length; i++) {
+					const col = data[i];
+					const last = col[length - 1];
+					const [min, max] = walkBounds[i - 2];
+
+					if (inPlace)
+						shiftIn(col, randomStep(last, min, max));
+					else
+						next[i] = col.slice(1).concat(randomWalk(1, last, min, max));
+				}
+
+				return next;
 			}
 
 			const opts = {
@@ -149,13 +168,6 @@
 
 			let u = new uPlot(opts, data, document.body);
 
-			/*
-			setInterval(() => {
-				shift += 1;
-				data = getData(shift);
-				u.setData(data);
-			}, 50);
-			*/
 
 			function update() {
 				shift += 1;
@@ -164,7 +176,20 @@
 				requestAnimationFrame(update);
 			}
 
-			update();
+			const allocate = document.getElementById('allocate');
+			const reuse = document.getElementById('reuse');
+
+			function startStream(mutable) {
+				if (inPlace === null)
+					requestAnimationFrame(update);
+
+				inPlace = mutable;
+				allocate.disabled = !mutable;
+				reuse.disabled = mutable;
+			}
+
+			allocate.onclick = () => startStream(false);
+			reuse.onclick = () => startStream(true);
 		</script>
 	</body>
 </html>
