@@ -679,18 +679,14 @@ function removeNulls(ys, borrowed) {
 function mergeXVals(tables) {
 	let xRows = tables.map(t => t[0]);
 
-	while (xRows.length > 1) {
-		let merged = [];
+	// Merge into the left slot. An unpaired run stays in place for the next pass.
+	for (let step = 1; step < xRows.length; step *= 2) {
+		for (let ti = step; ti < xRows.length; ti += step * 2) {
+			let xs0 = xRows[ti - step];
+			let xs1 = xRows[ti];
+			let xs = xRows[ti - step] = [];
+			xRows[ti] = null;
 
-		for (let ti = 0; ti < xRows.length; ti += 2) {
-			if (ti == xRows.length - 1) {
-				merged.push(xRows[ti]);
-				continue;
-			}
-
-			let xs0 = xRows[ti];
-			let xs1 = xRows[ti + 1];
-			let xs = [];
 			let i0 = 0;
 			let i1 = 0;
 
@@ -718,13 +714,10 @@ function mergeXVals(tables) {
 
 			while (i1 < xs1.length)
 				xs.push(xs1[i1++]);
-			merged.push(xs);
 		}
-
-		xRows = merged;
 	}
 
-	return xRows[0] ?? [];
+	return xRows[0];
 }
 
 
@@ -758,51 +751,51 @@ export function join(tables, nullModes) {
 		return table;
 	}
 
-	tables = tables.map(table => isAsc(table[0]) ? table : sortCols(table));
+	// Sampling can miss disorder. Only use a forward cursor after checking every X.
+	let ordered = tables.every(t => isAsc(t[0], true));
+	if (!ordered)
+		tables = tables.map(t => isAsc(t[0]) ? t : sortCols(t));
 
 	let aligned = mergeXVals(tables);
-
-	let xIdxs = new Map();
-
-	for (let i = 0; i < aligned.length; i++)
-		xIdxs.set(aligned[i], i);
-
-	let data = [aligned];
 	let alignedLen = aligned.length;
+	let data = [aligned];
+
+	let xIdxs;
+
+	if (!ordered) {
+		xIdxs = new Map();
+		aligned.forEach((x, i) => xIdxs.set(x, i));
+	}
 
 	for (let ti = 0; ti < tables.length; ti++) {
 		let t = tables[ti];
 		let xs = t[0];
-		let alignedIdxs = t.length > 2 ? Array(xs.length) : null;
-
-		if (alignedIdxs != null) {
-			for (let i = 0; i < xs.length; i++)
-				alignedIdxs[i] = xIdxs.get(xs[i]);
-		}
 
 		for (let si = 1; si < t.length; si++) {
 			let ys = t[si];
-
 			let yVals = Array(alignedLen).fill(undefined);
-
 			let nullMode = nullModes ? nullModes[ti][si] : NULL_RETAIN;
-
 			let nullIdxs = [];
 
-			for (let i = 0; i < ys.length; i++) {
+			for (let i = 0, j = 0; i < ys.length; i++) {
 				let yVal = ys[i];
-				let alignedIdx = alignedIdxs == null ? xIdxs.get(xs[i]) : alignedIdxs[i];
+				let x = xs[i];
+
+				if (xIdxs)
+					j = xIdxs.get(x);
+				else {
+					while (aligned[j] < x)
+						j++;
+				}
 
 				if (yVal === null) {
-					if (nullMode != NULL_REMOVE) {
-						yVals[alignedIdx] = yVal;
-
-						if (nullMode == NULL_EXPAND)
-							nullIdxs.push(alignedIdx);
-					}
+					if (nullMode == NULL_REMOVE)
+						continue;
+					if (nullMode == NULL_EXPAND)
+						nullIdxs.push(j);
 				}
-				else
-					yVals[alignedIdx] = yVal;
+
+				yVals[j] = yVal;
 			}
 
 			nullExpand(yVals, nullIdxs, alignedLen);
@@ -861,12 +854,15 @@ function allHeadersSame(tables) {
 	return true;
 }
 
-function isAsc(vals, samples = 100) {
+function isAsc(vals, strict) {
 	const len = vals.length;
-	const stride = max(1, floor(len / samples));
+	const stride = strict ? 1 : max(1, floor(len / 100));
 
 	for (let prevVal = -inf, i = 0; i < len; i += stride) {
 		const v = vals[i];
+
+		if (strict && !isFinite(v))
+			return false;
 
 		if (v != null) {
 			if (v <= prevVal)
