@@ -323,6 +323,23 @@ function cacheExtrema(target, min, max, minAbs) {
 		target.minAbs = minAbs;
 }
 
+function setXWindow(xs, range, idxs) {
+	let last = xs.length - 1;
+	let i0 = xs[0] < range.min ? closestIdx(range.min, xs) : 0;
+	let i1 = xs[last] > range.max ? closestIdx(range.max, xs) : last;
+
+	// Contract out-of-view endpoints only if the indices are not adjacent.
+	if (i1 - i0 > 1) {
+		if (xs[i0] < range.min)
+			i0++;
+		if (xs[i1] > range.max)
+			i1--;
+	}
+
+	idxs[0] = i0;
+	idxs[1] = i1;
+}
+
 function scanScale(self, scaleKey, i0, i1, cache = false) {
 	let data = self._data;
 	let series = self.series;
@@ -1538,8 +1555,8 @@ export default function uPlot(opts, data, then) {
 
 	let dataLen;
 
-	// All aligned series share one rendered X window.
-	const idxs = mode == 1 ? [] : null;
+	// Shared by aligned series; scratch space for one faceted path at a time.
+	const idxs = [];
 	let i0 = null;
 	let i1 = null;
 
@@ -1806,19 +1823,9 @@ export default function uPlot(opts, data, then) {
 				let xRange = results[xScaleKey];
 				scanRange(xScaleKey, xRange, xUpdate);
 
-				i0 = closestIdx(xRange.min, data[0]);
-				i1 = closestIdx(xRange.max, data[0]);
-
-				// Contract out-of-view endpoints only if the indices are not adjacent.
-				if (i1 - i0 > 1) {
-					if (data[0][i0] < xRange.min)
-						i0++;
-					if (data[0][i1] > xRange.max)
-						i1--;
-				}
-
-				idxs[0] = i0;
-				idxs[1] = i1;
+				setXWindow(data[0], xRange, idxs);
+				i0 = idxs[0];
+				i1 = idxs[1];
 				series[0].min = data0[i0];
 				series[0].max = data0[i1];
 			}
@@ -1986,15 +1993,18 @@ export default function uPlot(opts, data, then) {
 			if (s._paths == null) {
 				let prevAlpha = setCtxAlpha(s.alpha);
 
-				let lo = 0, hi;
-				if (mode == 2)
-					hi = data[i][0].length - 1;
-				else {
+				let ys = data[i];
+				let lo = 0, hi = (mode == 1 ? dataLen : ys[0].length) - 1;
+				if (mode == 1 || hi > 0 && s.facets[0].sorted == 1) {
+					if (mode == 2) {
+						setXWindow(ys[0], scales[s.facets[0].scale], idxs);
+						ys = ys[1];
+					}
+
 					// Include the nearest samples outside the visible X range.
-					let ys = data[i];
-					let last = dataLen - 1;
-					lo = clamp(i0 - 1, 0, last);
-					hi = clamp(i1 + 1, 0, last);
+					let last = hi;
+					lo = clamp(idxs[0] - 1, 0, last);
+					hi = clamp(idxs[1] + 1, 0, last);
 
 					while (ys[lo] == null && lo > 0)
 						lo--;

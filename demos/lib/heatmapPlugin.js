@@ -474,7 +474,7 @@ export function heatmapPlugin({ cellGap: gapOption = 0, zeroHeight = 0, colors: 
 			y.scan ??= scanY;
 			setLabelAxes(opts);
 			const series = opts.series[seriesIdx];
-			series.facets = [{ scale: 'x', sorted: 1 }, { scale: 'y' }];
+			series.facets = [{ scale: 'x' }, { scale: 'y' }];
 			series.paths = () => null;
 			series.points = { show: true, paths };
 			if (hover) {
