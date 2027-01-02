@@ -1,11 +1,12 @@
 # uPlot release notes since 1.6.32
 
-This draft describes the changes for users upgrading from `1.6.32` (`e995b061`). It covers [391 commits](https://github.com/leeoniya/uPlot/compare/1.6.32...638e5ae5) through `master` at `638e5ae5`.
+This draft describes the changes for users upgrading from `1.6.32` (`e995b061`). It covers [426 commits](https://github.com/leeoniya/uPlot/compare/1.6.32...751593fb) through `master` at `751593fb`.
 See the [migration notes](#migration-notes) for upgrade steps and the [review notes](#review-notes) for compatibility checks, evidence, and open questions.
 
 ## Highlights
 
 - Native stacking for lines, areas, and bars, with independent groups and percentage stacks.
+- [`NaN` gaps](#data-input-and-joins) in `Float32Array` and `Float64Array` Y columns in both data modes.
 - Built-in tooltips alongside a statistics legend, with separate layouts and formatters.
 - Single-pass axis layout, automatic vertical axis widths, better support for rotated labels, and [axis emphasis](#axis-emphasis).
 - More control over scale limits, tick spacing, and which ranges persist across zooms.
@@ -45,6 +46,9 @@ const stack = {groups: [{series: [1, 2, 3], dir: 0}], percent: true};
 - Bars and batched points group by `disp.fill`, or by `disp.stroke` without a fill descriptor. The first drawn member supplies the other color.
 - Bar gaps accept `[leading, trailing]` in CSS pixels. This lets histograms inset both edges of a bucket.
 - One-sided bands use `[seriesIdx, null]` to fill toward either visible scale limit.
+- `u.bands` exposes the current explicit or stack-generated bands as a read-only list. `u.setBands()` replaces all explicit bands. Native stacks ignore it.
+- Custom `series.paths` builders can return [isolated sample indices](../README.md#isolated-points) in `isolated` for the default point filter and mode-1 band fills.
+  `fillClip` overrides `clip` for fills to a baseline. `bandFill` supplies a separate path for fills between two series.
 - `focus.promote` draws the focused series or its band group last.
 
 See [bar and point display values](../paths-disp.md) and [high/low bands](../README.md#highlow-bands).
@@ -78,8 +82,9 @@ See [bar and point display values](../paths-disp.md) and [high/low bands](../REA
   With focus, the closest eligible series wins. Ties favor the higher index.
 - If `setData()` changes which series is closest to a stationary cursor, uPlot repaints the focus highlight.
 - `u.setSeries()` now ignores index `0` and missing series. These calls no longer trigger hooks or send sync messages.
-- `u.focus.idx` identifies the focused series, or is `null` if no series has focus.
+- `u.focus.idx` replaces the private `series._focus` flags. It holds the index of the focused series or `null` for no focus.
 - With `cursor.focus.prox >= 0`, `u.focus.dists` exposes absolute distances before focus filters apply. uPlot updates this array in place and uses `Infinity` for unavailable distances.
+  A negative `prox` sets `u.focus.dists` to `null`. To exclude a series from focus, return `Infinity`, not `NaN`, from `cursor.focus.dist`.
 - `u.setCursor({left: -1, top: -1})` bypasses `cursor.move`, hides the markers, and clears the cursor indices.
 
 ### Zoom and reset
@@ -198,7 +203,8 @@ Log scales accept positive soft limits but ignore linear `pad` and `zeroIf`. For
 ### Layout and padding
 
 - Each layout selects ticks once per axis. Vertical axes fit their labels by default. Horizontal axes opt in with `size: uPlot.axisSize`.
-- For unchanged splits and increments, uPlot reuses emphasis and unfiltered axis values. Label filters still run with their formatters. If other inputs change, call `u.redraw(false, true)` to refresh the axes.
+- For unchanged splits and increments, uPlot reuses emphasis and unfiltered axis values. Label filters still run with their formatters.
+  If `splits`, `values`, or `emph.show` depends on external state, call `u.redraw(false, true)` after that state changes.
 - Each occupied left or right side adds 12 CSS pixels of outer padding. Vertical titles reserve the title font size plus an 8-pixel gap by default.
 - Left and right `[min, max]` padding bounds reserve space for labels that extend past the plot. Top and bottom tuples use only `min`.
 - Automatic sizing accounts for multiline labels and rotated single-line labels on the bottom axis with the default alignment.
@@ -249,6 +255,13 @@ See [numeric range policy](../README.md#numeric-range-policy), [axis layout and 
 
 ## Data input and joins
 
+- In both modes, `NaN` marks a gap in `Float32Array` and `Float64Array` Y columns. For example, `Float32Array.of(2, NaN, 4)` draws like `[2, null, 4]` and honors `spanGaps`.
+  Scale scans and stack totals ignore gaps. Ordinary arrays still use `null` for gaps and `undefined` for alignment holes. In these arrays, `NaN` is not a gap.
+- For a typed-array gap, `u.data` retains `NaN`, but `series.value` receives `null`. The default legend and tooltip show a blank value, and the cursor hides the marker.
+  In mode 1, `cursor.hover.skip: [null]` and `cursor.hover.skip: [NaN]` both skip these gaps.
+- After in-place edits, call `u.setData(data)` with the same arrays. A redraw alone does not signal a data change.
+- Plugins can compare `u.dataRev` between draws to detect data changes. Each `setData()` call increments it before the `setData` hook, even with the same arrays or `resetScales: false`.
+  Series insertion, series removal, and data disposal also increment it.
 - The constructor and `setData()` accept missing or `null` columns and missing series tuples in mode 2. uPlot supplies independent empty arrays for missing columns.
   It preserves supplied columns and complete tuples. It does not pad individual samples or change the caller’s arrays.
 - With identical X columns, `uPlot.join()` now honors `JoinNullMode.Remove` by converting explicit `null` values to `undefined`. It reuses Y columns that need no changes.
@@ -261,15 +274,15 @@ See [numeric range policy](../README.md#numeric-range-policy), [axis layout and 
   Fill-only paths can reuse the stroke geometry instead of copying it into a new `Path2D`.
 - `u.redraw()` rebuilds series paths but can reuse cached extrema from built-in scans. `u.redraw(false)` reuses valid paths.
   After in-place data edits, call `u.setData(u.data)` to invalidate the extrema.
-- uPlot caches `disp` colors and point sizes per series and descriptor. The callbacks receive the full series range. For scale-backed sizes, the cache holds raw values, not diameters.
-  Redraws, zooms, visibility changes, and `u.setData(u.data)` reuse those values. A new outer data array, series insertion, or series deletion invalidates the cache.
+- uPlot caches `disp` colors and point sizes per series. The callbacks receive the full series range. For scale-backed sizes, the cache holds raw values, not diameters.
+  After [`u.dataRev`](#data-input-and-joins) changes, the next path build refreshes these values, even for `u.setData(u.data)`.
   Bar geometry callbacks still run on each path rebuild.
 
 ### Cache retention and disposal
 
 In `1.6.32`, uPlot retained series paths from the first draw. By default, it now retains data but discards paths until a draw requests reuse.
 The first `redraw(false)`, focus repaint, or series visibility change starts path retention. That draw can rebuild missing paths.
-The native point builder can reuse unfiltered geometry only without `disp`, `each`, or `batch: false`.
+The native point builder can reuse geometry only without `disp`, `each`, or `batch: false`.
 
 Set `cache.paths: true` to retain paths from the first draw. Set `cache.paths: false` to discard paths after every draw.
 `u.clearCache()` acts immediately. It does not request a redraw or change the retention policy.
@@ -305,6 +318,7 @@ See [cache retention](../README.md#cache-retention) and the [display cache contr
 - Use [hooks](../README.md#hooks-and-option-callbacks) to read chart state, update external UI, or draw on the canvas. Option callbacks return the requested values or objects.
 - The [declarations](../../dist/uPlot.d.ts) cover partial `DataInput`, nullable bounds and DOM geometry, sync message tuples, and `setSeries` hook actions.
   The types also cover the publish arguments of `setCursor()` and `setSeries()` and partial `setSelect()` geometry. These worked at runtime in `1.6.32`.
+- Axis callbacks now receive `readonly` arrays of splits or labels. The types also mark `Band.Bounds`, `Cursor.LeftTop`, and `ScanResult` as `readonly`.
 
 ## Demos and reusable plugins
 
@@ -343,6 +357,8 @@ For charts with custom X bounds, review [zoom and reset](#zoom-and-reset) before
 
 | Previous usage | Migration |
 | --- | --- |
+| `u.addBand()`, `u.setBand()`, `u.delBand()` | Pass the complete list to [`u.setBands(bands)`](../README.md#highlow-bands). To clear all explicit bands, use `u.setBands([])`. Call `u.redraw(false)` afterward because the setter does not schedule a draw. |
+| `u.batch(fn, deferHooks)` | [Remove the second argument](react-deferred-batch-hooks.md#migration). JavaScript ignores it and TypeScript rejects it. `u.batch(fn)` no longer defers hooks. The `setData` hook runs inside `setData()`, and `draw` runs before the batch returns. |
 | `series.auto` | Use `series.scan` for scan participation. `series.auto` remains a deprecated alias. Keep `scale.auto` for automatic range updates. |
 | `facet.auto: false` | In mode 2, `1.6.32` ignored `facet.auto`. It now acts as a deprecated alias for `facet.scan`. To keep the facet in the scan, remove `facet.auto: false`. To exclude it, use `facet.scan: false`. |
 | `cursor.drag.setScale` | Use `cursor.drag.setRange`. The boolean alias remains available. The `u.setScale()` method is not deprecated. |
@@ -352,6 +368,7 @@ For charts with custom X bounds, review [zoom and reset](#zoom-and-reset) before
 | Bar `disp.size` returning `[width]` | Keep the original `unit`, specify `kind: 1`, and return `width` directly. See [bar geometry units](../paths-disp.md#bar-geometry-units). |
 | Per-index bar `disp` arrays | Omit `kind` or use `kind: 3`. The `1.6.32` builder ignored `kind`. The new builder uses it to read the return value. |
 | `Series.Paths.width` or private `_width` | Set `series.width` or `series.points.width` instead. |
+| `Series.Points.Paths.flags` | Remove `flags` from custom point paths. The point `clip` applies to both fill and stroke. `Series.Paths.flags` still controls band clipping. |
 
 ### Scales, layout, and formatting
 
@@ -371,18 +388,22 @@ For charts with custom X bounds, review [zoom and reset](#zoom-and-reset) before
 | Area | Upgrade notes |
 | --- | --- |
 | Stepped paths | If you reversed `align` to compensate for a right-to-left or bottom-to-top X axis, remove that workaround. |
+| Local cursor and series events | Without a `cursor.sync.key`, uPlot no longer calls `cursor.sync.filters.pub`. For local notifications, use the `setCursor` and `setSeries` hooks. |
 | Series synchronization | To ignore a series update, return `-1` from `cursor.sync.match[2]`. A `null` index changes visibility for all data series or clears focus. |
 | [Bar colors](../paths-disp.md#paint-order-and-overlap) | With `disp.fill`, use the same stroke for all bars of the same fill color. The first drawn bar in each group sets the stroke. |
 | [Bar widths](../paths-disp.md#bar-gaps) | For separated bars, the width limits now include the stroke. With a 10 px maximum and a 2 px stroke, a bar at the limit spans 10 px instead of 12 px. |
 | [Gap callbacks](../README.md#series-gaps) | Linear, stepped, and spline paths resolve `gaps` before `fillTo`. `spanGaps: true` bypasses `gaps`. Treat `nullGaps` and its pairs as read-only. Use a separate list for `uPlot.addGap()`, which can modify the last pair. |
 | [Isolated points](../README.md#isolated-points) | To hide all canvas markers, use `points: {show: false, filter: null}`. With `show: false` alone, the default filter still marks isolated samples. |
 | [Custom point drawing](../README.md#point-colors-and-path-reuse) | In `points.show`, set the canvas styles yourself. During a draw, uPlot resolves point colors only as needed, after `points.show` and `points.filter`. Both callbacks can run on cached repaints. |
-| Custom `points.filter` | The type of `show` now includes `undefined`. In `1.6.32`, a `points.show` callback that returned nothing already passed `undefined` to the filter. |
+| Mode 2 `series.paths` | With `facets[0].sorted: 1`, `idx0` and `idx1` now cover the visible X window plus neighboring samples. For the full index range, use `sorted: 0`. This change does not affect `points.paths` or automatic scale ranges. |
+| Custom `points.filter` | If the selection changes, return a new index array. The type of `show` now includes `undefined`. In `1.6.32`, a `points.show` callback that returned nothing already passed `undefined` to the filter. |
 | Custom path wrappers | Allow missing paths and clips. With `disp` or `batch: false`, point builders paint directly and return `null`. Bar color maps can contain arrays of paths. Treat filtered indices and native paths as read-only. Before edits, copy geometry with `new Path2D(path)`. |
 | Optional switch from manual to [native stacking](#native-stacking) | Pass raw data instead of cumulative values. Remove any `setSeries` hook that restacks the data. |
 | Drag listeners | Allow `Document` as well as an element in `cursor.bind.mousemove`. Document tracking passes `onlyTarget: false`. The types now also describe the existing document binding for `mouseup`. |
 | Cursor indices in a non-live legend | Read `u.cursor.idxs` instead of `u.legend.idxs`. In `1.6.32`, both referred to the same array. A non-live legend no longer tracks cursor indices. |
-| Plugin initialization | During plugin `opts`, only `uid` and `status` exist on `self`. Use `hooks.init` to access the DOM, read chart state, or install event listeners. |
+| [Legend and tooltip cells](../tooltip.md#value-cell-contents) | Use `series.value` or `series.values` to format text. For direct edits, set `cell.firstChild.data`. Assignments to `cell.textContent` or `cell.innerHTML` detach the text node that uPlot updates. |
+| Plugin initialization | Omit `plugins` or `plugin.opts` instead of setting either to `false`. During plugin `opts`, only `uid` and `status` exist on `self`. Use `hooks.init` to access the DOM, read chart state, or install event listeners. |
+| Option callbacks | Treat inputs as read-only unless the API explicitly permits edits. If the result changes, return a new array or object. uPlot can retain results from `axis.values`, `scale.scan`, `series.values`, and `cursor.points.bbox` by reference. |
 | Runtime options | After initialization, treat options on the chart instance as read-only. For later changes, use setters or callbacks that read external state. |
 | [Hooks and option callbacks](../README.md#hooks-and-option-callbacks) | Do not change the same chart from `init`, `ready`, or other hooks and callbacks. Nested calls can lose updates or trigger feedback loops. Two synchronous exceptions apply. The regular `legend.mount` can call `setSize()` after measurement. For data-dependent ticks or labels, `hooks.setData` can call `redraw(false, true)`. |
 | Optional DOM and context recovery | Allow `null` for `u.over`, `u.under`, and `u.rect`. Read `u.ctx` on each draw and preserve its state. |
@@ -415,7 +436,7 @@ Before publication, retest the final tarball. The [package regression test](../.
 
 ### Evidence and release checklist
 
-- **Current check:** `npm test -- --no-coverage --workers=1` at `638e5ae5` on Node v26.15.1: 5,162 passed, 0 failed, 15 skipped, 12 DST TODOs. This covers core and plugins.
+- **Current check:** `npm test -- --no-coverage --workers=1` at `751593fb` on Node v26.15.1: 5,257 passed, 0 failed, 11 skipped, 12 DST TODOs. This covers core and plugins.
 - **Earlier runs:** At `1d5dd39b`, the same command reported 5,041 passes, 0 failures, 18 skips, and 12 DST TODOs. An interim run after the hook contract changes reported 5,001 passes, 0 failures, 15 skips, and 12 DST TODOs.
 - TypeScript 5.9.3 passed all four strict NodeNext fixtures without `skipLibCheck`: [scans](../../test/scale-scan-types.ts), [gaps](../../test/gaps-types.ts), [data input](../../test/data-input-types.ts), and [legend selection](../../test/legend-selection-types.ts).
 
@@ -433,7 +454,7 @@ An interim local Rolldown 1.5.1 build after the hook contract changes measured 7
 - [ ] **Measure chart speed and memory.** The initial estimate was 40% faster with less memory. Do not publish that number without a workload and results. Compare `uplot` and `uplot-release` under identical conditions. Record the browser, hardware, chart dimensions, data size, timings, and memory metric. The checked-in [results](../../bench/results.json) still describe `1.6.24`.
 - [ ] **Keep join results separate.** [Commit `a395be33`](https://github.com/leeoniya/uPlot/commit/a395be33) reports a 1.2–1.6× speedup for `uPlot.join()`, not overall chart rendering.
 - [ ] **Review compatibility before release.** Test custom themes, plugin initialization, and range policies against `1.6.32`.
-- [ ] **Refresh the draft before release.** Review commits after `638e5ae5`. Update the comparison point. Select the demos for the announcement.
+- [ ] **Refresh the draft before release.** Review commits after `751593fb`. Update the comparison point. Select the demos for the announcement.
 
 Terminology: use **canvas-only**, not **DOM-less**. The canvas is still a DOM element. Use **Document PiP** for chart windows, distinct from video-only PiP.
 
