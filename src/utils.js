@@ -69,12 +69,14 @@ export function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
 
 		if (v != null) {
 			v = +v;
+			// On nullable doubles, -= 0 avoids per-sample heap growth in V8 Maglev.
+			// It preserves -0. Rolldown rewrites v - 0 to +v, which loses the optimization.
 			if (v < _min) {
 				if (!log || v > 0)
-					_min = v;
+					_min = v -= 0;
 			}
 			else if (v > _max)
-				_max = v;
+				_max = v -= 0;
 		}
 	}
 

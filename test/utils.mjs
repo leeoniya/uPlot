@@ -14,6 +14,13 @@ describe('numeric helpers', () => {
 		assert.deepEqual(getMinMax(data, 1, 3, 0, true), [Infinity, -Infinity]);
 	});
 
+	it('preserves negative zero when a new sample sets either extremum', () => {
+		assert.deepEqual(getMinMax([1, null, -0], 0, 2), [-0, 1]);
+		assert.deepEqual(getMinMax([-1, undefined, -0], 0, 2), [-1, -0]);
+		assert.deepEqual(getMinMax(new Float32Array([1, NaN, -0]), 0, 2), [-0, 1]);
+		assert.deepEqual(getMinMax(new Float64Array([-1, NaN, -0]), 0, 2), [-1, -0]);
+	});
+
 	it('agrees with a full scan for ascending and descending sparse log data', () => {
 		const data = [null, -5, 0, 2, undefined, 7, null];
 		for (const [values, order] of [[data, 1], [data.slice().reverse(), -1]]) {

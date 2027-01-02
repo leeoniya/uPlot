@@ -49,8 +49,8 @@ function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
 		if (v != null) {
 			v = +v;
 			if (v < _min) {
-				if (!log || v > 0) _min = v;
-			} else if (v > _max) _max = v;
+				if (!log || v > 0) _min = v -= 0;
+			} else if (v > _max) _max = v -= 0;
 		}
 	}
 	return [_min, _max];
