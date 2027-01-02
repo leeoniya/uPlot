@@ -30,7 +30,8 @@ function scanBucket(dataY, i, end, dir, bucket) {
 
 		if (y === null)
 			flags = GAP;
-		else if (y !== undefined) {
+		// Unlike !== undefined, != null keeps holey doubles unboxed in V8.
+		else if (y != null) {
 			y = +y;
 			if (y < minY)
 				minY = y;

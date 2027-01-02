@@ -18,6 +18,7 @@
     "demos": "node ./scripts/demos.mjs",
     "test": "node ./scripts/test.mjs \"test/*.mjs\" \"test/plugins/*.mjs\"",
     "test:core": "node ./scripts/test.mjs \"test/*.mjs\"",
+    "test:perf": "node ./scripts/test-v8-allocations.mjs",
     "test:plugins": "node ./scripts/test.mjs \"test/plugins/*.mjs\"",
     "test:tooling": "node ./scripts/test.mjs --no-coverage \"test/tooling/*.mjs\" \"test/server/*.mjs\"",
     "test:integration": "node ./scripts/test.mjs --no-coverage \"test/integration/*.mjs\"",

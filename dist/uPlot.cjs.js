@@ -2614,7 +2614,7 @@ function scanBucket(dataY, i, end, dir, bucket) {
 	while ((i += dir) != end) {
 		let y = dataY[i];
 		if (y === null) flags = GAP;
-		else if (y !== void 0) {
+		else if (y != null) {
 			y = +y;
 			if (y < minY) minY = y;
 			else if (y > maxY) maxY = y;
