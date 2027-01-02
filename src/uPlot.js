@@ -21,6 +21,7 @@ import { createTooltip } from './tooltip.js';
 import { axisSize, resolvePadding } from './axis.js';
 
 import {
+	sample,
 	copy,
 	assign,
 	PI,
@@ -186,6 +187,7 @@ import { bars     } from './paths/bars.js';
 import { monotoneCubic     as spline  } from './paths/monotoneCubic.js';
 import { catmullRomCentrip as spline2 } from './paths/catmullRomCentrip.js';
 
+import { arrayValue } from './paths/disp.js';
 import { addGap, clipGaps, addIsolated, getVal, orient, pxOffset, pxRoundGen, BAND_CLIP_FILL, BAND_CLIP_STROKE, BAND_TO_SCALE } from './paths/utils.js';
 
 import {
@@ -1237,6 +1239,7 @@ export default function uPlot(opts, data, then) {
 		let hov = cursor.hover;
 
 		let skip = hov.skip = new Set(hov.skip).add(void 0); // alignment artifacts
+		const read = skip.has(null) ? sample : arrayValue;
 		let skipped = skip.size == 1 ? isUndef :
 			skip.size == 2 && skip.has(null) ? v => v == null : v => skip.has(v);
 		let hasProx = hov.prox != null;
@@ -1245,7 +1248,7 @@ export default function uPlot(opts, data, then) {
 
 		function nextIdx(values, idx, dir) {
 			while (dir < 0 ? --idx >= i0 : ++idx <= i1) {
-				if (!skipped(values[idx]))
+				if (!skipped(read(values, idx)))
 					return idx;
 			}
 			return null;
@@ -1262,7 +1265,7 @@ export default function uPlot(opts, data, then) {
 			let xValues = data[0];
 			let yValues = data[seriesIdx];
 
-			if (!skipped(yValues[cursorIdx]))
+			if (!skipped(read(yValues, cursorIdx)))
 				return withProx && abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0)) > limit ? null : cursorIdx;
 
 			let left  = bias == 0 || bias == -1 ? nextIdx(yValues, cursorIdx, -1) : null;
@@ -2004,9 +2007,9 @@ export default function uPlot(opts, data, then) {
 					lo = clamp(idxs[0] - 1, 0, last);
 					hi = clamp(idxs[1] + 1, 0, last);
 
-					while (ys[lo] == null && lo > 0)
+					while (sample(ys, lo) == null && lo > 0)
 						lo--;
-					while (ys[hi] == null && hi < last)
+					while (sample(ys, hi) == null && hi < last)
 						hi++;
 				}
 
@@ -3090,7 +3093,7 @@ export default function uPlot(opts, data, then) {
 			}
 			else {
 				let src = self.data[i];
-				let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], i, idx) ?? LEGEND_DISP;
+				let val = s.value(self, idx == null ? null : sample(mode == 1 ? src : src[1], idx), i, idx) ?? LEGEND_DISP;
 				let vals = opts.values[i] ??= {};
 				changed ||= val !== vals._;
 				vals._ = val;
@@ -3124,14 +3127,14 @@ export default function uPlot(opts, data, then) {
 			sx = scaleX;
 			sy = scales[s.scale];
 			xVal = data[0]?.[idx];
-			yVal = data[si]?.[idx];
+			yVal = sample(data[si], idx);
 		}
 		else {
 			let d = data[si];
 			sx = scales[s.facets[0].scale];
 			sy = scales[s.facets[1].scale];
 			xVal = d?.[0]?.[idx];
-			yVal = d?.[1]?.[idx];
+			yVal = sample(d?.[1], idx);
 		}
 
 		if (idx == null || xVal == null || yVal == null) {
@@ -3253,7 +3256,7 @@ export default function uPlot(opts, data, then) {
 				activeIdxs[i] = dataIdx;
 
 				if (i > 0 && s.show) {
-					let yVal = needY && dataIdx != null ? (mode == 1 ? data[i] : data[i][1])[dataIdx] : null;
+					let yVal = needY && dataIdx != null ? sample(mode == 1 ? data[i] : data[i][1], dataIdx) : null;
 					if (cursorFocus && yVal != null) {
 						let key = mode == 1 ? s.scale : s.facets[1].scale;
 						let sy = scales[key];

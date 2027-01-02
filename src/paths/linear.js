@@ -1,18 +1,20 @@
+import { sample, isArr } from '../utils.js';
 import { getVal, lineBuilder, resolveGaps } from './utils.js';
 
 const GAP = 1, PRESENT = 2;
 
 // Keep the dense sample loop independent of chart-specific projection and drawing functions.
 function scanBucket(dataY, i, end, dir, bucket) {
+	const plain = isArr(dataY);
 	// A numeric initializer keeps V8 from boxing the first sample of each bucket.
 	let inY = 0;
 	let flags = 0;
 
 	for (; i != end; i += dir) {
 		inY = dataY[i];
-		if (inY != null)
+		if (plain ? inY != null : inY === inY)
 			break;
-		if (inY === null)
+		if (inY !== undefined)
 			flags = GAP;
 	}
 
@@ -26,16 +28,21 @@ function scanBucket(dataY, i, end, dir, bucket) {
 	while ((i += dir) != end) {
 		let y = dataY[i];
 
-		if (y != null) {
+		if (y === null)
+			flags = GAP;
+		else if (y !== undefined) {
 			y = +y;
 			if (y < minY)
 				minY = y;
 			else if (y > maxY)
 				maxY = y;
+			// A typed gap sets neither extremum. Keep the last valid exit.
+			else if (!plain && y !== y) {
+				flags = GAP;
+				y = outY;
+			}
 			outY = y;
 		}
-		else if (y === null)
-			flags = GAP;
 	}
 
 	bucket[0] = inY;
@@ -49,6 +56,7 @@ export function linear(opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
 		const { u, series, paths, xs, ys, first, last, dir, xDim, xOff, sx, filled } = line;
 
+		const plain = isArr(ys);
 		const stop = last + dir;
 		const stroke = paths.stroke = new Path2D();
 
@@ -95,7 +103,7 @@ export function linear(opts) {
 					// Only leading and trailing nulls break the stroke between columns.
 					if (flags & GAP) {
 						split ??= resolveGaps(line, pixelForX, start);
-						if (split && ys[start] === null) {
+						if (split && sample(ys, start) === null) {
 							i = start;
 							break;
 						}
@@ -124,7 +132,7 @@ export function linear(opts) {
 						}
 					}
 
-					if (split && (flags & GAP) && ys[i - dir] === null) {
+					if (split && (flags & GAP) && sample(ys, i - dir) === null) {
 						i -= dir;
 						break;
 					}
@@ -137,9 +145,9 @@ export function linear(opts) {
 				}
 				for (; i != stop; i += dir) {
 					let yVal = ys[i];
-					if (yVal != null)
+					if (plain ? yVal != null : yVal === yVal)
 						lineTo(stroke, pixelForX(xs[i]), pixelForY(yVal));
-					else if (yVal === null && (split ??= resolveGaps(line, pixelForX, i)))
+					else if (yVal !== undefined && (split ??= resolveGaps(line, pixelForX, i)))
 						break;
 				}
 			}
@@ -149,7 +157,7 @@ export function linear(opts) {
 
 			if (filled) {
 				let end = i - dir;
-				while (ys[end] === null)
+				while (sample(ys, end) === null)
 					end -= dir;
 				if (run != end) {
 					(line.corners ??= []).push(
@@ -158,7 +166,7 @@ export function linear(opts) {
 					);
 				}
 			}
-			do i += dir; while (ys[i] === null);
+			do i += dir; while (sample(ys, i) === null);
 			run = i;
 		}
 

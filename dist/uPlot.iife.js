@@ -22,15 +22,20 @@ var uPlot = (function() {
 		if (num - arr[lo] <= arr[hi] - num) return lo;
 		return hi;
 	}
+	function sample(ys, i) {
+		if (isArr(ys)) return ys[i];
+		let v = ys?.[i];
+		return v == v ? v : null;
+	}
 	function validEdge(v, log) {
 		return log ? v > 0 : v != null;
 	}
 	function firstValidIdx(data, i0, i1, log = false) {
-		while (i0 <= i1 && !validEdge(data[i0], log)) i0++;
+		while (i0 <= i1 && !validEdge(sample(data, i0), log)) i0++;
 		return i0 <= i1 ? i0 : -1;
 	}
 	function lastValidIdx(data, i0, i1, log = false) {
-		while (i1 > i0 && !validEdge(data[i1], log)) i1--;
+		while (i1 > i0 && !validEdge(sample(data, i1), log)) i1--;
 		return i1;
 	}
 	function getMinMax(data, _i0, _i1, sorted = 0, log = false) {
@@ -130,13 +135,7 @@ var uPlot = (function() {
 		return rangeConfig(_min, _max, _eqRange);
 	}
 	function hasData(data, idx0, idx1) {
-		idx0 ??= 0;
-		idx1 ??= data.length - 1;
-		while (idx0 <= idx1) {
-			if (data[idx0] != null) return true;
-			idx0++;
-		}
-		return false;
+		return firstValidIdx(data, idx0 ?? 0, idx1 ?? data.length - 1) != -1;
 	}
 	function rangeConfig(dataMin, dataMax, cfg, logBase) {
 		let _min = dataMin;
@@ -2115,7 +2114,7 @@ var uPlot = (function() {
 			let boundY = (y) => clamp(y, top, top + yDim);
 			let fill = band ? null : paths.fill;
 			for (let idxs of [a, b]) for (let i of idxs) {
-				let x = xs[i], hi = ys[i], lo = band ? u._data[sj][i] : base;
+				let x = xs[i], hi = sample(ys, i), lo = band ? sample(u._data[sj], i) : base;
 				if (x < sx.min || x > sx.max || hi == null || lo == null) continue;
 				hi = boundY(s.pxRound(posY(hi, sy, yDim, yOff)));
 				lo = boundY(band ? lower.pxRound(posY(lo, u.scales[lower.scale], yDim, yOff)) : base);
@@ -2229,19 +2228,20 @@ var uPlot = (function() {
 		let joined = false;
 		let run = first;
 		const stop = last + dir;
-		const toEnd = dir == 1 && stop == ys.length && isArr(ys);
+		const plain = isArr(ys);
+		const toEnd = dir == 1 && stop == ys.length && plain;
 		let isolated;
 		for (;;) {
 			let i = start;
 			if (toEnd) {
 				i = ys.indexOf(null, start);
 				if (i == -1) i = stop;
-			} else while (i != stop && ys[i] !== null) i += dir;
+			} else while (i != stop && (plain ? ys[i] !== null : !Number.isNaN(ys[i]))) i += dir;
 			const before = i - dir;
 			if (before == run && ys[run] != null && paths.isolated) (isolated ??= paths.isolated = []).push(run);
 			if (i == stop) break;
 			let fr = i, next;
-			while ((next = ys[i + dir]) === null) i += dir;
+			while ((next = sample(ys, i + dir)) === null) i += dir;
 			start = run = i + dir;
 			let frPx = pixelForX(xs[align <= 0 ? before : fr]);
 			let toPx = pixelForX(xs[align >= 0 ? run : i]);
@@ -2320,8 +2320,8 @@ var uPlot = (function() {
 	function discreteValue(values, i) {
 		return values[0][values[1][i]];
 	}
-	function dispReader(kind) {
-		return kind == 1 ? retArg0 : kind == 2 ? discreteValue : arrayValue;
+	function dispReader(kind, read = arrayValue) {
+		return kind == 1 ? retArg0 : kind == 2 ? discreteValue : read;
 	}
 	function dispValues(u, seriesIdx, facet) {
 		const data = u.mode == 2 ? u.data[seriesIdx] : u.data;
@@ -2467,7 +2467,7 @@ var uPlot = (function() {
 				const pixelForY = pixelFor(scaleY, yDim, yOff, horizontal, pxRound);
 				const drawPoint = (pi) => {
 					const xVal = dataX[pi];
-					const yVal = dataY[pi];
+					const yVal = sample(dataY, pi);
 					if (xVal == null || yVal == null || sizeRange == null && (xVal < scaleX.min || xVal > scaleX.max || yVal < scaleY.min || yVal > scaleY.max)) return;
 					let x = pixelForX(xVal);
 					let y = pixelForY(yVal);
@@ -2554,24 +2554,30 @@ var uPlot = (function() {
 	}
 	const GAP = 1, PRESENT = 2;
 	function scanBucket(dataY, i, end, dir, bucket) {
+		const plain = isArr(dataY);
 		let inY = 0;
 		let flags = 0;
 		for (; i != end; i += dir) {
 			inY = dataY[i];
-			if (inY != null) break;
-			if (inY === null) flags = GAP;
+			if (plain ? inY != null : inY === inY) break;
+			if (inY !== void 0) flags = GAP;
 		}
 		if (i == end) return flags;
 		inY = +inY;
 		let minY = inY, maxY = inY, outY = inY;
 		while ((i += dir) != end) {
 			let y = dataY[i];
-			if (y != null) {
+			if (y === null) flags = GAP;
+			else if (y !== void 0) {
 				y = +y;
 				if (y < minY) minY = y;
 				else if (y > maxY) maxY = y;
+				else if (!plain && y !== y) {
+					flags = GAP;
+					y = outY;
+				}
 				outY = y;
-			} else if (y === null) flags = GAP;
+			}
 		}
 		bucket[0] = inY;
 		bucket[1] = minY;
@@ -2582,6 +2588,7 @@ var uPlot = (function() {
 	function linear(opts) {
 		return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo) => {
 			const { u, series, paths, xs, ys, first, last, dir, xDim, xOff, sx, filled } = line;
+			const plain = isArr(ys);
 			const stop = last + dir;
 			const stroke = paths.stroke = new Path2D();
 			let split = series.spanGaps ? false : null;
@@ -2611,7 +2618,7 @@ var uPlot = (function() {
 						const flags = scanBucket(ys, start, i, dir, bucket);
 						if (flags & GAP) {
 							split ??= resolveGaps(line, pixelForX, start);
-							if (split && ys[start] === null) {
+							if (split && sample(ys, start) === null) {
 								i = start;
 								break;
 							}
@@ -2632,7 +2639,7 @@ var uPlot = (function() {
 								lineTo(stroke, accX, outY);
 							}
 						}
-						if (split && flags & GAP && ys[i - dir] === null) {
+						if (split && flags & GAP && sample(ys, i - dir) === null) {
 							i -= dir;
 							break;
 						}
@@ -2644,19 +2651,19 @@ var uPlot = (function() {
 					}
 					for (; i != stop; i += dir) {
 						let yVal = ys[i];
-						if (yVal != null) lineTo(stroke, pixelForX(xs[i]), pixelForY(yVal));
-						else if (yVal === null && (split ??= resolveGaps(line, pixelForX, i))) break;
+						if (plain ? yVal != null : yVal === yVal) lineTo(stroke, pixelForX(xs[i]), pixelForY(yVal));
+						else if (yVal !== void 0 && (split ??= resolveGaps(line, pixelForX, i))) break;
 					}
 				}
 				if (i == stop) break;
 				if (filled) {
 					let end = i - dir;
-					while (ys[end] === null) end -= dir;
+					while (sample(ys, end) === null) end -= dir;
 					if (run != end) (line.corners ??= []).push(pixelForX(xs[run]), pixelForY(ys[run]), decimate ? lastColumnX : pixelForX(xs[end]), pixelForY(ys[end]));
 				}
 				do
 					i += dir;
-				while (ys[i] === null);
+				while (sample(ys, i) === null);
 				run = i;
 			}
 			if (filled) {
@@ -2675,6 +2682,7 @@ var uPlot = (function() {
 			const after = align == dir;
 			const { pxRatio } = u;
 			const stroke = paths.stroke = new Path2D();
+			const plain = isArr(ys);
 			let gapStart;
 			let prevYPos = pixelForY(ys[first]);
 			let prevXPos = pixelForX(xs[first]);
@@ -2686,8 +2694,8 @@ var uPlot = (function() {
 			lineTo(stroke, prevXPos, prevYPos);
 			for (let i = first, stop = last + dir; i != stop; i += dir) {
 				let yVal1 = ys[i];
-				if (yVal1 == null) {
-					if (yVal1 === null) gapStart ??= i;
+				if (plain ? yVal1 == null : yVal1 !== yVal1) {
+					if (yVal1 !== void 0) gapStart ??= i;
 					continue;
 				}
 				let x1 = pixelForX(xs[i]);
@@ -2809,8 +2817,8 @@ var uPlot = (function() {
 					single.fill = _paths._fill = series.width == 0 ? single.fill : single.stroke ?? single.fill;
 					single.stroke = null;
 				}
-				let yValue = arrayValue;
-				let y0Value = arrayValue;
+				let yValue = sample;
+				let y0Value = sample;
 				let hasY0 = dataY0 != null || band?.series[1] != null;
 				if (band != null) {
 					if (hasY0) dataY0 = u._data[band.series[1]];
@@ -2819,8 +2827,8 @@ var uPlot = (function() {
 					if (y0 != null && y1 != null) {
 						dataY = y1.values(u, seriesIdx, idx0, idx1);
 						dataY0 = y0.values(u, seriesIdx, idx0, idx1);
-						yValue = dispReader(y1.kind);
-						y0Value = dispReader(y0.kind);
+						yValue = dispReader(y1.kind, sample);
+						y0Value = dispReader(y0.kind, sample);
 						hasY0 = true;
 					}
 				}
@@ -2863,6 +2871,7 @@ var uPlot = (function() {
 	function monotoneCubic(opts) {
 		return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
 			const { series, paths, xs, ys, first, last, dir } = line;
+			const plain = isArr(ys);
 			let gapStart, path;
 			let x0 = 0, y0 = 0, dx = 0, d = 0, m = 0;
 			let x1 = line.x0 = pixelForX(xs[first]);
@@ -2873,8 +2882,8 @@ var uPlot = (function() {
 			}
 			for (let i = first + dir, stop = last + dir; i != stop; i += dir) {
 				let yVal = ys[i];
-				if (yVal == null) {
-					if (yVal === null) gapStart ??= i;
+				if (plain ? yVal == null : yVal !== yVal) {
+					if (yVal !== void 0) gapStart ??= i;
 					continue;
 				}
 				let x = pixelForX(xs[i]), y = pixelForY(yVal);
@@ -2976,7 +2985,7 @@ var uPlot = (function() {
 				let stacked = stackedData[si] = Array(raw.length);
 				let base = mixed ? baseData[si] = Array(raw.length) : null;
 				for (let i = 0; i < raw.length; i++) {
-					let value = raw[i];
+					let value = sample(raw, i);
 					let sums = mixed && value < 0 ? negAccum : accum;
 					if (mixed) base[i] = value == null ? value : sums[i];
 					stacked[i] = value == null ? value : sums[i] += value;
@@ -3876,12 +3885,13 @@ var uPlot = (function() {
 		if (cursor.dataIdx == null) {
 			let hov = cursor.hover;
 			let skip = hov.skip = new Set(hov.skip).add(void 0);
+			const read = skip.has(null) ? sample : arrayValue;
 			let skipped = skip.size == 1 ? isUndef : skip.size == 2 && skip.has(null) ? (v) => v == null : (v) => skip.has(v);
 			let hasProx = hov.prox != null;
 			let prox = hov.prox = fnOrSelf(hov.prox);
 			let bias = hov.bias ??= 0;
 			function nextIdx(values, idx, dir) {
-				while (dir < 0 ? --idx >= i0 : ++idx <= i1) if (!skipped(values[idx])) return idx;
+				while (dir < 0 ? --idx >= i0 : ++idx <= i1) if (!skipped(read(values, idx))) return idx;
 				return null;
 			}
 			cursor.dataIdx = (self, seriesIdx, cursorIdx, valAtPosX) => {
@@ -3892,7 +3902,7 @@ var uPlot = (function() {
 				let cursorLft = cursor.left;
 				let xValues = data[0];
 				let yValues = data[seriesIdx];
-				if (!skipped(yValues[cursorIdx])) return withProx && abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0)) > limit ? null : cursorIdx;
+				if (!skipped(read(yValues, cursorIdx))) return withProx && abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0)) > limit ? null : cursorIdx;
 				let left = bias == 0 || bias == -1 ? nextIdx(yValues, cursorIdx, -1) : null;
 				let right = bias == 0 || bias == 1 ? nextIdx(yValues, cursorIdx, 1) : null;
 				if (!withProx) return right == null || left != null && cursorIdx - left <= right - cursorIdx ? left : right;
@@ -4366,8 +4376,8 @@ var uPlot = (function() {
 						let last = hi;
 						lo = clamp(idxs[0] - 1, 0, last);
 						hi = clamp(idxs[1] + 1, 0, last);
-						while (ys[lo] == null && lo > 0) lo--;
-						while (ys[hi] == null && hi < last) hi++;
+						while (sample(ys, lo) == null && lo > 0) lo--;
+						while (sample(ys, hi) == null && hi < last) hi++;
 					}
 					s._paths = s.paths(self, i, lo, hi);
 					setCtxAlpha(prevAlpha);
@@ -5090,7 +5100,7 @@ var uPlot = (function() {
 					}
 				} else {
 					let src = self.data[i];
-					let val = s.value(self, idx == null ? null : (mode == 1 ? src : src[1])[idx], i, idx) ?? "--";
+					let val = s.value(self, idx == null ? null : sample(mode == 1 ? src : src[1], idx), i, idx) ?? "--";
 					let vals = opts.values[i] ??= {};
 					changed ||= val !== vals._;
 					vals._ = val;
@@ -5116,13 +5126,13 @@ var uPlot = (function() {
 				sx = scaleX;
 				sy = scales[s.scale];
 				xVal = data[0]?.[idx];
-				yVal = data[si]?.[idx];
+				yVal = sample(data[si], idx);
 			} else {
 				let d = data[si];
 				sx = scales[s.facets[0].scale];
 				sy = scales[s.facets[1].scale];
 				xVal = d?.[0]?.[idx];
-				yVal = d?.[1]?.[idx];
+				yVal = sample(d?.[1], idx);
 			}
 			if (idx == null || xVal == null || yVal == null) {
 				moveCursorEl(pt);
@@ -5200,7 +5210,7 @@ var uPlot = (function() {
 					shouldSetLegend ||= dataIdx != activeIdxs[i];
 					activeIdxs[i] = dataIdx;
 					if (i > 0 && s.show) {
-						let yVal = needY && dataIdx != null ? (mode == 1 ? data[i] : data[i][1])[dataIdx] : null;
+						let yVal = needY && dataIdx != null ? sample(mode == 1 ? data[i] : data[i][1], dataIdx) : null;
 						if (cursorFocus && yVal != null) {
 							let key = mode == 1 ? s.scale : s.facets[1].scale;
 							let sy = scales[key];

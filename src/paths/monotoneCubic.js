@@ -1,3 +1,4 @@
+import { isArr } from '../utils.js';
 import { lineBuilder, resolveGaps } from './utils.js';
 
 // Monotone Cubic Spline interpolation, adapted from the Chartist.js implementation:
@@ -5,6 +6,7 @@ import { lineBuilder, resolveGaps } from './utils.js';
 export function monotoneCubic(opts) {
 	return lineBuilder(opts, (line, pixelForX, pixelForY, moveTo, lineTo, bezierCurveTo) => {
 		const { series, paths, xs, ys, first, last, dir } = line;
+		const plain = isArr(ys);
 		let gapStart, path;
 		// Initialize and pass segment values explicitly so V8 can keep them unboxed.
 		let x0 = 0, y0 = 0, dx = 0, d = 0, m = 0;
@@ -20,8 +22,8 @@ export function monotoneCubic(opts) {
 
 		for (let i = first + dir, stop = last + dir; i != stop; i += dir) {
 			let yVal = ys[i];
-			if (yVal == null) {
-				if (yVal === null)
+			if (plain ? yVal == null : yVal !== yVal) {
+				if (yVal !== undefined)
 					gapStart ??= i;
 				continue;
 			}

@@ -1,4 +1,4 @@
-import { abs, floor, min, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
+import { sample, abs, floor, min, inf, roundDec, EMPTY_OBJ, fnOrSelf, clamp, retArg0 } from '../utils.js';
 import { orient } from './utils.js';
 import { dispCache, colorPaths, paintPaths, dispReader, arrayValue } from './disp.js';
 
@@ -140,8 +140,8 @@ export function bars(opts) {
 				single.stroke = null;
 			}
 
-			let yValue = arrayValue;
-			let y0Value = arrayValue;
+			let yValue = sample;
+			let y0Value = sample;
 			let hasY0 = dataY0 != null || band?.series[1] != null;
 
 			if (band != null) {
@@ -154,8 +154,8 @@ export function bars(opts) {
 				if (y0 != null && y1 != null) {
 					dataY = y1.values(u, seriesIdx, idx0, idx1);
 					dataY0 = y0.values(u, seriesIdx, idx0, idx1);
-					yValue = dispReader(y1.kind);
-					y0Value = dispReader(y0.kind);
+					yValue = dispReader(y1.kind, sample);
+					y0Value = dispReader(y0.kind, sample);
 					hasY0 = true;
 				}
 			}

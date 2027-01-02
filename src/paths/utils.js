@@ -1,4 +1,4 @@
-import { firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, isArr, sinh, EMPTY_ARR } from "../utils.js";
+import { sample, firstValidIdx, lastValidIdx, round, roundDec, incrRound, retArg0, retNull, min, abs, ceil, floor, clamp, isArr, sinh, EMPTY_ARR } from "../utils.js";
 
 export const BAND_CLIP_FILL   = 1 << 0;
 export const BAND_CLIP_STROKE = 1 << 1;
@@ -175,7 +175,7 @@ export function addIsolated(u, si, paths, offset, base, band) {
 		let fill = band ? null : paths.fill;
 		for (let idxs of [a, b]) {
 			for (let i of idxs) {
-				let x = xs[i], hi = ys[i], lo = band ? u._data[sj][i] : base;
+				let x = xs[i], hi = sample(ys, i), lo = band ? sample(u._data[sj], i) : base;
 				if (x < sx.min || x > sx.max || hi == null || lo == null)
 					continue;
 				hi = boundY(s.pxRound(posY(hi, sy, yDim, yOff)));
@@ -316,7 +316,8 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 	let run = first;
 	const stop = last + dir;
 	// indexOf has no upper bound. Never search beyond a zoomed window.
-	const toEnd = dir == 1 && stop == ys.length && isArr(ys);
+	const plain = isArr(ys);
+	const toEnd = dir == 1 && stop == ys.length && plain;
 	let isolated;
 
 	for (;;) {
@@ -327,7 +328,7 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 				i = stop;
 		}
 		else {
-			while (i != stop && ys[i] !== null)
+			while (i != stop && (plain ? ys[i] !== null : !Number.isNaN(ys[i])))
 				i += dir;
 		}
 
@@ -340,7 +341,7 @@ export function resolveGaps(line, pixelForX, start, startOffset, endOffset) {
 
 		// Path builders trim leading and trailing missing data; both neighbors exist.
 		let fr = i, next;
-		while ((next = ys[i + dir]) === null)
+		while ((next = sample(ys, i + dir)) === null)
 			i += dir;
 
 		start = run = i + dir;

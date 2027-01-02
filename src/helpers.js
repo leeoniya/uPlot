@@ -1,5 +1,5 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { abs, assign, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
+import { sample, abs, assign, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
 import { numAxisSplits, numTicks, ptDia } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
@@ -97,7 +97,7 @@ export function stackData(self, stackGroups, stackPercent, dataLen, bands) {
 			let base = mixed ? baseData[si] = Array(raw.length) : null;
 
 			for (let i = 0; i < raw.length; i++) {
-				let value = raw[i];
+				let value = sample(raw, i);
 				let sums = mixed && value < 0 ? negAccum : accum;
 
 				if (mixed)

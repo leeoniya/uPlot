@@ -9,8 +9,8 @@ function discreteValue(values, i) {
 }
 
 // Select once per rebuild, not once per value.
-export function dispReader(kind) {
-	return kind == 1 ? retArg0 : kind == 2 ? discreteValue : arrayValue;
+export function dispReader(kind, read = arrayValue) {
+	return kind == 1 ? retArg0 : kind == 2 ? discreteValue : read;
 }
 
 function dispValues(u, seriesIdx, facet) {

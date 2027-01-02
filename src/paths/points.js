@@ -1,5 +1,5 @@
 import { orient, pixelFor, rectH, pxOffset } from './utils.js';
-import { clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
+import { sample, clamp, roundDec, PI, EMPTY_OBJ, EMPTY_ARR } from '../utils.js';
 import { dispCache, colorAt, colorPaths, dispReader } from './disp.js';
 
 function circle(path, x, y, rad) {
@@ -77,7 +77,7 @@ export function points(opts) {
 
 			const drawPoint = pi => {
 				const xVal = dataX[pi];
-				const yVal = dataY[pi];
+				const yVal = sample(dataY, pi);
 				if (xVal == null || yVal == null || sizeRange == null && (
 					xVal < scaleX.min || xVal > scaleX.max ||
 					yVal < scaleY.min || yVal > scaleY.max))

@@ -1,4 +1,4 @@
-import { EMPTY_OBJ } from '../utils.js';
+import { isArr, EMPTY_OBJ } from '../utils.js';
 import { lineBuilder, resolveGaps } from './utils.js';
 
 export function stepped(opts = EMPTY_OBJ) {
@@ -14,6 +14,7 @@ export function stepped(opts = EMPTY_OBJ) {
 
 		const { pxRatio } = u;
 		const stroke = paths.stroke = new Path2D();
+		const plain = isArr(ys);
 		let gapStart;
 
 		let prevYPos  = pixelForY(ys[first]);
@@ -30,8 +31,8 @@ export function stepped(opts = EMPTY_OBJ) {
 		for (let i = first, stop = last + dir; i != stop; i += dir) {
 			let yVal1 = ys[i];
 
-			if (yVal1 == null) {
-				if (yVal1 === null)
+			if (plain ? yVal1 == null : yVal1 !== yVal1) {
+				if (yVal1 !== undefined)
 					gapStart ??= i;
 
 				continue;

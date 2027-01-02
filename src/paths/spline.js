@@ -1,3 +1,4 @@
+import { sample } from '../utils.js';
 import { lineBuilder, resolveGaps } from './utils.js';
 
 export function splineInterp(interp, opts) {
@@ -9,7 +10,7 @@ export function splineInterp(interp, opts) {
 		let gapStart;
 
 		for (let i = first, stop = last + dir; i != stop; i += dir) {
-			let yVal = ys[i];
+			let yVal = sample(ys, i);
 
 			if (yVal != null) {
 				xCoords.push(pixelForX(xs[i]));

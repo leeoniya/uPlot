@@ -20,18 +20,26 @@ export function closestIdx(num, arr, lo, hi) {
 	return hi;
 }
 
+// Typed Y gaps have the same meaning as null, not a join placeholder.
+export function sample(ys, i) {
+	if (isArr(ys))
+		return ys[i];
+	let v = ys?.[i];
+	return v == v ? v : null;
+}
+
 function validEdge(v, log) {
 	return log ? v > 0 : v != null;
 }
 
 export function firstValidIdx(data, i0, i1, log = false) {
-	while (i0 <= i1 && !validEdge(data[i0], log))
+	while (i0 <= i1 && !validEdge(sample(data, i0), log))
 		i0++;
 	return i0 <= i1 ? i0 : -1;
 }
 
 export function lastValidIdx(data, i0, i1, log = false) {
-	while (i1 > i0 && !validEdge(data[i1], log))
+	while (i1 > i0 && !validEdge(sample(data, i1), log))
 		i1--;
 	return i1;
 }
@@ -201,16 +209,7 @@ export function rangeNum(_min, _max, mult, zeroAffinity) {
 // checks if given index range in an array contains a non-null value
 // aka a range-bounded Array.some()
 export function hasData(data, idx0, idx1) {
-	idx0 ??= 0;
-	idx1 ??= data.length - 1;
-
-	while (idx0 <= idx1) {
-		if (data[idx0] != null)
-			return true;
-		idx0++;
-	}
-
-	return false;
+	return firstValidIdx(data, idx0 ?? 0, idx1 ?? data.length - 1) != -1;
 }
 
 export function rangeConfig(dataMin, dataMax, cfg, logBase) {
