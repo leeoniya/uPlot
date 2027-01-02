@@ -121,6 +121,17 @@ it('applies custom time stamps at year boundaries and passes the chosen interval
 	assert.ok(labels.includes('x in 60s intervals'));
 });
 
+it('appends rollover text without reading past a short time stamp row', () => {
+	const short = new Proxy([1, 'base', 'Y'], {
+		get(row, key) {
+			assert.notEqual(key, '8', 'the mode is outside the row');
+			return row[key];
+		},
+	});
+	const stamps = timeAxisStamps([short, [1, 'base', 'Y', null, null, null, null, null, 1]], uPlot.fmtDate);
+	assert.deepEqual(stamps.map(row => row[2](new Date(0))), ['baseY', 'baseY']);
+});
+
 it('classifies original time splits before filtering and formatting labels', async t => {
 	const midnight = Date.UTC(2024, 0, 1) / 1000;
 	const xs = [midnight - 3600, midnight, midnight + 3600];

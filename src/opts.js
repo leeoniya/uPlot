@@ -153,16 +153,16 @@ function genTimeStuffs(ms) {
 	// [0]:   minimum num secs in the tick incr
 	// [1]:   default tick format
 	// [2-7]: rollover tick formats
-	// [8]:   mode: 0: replace [1] -> [2-7], 1: concat [1] + [2-7]
+	// [8]:   mode: 0: replace [1] -> [2-7], 1 (default): concat [1] + [2-7]
 	const _timeAxisStamps = [
-	//   tick incr    default          year                    month   day                   hour    min       sec   mode
-		[y,           yyyy,            _,                      _,      _,                    _,      _,        _,       1],
-		[d * 28,      "{MMM}",         NLyyyy,                 _,      _,                    _,      _,        _,       1],
-		[d,           md,              NLyyyy,                 _,      _,                    _,      _,        _,       1],
-		[h,           "{h}" + aa,      NLmdyy,                 _,      NLmd,                 _,      _,        _,       1],
-		[m,           hmmaa,           NLmdyy,                 _,      NLmd,                 _,      _,        _,       1],
-		[s,           ss,              NLmdyy + " " + hmmaa,   _,      NLmd + " " + hmmaa,   _,      NLhmmaa,  _,       1],
-		[ms,          ss + ".{fff}",   NLmdyy + " " + hmmaa,   _,      NLmd + " " + hmmaa,   _,      NLhmmaa,  _,       1],
+		// tick incr  default          year                    month   day                   hour    min
+		[y,           yyyy],
+		[d * 28,      "{MMM}",         NLyyyy],
+		[d,           md,              NLyyyy],
+		[h,           "{h}" + aa,      NLmdyy,                 _,      NLmd],
+		[m,           hmmaa,           NLmdyy,                 _,      NLmd],
+		[s,           ss,              NLmdyy + " " + hmmaa,   _,      NLmd + " " + hmmaa,   _,      NLhmmaa],
+		[ms,          ss + ".{fff}",   NLmdyy + " " + hmmaa,   _,      NLmd + " " + hmmaa,   _,      NLhmmaa],
 	];
 
 	// Align ticks to calendar boundaries in the axis time zone.
@@ -291,7 +291,7 @@ export const binIncrs = genIncrs(2, -53, 53, [1]);
 
 export function timeAxisStamps(stampCfg, fmtDate) {
 	return stampCfg.map(s => s.map((v, i) =>
-		i == 0 || i == 8 || v == null ? v : fmtDate(i == 1 || s[8] == 0 ? v : s[1] + v)
+		i == 0 || i == 8 || v == null ? v : fmtDate(i == 1 || s.at(8) == 0 ? v : s[1] + v)
 	));
 }
 

@@ -958,60 +958,30 @@ var uPlot = (function() {
 				y * 100
 			]),
 			[
-				[
-					y,
-					yyyy,
-					_,
-					_,
-					_,
-					_,
-					_,
-					_,
-					1
-				],
+				[y, yyyy],
 				[
 					d * 28,
 					"{MMM}",
-					NLyyyy,
-					_,
-					_,
-					_,
-					_,
-					_,
-					1
+					NLyyyy
 				],
 				[
 					d,
 					md,
-					NLyyyy,
-					_,
-					_,
-					_,
-					_,
-					_,
-					1
+					NLyyyy
 				],
 				[
 					h,
 					"{h}" + aa,
 					NLmdyy,
 					_,
-					NLmd,
-					_,
-					_,
-					_,
-					1
+					NLmd
 				],
 				[
 					m,
 					hmmaa,
 					NLmdyy,
 					_,
-					NLmd,
-					_,
-					_,
-					_,
-					1
+					NLmd
 				],
 				[
 					s,
@@ -1020,9 +990,7 @@ var uPlot = (function() {
 					_,
 					NLmd + " " + hmmaa,
 					_,
-					NLhmmaa,
-					_,
-					1
+					NLhmmaa
 				],
 				[
 					ms,
@@ -1031,9 +999,7 @@ var uPlot = (function() {
 					_,
 					NLmd + " " + hmmaa,
 					_,
-					NLhmmaa,
-					_,
-					1
+					NLhmmaa
 				]
 			],
 			timeAxisSplits,
@@ -1044,7 +1010,7 @@ var uPlot = (function() {
 	const [timeIncrsS, _timeAxisStampsS, timeAxisSplitsS, timeAxisMarkS] = genTimeStuffs(.001);
 	const binIncrs = genIncrs(2, -53, 53, [1]);
 	function timeAxisStamps(stampCfg, fmtDate) {
-		return stampCfg.map((s) => s.map((v, i) => i == 0 || i == 8 || v == null ? v : fmtDate(i == 1 || s[8] == 0 ? v : s[1] + v)));
+		return stampCfg.map((s) => s.map((v, i) => i == 0 || i == 8 || v == null ? v : fmtDate(i == 1 || s.at(8) == 0 ? v : s[1] + v)));
 	}
 	function timeAxisVals(tzDate, stamps) {
 		return (self, splits, axisIdx, foundSpace, foundIncr) => {
