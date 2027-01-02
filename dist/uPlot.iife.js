@@ -1332,9 +1332,6 @@ var uPlot = (function() {
 		return (self, val, seriesIdx, dataIdx) => dataIdx == null ? "--" : val == null ? "" : format(val);
 	}
 	const numSeriesVal = makeNumSeriesVal(fmtNum);
-	function ptDia(width, mult) {
-		return roundDec((3 + (width || 1) * 2) * mult, 3);
-	}
 	function seriesPointsShow(self, si) {
 		let { scale, idxs } = self.series[0];
 		let xData = self._data[0];
@@ -1552,9 +1549,8 @@ var uPlot = (function() {
 				if (next[record.index] !== record) {
 					records.delete(record.key);
 					const { instance } = record;
-					const { node } = instance;
 					instance.destroy();
-					if (node.parentNode === parent) parent.removeChild(node);
+					instance.node.remove();
 				}
 				ordered[i] = null;
 			}
@@ -1605,50 +1601,44 @@ var uPlot = (function() {
 	function textValue(value) {
 		return value == null || value === false ? "" : String(value);
 	}
-	function setText(node, text) {
-		const child = node.firstChild;
-		if (child != null) child.nodeValue = text;
-		else node.textContent = text;
-	}
 	function createValueCells(row, keys, timeHeader = false) {
 		const nodes = keys.map(() => {
-			if (!timeHeader) return placeTag("td", LEGEND_VALUE, row);
-			const cell = placeTag("th", null, row);
-			cell.colSpan = 2;
-			return cell;
+			const cell = timeHeader ? placeTag("th", null, row) : placeTag("td", LEGEND_VALUE, row);
+			if (timeHeader) cell.colSpan = 2;
+			return cell.appendChild(doc.createTextNode(""));
 		});
 		const previous = Array(keys.length).fill("");
 		return (values) => {
 			for (let i = 0; i < keys.length; i++) {
 				const text = textValue(values == null ? "--" : values[keys[i]]);
 				if (text !== previous[i]) {
-					setText(nodes[i], text);
+					nodes[i].data = text;
 					previous[i] = text;
 				}
 			}
 		};
 	}
-	function createLegendTemplate(self, opts, keys, multi) {
+	function createLegendTemplate(self, opts, keys, initialMulti) {
 		const { legend, cursorFocus, bind, emit } = opts;
 		const markers = legend.markers;
 		const tooltip = opts.tooltip;
-		let inline, tableClasses;
+		let tableClasses;
 		const baseClass = tooltip ? "u-tooltip" : "u-legend " + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 		const rowMeta = /* @__PURE__ */ new WeakMap();
 		const node = placeTag("table", "u-detail " + baseClass);
 		const body = placeTag("tbody", null, node);
 		let head, updateTime, xRow;
-		function setColumns(nextKeys, nextMulti) {
+		function setColumns(nextKeys, multi) {
 			keys = nextKeys;
-			multi = nextMulti;
-			inline = !(legend.asTable ?? (tooltip || multi));
+			const inline = !(legend.asTable ?? (tooltip || multi));
 			const transpose = !inline && legend.transpose;
 			head?.remove();
 			xRow?.destroy();
 			xRow?.node.remove();
 			const showX = !multi && legend.live && opts.mode != 2;
-			const timeHeader = showX && (tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
-			xRow = showX && !timeHeader ? createRow(0) : null;
+			const spanTime = showX && !inline && self.scales[opts.series[0].scale].time;
+			const timeHeader = spanTime && (tooltip || transpose);
+			xRow = showX && !timeHeader ? createRow(0, spanTime) : null;
 			if (xRow) body.appendChild(xRow.node);
 			updateTime = null;
 			head = timeHeader || multi ? placeTag("thead") : null;
@@ -1671,7 +1661,7 @@ var uPlot = (function() {
 			}
 			node.classList.add(...tableClasses);
 		}
-		setColumns(keys, multi);
+		setColumns(keys, initialMulti);
 		let values = [];
 		function bindEvent(el, type, series, bindType = type, onlyTarget = false) {
 			const listener = bind[bindType](self, el, (e) => emit(type, series, e), onlyTarget);
@@ -1701,11 +1691,10 @@ var uPlot = (function() {
 			}
 			return state;
 		}
-		function createRow(index) {
+		function createRow(index, spanTime) {
 			const series = opts.series[index];
 			const { label: content, border, background, color } = prepare(series, index);
 			const row = placeTag("tr");
-			const spanTime = !inline && !multi && index == 0 && self.scales[series.scale].time;
 			let header, label;
 			if (!spanTime) {
 				header = placeTag("th", null, row);
@@ -1743,7 +1732,7 @@ var uPlot = (function() {
 				destroy() {
 					if (click) off("click", header, click);
 					if (focus) off(mouseenter, header, focus);
-					if (label && content.parentNode === label) label.removeChild(content);
+					if (label && content.parentNode === label) content.remove();
 				}
 			};
 		}
@@ -2705,21 +2694,16 @@ var uPlot = (function() {
 	}
 	function bars(opts) {
 		opts = opts || EMPTY_OBJ;
-		const size = opts.size ?? [
-			.6,
-			1e400,
-			1
-		];
 		const align = opts.align || 0;
 		const gap = opts.gap ?? 0;
 		const [gapLead, gapTrail] = typeof gap == "number" ? [0, gap] : gap;
 		const _extraGap = gapLead + gapTrail;
-		let ro = opts.radius;
-		ro = ro == null ? [0, 0] : typeof ro == "number" ? [ro, 0] : ro;
-		const radiusFn = fnOrSelf(ro);
-		const gapFactor = 1 - size[0];
-		const _maxWidth = size[1] ?? 1e400;
-		const _minWidth = size[2] ?? 1;
+		const radius = opts.radius ?? 0;
+		const radiusFn = fnOrSelf(typeof radius == "number" ? [radius, 0] : radius);
+		let [factor, _maxWidth, _minWidth] = opts.size ?? [.6];
+		const gapFactor = 1 - factor;
+		_maxWidth ??= inf;
+		_minWidth ??= 1;
 		const disp = opts.disp ?? EMPTY_OBJ;
 		const _each = opts.each;
 		return (u, seriesIdx, idx0, idx1) => {
@@ -2738,7 +2722,7 @@ var uPlot = (function() {
 				let dataY0 = u._base?.[seriesIdx];
 				let bi = dataY0 == null ? series._band : null;
 				let band = bi == null ? null : u.bands[bi];
-				let fillDir = band != null ? band.dir : 0;
+				let fillDir = band?.dir ?? 0;
 				let fillTo = dataY0 == null ? series.fillTo(u, seriesIdx, series.min, series.max, fillDir) : 0;
 				let fillToY = pxRound(valToPosY(fillTo, scaleY, yDim, yOff));
 				let xShift, barWid;
@@ -2884,7 +2868,6 @@ var uPlot = (function() {
 	}
 	const linearPath = linear();
 	const pointsPath = points();
-	const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 	function initStrokeFill(style) {
 		style.stroke = fnOrSelf(style.stroke);
 		style.fill = fnOrSelf(style.fill);
@@ -2910,7 +2893,7 @@ var uPlot = (function() {
 		s.fill = fnOrSelf(s.fill || retNull);
 		s._stroke = void 0;
 		s._fill = s._paths = null;
-		let _ptDia = ptDia(max(1, s.width), 1);
+		let _ptDia = roundDec(3 + max(1, s.width) * 2, 3);
 		let points = s.points = assign({
 			show: false,
 			filter: seriesPointsFilter,
@@ -3275,9 +3258,7 @@ var uPlot = (function() {
 			status: 0
 		};
 		opts = copy(opts);
-		(opts.plugins || []).forEach((p) => {
-			if (p.opts) opts = p.opts(self, opts) || opts;
-		});
+		opts.plugins?.forEach((p) => opts = p.opts?.(self, opts) || opts);
 		self.dataRev = 0;
 		let plotDoc = doc, plotWin = win;
 		let pxRatio$1 = self.pxRatio = opts.pxRatio ?? pxRatio;
@@ -3415,7 +3396,7 @@ var uPlot = (function() {
 				}
 				sc.scan = scan === false ? scanNone : isFn(scan) ? scan : scanCached;
 				sc.clamp = fnOrSelf(sc.clamp ?? clampScale);
-				sc.asinh = sc.asinh == null ? asinhScale : fnOrSelf(sc.asinh);
+				sc.asinh = fnOrSelf(sc.asinh ?? asinhScale);
 			}
 		}
 		initScale("x");
@@ -3506,7 +3487,7 @@ var uPlot = (function() {
 		let shouldSetLegendColumns = false;
 		const multiValStats = showStats && legend.useValues === true;
 		const statsCandidates = showStats ? selectionBuffer(legend) : null;
-		let liveCandidates = liveView?.candidates;
+		let hasLiveSelection = !!liveView?.candidates;
 		let shouldSelectLegend = true;
 		function compareLegendSeries(a, b) {
 			return liveView.opts.sort(self, a, b);
@@ -3523,7 +3504,7 @@ var uPlot = (function() {
 			}
 			const view = stats ? legend : liveView.opts;
 			const members = stats || false ? null : liveView.members;
-			const candidates = stats ? statsCandidates : liveCandidates;
+			const candidates = stats ? statsCandidates : liveView.candidates;
 			let count = members?.length ?? series.length - 1;
 			let start = 0, end = count;
 			if (candidates != null) {
@@ -3729,11 +3710,11 @@ var uPlot = (function() {
 			}
 		}
 		function needsCursorData() {
-			return cursorFocus || liveCandidates != null;
+			return cursorFocus || hasLiveSelection;
 		}
 		function refreshScaleCursorAndLegend() {
 			if (cursor.left >= 0 && (showCursor || needsCursorData())) shouldSetCursor = shouldSetLegend = true;
-			shouldSelectLegend ||= liveCandidates != null;
+			shouldSelectLegend ||= hasLiveSelection;
 		}
 		const splitKeys = [];
 		function calcTicks(ori, sizes, changedY) {
@@ -3809,7 +3790,10 @@ var uPlot = (function() {
 			let plotChanged = plotLftCss != prevLeft || plotTopCss != prevTop || plotWidCss != prevWidth || plotHgtCss != prevHeight;
 			let resized = shouldSetCanvas;
 			forceAxes = shouldLayout = shouldSetCanvas = false;
-			if (resized) setCanvasSize();
+			if (resized) {
+				canToCssX = setCanvasDim(WIDTH, fullWidCss);
+				canToCssY = setCanvasDim(HEIGHT, fullHgtCss);
+			}
 			if (plotChanged || pxRatioChanged) resetYSeries(false);
 			else if (changedY.length) {
 				let changed = Object.create(null);
@@ -3820,7 +3804,7 @@ var uPlot = (function() {
 			if (plotChanged) resizeOverlays(prevWidth, prevHeight);
 			if (showCursor && !shouldSetCursor && (plotChanged || resized)) syncCursorPoints();
 			if (resized || plotChanged || axesChanged) {
-				shouldSelectLegend ||= liveCandidates != null;
+				shouldSelectLegend ||= hasLiveSelection;
 				applyLayout(plotChanged, axesChanged);
 				fire("setSize");
 			}
@@ -3851,8 +3835,9 @@ var uPlot = (function() {
 		if (cursor.dataIdx == null) {
 			let hov = cursor.hover;
 			let skip = hov.skip = new Set(hov.skip).add(void 0);
-			const read = skip.has(null) ? sample : arrayValue;
-			let skipped = skip.size == 1 ? isUndef : skip.size == 2 && skip.has(null) ? (v) => v == null : (v) => skip.has(v);
+			const skipNull = skip.has(null);
+			const read = skipNull ? sample : arrayValue;
+			let skipped = skip.size == 1 ? isUndef : skip.size == 2 && skipNull ? (v) => v == null : (v) => skip.has(v);
 			let hasProx = hov.prox != null;
 			let prox = hov.prox = fnOrSelf(hov.prox);
 			let bias = hov.bias ??= 0;
@@ -3869,8 +3854,8 @@ var uPlot = (function() {
 				let xValues = data[0];
 				let yValues = data[seriesIdx];
 				if (!skipped(read(yValues, cursorIdx))) return withProx && abs(cursorLft - valToPosX(xValues[cursorIdx], scaleX, xDim, 0)) > limit ? null : cursorIdx;
-				let left = bias == 0 || bias == -1 ? nextIdx(yValues, cursorIdx, -1) : null;
-				let right = bias == 0 || bias == 1 ? nextIdx(yValues, cursorIdx, 1) : null;
+				let left = bias <= 0 ? nextIdx(yValues, cursorIdx, -1) : null;
+				let right = bias >= 0 ? nextIdx(yValues, cursorIdx, 1) : null;
 				if (!withProx) return right == null || left != null && cursorIdx - left <= right - cursorIdx ? left : right;
 				let dl = left == null ? inf : cursorLft - valToPosX(xValues[left], scaleX, xDim, 0);
 				let dr = right == null ? inf : valToPosX(xValues[right], scaleX, xDim, 0) - cursorLft;
@@ -4106,7 +4091,7 @@ var uPlot = (function() {
 				setScaleData();
 			}
 			bumpDataRev(true);
-			shouldSelectLegend ||= liveCandidates != null;
+			shouldSelectLegend ||= hasLiveSelection;
 			if (needsCursorData() || showTooltip) refreshDataCursorAndLegend();
 			requestLegendUpdate();
 			fire("setData");
@@ -4152,7 +4137,7 @@ var uPlot = (function() {
 			if (baseline != ctxBaseline) ctx.textBaseline = ctxBaseline = baseline;
 		}
 		function scanRange(key, result, request, lo, hi) {
-			if (isFullyExplicit(request.min, request.max)) return;
+			if (result === request) return;
 			let sc = scales[key];
 			let minMax = sc.scan(self, key, lo, hi, viaAutoScaleX);
 			if (result == null) {
@@ -4651,18 +4636,14 @@ var uPlot = (function() {
 			_commit();
 		}
 		self.batch = batch;
-		function setCanvasSize() {
-			setStylePx(wrap, WIDTH, fullWidCss);
-			setStylePx(wrap, HEIGHT, fullHgtCss);
-			let width = round(fullWidCss * pxRatio$1);
-			let height = round(fullHgtCss * pxRatio$1);
-			canToCssX = fullWidCss / width;
-			canToCssY = fullHgtCss / height;
-			let resizeX = !ready || can.width != width;
-			let resizeY = !ready || can.height != height;
-			if (resizeX) can.width = width;
-			if (resizeY) can.height = height;
-			if (resizeX || resizeY) resetCtxCache();
+		function setCanvasDim(dim, css) {
+			setStylePx(wrap, dim, css);
+			let px = round(css * pxRatio$1);
+			if (!ready || can[dim] != px) {
+				can[dim] = px;
+				resetCtxCache();
+			}
+			return css / px;
 		}
 		function resetCtxCache() {
 			ctxStroke = ctxFill = ctxWidth = ctxJoin = ctxCap = ctxFont = ctxAlign = ctxBaseline = ctxDash = null;
@@ -4804,13 +4785,13 @@ var uPlot = (function() {
 			queuedCommit = false;
 			let update = shouldSetCursor && (showCursor || needsCursorData());
 			if (update && !initialHidden) updateCursor(null, true, false);
-			else if (shouldSetLegend && (showLive || liveCandidates != null)) setLegend();
+			else if (shouldSetLegend && (showLive || hasLiveSelection)) setLegend();
 			else {
 				if (initialHidden) {
 					shouldSetCursor = false;
 					syncCursorLines();
 				}
-				const selectionChanged = selectLegend() && liveCandidates != null;
+				const selectionChanged = selectLegend() && hasLiveSelection;
 				syncLegend(true);
 				if (initialHidden || selectionChanged) fire("setLegend");
 				if (update) fire("setCursor");
@@ -4930,11 +4911,10 @@ var uPlot = (function() {
 				usePathCache ??= true;
 				shouldRenderLegend = hasLegendView;
 				shouldRenderStats = showStats;
-				let reselect = liveCandidates != null;
 				shouldSetLegend ||= showTooltip;
-				shouldSelectLegend ||= reselect;
+				shouldSelectLegend ||= hasLiveSelection;
 				if (cursorFocus && !show) focusDists[i] = inf;
-				if (cursorOnePt || cursorFocus || reselect || showTooltip) shouldSetCursor = cursor.left >= 0;
+				if (cursorOnePt || needsCursorData() || showTooltip) shouldSetCursor = cursor.left >= 0;
 				if (stackedSeries[i]) {
 					stackDirty.add(s.scale);
 					if (stackedSeries[i].dir != 0) stackBandsDirty = true;
@@ -4975,7 +4955,7 @@ var uPlot = (function() {
 			if (i != focus.idx) {
 				focus.idx = i;
 				if (focus.alpha != 1) for (let j = 1; j < series.length; j++) setSeriesAlpha(j, i == null || i == j ? 1 : focus.alpha);
-				shouldSelectLegend ||= liveCandidates != null;
+				shouldSelectLegend ||= hasLiveSelection;
 				shouldRenderLegend = hasLegendView;
 				shouldRenderStats = showStats;
 				if (redraw && (focus.alpha != 1 || focus.promote)) {
@@ -5032,7 +5012,7 @@ var uPlot = (function() {
 				activeTooltip = liveViews.find(hitGroup);
 				if (tooltips.length > 1 && activeTooltip != liveView) {
 					liveView = activeTooltip;
-					liveCandidates = liveView?.candidates;
+					hasLiveSelection = !!liveView?.candidates;
 					shouldSelectLegend = shouldRenderLegend = true;
 				}
 			}
@@ -5040,7 +5020,7 @@ var uPlot = (function() {
 				liveView.opts.idx = opts == null && cursor.idx != null ? cursor.idx : activeIdxs[0];
 				if (showLive) updateLegendValues();
 			}
-			selectLegend(liveCandidates != null);
+			selectLegend(hasLiveSelection);
 			if (opts != null && showStats) selectLegend(true, true);
 			shouldSetLegend = false;
 			syncLegend(true);
@@ -5148,7 +5128,7 @@ var uPlot = (function() {
 			if (showCursor) syncCursorLines();
 			let idx;
 			let noDataInRange = i0 > i1;
-			let closestDist = inf;
+			let closestDist = focus.prox;
 			let closestSeries = null;
 			let cursorHidden = mouseLeft1 < 0 || dataLen == 0 || noDataInRange;
 			let xDim = xIsH ? plotWidCss : plotHgtCss;
@@ -5181,8 +5161,7 @@ var uPlot = (function() {
 							let key = mode == 1 ? s.scale : s.facets[1].scale;
 							let sy = scales[key];
 							let yPos = valToPosY(yVal, sy, yDim, 0);
-							let dist = abs(focus.dist(self, i, dataIdx, yPos, mouseYPos));
-							focusDists[i] = dist >= 0 ? dist : inf;
+							let dist = focusDists[i] = abs(focus.dist(self, i, dataIdx, yPos, mouseYPos));
 							if (dist <= closestDist && dist < 1e400) {
 								let bias = focus.bias;
 								if (bias != 0 && (biasScale != sy || sy.distr == 100)) {
@@ -5198,7 +5177,7 @@ var uPlot = (function() {
 						let getBBox = s.points.bbox ?? points.bbox;
 						if (shouldSetLegend || cursorOnePt || getBBox != null) {
 							let pt = cursorPts[cursorOnePt ? 0 : i];
-							let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries && closestDist <= focus.prox : yVal != null));
+							let owner = pt != null && (!cursorOnePt || (cursorFocus ? i == closestSeries : yVal != null));
 							let size, box = null;
 							if (getBBox == null) size = points.size(self, i);
 							else box = getBBox(self, i);
@@ -5267,11 +5246,10 @@ var uPlot = (function() {
 			}
 			drag._x = dragX;
 			drag._y = dragY;
-			let focusIdx = !cursorHidden && closestDist <= focus.prox ? closestSeries : null;
-			let focusChanged = cursorFocus && (src == null || cursorHidden) && setFocus(focusIdx);
+			let focusChanged = cursorFocus && (src == null || cursorHidden) && setFocus(closestSeries);
 			if (shouldSetLegend) setLegend();
 			else {
-				const selectionChanged = selectLegend(liveCandidates != null);
+				const selectionChanged = selectLegend(hasLiveSelection);
 				syncLegend(true);
 				if (selectionChanged) fire("setLegend");
 			}
@@ -5283,8 +5261,8 @@ var uPlot = (function() {
 				pubSync(mousemove, mouseLeft1, mouseTop1, plotWidCss, plotHgtCss, idx);
 			}
 			if (focusChanged) {
-				fire("setSeries", focusIdx, FOCUS_TRUE);
-				if (publish && syncOpts.setSeries) pubSync("setSeries", focusIdx, FOCUS_TRUE);
+				fire("setSeries", closestSeries, FOCUS_TRUE);
+				if (publish && syncOpts.setSeries) pubSync("setSeries", closestSeries, FOCUS_TRUE);
 			}
 			_fire !== false && fire("setCursor");
 		}
@@ -5471,7 +5449,8 @@ var uPlot = (function() {
 			mouseup: mouseUp,
 			dblclick: dblClick,
 			setSeries(e, src, idx, opts) {
-				setSeries((0, syncOpts.match[2])(self, src, idx), opts, true, false);
+				const match = syncOpts.match.at(2);
+				setSeries(match ? match(self, src, idx) : idx, opts, true, false);
 			}
 		};
 		if (showCursor) {
@@ -5495,7 +5474,7 @@ var uPlot = (function() {
 			let fns = hooks[evName];
 			for (let i = 0, len = fns?.length ?? 0; i < len; i++) fns[i].call(null, self, a1, a2);
 		}
-		(opts.plugins || []).forEach((p) => {
+		opts.plugins?.forEach((p) => {
 			for (let evName in p.hooks) hooks[evName] = (hooks[evName] || []).concat(p.hooks[evName]);
 		});
 		const syncOpts = assign({
@@ -5506,14 +5485,9 @@ var uPlot = (function() {
 				sub: retTrue
 			},
 			scales: [xScaleKey, yScaleKey],
-			match: [
-				retEq,
-				retEq,
-				seriesIdxMatcher
-			],
+			match: [retEq, retEq],
 			values: [null, null]
 		}, cursor.sync);
-		if (syncOpts.match.length == 2) syncOpts.match.push(seriesIdxMatcher);
 		syncOpts._rotated = !xIsH;
 		cursor.sync = syncOpts;
 		const sync = syncOpts.key == null ? null : _sync(syncOpts.key);
@@ -5565,13 +5539,11 @@ var uPlot = (function() {
 			fire("addSeries", i);
 		});
 		axes.forEach(initAxis);
-		if (then) {
-			if (isFn(then)) then(self, _init);
-			else {
-				then.appendChild(root);
-				_init();
-			}
-		} else _init();
+		if (isFn(then)) then(self, _init);
+		else {
+			if (then) then.appendChild(root);
+			_init();
+		}
 		return self;
 	}
 	uPlot.assign = assign;

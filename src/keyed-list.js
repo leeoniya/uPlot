@@ -43,10 +43,8 @@ export function createKeyedList(parent, getKey, mount, before = null) {
 			if (next[record.index] !== record) {
 				records.delete(record.key);
 				const { instance } = record;
-				const { node } = instance;
 				instance.destroy();
-				if (node.parentNode === parent)
-					parent.removeChild(node);
+				instance.node.remove();
 			}
 			ordered[i] = null;
 		}

@@ -288,6 +288,18 @@ describe('keyed list', () => {
 		assertNodes(f.operations.slice(2).map(operation => operation[2]), [null, roots[2], roots[1]]);
 	});
 
+	it('cleans up stale roots even if they were detached or moved to another parent', () => {
+		const f = fixture();
+		const other = document.createElement('div');
+		const [detached, moved, kept] = update(f, entries(['a', 'b', 'c']));
+		detached.remove();
+		other.appendChild(moved);
+
+		update(f, entries(['c']));
+		assertNodes(other.childNodes, []);
+		assertNodes(f.parent.childNodes, [kept]);
+	});
+
 	it('supports filtered and page subsets, with fresh instances when keys return', () => {
 		const f = fixture();
 		const all = entries(['a', 'b', 'c', 'd', 'e', 'f']);

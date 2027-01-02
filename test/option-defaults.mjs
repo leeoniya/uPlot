@@ -21,6 +21,15 @@ it('fills required slots without filling optional holes', t => {
 	assert.equal(u.tooltip.show, false);
 });
 
+it('derives point defaults from the series width and preserves explicit overrides', t => {
+	const u = chart(t, { series: [{}, { width: 0.5 }, { width: 1.5624 }] });
+	u.addSeries({ width: 2, points: { size: 9, width: 0, space: 4 } });
+	const dims = ({ points: p }) => [p.size, p.width, p.space];
+	assert.deepEqual(dims(u.series[1]), [5, 1, 10]);
+	assert.deepEqual(dims(u.series[2]), [6.125, 1.225, 12.25]);
+	assert.deepEqual(dims(u.series[3]), [9, 0, 4]);
+});
+
 it('keeps the same property order for common overrides and added series', t => {
 	const opts = { label: 'A', width: 2, stroke: 'red', dash: [2, 4], points: { size: 7 } };
 	const u = chart(t, {

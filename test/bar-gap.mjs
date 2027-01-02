@@ -36,8 +36,17 @@ function checkGap(u, {ori, dir, align, pxRatio, explicit, factor, gap, width}) {
 }
 
 describe('bar width limits and stroke suppression', () => {
+	const short = new Proxy([.01], {
+		get(tuple, key) {
+			assert.ok(key !== '1' && key !== '2', 'width limit outside the tuple');
+			return tuple[key];
+		},
+	});
+
 	// 20px slots, anchored at x = 20. Expected bounds include any surviving stroke.
 	for (const [name, size, gap, width, expectedStroke, left, outer, stroke = 'blue'] of [
+		['default size spans 60% of the slot', undefined, 0, 0, 0, 20, 12],
+		['minimum defaults to one pixel without reading past the tuple', short, 0, 0, 0, 20, 1],
 		['post-gap width suppresses the stroke', [.8], 13, 4, 0, 20, 3],
 		['thin bars retain their fill when the stroke has no color', [.8], 13, 4, 0, 20, 3, null],
 		['maximum includes the stroke and keeps the leading inset', [.8, 10], [1, 2], 2, 2, 21, 10],
@@ -61,7 +70,7 @@ describe('bar width limits and stroke suppression', () => {
 				await Promise.resolve();
 				for (const disp of [undefined, {
 					x0: {unit: 1, values: () => data[0]},
-					size: {kind: 1, unit: 2, values: () => size[0] / 10},
+					size: {kind: 1, unit: 2, values: () => (size?.[0] ?? .6) / 10},
 				}]) {
 					const bounds = [];
 					const build = uPlot.paths.bars({align: 1, size, gap, disp,

@@ -412,7 +412,8 @@ declare namespace uPlot {
 		/** For a visible legend, uPlot calls legend.mount once with the populated legend in self.root.
 		 * For any initial size, this precedes the first plot layout and canvas bitmap resize. self.status is 0.
 		 * The callback can move the legend. Only legend.mount can call self.setSize() before initial layout.
-		 * tooltip.mount runs after drawing and receives the tooltip in self.over. */
+		 * tooltip.mount runs after drawing and receives the tooltip in self.over.
+		 * In both tables, uPlot reuses each value cell's text node. Do not remove or replace it. */
 		mount?: (self: uPlot, el: HTMLElement) => void;
 
 		/** current index (readback-only, not for init) */
@@ -768,7 +769,8 @@ declare namespace uPlot {
 			 * Mode 2 defaults to the X and Y facets of the first data series.
 			 */
 			scales?: Sync.Scales;
-			/** fns that match x and y scale keys and seriesIdxs between publisher and subscriber */
+			/** Match X and Y scale keys and optionally map series indices.
+			 * Without a third matcher, the subscriber uses the publisher's series index. */
 			match?: Sync.Match;
 			/** event filters */
 			filters?: Sync.Filters;
@@ -792,6 +794,7 @@ declare namespace uPlot {
 			/** when non-zero, will only focus next series towards or away from zero */
 			bias?: FocusBias; // 0
 			/** Measures distance from the cursor to the series, along the Y scale in CSS pixels by default.
+			 * Return a finite distance. To exclude the series from focus, return Infinity, not NaN.
 			 * Focus compares absolute finite distances. At equal distances, the eligible series with the higher index wins. */
 			dist?: (self: uPlot, seriesIdx: number, dataIdx: number, valPos: number, curPos: number) => number;
 		}

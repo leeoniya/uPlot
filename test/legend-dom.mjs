@@ -202,6 +202,45 @@ describe('DOM legend renderer', () => {
 		assertMarkers(f, [2]);
 	});
 
+	it('leaves a supplied label in its new parent when the row is removed', () => {
+		const f = fixture({ order: [2] });
+		const label = f.labels[2] = document.createElement('span');
+		f.renderer.render(f.data());
+		f.parent.appendChild(label);
+		f.legend.order = [];
+		f.renderer.render(f.data());
+		assert.equal(label.parentNode, f.parent);
+	});
+
+	it('keeps the text node of an initially blank cell until its row is replaced', () => {
+		const f = fixture({ order: [1] });
+		const data = f.data();
+		data[1].Value = '';
+		f.renderer.render(data);
+		const cell = f.rows()[1].querySelector('td');
+		const text = cell.firstChild;
+		assert.equal(text.nodeType, Node.TEXT_NODE);
+		assert.equal(text.data, '');
+
+		text.data = 'plugin';
+		f.renderer.render(data);
+		assert.equal(text.data, 'plugin', 'unchanged formatted values skip the DOM write');
+		for (const value of ['first', '', 'next']) {
+			data[1].Value = value;
+			f.renderer.render(data);
+			assert.equal(cell.firstChild, text);
+			assert.equal(cell.textContent, value);
+		}
+
+		f.legend.order = [];
+		f.renderer.render(data);
+		f.legend.order = [1];
+		data[1].Value = 'remounted';
+		f.renderer.render(data);
+		assert.equal(f.rows()[1].querySelector('td').textContent, 'remounted');
+		assert.equal(text.data, 'next');
+	});
+
 	it('keeps the row keyed by series when its core index changes and reuses its metadata on remount', () => {
 		const f = fixture({ multi: true, order: [2] });
 		const beta = f.series[2];

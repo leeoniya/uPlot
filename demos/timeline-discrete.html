@@ -239,10 +239,8 @@
 				return {
 					hooks: {
 						ready: u => {
-							if (mode == 1) {
-								let el = u.root.querySelector('.u-series:first-child .u-value');
-								legendTimeValueNode = el.firstChild ?? el.appendChild(document.createTextNode(''));
-							}
+							if (mode == 1)
+								legendTimeValueNode = u.root.querySelector('.u-series:first-child .u-value').firstChild;
 						},
 						drawClear: u => {
 							lanes.fill(null);

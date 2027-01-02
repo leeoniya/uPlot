@@ -1,5 +1,5 @@
 import { FEAT_TOOLTIP } from './feats.js';
-import { on, off, placeTag, placeDiv } from './dom.js';
+import { doc, on, off, placeTag, placeDiv } from './dom.js';
 import { DETAIL, LEGEND, LEGEND_LIVE, LEGEND_INLINE, LEGEND_TABLE, LEGEND_SERIES, LEGEND_MARKER, LEGEND_LABEL, LEGEND_VALUE, LEGEND_SIDES, OFF, FOCUS } from './domClasses.js';
 import { mouseenter, mouseleave, LEGEND_DISP } from './strings.js';
 
@@ -7,22 +7,12 @@ function textValue(value) {
 	return value == null || value === false ? '' : String(value);
 }
 
-function setText(node, text) {
-	// Keep the text node when clearing a value so hover transitions can reuse it.
-	const child = node.firstChild;
-	if (child != null)
-		child.nodeValue = text;
-	else
-		node.textContent = text;
-}
-
 function createValueCells(row, keys, timeHeader = false) {
 	const nodes = keys.map(() => {
-		if (!timeHeader)
-			return placeTag('td', LEGEND_VALUE, row);
-		const cell = placeTag('th', null, row);
-		cell.colSpan = 2;
-		return cell;
+		const cell = timeHeader ? placeTag('th', null, row) : placeTag('td', LEGEND_VALUE, row);
+		if (timeHeader)
+			cell.colSpan = 2;
+		return cell.appendChild(doc.createTextNode(''));
 	});
 	const previous = Array(keys.length).fill('');
 
@@ -30,7 +20,7 @@ function createValueCells(row, keys, timeHeader = false) {
 		for (let i = 0; i < keys.length; i++) {
 			const text = textValue(values == null ? LEGEND_DISP : values[keys[i]]);
 			if (text !== previous[i]) {
-				setText(nodes[i], text);
+				nodes[i].data = text;
 				previous[i] = text;
 			}
 		}
@@ -39,21 +29,20 @@ function createValueCells(row, keys, timeHeader = false) {
 
 // The adapter owns Y row order, table placement, legend.mount, and removal.
 // Rows prepare their metadata on creation and own only their contents.
-export function createLegendTemplate(self, opts, keys, multi) {
+export function createLegendTemplate(self, opts, keys, initialMulti) {
 	const {legend, cursorFocus, bind, emit} = opts;
 	const markers = legend.markers;
 	const tooltip = FEAT_TOOLTIP && opts.tooltip;
-	let inline, tableClasses;
+	let tableClasses;
 	const baseClass = tooltip ? 'u-tooltip' : LEGEND + ' ' + LEGEND_SIDES[opts.side ?? legend.side ?? 2];
 	const rowMeta = new WeakMap();
 	const node = placeTag('table', DETAIL + ' ' + baseClass);
 	const body = placeTag('tbody', null, node);
 	let head, updateTime, xRow;
 
-	function setColumns(nextKeys, nextMulti) {
+	function setColumns(nextKeys, multi) {
 		keys = nextKeys;
-		multi = nextMulti;
-		inline = !(legend.asTable ?? (tooltip || multi));
+		const inline = !(legend.asTable ?? (tooltip || multi));
 		const transpose = !inline && legend.transpose;
 		head?.remove();
 		xRow?.destroy();
@@ -61,8 +50,9 @@ export function createLegendTemplate(self, opts, keys, multi) {
 
 		// X stays in the header or ahead of the sortable Y rows until the columns change.
 		const showX = !multi && legend.live && opts.mode != 2;
-		const timeHeader = showX && (tooltip || transpose) && !inline && self.scales[opts.series[0].scale].time;
-		xRow = showX && !timeHeader ? createRow(0) : null;
+		const spanTime = showX && !inline && self.scales[opts.series[0].scale].time;
+		const timeHeader = spanTime && (tooltip || transpose);
+		xRow = showX && !timeHeader ? createRow(0, spanTime) : null;
 		if (xRow)
 			body.appendChild(xRow.node);
 
@@ -97,7 +87,7 @@ export function createLegendTemplate(self, opts, keys, multi) {
 		node.classList.add(...tableClasses);
 	}
 
-	setColumns(keys, multi);
+	setColumns(keys, initialMulti);
 	let values = [];
 
 	function bindEvent(el, type, series, bindType = type, onlyTarget = false) {
@@ -130,11 +120,10 @@ export function createLegendTemplate(self, opts, keys, multi) {
 		return state;
 	}
 
-	function createRow(index) {
+	function createRow(index, spanTime) {
 		const series = opts.series[index];
 		const {label: content, border, background, color} = prepare(series, index);
 		const row = placeTag('tr');
-		const spanTime = !inline && !multi && index == 0 && self.scales[series.scale].time;
 		let header, label;
 		if (!spanTime) {
 			header = placeTag('th', null, row);
@@ -186,7 +175,7 @@ export function createLegendTemplate(self, opts, keys, multi) {
 					off(mouseenter, header, focus);
 				// Keep the supplied label, not its discarded row and value cells.
 				if (label && content.parentNode === label)
-					label.removeChild(content);
+					content.remove();
 			},
 		};
 	}

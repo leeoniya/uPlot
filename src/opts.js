@@ -748,12 +748,6 @@ export function makeNumSeriesVal(format) {
 
 export const numSeriesVal = makeNumSeriesVal(fmtNum);
 
-// takes stroke width
-export function ptDia(width, mult) {
-	let dia = 3 + (width || 1) * 2;
-	return roundDec(dia * mult, 3);
-}
-
 function seriesPointsShow(self, si) {
 	let { scale, idxs } = self.series[0];
 	let xData = self._data[0];

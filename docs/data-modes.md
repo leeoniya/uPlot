@@ -197,6 +197,8 @@ tooltip: { show: true, filter: (u, si) => si === u.focus.idx },
 
 With `cursor.focus.prox >= 0`, `u.focus.dists[si]` holds the absolute distance for series `si` before the bias and proximity checks. The default metric measures CSS pixels along the Y scale. A negative `prox` disables cursor focus and sets `u.focus.dists` to `null`.
 
+A custom `cursor.focus.dist` callback must return a finite number or `Infinity`. To exclude a series from focus, return `Infinity`, not `NaN`.
+
 uPlot updates the same array in place. Index 0, hidden series, and missing values have a distance of `Infinity`. When the cursor hides, uPlot sets every entry to `Infinity`.
 
 `u.setSeries(i, { focus: true })` gives series `i` focus. `u.setSeries(null, { focus: true })` clears focus. If you add or remove a series, uPlot adjusts the index to keep focus on the same series. If you remove the focused series, uPlot clears focus.

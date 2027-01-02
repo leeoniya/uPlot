@@ -868,6 +868,23 @@ describe('tooltip', () => {
 		assert.deepEqual(visible(), [false, false, false, true, false]);
 	});
 
+	it('reruns an empty filter on Y-only moves after switching tooltips', async () => {
+		const { u } = await plot({
+			series: [{}, {dataIdx: u => u.cursor.top < 100 ? 1 : null}, {}],
+			tooltips: [
+				{show: true, series: (u, si) => si === 1},
+				{show: true, filter: u => u.cursor.top >= 150},
+			],
+		});
+		const move = top => u.setCursor({left: 200, top});
+		move(60);
+		assert.deepEqual(u.tooltips[0].order, [1]);
+		move(120);
+		assert.deepEqual(u.tooltips[1].order, []);
+		move(180);
+		assert.deepEqual(u.tooltips[1].order, [2]);
+	});
+
 	it('rebuilds group membership and formatter schemas after insertion and deletion', async () => {
 		const checks = [];
 		const { u } = await plot({

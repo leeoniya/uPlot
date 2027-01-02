@@ -47,6 +47,36 @@ async function plot(mode, alpha = 0.25, promote = false) {
 	return { u, hooks, publications, ranges, drawOrder, get draws() { return draws; }, get legendRenders() { return legendRenders; } };
 }
 
+it('uses the published index only when the series matcher is absent', async t => {
+	function mount(sync) {
+		const u = new uPlot({
+			width: 200, height: 200, series: [{}, {}, {}, {}],
+			cursor: { sync: { key: t.name, setSeries: true, ...sync } },
+		}, data, document.body);
+		t.after(u.destroy);
+		return u;
+	}
+
+	const eq = (a, b) => a === b;
+	const source = mount();
+	const peer = mount({ match: [eq, eq, undefined] });
+	const mapped = mount({ match: [eq, eq, (sub, pub, i) => {
+		assert.equal(sub, mapped);
+		assert.equal(pub, source);
+		return i == 1 ? 2 : i == 2 ? -1 : null;
+	}] });
+	await frame();
+	assert.equal(source.cursor.sync.match.length, 2);
+	const received = [];
+	mapped.hooks.setSeries = [(u, i) => received.push(i)];
+	for (const i of [1, 2, 3]) {
+		source.setSeries(i, { focus: true }, true, true);
+		assert.equal(peer.focus.idx, i);
+	}
+	assert.deepEqual(received, [2, null]);
+	assert.equal(mapped.focus.idx, null);
+});
+
 for (const mode of [1, 2]) {
 	describe(`setSeries target selection in mode ${mode}`, () => {
 		it('targets one Y series and reads unrelated entries only for one synchronous legend render', async () => {

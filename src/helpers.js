@@ -1,14 +1,12 @@
 import { FEAT_PATHS, FEAT_PATHS_LINEAR, FEAT_POINTS } from './feats.js';
-import { sample, abs, assign, closestIdx, fnOrSelf, max, min, retArg1, retNull } from './utils.js';
-import { numAxisSplits, numTicks, ptDia } from './opts.js';
+import { sample, abs, assign, closestIdx, fnOrSelf, max, min, retArg1, retNull, roundDec } from './utils.js';
+import { numAxisSplits, numTicks } from './opts.js';
 import { linear } from './paths/linear.js';
 import { points } from './paths/points.js';
 import { pxRoundGen, seriesFillTo } from './paths/utils.js';
 
 const linearPath = FEAT_PATHS && FEAT_PATHS_LINEAR ? linear() : null;
 const pointsPath = FEAT_POINTS ? points() : null;
-
-export const seriesIdxMatcher = (self, src, srcSeriesIdx) => srcSeriesIdx;
 
 export function initStrokeFill(style) {
 	style.stroke = fnOrSelf(style.stroke);
@@ -46,7 +44,7 @@ export function initSeriesPaths(s, pxAlign) {
 	s._stroke = undefined;
 	s._fill = s._paths = null;
 
-	let _ptDia = ptDia(max(1, s.width), 1);
+	let _ptDia = roundDec(3 + max(1, s.width) * 2, 3);
 	let points = s.points = assign({
 		show: false,
 		filter: seriesPointsFilter,

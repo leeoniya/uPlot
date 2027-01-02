@@ -267,6 +267,26 @@ describe('scale scan', () => {
 		assert.deepEqual([u.scales.y.min, u.scales.other.min], [19, 18]);
 	});
 
+	it('skips the Y scan for explicit bounds but scans the new X window for a partial range', async t => {
+		const scans = [];
+		const u = createPlot({ scan(u, key, lo, hi) {
+			scans.push([lo, hi]);
+			return uPlot.scan(u, key, lo, hi);
+		} }, []);
+		t.after(() => u.destroy());
+		await Promise.resolve();
+		scans.length = 0;
+
+		u.batch(() => {
+			u.setRange('x', 1, 2);
+			u.setRange('y', 0, 40);
+		});
+		assert.deepEqual(scans, []);
+		u.batch(() => u.setRange('y', null, 40));
+		assert.deepEqual(scans, [[1, 2]]);
+		assert.deepEqual([u.scales.y.min, u.scales.y.max], [20, 40]);
+	});
+
 	it('consults auto once to schedule Y, then scans the new X window', async t => {
 		const windows = [], calls = [];
 		const u = createPlot({ auto(u) {

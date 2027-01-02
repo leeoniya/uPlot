@@ -30,24 +30,19 @@ function columnWidth(dataX, dataY, xValue, xToPos, scaleX, xDim, xOff) {
 
 export function bars(opts) {
 	opts = opts || EMPTY_OBJ;
-	const size = opts.size ?? [0.6, inf, 1];
+
 	const align = opts.align || 0;
 	const gap = opts.gap ?? 0;
 	const [gapLead, gapTrail] = typeof gap == 'number' ? [0, gap] : gap;
 	const _extraGap = gapLead + gapTrail;
 
-	let ro = opts.radius;
+	const radius = opts.radius ?? 0;
+	const radiusFn = fnOrSelf(typeof radius == 'number' ? [radius, 0] : radius);
 
-	ro =
-		// [valueRadius, baselineRadius]
-		ro == null ? [0, 0] :
-		typeof ro == 'number' ? [ro, 0] : ro;
-
-	const radiusFn = fnOrSelf(ro);
-
-	const gapFactor = 1 - size[0];
-	const _maxWidth  = size[1] ?? inf;
-	const _minWidth  = size[2] ?? 1;
+	let [factor, _maxWidth, _minWidth] = opts.size ?? [0.6];
+	const gapFactor = 1 - factor;
+	_maxWidth ??= inf;
+	_minWidth ??= 1;
 
 	const disp = opts.disp ?? EMPTY_OBJ;
 	const _each = opts.each;
@@ -78,7 +73,7 @@ export function bars(opts) {
 			let bi = dataY0 == null ? series._band : null;
 			let band = bi == null ? null : u.bands[bi];
 
-			let fillDir = band != null ? band.dir : 0;
+			let fillDir = band?.dir ?? 0;
 			let fillTo = dataY0 == null ? series.fillTo(u, seriesIdx, series.min, series.max, fillDir) : 0;
 			let fillToY = pxRound(valToPosY(fillTo, scaleY, yDim, yOff))
 

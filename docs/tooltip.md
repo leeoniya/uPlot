@@ -136,6 +136,16 @@ Only the regular `legend.mount` can call `u.setSize()` in the [current update](R
 After the first draw, each enabled tooltip calls `mount(u, el)` once with its table.
 A single table sits directly in `u.over`. Multiple tables share a `.u-tooltips` container inside `u.over`.
 
+## Value cell contents
+
+uPlot reuses one text node per legend or tooltip value cell, even for blank values and time headers.
+Use `series.value` or `series.values` to format values.
+If a plugin needs to edit the displayed text directly, set `cell.firstChild.data`, as in the [timeline demo](../demos/timeline-discrete.html#L241-L253).
+uPlot writes to that node only when the formatted value changes.
+
+Do not remove or replace the text node. Assignments to `cell.textContent` or `cell.innerHTML` detach it, so later updates no longer appear.
+If uPlot replaces a row or changes the columns, get the new cell before you edit its text.
+
 ## Live values and stats
 
 The live legend or tooltip uses the cursor index for each series.

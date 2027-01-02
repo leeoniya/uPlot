@@ -391,6 +391,23 @@ describe('shared cursor point ownership', () => {
 		});
 	}
 
+	it('keeps the shared marker and focus hook in sync at the proximity limit and on exit', async t => {
+		const u = await sharedPlot(t, { focus: { prox: 20 } });
+		const focused = [];
+		u.hooks.setSeries = [(self, si) => focused.push(si)];
+
+		move(u, 0, 40);
+		assert.deepEqual(u.focus.dists, [Infinity, 20, 20]);
+		expectMarker(u, 2, 1);
+		move(u, 0, 100);
+		assert.deepEqual(u.focus.dists, [Infinity, 80, 40]);
+		expectMarker(u, null);
+		move(u, 0, 20);
+		u.setCursor({ left: -10, top: -10 });
+		expectMarker(u, null);
+		assert.deepEqual(focused, [2, null, 1, null]);
+	});
+
 	it('still follows focus distance, later-index ties, bias, and proximity when focus is enabled', async t => {
 		const normal = await sharedPlot(t, { focus: { prox: 30 } });
 		const biased = await sharedPlot(t, { focus: { prox: 30, bias: -1 } });

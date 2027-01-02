@@ -132,6 +132,20 @@ describe('plugin options', () => {
 		assert.deepEqual(unchanged, original, 'nested caller options remain untouched');
 	});
 
+	it('registers hooks only from the plugin list in the replacement options', () => {
+		const events = [];
+		const replacement = { hooks: { init: () => events.push('replacement') } };
+
+		plot(options({
+			plugins: [{
+				opts: (self, opts) => ({ ...opts, plugins: [replacement] }),
+				hooks: { init: () => events.push('original') },
+			}],
+		}));
+
+		assert.deepEqual(events, ['replacement']);
+	});
+
 	it('uses the final mode for faceted data and scale initialization', async () => {
 		const input = [null, [[0, 1, 2], [10, 20, 30]]];
 		const u = plot(options({

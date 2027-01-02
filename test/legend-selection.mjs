@@ -1184,11 +1184,11 @@ describe('legend selection', () => {
 		});
 	}
 
-	it('normalizes a custom metric NaN to Infinity and clears the previous finite distance', async () => {
-		let invalid = false;
+	it('clears the previous finite distance when a custom metric returns Infinity', async () => {
+		let skipFirst = false;
 		const { u } = await plot({ cursor: { focus: {
 			prox: Infinity,
-			dist: (u, si, idx, valuePos, cursorPos) => invalid && si == 1 ? NaN : valuePos - cursorPos,
+			dist: (u, si, idx, valuePos, cursorPos) => skipFirst && si == 1 ? Infinity : valuePos - cursorPos,
 		} }, legend: {
 			filter: (u, si) => Number.isFinite(u.focus.dists?.[si]),
 			sort: (u, a, b) => u.focus.dists[a] - u.focus.dists[b],
@@ -1198,11 +1198,11 @@ describe('legend selection', () => {
 		move(u, 12);
 		expectDists(u, [Infinity, 6, 84, 174, 39], dists);
 		expectSelection(u, [1], 4, [0, 1]);
-		invalid = true;
+		skipFirst = true;
 		move(u, 12);
 		expectDists(u, [Infinity, Infinity, 84, 174, 39], dists);
 		expectSelection(u, [4], 3, [0, 1]);
-		invalid = false;
+		skipFirst = false;
 		move(u, 12);
 		expectDists(u, [Infinity, 6, 84, 174, 39], dists);
 		expectSelection(u, [1], 4, [0, 1]);
