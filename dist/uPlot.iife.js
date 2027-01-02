@@ -3182,6 +3182,7 @@ var uPlot = (function() {
 			if (xs[i0] < range.min) i0++;
 			if (xs[i1] > range.max) i1--;
 		}
+		while (i1 < last && xs[i1 + 1] == range.max) i1++;
 		idxs[0] = i0;
 		idxs[1] = i1;
 	}

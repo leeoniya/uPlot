@@ -84,3 +84,53 @@ describe('mode 2 path invalidation', () => {
 		});
 	}
 });
+
+describe('mode 2 sorted path windows', () => {
+	for (const [sorted, min, max, expected] of [
+		[0, 0, 1, [0, 10, 20, 30, 40, 50]],
+		[1, 1, 2, [10, 20, 30, 40, 50, 0]],
+		[1, 0, 1, [0, 10, 20, 30, 40, 50]],
+	]) {
+		it(`includes every visible repeated X sample (sorted: ${sorted}, range: ${min} to ${max})`, async () => {
+			const xs = [0, 1, 1, 1, 1, 1, 2];
+			const ys = [0, 10, 20, 30, 40, 50, 0];
+			const windows = [];
+			const linear = uPlot.paths.linear();
+			const u = new uPlot({
+				width: 600,
+				height: 400,
+				mode: 2,
+				cursor: { show: false },
+				legend: { show: false },
+				axes: [{ scale: 'x', size: 50 }, { scale: 'y', size: 50 }],
+				scales: {
+					x: { time: false, ori: 0, auto: false, min, max },
+					y: { auto: false, min: 0, max: 60 },
+				},
+				series: [
+					{},
+					{
+						stroke: 'blue',
+						paths(u, si, lo, hi) {
+							windows.push([lo, hi]);
+							return linear(u, si, lo, hi);
+						},
+						points: { show: false },
+						facets: [{ scale: 'x', sorted }, { scale: 'y' }],
+					},
+				],
+			}, [null, [xs, ys]], document.body);
+
+			try {
+				await Promise.resolve();
+				assert.deepEqual([u.scales.x.min, u.scales.x.max], [min, max]);
+				assert.ok(u.series[1]._paths != null);
+				assert.ok(windows.length > 0);
+				const [lo, hi] = windows.at(-1);
+				const visible = ys.slice(lo, hi + 1).filter((_, j) => xs[j + lo] >= min && xs[j + lo] <= max);
+				assert.deepEqual(visible, expected);
+			}
+			finally { u.destroy(); }
+		});
+	}
+});

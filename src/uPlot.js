@@ -335,6 +335,10 @@ function setXWindow(xs, range, idxs) {
 			i1--;
 	}
 
+	// closestIdx finds the first match, but mode 2 can repeat X values.
+	while (i1 < last && xs[i1 + 1] == range.max)
+		i1++;
+
 	idxs[0] = i0;
 	idxs[1] = i1;
 }
